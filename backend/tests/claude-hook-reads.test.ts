@@ -295,6 +295,12 @@ describe("the script against the real companion", () => {
     const after = await highlights();
     expect(after.filter((h) => h.live).length).toBe(before);
     expect(after.some((h) => h.path.includes("secret"))).toBe(false);
+    // A search of the whole root with no files listed names the root itself: it lights nothing
+    // and takes none of the 24 read slots.
+    const gen = fs.readdirSync(path.join(root, "gen")).slice(0, MAX_READ_PULSES).map((f) => `file=${encodeURIComponent(path.join(root, "gen", f))}`);
+    expect((await post(`t=${t}&tool=Glob&${gen.join("&")}`)).status).toBe(204);
+    expect((await runHook(payload("Grep", { pattern: "nothing-matches" }, { filenames: [] }), stateDir)).code).toBe(0);
+    expect((await highlights()).filter((h) => h.live && h.path.startsWith("gen/")).length).toBe(MAX_READ_PULSES);
   });
 });
 

@@ -161,7 +161,8 @@ export async function startCompanion(deps: CompanionDeps): Promise<Companion> {
             return send(res, 400, "application/json", JSON.stringify({ error: "file must be an absolute path" }));
           }
           const inside = files.map(realish).filter((real) => isInside(deps.store.base, real));
-          if (READ_TOOLS.has(tool)) deps.store.noteRead(inside, tool);
+          // A search of the whole root names the root: nothing to light, so it takes no read slot.
+          if (READ_TOOLS.has(tool)) deps.store.noteRead(inside.filter((real) => real !== deps.store.base), tool);
           else for (const real of inside) deps.store.noteTool(real, tool);
           return send(res, 204, "text/plain", "");
         }

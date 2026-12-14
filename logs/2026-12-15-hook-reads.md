@@ -38,6 +38,11 @@ write pulses, so a read expiring would have removed a still-live write pulse on 
 Split before it ran; `claude-hook-reads.test.ts` "a read expiring leaves a live change pulse on
 the same file alone" pins it.
 
+A second one, found in review after the first push: a `Grep` of the whole repository with no
+files listed names the root, which lights nothing but took one of the 24 read slots. The companion
+now drops the root before `noteRead`; the endpoint test fills 24 slots, sends that Grep and
+expects all 24 still lit (fails on the first push's code).
+
 ## Verification (macOS, run from a /tmp copy of the worktree)
 
 - `bun run typecheck` clean; `bun run build` green.
@@ -50,7 +55,7 @@ the same file alone" pins it.
     `../` relative, mixed lists); 9 malformed stdin inputs send nothing; all exit 0 with no output;
   - the real script against the real companion and store: reads show as `reading` + `live` with
     the tool name; the model's summary lists only the agent's highlight; the endpoint refuses a
-    wrong token (403) and relative or missing paths (400), ignores outside paths and unknown tools;
+    wrong token (403) and relative or missing paths (400), ignores outside paths, unknown tools and the root itself;
   - never blocks: no companion, a stale address (nothing listening) and a companion that accepts
     the request and never answers: exit 0, silent, the last one at the 800 ms limit (< 2.5 s);
   - store: TTL, cap (30 reads → 24, newest kept), unknown tools ignored, a read wakes a held poll,
