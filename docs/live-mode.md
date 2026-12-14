@@ -31,8 +31,8 @@ This is the text for the "Live mode" section of the top-level README.
 ## How it works
 
 1. **Hear changes.** On macOS and Windows, one recursive file watcher on the folder. On Linux,
-   `git status` on a timer (at least every 1.5 s, slower on big repositories so it stays under
-   about a tenth of a core). If the watcher fails, polling takes over.
+   `git status` on a timer (at least every 1.5 s, slower on big repositories so it stays near 5% of
+   one core: about every 10 s on 100,000 files). If the watcher fails, polling takes over.
 2. **Fold bursts.** Events are collected until the folder is quiet for 150 ms (at most 1 s). A
    batch of more than 256 files is a burst: it waits for 750 ms of quiet (at most 8 s) and asks git
    once about the whole tree.

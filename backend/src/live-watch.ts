@@ -99,8 +99,12 @@ export interface LiveWatch {
 
 /** A batch naming more files than this asks git about the whole tree instead (one call, not N pathspecs). */
 export const PATHSPEC_MAX = 256;
-/** The poll gap is at least this many times the last `git status`, so polling stays under ~10% of a core. */
-const POLL_COST_FACTOR = 10;
+/**
+ * The poll gap is at least this many times the last `git status`. A poll's status runs with
+ * `core.preloadIndex=false`, so its CPU time is about its wall time (with the default parallel
+ * `lstat`s, 0.8 s of CPU in 0.25 s on 100k files); polling then stays near 5% of one core.
+ */
+const POLL_COST_FACTOR = 20;
 /** Most uncommitted files whose stat stamp the poll compares; past it only status changes count. */
 const POLL_STAMP_MAX = 2000;
 
@@ -150,11 +154,13 @@ const GIT_BUSY_MAX_MS = 10_000;
 const GIT_BUSY_RETRY_MS = 200;
 
 /** Uncommitted paths under the root, relative to it: all of them, or among `paths` only. */
-async function readDirty(root: string, view: GitView, paths?: readonly string[]): Promise<Set<string> | null> {
+async function readDirty(root: string, view: GitView, paths?: readonly string[], serial = false): Promise<Set<string> | null> {
   // `-uall` names each untracked file (not its folder); `--literal-pathspecs` keeps a file named
   // `*.ts` or `:x` from being read as a pattern. Porcelain paths are relative to the repository.
+  // `serial`: one thread of `lstat`s (polling, where CPU matters more than the wall time).
   const spec = paths ? ["--", ...paths] : ["--", "."];
-  const out = await git(root, ["--literal-pathspecs", "status", "--porcelain", "-z", "--untracked-files=all", ...spec]);
+  const quiet = serial ? ["-c", "core.preloadIndex=false"] : [];
+  const out = await git(root, [...quiet, "--literal-pathspecs", "status", "--porcelain", "-z", "--untracked-files=all", ...spec]);
   if (out === null) return null;
   const dirty = new Set<string>();
   for (const entry of parseStatus(out)) {
@@ -377,7 +383,7 @@ export async function startLiveWatch(options: LiveWatchOptions): Promise<LiveWat
     async function tick(): Promise<void> {
       const started = now();
       stats.batches++;
-      const dirty = await readDirty(root, gitRoot);
+      const dirty = await readDirty(root, gitRoot, undefined, true);
       stats.gitCalls++;
       stats.fullReads++;
       if (dirty) {
