@@ -114,9 +114,10 @@ function makeTree(root, dirs, nmDirs) {
   for (let i = 0; i < Math.max(1, Math.floor(dirs / 4)); i++) mk(`dist/chunks/c${i}`, 3, "ignoredDirs");
   for (let i = 0; i < 256; i++) mk(`.git/objects/${i.toString(16).padStart(2, "0")}`, 0, "gitDirs");
   // Commit the sources, so git's view is a real repository's (tracked files, a clean tree).
+  // No auto gc: packing 30k fresh objects in the background slowed every case after it.
   const opts = { cwd: root, stdio: "ignore" };
   execFileSync("git", ["add", "-A"], opts);
-  execFileSync("git", ["-c", "user.name=bench", "-c", "user.email=bench@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "tree"], opts);
+  execFileSync("git", ["-c", "user.name=bench", "-c", "user.email=bench@example.com", "-c", "commit.gpgsign=false", "-c", "gc.auto=0", "commit", "-q", "-m", "tree"], opts);
   return counts;
 }
 

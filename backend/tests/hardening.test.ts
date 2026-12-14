@@ -175,7 +175,9 @@ describe("candidate cap", () => {
     expect(paths).toContain("src/core.ts");
     expect(paths).toContain("src/api.ts");
     expect(paths.filter((p) => p.startsWith("aaa-vendor/")).length).toBe(2);
-  });
+    // Six git calls and a commit: on a slow Windows runner this took 7.4 s, past bun's 5 s default
+    // (PR #3, run 49341410053; passed on rerun).
+  }, 60_000);
 
   test("explicit undefined options keep their defaults", async () => {
     const snapshot = await scanRepo(repo, { maxFiles: undefined, churnDays: undefined, maxCandidates: undefined });
