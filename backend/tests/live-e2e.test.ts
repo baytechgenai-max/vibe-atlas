@@ -6,7 +6,7 @@
  * macOS's FSEvents can drop events in the first moments of a new watcher, so the first pulse is
  * awaited by rewriting a file until it shows (`untilPulse`); later steps write once.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -15,6 +15,10 @@ import os from "node:os";
 import path from "node:path";
 import { stateFileFor } from "../src/live-hook.ts";
 import type { Highlight } from "../src/types.ts";
+import { removeTempDir } from "./support/tmp.ts";
+
+// Git-heavy: slow Windows runners need more than bun's 5 s default.
+setDefaultTimeout(60_000);
 
 const ENTRY = path.join(import.meta.dir, "..", "dist", "index.js");
 const HOOK = path.join(import.meta.dir, "..", "..", "code", "claude-hook", "vibe-atlas-hook.mjs");
@@ -116,7 +120,7 @@ beforeAll(() => {
 
 afterAll(() => {
   for (const child of children) if (child.exitCode === null) child.kill("SIGKILL");
-  fs.rmSync(tmp, { recursive: true, force: true });
+  removeTempDir(tmp);
 });
 
 describe("vibe-atlas open: live by default", () => {
@@ -172,8 +176,10 @@ describe("vibe-atlas open: live by default", () => {
     const stateFile = stateFileFor(repo, stateDir);
     try {
       expect(fs.existsSync(stateFile)).toBe(true);
-      expect(fs.statSync(stateDir).mode & 0o077).toBe(0);
-      expect(fs.statSync(stateFile).mode & 0o077).toBe(0);
+      if (process.platform !== "win32") {
+        expect(fs.statSync(stateDir).mode & 0o077).toBe(0);
+        expect(fs.statSync(stateFile).mode & 0o077).toBe(0);
+      }
       const hookInput = JSON.stringify({ hook_event_name: "PostToolUse", tool_name: "Edit", cwd: repo, tool_input: { file_path: "src/b.ts" } });
       let n = 0;
       await untilList(
@@ -190,7 +196,9 @@ describe("vibe-atlas open: live by default", () => {
     } finally {
       await stop(running);
     }
-    expect(fs.existsSync(stateFile)).toBe(false);
+    // Windows has no SIGTERM: kill() ends the process at once, with no cleanup, and a stale state
+    // file is harmless (the hook's request fails quietly).
+    if (process.platform !== "win32") expect(fs.existsSync(stateFile)).toBe(false);
   }, 30_000);
 
   test("the hook exits 0 quietly when nothing is listening, and on garbage input", () => {

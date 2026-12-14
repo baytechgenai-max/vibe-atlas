@@ -84,6 +84,12 @@ failures, and pauses while the tab is hidden. A quiet map eases the cadence (2 �
 browser, 4 → 8 → 12 s in a host) and any input or pushed result snaps it back. A highlight for a
 file the map has not seen triggers a rescan, so files created mid-session appear.
 
+The browser view's companion goes one step further (live mode, `docs/live-mode.md`): a poll that
+sends `wait` with a current `If-None-Match` is held until the highlights change, or 25 s, and the
+view asks again right after each answer. Agent highlights and live-mode pulses (`changed`, written
+by the file watcher in `live-watch.ts`, never shown to the model) then reach the tab at once. The
+first poll after a start or Retry is never held, so the health chip never waits on a hold.
+
 Polls are conditional. Every reply carries a revision (`rev` over MCP, an `ETag` over HTTP), and
 the view sends it back (`since`, `If-None-Match`). While nothing changed the server answers
 `{ notModified: true, rev }` or a bodiless 304, so an idle poll costs the same few hundred bytes

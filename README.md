@@ -8,7 +8,6 @@ editing, and how far its changes spread, without scrolling through a transcript.
 
 It works with any coding agent: Claude Code, Cursor, Codex, DeepSeek Harness (`dsh`), Aider, or
 your own. The map runs in a browser tab next to your agent and needs nothing from it.
-<!-- TODO(lead): live mode ships on feat/live-mode (confirmed by atlas-live, 2026-12-15). Merge it with or before this README. -->
 It watches the working tree, so files light up as soon as they change on disk. Agents that speak
 MCP can do more: open the map themselves, mark the files they plan to touch, and point you at
 hotspots.
@@ -50,7 +49,25 @@ Add `&color=churn`, `&focus=src/api`, `&ui=list`, `&theme=dark` or `&density=com
 to open a specific view. The page binds to loopback and requires the per-process token from the
 link (details in [Security](#security)).
 
-<!-- LIVE-MODE-SECTION: paste the "README section" from docs/live-mode.md (feat/live-mode) here at merge. -->
+## Live mode
+
+`vibe-atlas open` watches the files on disk, so the map lights up with any agent, or with you in
+an editor, without a single tool call. Each changed file pulses, then fades out a few seconds
+later; new files get their own tiles.
+
+- Git decides what counts: uncommitted files pulse; `.gitignore`d files, `.git` and `node_modules`
+  never do, and a `git checkout` that rewrites clean files lights up nothing.
+- Bursts are folded: at most 24 files pulse at once (the most recently changed), and an
+  `npm install` costs a few `git` calls, not one per file.
+- From a write on disk to the pulse on screen: about 0.2 s. Idle, the watcher costs nothing
+  measurable (macOS and Windows file events; Linux polls `git status` at about 5% of one core).
+- The model never sees the pulses: tool replies stay the same size.
+- `--no-live` turns it off. The MCP server (`vibe-atlas --stdio` or `--http`) watches only with
+  `--live`.
+- Optional: a Claude Code hook names the tool call behind each change, see
+  [`code/claude-hook/`](code/claude-hook/README.md).
+
+How it works, the options and the limits: [`docs/live-mode.md`](docs/live-mode.md).
 
 ## Let your agent draw on the map (MCP)
 
@@ -177,11 +194,11 @@ npx -y vibe-atlas scan /path/to/project --json # full snapshot
 - **Hotspots that mean something.** Large files that change often, with lockfiles excluded and
   small manifests such as `package.json` weighted below real code. Without git history, it falls
   back to largest files and says so.
-<!-- TODO(lead): feat/live-mode holds the browser poll open; check this bullet's cadence numbers after merge. -->
 - **Live, and cheap to keep live.** A status chip shows Live, Reconnecting or Paused (with Retry).
-  Polls slow down while nothing happens (2 → 8 s in a browser, 4 → 12 s in a host) and snap back on
-  activity, and every poll is conditional: an idle one costs a few hundred bytes whether the map
-  holds no highlights or 200.
+  In the browser view the server holds each poll open and answers the moment something changes;
+  inside a chat, polls are tool calls that slow down while nothing happens (4 → 12 s) and snap
+  back on activity. Every poll is conditional: an idle one costs a few hundred bytes whether the
+  map holds no highlights or 200.
 - **Says what it left out.** A huge repository draws its 4,000 largest files and tells you how many
   it skipped and how to draw more (`--max-files`); unreadable folders, an empty folder, a missing
   path or a repository without history each get a message that says what to do next.

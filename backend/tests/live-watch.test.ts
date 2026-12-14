@@ -3,12 +3,16 @@
  * waits for the pulse it expects (the test timeout is the bound), and checks that ignored files
  * stayed quiet by writing a sentinel after them and waiting for the sentinel's pulse.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { startLiveWatch, type LiveWatch, type LiveWatchOptions } from "../src/live-watch.ts";
+import { removeTempDir } from "./support/tmp.ts";
+
+// Git-heavy: slow Windows runners need more than bun's 5 s default.
+setDefaultTimeout(60_000);
 
 let tmp: string;
 const watches: LiveWatch[] = [];
@@ -70,7 +74,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
+  removeTempDir(tmp);
 });
 
 describe("poll mode (git status on a timer; Linux default, and the fallback)", () => {
