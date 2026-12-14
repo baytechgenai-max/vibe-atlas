@@ -317,3 +317,19 @@ describe.skipIf(!realWatches)("real per-folder watches", () => {
     expect(seen).toEqual(["src/app.ts"]);
   });
 });
+
+describe.skipIf(process.platform !== "linux")("Linux defaults", () => {
+  test("auto mode on Linux hears file events through per-folder watches, not polling", async () => {
+    const repo = makeRepo();
+    const seen: string[] = [];
+    const live = await startLiveWatch({
+      root: repo,
+      onChanges: (paths) => seen.push(...paths.map((abs) => path.relative(repo, abs).split(path.sep).join("/"))),
+    });
+    watches.push(live);
+    expect(live.mode).toBe("events");
+    expect(live.stats().folders).toBe(9); // node_modules, dist, target and .git never watched
+    write(repo, "src/a.ts", "changed\n");
+    await until(() => seen.includes("src/a.ts"), "src/a.ts to pulse");
+  });
+});
