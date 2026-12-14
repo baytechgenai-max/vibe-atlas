@@ -14,7 +14,9 @@ order. Everything else in [checklist.md](checklist.md) the lead or an agent can 
 4. **D4 real-host run** (about 15 minutes per host): Claude Desktop, ChatGPT and VS Code for the
    inline view; Claude Code, Cursor and Codex with the README's quick start and MCP config. Write
    down what rendered and what broke (checklist A1).
-5. **Record the ≤15 s clip** from a real session: [demo-clip.md](demo-clip.md).
+5. **Check the ≤15 s clip.** An agent recorded one from its own session on a clone of
+   excalidraw (`docs/assets/demo-real.mp4`, the README hero). Watch it once; if you want the
+   split-screen version with the terminal visible, record it yourself: [demo-clip.md](demo-clip.md).
 6. **Approve the release:** tag `v0.1.0` (or approve the workflow run) so CI publishes with
    provenance.
 7. **Make the repository public**, set its description, website (https://vibe-atlas.pages.dev/)

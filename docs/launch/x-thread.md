@@ -1,7 +1,7 @@
 # X thread draft (also fits Bluesky)
 
-Attach the D4 clip (≤15 s, real session) to post 1. Until it exists, `docs/assets/web-demo.gif`
-works, but say it is the demo replay. Post from the owner's account; reply-chain the rest.
+Attach the D4 clip (≤15 s, real session) to post 1: `docs/assets/demo-real.mp4` (X takes MP4,
+not GIF). If you use `docs/assets/web-demo.gif` instead, say it is the demo replay. Post from the owner's account; reply-chain the rest.
 Each post is under 280 characters.
 
 ---

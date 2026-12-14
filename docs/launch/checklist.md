@@ -12,8 +12,9 @@ the full list is in [owner-actions.md](owner-actions.md).
       what broke. Put it in `logs/<date>-real-hosts.md` and update the README's Verification table
       and the "Do not claim" list in [README.md](README.md). Fix anything that breaks before
       launch.
-- [ ] **A2. Demo clip (owner).** ≤15 s, from a real session: [demo-clip.md](demo-clip.md). Replace
-      the README hero GIF with it.
+- [x] **A2. Demo clip.** ≤15 s, from a real session: `docs/assets/demo-real.mp4` and `.gif` are
+      the README hero (recorded by an agent on a clone of excalidraw; how:
+      [demo-clip.md](demo-clip.md)). Owner: watch it once before launch.
 - [ ] **A3. Clean-machine quick start.** On a machine (or fresh user account) that never had the
       repo: `npx -y vibe-atlas open .` in some project, open the link, edit a file, see it pulse.
       Then the Claude Code MCP line from the README. Time it; it should take under a minute.

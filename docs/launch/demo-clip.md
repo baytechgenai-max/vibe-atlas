@@ -43,9 +43,48 @@ needed (most people watch muted). Captions are not needed: the end card carries 
   ```
 
 - Then swap the README hero (`docs/assets/web-demo.gif` → the real clip) and delete the
-  `TODO(owner, D4)` line under it. Keep the web demo link: it is the "try it" path.
+  `TODO(owner, D4)` line under it. Keep the web demo link: it is the "try it" path. (Done
+  2026-12-15 with the clip below.)
 
 ## While recording, note for D4 item 1
 
 Which agent and version, which repository and commit, whether anything flickered or lagged, and
 the CPU load of `vibe-atlas` during the run (Activity Monitor). Put it in `logs/` with the date.
+
+## How the current clip was made
+
+`docs/assets/demo-real.mp4` (14.7 s, 1280×720, H.264, no audio, 385 KB) and
+`docs/assets/demo-real.gif` (960 px, 10 fps, 2.2 MB) are the README hero since 2026-12-15. They
+show the map only (no terminal), so this is the map-only variant of the shot list above.
+
+- **Repository:** a fresh clone of [`excalidraw/excalidraw`](https://github.com/excalidraw/excalidraw)
+  (MIT) at `3eeb602`, cloned with `--shallow-since=2026-06-01` so the churn colors are real (a
+  `--depth 1` clone makes every file look hot). 1,469 files. The clone sat in a neutral temp
+  folder; the page shows only the folder's name (`excalidraw`).
+- **Map:** `node backend/dist/index.js open . --companion-port 4391` from a build of this branch;
+  link + `&theme=dark&color=churn`. Live mode only (file events); the Claude Code hook was not
+  used, so the chips read "Changed", not the tool name.
+- **Agent:** Claude (a Claude Code subagent), making the change with its own Edit and Write tools
+  while the page was recorded: a new `snapAngle` / `snapAngleDown` in
+  `packages/math/src/angle.ts`, a new `packages/math/tests/angle.test.ts`, the three hand-written
+  snaps in `packages/element/src/sizeHelpers.ts` replaced by the helper, a test case in
+  `packages/element/tests/sizeHelpers.test.ts`, and a `packages/excalidraw/CHANGELOG.md` entry.
+  The new math test passed (4 tests, vitest); the element test needs the repo's full install and
+  was not run. The files had been read before recording started, so the clip shows the writes.
+  The change was thrown away with the clone.
+- **Recording:** [`infra/scripts/record-clip.mjs`](../../infra/scripts/record-clip.mjs): the
+  installed Chrome, headless, own temp profile, Playwright `recordVideo` at 1280×720, until a
+  `STOP` file appears. The writes landed 11.7 s to 34.0 s into the 71 s recording (file
+  modification times minus the recorder's `t0.txt`).
+- **Cut:** `sh infra/scripts/cut-clip.sh session.webm docs/assets 9.5 11.5 37.5 "real agent
+  session on excalidraw"` ([script](../../infra/scripts/cut-clip.sh)): 2 s of the whole map at real speed, then 11.5–37.5 s
+  zoomed on the right half of the map (where the five tiles and the "Changed" chips are) at
+  2.8× with a caption saying so, 1.2 s of the whole map, and a 2.2 s end card. Frames were
+  checked by eye: pulses visible, no local path, user name or other private text on screen.
+- **Notes for D4 item 1:** no flicker or lag seen. The `vibe-atlas` process used 0.66 s of CPU
+  over about 6 minutes (map, live watcher and the open tab's long poll) and 88 MB RSS, on a
+  machine with a load average around 35.
+- **Not in this clip:** the terminal half, the hook's tool labels, and blue "reading" pulses
+  (live mode only sees writes; reads show only when an agent calls `highlight_files`). A
+  split-screen take with the terminal is still the owner's to record if wanted, with the
+  recipe above.

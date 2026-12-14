@@ -39,6 +39,7 @@ hosts, as a `dsh` plugin (text summary and browser link), and as a loopback brow
 | Web demo | **Live at https://vibe-atlas.pages.dev/** (Cloudflare Pages, deployed 2026-12-15): the unmodified built view on a snapshot of `sst/opencode` (6,563 files) with a scripted 22 s agent-session replay; CSP `connect-src 'none'`, no local paths (build fails on one). Headless Chrome against the live URL **14/14**; `web-demo.test.ts` **12/12** |
 | Positioning (D2) | README leads with "Watch your AI agent work on a live map of your codebase", one-command quick start, MCP configs for Claude Code / Cursor / Codex (not yet run in those clients), integrations lower. README "Live mode" section from `docs/live-mode.md`; the `TODO(lead)` live-mode lines are resolved on `feat/live-mode` |
 | Launch kit | `docs/launch/`: Show HN, X thread, three Reddit drafts, ≤15 s clip script, launch-day checklist with registries/lists and their requirements, owner-only actions. Nothing posted. MCP Registry entry prepared (`mcpName`, `infra/registry/server.json`, on the org placeholder) |
+| Hero clip (D4 item 2) | **README hero is a real agent session** (2026-12-15): `docs/assets/demo-real.gif` (2.2 MB) and `.mp4` (14.7 s, 385 KB). Claude edited five files in three packages of a fresh `excalidraw/excalidraw` clone while `vibe-atlas open` (live mode, churn colors) was recorded headless; middle zoomed and 2.8× (captioned). Map only, no terminal, no hook labels. Reproducible: `infra/scripts/record-clip.mjs` + `cut-clip.sh`; recipe in `docs/launch/demo-clip.md`. `logs/2026-12-15-real-clip.md` |
 
 ## Architecture (frontend)
 
@@ -172,8 +173,9 @@ Still pending:
 
 - Review of the any-agent repositioning and the launch kit
   ([`key_decisions/2026-12-15-any-agent-repositioning.md`](key_decisions/2026-12-15-any-agent-repositioning.md),
-  [`docs/launch/owner-actions.md`](docs/launch/owner-actions.md)); the D4 real-host run and the
-  real-session clip are owner-only.
+  [`docs/launch/owner-actions.md`](docs/launch/owner-actions.md)); the D4 real-host run is
+  owner-only. A real-session clip exists (agent-recorded, map only); the owner checks it and may
+  record a split-screen take with the terminal.
 - The GitHub organization name (and with it the repository URL for both packages).
 - Review of three optimize-loop calls made by Claude for the owner
   ([`key_decisions/2026-12-12-optimize-calls.md`](key_decisions/2026-12-12-optimize-calls.md)):
@@ -185,6 +187,16 @@ Still pending:
 
 Newest first, one entry per day. Details are in `logs/`; entries up to 2026-12-05 are in
 `logs/2026-12-05-progress-archive.md`.
+
+**2026-12-15, README hero clip from a real agent session** (branch `launch/clip`).
+- The hero GIF is no longer the scripted web demo: Claude made a real change (angle-snapping
+  helper, two tests, call sites, changelog) in a fresh clone of `excalidraw/excalidraw` while the
+  companion was recorded in headless Chrome; cut to 14.7 s (MP4 385 KB, GIF 2.2 MB). The web demo
+  GIF stays linked under it. `TODO(owner, D4)` line removed.
+- New `infra/scripts/record-clip.mjs` (recorder) and `cut-clip.sh` (ffmpeg cut, end card, GIF).
+- During the run `vibe-atlas` used 0.66 s CPU in about 6 minutes, 88 MB RSS; no flicker seen.
+
+Log: `logs/2026-12-15-real-clip.md`.
 
 **2026-12-15, live mode on Linux: per-folder inotify watches** (branch `feat/linux-watch`, draft PR #3).
 - Linux hears file events instead of polling `git status`: `live-folders.ts` watches each folder

@@ -16,11 +16,18 @@ hotspots.
 scripted agent session on the [`sst/opencode`](https://github.com/sst/opencode) repository. No
 install, nothing leaves the page.
 
-![Vibe Atlas: an agent reads, edits and tests files in sst/opencode while the map lights them up](docs/assets/web-demo.gif)
+![Vibe Atlas recorded from a real agent session on excalidraw/excalidraw: as the agent edits five files in three packages, each tile pulses cyan and a "Changed" chip appears](docs/assets/demo-real.gif)
 
-_The web demo: a scripted replay on a map of `sst/opencode`, colored by churn. Blue is reading,
-amber is editing, red is a failing test, green is done._
-<!-- TODO(owner, D4): replace this GIF with a ≤15 s clip recorded from a real agent session; script in docs/launch/demo-clip.md. -->
+_Recorded from a real agent session on a fresh clone of
+[`excalidraw/excalidraw`](https://github.com/excalidraw/excalidraw): `vibe-atlas open` in live
+mode, colored by churn, while an AI coding agent (Claude, in Claude Code) added an angle-snapping
+helper, its test, the call sites and a changelog entry (five files in three packages). Nothing is
+scripted; the middle is zoomed and sped up 2.8×. [MP4](docs/assets/demo-real.mp4) ·
+[how it was recorded](docs/launch/demo-clip.md#how-the-current-clip-was-made)._
+
+The [web demo](https://vibe-atlas.pages.dev/) replays a scripted session with the MCP
+highlights (reading, editing, a failing test, done):
+[GIF](docs/assets/web-demo.gif).
 
 > **Pre-release.** `vibe-atlas` is not on npm yet. Until 0.1.0 is published, run the commands
 > below from a clone: run `bun install && bun run build` in it, then replace `npx -y vibe-atlas`
