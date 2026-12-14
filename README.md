@@ -57,7 +57,8 @@ npx -y vibe-atlas open .
 
 It prints a `127.0.0.1` link. Open it, then start your agent as usual (Claude Code, Cursor,
 Codex, anything). Keep the tab beside the terminal or editor. Files the agent changes pulse on the
-map, then fade over a few seconds; until something changes, the map just sits there. Ignored
+map, then fade over a few seconds; until something changes, the map holds still and a line
+above it says edits will light up there. Ignored
 files, `.git`, dependency folders and build output are left out, and bursts such as a branch
 checkout or a package install are grouped so the map does not flicker. `--no-live` (or
 `VIBE_ATLAS_LIVE=0`) turns this off.
@@ -99,8 +100,8 @@ How it works, the options and the limits: [`docs/live-mode.md`](docs/live-mode.m
 Any agent that speaks [MCP](https://modelcontextprotocol.io) can use the map directly: it opens
 the map (`show_atlas`), marks files as reading, editing, planned, done or issue with a one-line note
 (`highlight_files`), and asks where the risky code is (`get_hotspots`). The model gets a summary of
-a few hundred tokens; the full map goes to the view out of band, so a 5,000-file repository costs
-no more context than a 50-file one.
+a few hundred tokens once, and a line or two per highlight call; the full map goes to the view out
+of band, so a 5,000-file repository costs no more context than a 50-file one.
 
 The server also starts the browser page and puts its link in every `show_atlas` reply, so in a
 terminal agent you ask "show me the atlas" and open the link. `--no-companion` turns the page off.
@@ -260,7 +261,7 @@ node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
 | Tool | Who calls it | What it returns |
 |---|---|---|
 | `show_atlas` | the model | Text summary, compact structured summary (no file list), full map in `_meta` for the view |
-| `highlight_files` | the model | Adds or replaces highlights; the view picks them up within a few seconds |
+| `highlight_files` | the model | Adds or replaces highlights; a short reply (what it marked, counts, the link), full map in `_meta` for the view |
 | `get_hotspots` | the model | Ranked hotspots as text and structured data |
 | `atlas_data` | the view only | Full snapshot or current highlights, with optional rescan |
 | `file_preview` | the view only | First lines of a file for the detail panel |
