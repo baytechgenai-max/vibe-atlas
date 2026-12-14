@@ -68,3 +68,5 @@ about 50 tokens of its 188.
   193 ms).
 - Inline host (`host-check.mjs`, `--http --allow-origin` with the token): 6/6, 6/6 stripped,
   13/13 bridge, 11/11 parallel, 16/16 cadence, 17/17 cadence stripped.
+- CI run 49406585564 on PR #11: Ubuntu Node 20 and 24 **619 pass, 1 skip**, Windows **608 pass,
+  12 skip**, quickstart pass; all green.
