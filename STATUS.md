@@ -23,6 +23,7 @@ hosts, as a `dsh` plugin (text summary and browser link), and as a loopback brow
 | Unit / e2e | **430 pass, 0 fail** across 31 files (real MCP client over stdio and HTTP; real sources against the real server) |
 | Browser | Map **15/15**; views/settings **45/45** with axe at **0 violations** on both views (0 of any impact since 2026-12-12); interaction + phone **34/34** (also on the 840-file fixture since 2026-12-13); first-run states **30/30** (both views, axe 0 including the error state, phone) |
 | Inline host | Single view **6/6**, `_meta` stripped **6/6**, parallel keyed-hint runs **4 × 11/11**, poll cadence in the iframe **16/16** (**17/17** stripped), every App method the view uses through the bridge **13/13** (`mode=bridge`, also stripped) |
+| Windows | CI `windows-latest` (Node 24) **442 pass, 2 skip, 0 fail**, blocking since 2026-12-15 (was 36 fail on the first run). Skipped: the SIGTERM shutdown cases (Windows has no SIGTERM; closing stdin is tested and passes). Test suite only: no release rehearsal, browser or inline-host suite on Windows. `logs/2026-12-15-windows.md` |
 | Scan speed | First scan, warm, node: 20k files (`mastra`) **319 ms** (was 526), 25k files with 5,000 commits in the window **624 ms** (was 776), 63k files **1,075 ms** (was 1,320); peak RSS 220 → 138 MB. **Rescans** (same HEAD, churn and unchanged files' counts reused, output identical): `mastra` 254 → 116 ms, `deepseek-harness` 556 → 154 ms, `openclaw` 884 → 321 ms; an agent's `highlight_files` after the 4 s scan cache expires 601 → 169 ms end to end. Cold (dropped page cache, 25k files): 1,160 ms first scan. Synthetic 100k files (loop 2, not rerun): 1,146 ms cold, 383 ms warm |
 | Poll cost | Idle polls are conditional: 20 highlights went from 7.4 KB to 473 B per poll over MCP, and from 7.3 KB to a 158 B 304 over HTTP. A pushed or read map now carries the highlight revision, so the poll after each agent update is "not modified" too (it was one full list: 7.4 KB at 20 highlights, 70.6 KB at 200) |
 | Model tokens | Tool replies held to a budget: 200 highlights went from ~21.5k to ~714 tokens (tested) |
@@ -33,6 +34,9 @@ hosts, as a `dsh` plugin (text summary and browser link), and as a loopback brow
 | Settings | Nine-key versioned settings, presets, URL → storage → embed precedence, popover |
 | Security | Workspace-root confinement, git-listed symlinks not followed, UNC paths refused, loopback + token + Host check, strict CSP, view-only tools hidden |
 | dsh | Plugin installs and runs; no `dsh` release renders MCP App views (see Open issues). Option C accepted; `--snapshot-in-result` lets `dsh-mcp-apps` render the map without app tool calls (unverified there) |
+| Web demo | **Live at https://vibe-atlas.pages.dev/** (Cloudflare Pages, deployed 2026-12-15): the unmodified built view on a snapshot of `sst/opencode` (6,563 files) with a scripted 22 s agent-session replay; CSP `connect-src 'none'`, no local paths (build fails on one). Headless Chrome against the live URL **14/14**; `web-demo.test.ts` **12/12** |
+| Positioning (D2) | README leads with "Watch your AI agent work on a live map of your codebase", one-command quick start, MCP configs for Claude Code / Cursor / Codex (not yet run in those clients), integrations lower. Live-mode lines depend on `feat/live-mode` (marked `TODO(lead)`) |
+| Launch kit | `docs/launch/`: Show HN, X thread, three Reddit drafts, ≤15 s clip script, launch-day checklist with registries/lists and their requirements, owner-only actions. Nothing posted. MCP Registry entry prepared (`mcpName`, `infra/registry/server.json`, on the org placeholder) |
 
 ## Architecture (frontend)
 
@@ -89,8 +93,8 @@ Verified on macOS (Apple Silicon) against the built artifacts; details in `logs/
   MCP manager and Schemastery). Checklist: `reviews/2026-12-11-release-readiness.md`.
 - First-run states in headless Chrome, both views, including a 390 px phone.
 
-**Not verified:** Windows (static review and fixes only; a non-blocking `windows-latest` CI job is
-added but has not run), real commercial MCP Apps hosts (Claude, ChatGPT, VS Code; every inline check
+**Not verified:** Windows beyond the CI test suite (no real desktop, no release rehearsal, browser
+or inline-host checks there), real commercial MCP Apps hosts (Claude, ChatGPT, VS Code; every inline check
 runs against our own harness), `dsh-mcp-apps` (read statically, never run), real phones (the
 phone checks are Chrome emulation), npm name availability, and `dsh plugin add` of the packed
 tarball (no `dsh` on this machine).
@@ -102,8 +106,10 @@ tarball (no `dsh` on this machine).
    The only community host plugin, `dsh-mcp-apps` 0.3.1, strips `_meta` by default and denies app
    tool calls (`allowAppToolCalls: 'deny'`), so the map does not load in a default install. The
    workaround is documented, unverified, in `code/dsh-plugin/README.md`.
-2. **Windows is untested on a real runner.** The symlink tests now probe and skip on EPERM (strict
-   on POSIX CI), but the `windows-latest` job has not run yet.
+2. **Windows is covered by the CI test suite only.** On Windows a stopped server cannot stop a
+   running `git` when it is killed (no SIGTERM there); closing stdin works. Git for Windows'
+   `cmd\git.exe` launcher starts the real git as a child, and whether that child ends with the
+   launcher was not checked.
 3. Directory header bands are not 44 px touch targets (deferred past 0.1 by the owner). Tiles under 0.6 px
    are drawn by nobody and reachable only from the list view.
 4. Cold scans are I/O-bound (git's untracked walk, untracked `lstat`s, file reads); measured on a
@@ -155,6 +161,10 @@ and [`key_decisions/2026-12-11-host-layer-bet.md`](key_decisions/2026-12-11-host
 
 Still pending:
 
+- Review of the any-agent repositioning and the launch kit
+  ([`key_decisions/2026-12-15-any-agent-repositioning.md`](key_decisions/2026-12-15-any-agent-repositioning.md),
+  [`docs/launch/owner-actions.md`](docs/launch/owner-actions.md)); the D4 real-host run and the
+  real-session clip are owner-only.
 - The GitHub organization name (and with it the repository URL for both packages).
 - Review of three optimize-loop calls made by Claude for the owner
   ([`key_decisions/2026-12-12-optimize-calls.md`](key_decisions/2026-12-12-optimize-calls.md)):
@@ -166,6 +176,32 @@ Still pending:
 
 Newest first, one entry per day. Details are in `logs/`; entries up to 2026-12-05 are in
 `logs/2026-12-05-progress-archive.md`.
+
+**2026-12-15, launch kit: README repositioning, web demo, launch drafts** (branch `launch/kit`).
+- README rewritten for D2: the hook, "works with any coding agent", the live demo and a hero GIF
+  (recorded from the web demo, marked to be replaced by the D4 real-session clip), a pre-release
+  note (npm not published), then MCP setup per client and the integrations. Claims we have not
+  verified say so; merge-dependent live-mode lines carry `TODO(lead)`.
+- Static web demo: `infra/scripts/build-web-demo.mjs` inlines the built `atlas.html` with a fetch
+  shim that answers its companion requests from an embedded snapshot and a scripted session
+  (`infra/web-demo/`). The snapshot comes from a fresh clone of `sst/opencode` at a pushed commit
+  (`make-demo-snapshot.mjs`). Deployed to Cloudflare Pages project `vibe-atlas`.
+- `docs/launch/`: Show HN, X, Reddit drafts, clip script, checklist (registry and list rules read
+  from their GitHub repos where marked), owner actions. Package descriptions and keywords updated;
+  `mcpName` and `infra/registry/server.json` added, guarded by the existing placeholder check.
+
+Verified:
+- typecheck clean; **442 pass / 0 fail** (31 files);
+- build (bundle unchanged: no `frontend/src` change);
+- web demo: `web-demo.test.ts` 12/12 (its leak guard mutation-checked: disabling it fails the
+  planted-path test); `web-demo-check.mjs` 14/14 locally, against the live URL, and at 390×844;
+- live URL: `curl` 200, title "Vibe Atlas — watch your AI agent work on a live map of your
+  codebase", body byte-identical to the build, 0 `/Users/` hits;
+- pack-check 20/20.
+
+Not rerun: the map, views, interaction, states and host suites (no view code changed).
+
+Log: `logs/2026-12-15-launch-kit.md`.
 
 **2026-12-13, review of the 2026-12-12 optimize rounds.** An independent read of the code. Every
 fix below followed a failing test.
@@ -449,6 +485,11 @@ node infra/scripts/poll-bytes.mjs /tmp/vibe-atlas-ui-fixture
 
 # Release rehearsal, offline: pack, install, MCP over stdio, the dsh plugin's command. Publishes nothing.
 node infra/scripts/pack-check.mjs
+
+# Web demo: build (after `bun run build`), check in headless Chrome (starts its own Chrome), deploy the folder.
+node infra/scripts/build-web-demo.mjs
+node infra/scripts/web-demo-check.mjs --serve infra/web-demo/dist --shot /tmp/web-demo.png
+node infra/scripts/web-demo-check.mjs --url https://vibe-atlas.pages.dev/
 ```
 
 ## Roadmap, in priority order
@@ -457,7 +498,7 @@ node infra/scripts/pack-check.mjs
    verified (with and without `--snapshot-in-result`), and measure what it sends to the model.
    The owner posts the upstream issue.
 2. Verify inline rendering in at least one real commercial MCP Apps host.
-3. Windows: let the CI job run and fix what it finds.
+3. Windows: run the release rehearsal (`pack-check.mjs`) in the Windows job too.
 4. Touch: a check on a real phone. Gutter-only 44 px header targets are deferred past 0.1.
 5. Release 0.1.0: name the GitHub org (replace `GITHUB-ORG-TBD`), set up npm trusted publishing
    and 2FA, copy the workflows into `.github/`, then the blocked checks in the readiness review

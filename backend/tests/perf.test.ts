@@ -8,12 +8,13 @@ import os from "node:os";
 import path from "node:path";
 import { buildTree, layoutTree, leaves, squarify } from "../../frontend/src/treemap.ts";
 import { scanRepo } from "../src/scanner.ts";
+import { removeTempDir } from "./support/tmp.ts";
 
 let tmp: string;
 let big: string;
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-perf-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-perf-")));
   big = path.join(tmp, "big");
   for (let d = 0; d < 30; d++) {
     const dir = path.join(big, `pkg${d}`, "src");
@@ -26,7 +27,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
+  removeTempDir(tmp);
 });
 
 describe("performance ceilings", () => {

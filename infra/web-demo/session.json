@@ -1,0 +1,120 @@
+{
+  "repo": "sst/opencode",
+  "about": "A scripted replay, not a recording: the files are real paths in the snapshot, the agent's actions are illustrative. The page says so.",
+  "loopMs": 22000,
+  "view": {
+    "focus": "packages/opencode/src",
+    "color": "churn"
+  },
+  "idleCaption": "Agent starts a task: “make the compaction threshold configurable”",
+  "steps": [
+    {
+      "at": 300,
+      "path": "packages/opencode/src/session/prompt.ts",
+      "kind": "reading",
+      "note": "Read: where compaction is triggered",
+      "caption": "Read  src/session/prompt.ts"
+    },
+    {
+      "at": 1800,
+      "path": "packages/opencode/src/session/compaction.ts",
+      "kind": "reading",
+      "note": "Read: the compaction step",
+      "caption": "Read  src/session/compaction.ts"
+    },
+    {
+      "at": 3300,
+      "path": "packages/opencode/src/session/processor.ts",
+      "kind": "reading",
+      "note": "Read: how results flow back",
+      "caption": "Read  src/session/processor.ts"
+    },
+    {
+      "at": 4800,
+      "path": "packages/opencode/src/provider/transform.ts",
+      "kind": "reading",
+      "note": "Grep: token counting",
+      "caption": "Grep  \"usage.tokens\"  src/provider"
+    },
+    {
+      "at": 6300,
+      "path": "packages/opencode/src/session/prompt.ts",
+      "kind": "done",
+      "note": "Read"
+    },
+    {
+      "at": 6300,
+      "path": "packages/opencode/src/session/compaction.ts",
+      "kind": "editing",
+      "note": "Edit: pull the threshold into one function",
+      "caption": "Edit  src/session/compaction.ts"
+    },
+    {
+      "at": 7800,
+      "path": "packages/opencode/src/session/processor.ts",
+      "kind": "done",
+      "note": "Read"
+    },
+    {
+      "at": 7800,
+      "path": "packages/opencode/src/session/message-v2.ts",
+      "kind": "editing",
+      "note": "Edit: expose the token totals",
+      "caption": "Edit  src/session/message-v2.ts"
+    },
+    {
+      "at": 9300,
+      "path": "packages/opencode/src/config/config.ts",
+      "kind": "planned",
+      "note": "Next: add the setting to the config schema",
+      "caption": "Plan  add a \"compaction.threshold\" setting"
+    },
+    {
+      "at": 10800,
+      "path": "packages/opencode/src/config/config.ts",
+      "kind": "editing",
+      "note": "Edit: new setting",
+      "caption": "Edit  src/config/config.ts"
+    },
+    {
+      "at": 10800,
+      "path": "packages/opencode/src/provider/transform.ts",
+      "kind": "done",
+      "note": "Read"
+    },
+    {
+      "at": 12300,
+      "path": "packages/opencode/src/session/compaction.ts",
+      "kind": "issue",
+      "note": "bun test: 1 failing",
+      "caption": "Bash  bun test test/session  →  1 failing"
+    },
+    {
+      "at": 13800,
+      "path": "packages/opencode/src/session/compaction.ts",
+      "kind": "editing",
+      "note": "Edit: off-by-one in the threshold",
+      "caption": "Edit  src/session/compaction.ts"
+    },
+    {
+      "at": 15300,
+      "path": "packages/opencode/src/session/compaction.ts",
+      "kind": "done",
+      "note": "bun test: all passing",
+      "caption": "Bash  bun test test/session  →  all passing"
+    },
+    {
+      "at": 15300,
+      "path": "packages/opencode/src/session/message-v2.ts",
+      "kind": "done",
+      "note": "Edited"
+    },
+    {
+      "at": 16800,
+      "path": "packages/opencode/src/config/config.ts",
+      "kind": "done",
+      "note": "Edited",
+      "caption": "Done: 3 files edited, tests pass. The replay restarts in a moment."
+    }
+  ]
+}

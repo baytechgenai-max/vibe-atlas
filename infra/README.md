@@ -5,7 +5,8 @@
   read-only mount: `docker run -i --rm -v "$PWD:/workspace:ro" vibe-atlas`.
 - `github/workflows/ci.yml`: copy to `.github/workflows/ci.yml` when this becomes its own
   repository. Typechecks, builds, runs the full test suite and the offline release rehearsal on
-  Linux and macOS, on Node 20 and 24; a non-blocking Windows job reports how far it gets.
+  Linux and macOS, on Node 20 and 24, and runs the test suite on Windows (Node 24); every job is
+  blocking.
 - `github/workflows/release.yml`: copy to `.github/workflows/release.yml` with `ci.yml`. On a
   `v<version>` tag it runs every gate and publishes both packages with `npm publish --provenance`.
   It refuses to run while the packages still name the `GITHUB-ORG-TBD` placeholder. Not run yet;
@@ -22,6 +23,21 @@
   Chrome with `--remote-debugging-port=9336`, then run it with the browser-view URL and the MCP URL.
   It drives hover, highlight calls over MCP, the churn switch, and a zoom, and writes JPEG frames;
   assemble them with the `ffmpeg` command in the script's header.
+- `web-demo/` and `scripts/build-web-demo.mjs`: the static web demo (live at
+  https://vibe-atlas.pages.dev/). The page is the unmodified built view (`backend/dist/ui/atlas.html`)
+  plus a small inline shim that answers its companion requests from an embedded snapshot of
+  `sst/opencode` (`data/samples/opencode.*.json`) and replays the scripted session in
+  `web-demo/session.json` (pure logic in `web-demo/replay.mjs`). Its CSP sets `connect-src 'none'`.
+  `node infra/scripts/build-web-demo.mjs` writes `web-demo/dist/` (`index.html`, `_headers`) and fails on
+  any absolute local path (`web-demo/leaks.mjs`), an external resource, or a session that does not fit
+  the snapshot; `backend/tests/web-demo.test.ts` pins all of it. Deploy the folder to Cloudflare Pages as is.
+- `scripts/make-demo-snapshot.mjs --repo <clone of sst/opencode>`: regenerates the demo snapshot from a
+  fresh scratch clone at a pushed commit (so local edits and untracked files never reach it), with
+  `root` set to the bare name and the first lines of each file the session touches.
+- `scripts/web-demo-check.mjs (--serve infra/web-demo/dist | --url <deployed url>)`: starts its own
+  headless Chrome and checks the demo: the map draws, the replay reaches the map and moves on, the
+  caption follows, a file's embedded preview opens, no console error or CSP violation; saves a
+  screenshot (`--shot`).
 - `scripts/ui-check.mjs`: drives the map in headless Chrome over the DevTools protocol. Start the
   page with `vibe-atlas open <dir>`, launch Chrome with `--remote-debugging-port=9333`, then run
   `node infra/scripts/ui-check.mjs "<the printed link>"`. It hovers, clicks, filters, zooms, and

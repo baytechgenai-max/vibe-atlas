@@ -26,6 +26,7 @@ interface Manifest {
   repository?: { type?: string; url?: string; directory?: string };
   homepage?: string;
   bugs?: { url?: string };
+  mcpName?: string;
 }
 
 const server = JSON.parse(read("backend/package.json")) as Manifest;
@@ -118,6 +119,27 @@ describe("both packages", () => {
       expect(manifest.bugs).toEqual({ url: `https://github.com/${repo}/issues` });
       expect(fs.existsSync(path.join(ROOT, directory))).toBe(true);
     }
+  });
+
+  test("the MCP Registry entry names the same server, package and version", () => {
+    // The official registry checks `mcpName` in the published package.json against `name` in
+    // server.json, and a GitHub-authenticated namespace must be io.github.<owner>/.
+    const repo = /^git\+https:\/\/github\.com\/([^/]+)\/([^/]+)\.git$/.exec(server.repository?.url ?? "");
+    const entry = JSON.parse(read("infra/registry/server.json")) as {
+      name: string;
+      description: string;
+      version: string;
+      repository: { url: string };
+      packages: { registryType: string; identifier: string; version: string; transport: { type: string }; packageArguments?: { value?: string }[] }[];
+    };
+    expect(server.mcpName).toBe(`io.github.${repo?.[1]}/vibe-atlas`);
+    expect(entry.name).toBe(server.mcpName!);
+    expect(entry.description.length).toBeLessThanOrEqual(100);
+    expect(entry.version).toBe(server.version);
+    expect(entry.repository.url).toBe(`https://github.com/${repo?.[1]}/${repo?.[2]}`);
+    expect(entry.packages).toHaveLength(1);
+    expect(entry.packages[0]).toMatchObject({ registryType: "npm", identifier: server.name, version: server.version, transport: { type: "stdio" } });
+    expect(entry.packages[0]!.packageArguments?.map((a) => a.value)).toEqual(["--stdio"]);
   });
 
   test("ship the root MIT license, held by Vibe Atlas contributors", () => {

@@ -16,6 +16,7 @@ import { etagMatches, filesRevision, splitMapRevision } from "../src/revision.ts
 import { createServer } from "../src/server.ts";
 import { AtlasStore } from "../src/store.ts";
 import type { AtlasSnapshot, Highlight } from "../src/types.ts";
+import { removeTempDir } from "./support/tmp.ts";
 
 let tmp: string;
 let repo: string;
@@ -27,7 +28,7 @@ function write(rel: string, content: string): void {
 }
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-revision-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-revision-")));
   repo = path.join(tmp, "project");
   fs.mkdirSync(repo);
   write("src/a.ts", "export const a = 1;\n".repeat(20));
@@ -39,7 +40,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
+  removeTempDir(tmp);
 });
 
 describe("revisions", () => {

@@ -20,6 +20,7 @@ import path from "node:path";
 import { SUMMARY_HIGHLIGHTS } from "../src/insights.ts";
 import { createServer } from "../src/server.ts";
 import { AtlasStore } from "../src/store.ts";
+import { removeTempDir } from "./support/tmp.ts";
 
 const estimateTokens = (text: string): number => Math.ceil(Buffer.byteLength(text, "utf8") / 3);
 
@@ -58,7 +59,7 @@ async function measure(name: string, args: Record<string, unknown>): Promise<Mea
 }
 
 beforeAll(async () => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-budget-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-budget-")));
   repo = path.join(tmp, "a-repository-with-a-fairly-long-directory-name");
   const extensions = ["ts", "py", "go", "rs", "java", "css", "md", "json", "rb", "swift"];
   filePaths = [];
@@ -97,7 +98,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await client?.close();
   await server?.close();
-  fs.rmSync(tmp, { recursive: true, force: true });
+  removeTempDir(tmp);
 });
 
 describe("model-facing response budget", () => {

@@ -9,6 +9,7 @@ import path from "node:path";
 import { CountCache, SETTLED_MS, countCache, type FileStamp } from "../src/count-cache.ts";
 import { scanRepo } from "../src/scanner.ts";
 import type { AtlasSnapshot } from "../src/types.ts";
+import { removeTempDir } from "./support/tmp.ts";
 
 const stamp = (bytes: number, t: number, ino = 1): FileStamp => ({ bytes, ino, mtimeMs: t, ctimeMs: t });
 
@@ -59,12 +60,12 @@ describe("scans reuse counts of unchanged files", () => {
   };
 
   beforeAll(() => {
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-counts-")));
+    dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-counts-")));
     fs.writeFileSync(path.join(dir, "a.txt"), "1\n2\n3\n");
     fs.writeFileSync(path.join(dir, "b.txt"), "x\n");
   });
   afterEach(() => setSystemTime());
-  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+  afterAll(() => removeTempDir(dir));
 
   test("a file just written is counted but not vouched for", async () => {
     expect(lines(await scanRepo(dir))).toEqual({ "a.txt": 3, "b.txt": 1 });

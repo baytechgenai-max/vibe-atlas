@@ -1,0 +1,58 @@
+# Enabled copy of infra/github/workflows/ci.yml. While the repo is private, macOS runners (10x minutes)
+# are left out; restore `macos-latest` to the matrix when the repo goes public.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        node: [20, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run build
+      # The end-to-end tests launch the built server with `node`, so they cover each Node version.
+      # POSIX can always create symlinks, so the symlink tests must run here, never skip.
+      - run: bun run test
+        env:
+          VIBE_ATLAS_REQUIRE_SYMLINKS: "1"
+      # Release rehearsal: pack both packages, install the server offline, MCP over stdio from the
+      # installed bin, and the dsh plugin's registered command. Publishes nothing.
+      - run: node infra/scripts/pack-check.mjs
+
+  # Windows, blocking since 2026-12-15 (logs/2026-12-15-windows.md). Symlink tests skip here
+  # when the runner refuses symlinks (EPERM without Developer Mode); the SIGTERM shutdown tests
+  # skip because Windows has no signal to deliver (closing stdin is tested instead).
+  windows:
+    runs-on: windows-latest
+    steps:
+      - run: git config --global core.symlinks true
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run build
+      - run: bun run test

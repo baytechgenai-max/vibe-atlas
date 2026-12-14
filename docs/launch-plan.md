@@ -1,5 +1,8 @@
 # Launch plan
 
+The concrete drafts and the launch-day checklist are in [launch/](launch/README.md); this page is
+the original plan.
+
 Stars are a distribution outcome, not a code outcome. The repository is built to be worth a star
 (working demo, honest README, tests, MIT license, one-command install); this file is about getting it
 in front of people. Nobody can promise 100k stars in a month; the realistic path is 100k sparkle

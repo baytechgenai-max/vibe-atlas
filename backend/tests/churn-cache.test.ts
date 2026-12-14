@@ -23,8 +23,15 @@ import {
 } from "../src/churn-cache.ts";
 import { scanRepo } from "../src/scanner.ts";
 import type { AtlasSnapshot } from "../src/types.ts";
+import { removeTempDir } from "./support/tmp.ts";
 
 const DAY = 86_400;
+/**
+ * For tests that run git and rescan a dozen times: Windows starts a process many times slower
+ * than Linux, and these took 3.4-4.4 s on a windows-latest runner (one passed the 5 s default
+ * by a hair, then kept running and broke the tests after it).
+ */
+const GIT_HEAVY_MS = 30_000;
 
 /** `rev-list --timestamp --parents` lines: [time, parent count]. */
 function walkOf(commits: Array<[number, number]>): string {
@@ -121,7 +128,7 @@ describe("scans reuse churn at the same HEAD", () => {
   }
 
   beforeAll(() => {
-    tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-churn-")));
+    tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-churn-")));
     repo = path.join(tmp, "repo");
     fs.mkdirSync(repo);
     git(["init", "-q", "-b", "main"]);
@@ -131,7 +138,7 @@ describe("scans reuse churn at the same HEAD", () => {
   });
 
   afterEach(() => setSystemTime());
-  afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  afterAll(() => removeTempDir(tmp));
 
   test("a rescan reuses the history until the oldest kept commit leaves the window", async () => {
     const first = await uncached();
@@ -153,7 +160,7 @@ describe("scans reuse churn at the same HEAD", () => {
     const later = await scanRepo(repo);
     expect(churnOf(later)).toEqual({ "a.ts": 1, "edge.ts": 0, "old.ts": 0 });
     expect(later.git.commitsScanned).toBe(1);
-  });
+  }, GIT_HEAVY_MS);
 
   test("a new commit is counted on the next scan", async () => {
     const before = await scanRepo(repo);
@@ -163,15 +170,25 @@ describe("scans reuse churn at the same HEAD", () => {
     expect(churnOf(after)).toEqual({ "a.ts": 2, "edge.ts": 2, "old.ts": 0 });
     expect(after.git.commitsScanned).toBe(3);
     expect({ ...after, scannedAt: 0 }).toEqual({ ...(await uncached()), scannedAt: 0 });
-  });
+  }, GIT_HEAVY_MS);
 });
 
 describe("what the log reads besides HEAD", () => {
+  // The parsers take the platform's path module, so both spellings are checked on every OS.
   test("parseGitDirs resolves the common dir and the top level from a subfolder", () => {
-    const dirs = parseGitDirs("/w/repo/a/b", "a/b/\nfalse\n/w/repo/.git\n../../.git\n");
+    const dirs = parseGitDirs("/w/repo/a/b", "a/b/\nfalse\n/w/repo/.git\n../../.git\n", path.posix);
     expect(dirs).toEqual({ gitDir: "/w/repo/.git", commonDir: "/w/repo/.git", topLevel: "/w/repo" });
     expect(parseGitDirs("/w/repo", "\nfalse\n")).toBeNull(); // an older listing without the dirs
     expect(parseGitDirs("/w/repo", null)).toBeNull();
+  });
+
+  test("parseGitDirs on Windows: git's forward slashes and CRLF come back as Windows paths", () => {
+    const out = "a/b/\r\nfalse\r\nC:/w/repo/.git/worktrees/x\r\nC:/w/repo/.git\r\n";
+    expect(parseGitDirs("C:\\w\\x\\a\\b", out, path.win32)).toEqual({
+      gitDir: "C:\\w\\repo\\.git\\worktrees\\x",
+      commonDir: "C:\\w\\repo\\.git",
+      topLevel: "C:\\w\\x",
+    });
   });
 
   test("configSources names every config file and include target, relative ones resolved", () => {
@@ -183,27 +200,53 @@ describe("what the log reads besides HEAD", () => {
       "command line:", "core.quotepath\noff",
       "",
     ].join("\0");
-    expect(configSources(listing, "/w/repo").sort()).toEqual(
-      ["/etc/gitconfig", "/w/repo/.git/config", "/w/repo/.git/extra.inc", "/home/u/.gitconfig", path.join(home, "branch.inc")].sort(),
+    expect(configSources(listing, "/w/repo", path.posix).sort()).toEqual(
+      ["/etc/gitconfig", "/w/repo/.git/config", "/w/repo/.git/extra.inc", "/home/u/.gitconfig", path.posix.join(home, "branch.inc")].sort(),
+    );
+  });
+
+  test("configSources on Windows: Git for Windows origins and include targets become Windows paths", () => {
+    const home = process.env.HOME || os.homedir();
+    const listing = [
+      "file:C:/Program Files/Git/etc/gitconfig", "core.autocrlf\ntrue",
+      "file:.git/config", "include.path\nextra.inc",
+      "file:C:/Users/u/.gitconfig", "includeIf.gitdir:C:/w/.path\n~/work.inc",
+      "file:C:/Users/u/.gitconfig", "include.path\nD:/shared/team.inc",
+      "",
+    ].join("\0");
+    expect(configSources(listing, "C:\\w\\repo", path.win32).sort()).toEqual(
+      [
+        "C:\\Program Files\\Git\\etc\\gitconfig",
+        "C:\\w\\repo\\.git\\config",
+        "C:\\w\\repo\\.git\\extra.inc",
+        "C:\\Users\\u\\.gitconfig",
+        path.win32.join(home, "work.inc"),
+        "D:\\shared\\team.inc",
+      ].sort(),
     );
   });
 
   test("watchedPaths covers the repository and global config, HEAD, replace refs and grafts", () => {
-    const dirs = { gitDir: "/w/repo/.git/worktrees/x", commonDir: "/w/repo/.git", topLevel: "/w/x" };
-    const watched = watchedPaths(dirs, ["/etc/gitconfig"]);
+    // In this platform's spelling: `\\w\\repo\\...` on Windows.
+    const n = (p: string) => path.join(p);
+    const dirs = { gitDir: n("/w/repo/.git/worktrees/x"), commonDir: n("/w/repo/.git"), topLevel: n("/w/x") };
+    const watched = watchedPaths(dirs, [n("/etc/gitconfig")]);
     for (const p of [
       "/w/repo/.git/config", "/w/repo/.git/worktrees/x/config.worktree", "/w/repo/.git/worktrees/x/HEAD",
       "/w/repo/.git/refs/replace/", "/w/repo/.git/packed-refs", "/w/repo/.git/reftable/tables.list",
       "/w/repo/.git/info/grafts", "/w/repo/.git/shallow", "/etc/gitconfig",
-    ]) expect(watched).toContain(p);
+    ]) expect(watched).toContain(n(p));
   });
 
   test("the system config is watched where each git on PATH would keep it, absent or not", () => {
-    const sep = path.delimiter;
-    const candidates = systemConfigCandidates(["/opt/homebrew/bin", "/usr/bin", "relative/bin", "/usr/local/bin/"].join(sep));
+    const candidates = systemConfigCandidates(["/opt/homebrew/bin", "/usr/bin", "relative/bin", "/usr/local/bin/"].join(":"), path.posix);
     expect(candidates.sort()).toEqual(
       ["/etc/gitconfig", "/opt/homebrew/etc/gitconfig", "/usr/etc/gitconfig", "/usr/local/etc/gitconfig"].sort(),
     );
+    // Git for Windows keeps it in `<install>\\etc\\gitconfig`, next to the `cmd` folder on PATH;
+    // there is no `/etc/gitconfig`.
+    const windows = systemConfigCandidates(["C:\\Program Files\\Git\\cmd", "relative\\bin", "C:\\tools\\bin\\"].join(";"), path.win32);
+    expect(windows.sort()).toEqual(["C:\\Program Files\\Git\\etc\\gitconfig", "C:\\tools\\etc\\gitconfig"].sort());
     const saved = process.env.GIT_CONFIG_SYSTEM;
     try {
       delete process.env.GIT_CONFIG_SYSTEM;
@@ -246,7 +289,7 @@ describe("a rescan at the same HEAD notices", () => {
   }
 
   beforeAll(() => {
-    tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-churn-inputs-")));
+    tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-churn-inputs-")));
     repo = path.join(tmp, "repo");
     fs.mkdirSync(repo);
     // An isolated global config, so the user's own settings do not take part.
@@ -268,7 +311,7 @@ describe("a rescan at the same HEAD notices", () => {
     if (savedGlobal === undefined) delete process.env.GIT_CONFIG_GLOBAL;
     else process.env.GIT_CONFIG_GLOBAL = savedGlobal;
     churnCache.clear();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    removeTempDir(tmp);
   });
 
   test("diff.renames changed in the repository config", async () => {
@@ -278,7 +321,7 @@ describe("a rescan at the same HEAD notices", () => {
     expect(churnOf(await rescanIsExact())).toEqual({ "x.ts": 3, "y.ts": 1 }); // now a delete of x
     git(["config", "--unset", "diff.renames"]);
     expect(churnOf(await rescanIsExact())).toEqual({ "x.ts": 2, "y.ts": 1 });
-  });
+  }, GIT_HEAVY_MS);
 
   test("a replace ref added and removed", async () => {
     await uncached();
@@ -292,19 +335,20 @@ describe("a rescan at the same HEAD notices", () => {
     const restored = await rescanIsExact();
     expect(restored.git.commitsScanned).toBe(3);
     expect(churnOf(restored)).toEqual({ "x.ts": 2, "y.ts": 1 });
-  });
+  }, GIT_HEAVY_MS);
 
   test("a setting in a file the global config includes", async () => {
     const included = path.join(tmp, "included");
     fs.writeFileSync(included, "");
-    fs.writeFileSync(path.join(tmp, "global"), `[include]\n\tpath = ${included}\n`);
+    // Forward slashes: in a git config value a backslash starts an escape (`C:\\Users` is an error).
+    fs.writeFileSync(path.join(tmp, "global"), `[include]\n\tpath = ${included.replaceAll("\\", "/")}\n`);
     await uncached();
     await scanRepo(repo); // the first miss learns about the included file
     expect(churnOf(await rescanIsExact())).toEqual({ "x.ts": 2, "y.ts": 1 });
     fs.writeFileSync(included, "[diff]\n\trenames = false\n");
     expect(churnOf(await rescanIsExact())).toEqual({ "x.ts": 3, "y.ts": 1 });
     fs.writeFileSync(path.join(tmp, "global"), "");
-  });
+  }, GIT_HEAVY_MS);
 
   test("a system config created where none existed", async () => {
     // A git whose system file is `<prefix>/etc/gitconfig`, as built with `--prefix=<prefix>`. The
@@ -314,8 +358,13 @@ describe("a rescan at the same HEAD notices", () => {
     const system = path.join(prefix, "etc", "gitconfig");
     fs.mkdirSync(path.join(prefix, "bin"), { recursive: true });
     fs.mkdirSync(path.dirname(system), { recursive: true });
-    const realGit = Bun.which("git")!;
-    fs.writeFileSync(path.join(prefix, "bin", "git"), `#!/bin/sh\nGIT_CONFIG_SYSTEM='${system}' exec '${realGit}' "$@"\n`, { mode: 0o755 });
+    // A compiled stand-in (`git.exe` on Windows), see support/config-git.ts.
+    execFileSync(process.execPath, [
+      "build", "--compile", path.join(import.meta.dir, "support", "config-git.ts"),
+      "--define", `STAND_IN_REAL_GIT=${JSON.stringify(Bun.which("git")!)}`,
+      "--define", `STAND_IN_CONFIG_SYSTEM=${JSON.stringify(system)}`,
+      "--outfile", path.join(prefix, "bin", "git"),
+    ], { stdio: "ignore" });
     const savedPath = process.env.PATH;
     process.env.PATH = `${path.join(prefix, "bin")}${path.delimiter}${savedPath}`;
     try {
@@ -329,7 +378,7 @@ describe("a rescan at the same HEAD notices", () => {
       process.env.PATH = savedPath;
       churnCache.clear();
     }
-  }, 30_000); // a dozen scans and git calls through a shell wrapper: slow on a loaded machine
+  }, 60_000); // a compile, then a dozen scans and git calls through the stand-in: slow on a loaded machine
 
   test("a full clone made shallow by `fetch --depth`", async () => {
     // `git fetch --depth` on a full clone writes `.git/shallow` and keeps HEAD where it was, so
@@ -365,6 +414,6 @@ describe("a rescan at the same HEAD notices", () => {
     }
     expect((await rescanIsExact()).git.commitsScanned).toBe(2);
     git(["replace", "-d", git(["rev-parse", "HEAD~1"]).trim()]);
-  });
+  }, GIT_HEAVY_MS);
 });
 

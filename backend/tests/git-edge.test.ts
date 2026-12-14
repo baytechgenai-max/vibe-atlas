@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { scanRepo } from "../src/scanner.ts";
 import { FLAG_DIRTY, type AtlasSnapshot, type FileTuple } from "../src/types.ts";
+import { removeTempDir } from "./support/tmp.ts";
 
 let tmp: string;
 
@@ -42,11 +43,11 @@ const paths = (snapshot: AtlasSnapshot) => snapshot.files.map((f) => f[0]);
 const fileOf = (snapshot: AtlasSnapshot, rel: string): FileTuple | undefined => snapshot.files.find((f) => f[0] === rel);
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-git-edge-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-git-edge-")));
 });
 
 afterAll(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
+  removeTempDir(tmp);
 });
 
 describe("repository states", () => {
@@ -115,7 +116,7 @@ describe("repository structure", () => {
     const sub = await scanRepo(path.join(dir, "vendor/lib"));
     expect(sub.git.isRepo).toBe(true);
     expect(paths(sub)).toEqual(["src/main.ts"]);
-  });
+  }, 20_000); // many git processes: slow to start on Windows
 
   test("an unmerged path is drawn once, flagged dirty", async () => {
     const dir = repoWithCommit("conflict");

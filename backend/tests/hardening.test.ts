@@ -14,6 +14,7 @@ import { createServer } from "../src/server.ts";
 import { AtlasStore, canonicalCase, isInside, isUncPath } from "../src/store.ts";
 import type { Highlight } from "../src/types.ts";
 import { canSymlink } from "./support/symlinks.ts";
+import { removeTempDir } from "./support/tmp.ts";
 
 let tmp: string;
 let repo: string;
@@ -33,7 +34,7 @@ function write(root: string, rel: string, content: string): void {
 }
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-hardening-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-hardening-")));
   repo = path.join(tmp, "repo");
   outside = path.join(tmp, "outside");
   fs.mkdirSync(outside);
@@ -51,7 +52,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
+  removeTempDir(tmp);
 });
 
 describe("scanner", () => {

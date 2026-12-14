@@ -1,0 +1,53 @@
+# X thread draft (also fits Bluesky)
+
+Attach the D4 clip (≤15 s, real session) to post 1. Until it exists, `docs/assets/web-demo.gif`
+works, but say it is the demo replay. Post from the owner's account; reply-chain the rest.
+Each post is under 280 characters.
+
+---
+
+**1/6** (with the clip)
+
+> Watch your AI agent work on a live map of your codebase.
+>
+> Every file is a tile. When Claude Code, Cursor or Codex touches one, it lights up.
+>
+> npx -y vibe-atlas open .
+>
+> Try it in your browser, no install: https://vibe-atlas.pages.dev
+
+**2/6**
+
+> It works with any agent because it watches the working tree, not the agent. Files pulse as they
+> change on disk and fade after a few seconds. Ignored files, node_modules and build output stay
+> quiet, and a branch checkout doesn't turn the map into a disco.
+
+**3/6** (with `docs/assets/atlas-churn.png`)
+
+> Color the map by git churn and the hotspots jump out: big files that change every week. That's
+> where an agent's edit is most likely to hurt, and where you should read first.
+
+**4/6**
+
+> Agents that speak MCP can draw on it themselves: open the map, mark files as reading / editing /
+> done / failing with a note, ask for hotspots.
+>
+> The model only sees a few hundred tokens. 200 highlights cost ~700 tokens, not ~21k.
+
+**5/6** (with `docs/assets/atlas-inline-host.png`)
+
+> In MCP Apps hosts the same map renders inline in the chat. It's one 309 KB HTML file, nothing
+> loaded from the network; the local page is loopback-only with a per-process token.
+
+**6/6**
+
+> MIT, no telemetry. Repo: https://github.com/<org>/vibe-atlas
+>
+> I'd love to know: would you keep this open while your agent runs?
+
+---
+
+Notes:
+- Tag accounts only if they have engaged before; don't mass-tag.
+- Good replies to quote-post later: a user's screenshot of their own repo, a large-repo map.
+- Don't claim a host or agent was tested unless the D4 run says so (see README.md in this folder).

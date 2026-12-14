@@ -81,15 +81,17 @@ export interface GitDirs {
 /**
  * Parses `rev-parse --show-prefix --is-shallow-repository --absolute-git-dir --git-common-dir`
  * run in `root` (the common dir may be printed relative to `root`). Null when a line is missing.
+ * Git for Windows prints `C:/repo/.git`; every directory comes back in the platform's own
+ * spelling (`p`, the host's path module unless a test passes another).
  */
-export function parseGitDirs(root: string, out: string | null): GitDirs | null {
+export function parseGitDirs(root: string, out: string | null, p: path.PlatformPath = path): GitDirs | null {
   const [prefix, , gitDir, commonDir] = (out ?? "").split(/\r?\n/);
   if (prefix === undefined || !gitDir || !commonDir) return null;
   const depth = prefix.split("/").filter(Boolean).length;
   return {
-    gitDir,
-    commonDir: path.resolve(root, commonDir),
-    topLevel: path.resolve(root, ...Array<string>(depth).fill("..")),
+    gitDir: p.resolve(root, gitDir),
+    commonDir: p.resolve(root, commonDir),
+    topLevel: p.resolve(root, ...Array<string>(depth).fill("..")),
   };
 }
 
@@ -143,10 +145,11 @@ export function watchedPaths(dirs: GitDirs, sources: Iterable<string> = []): str
  * is `/usr` (Linux distributions, Apple's git). A git built with another `sysconfdir` is not
  * covered until its file exists (then the listing names it).
  */
-export function systemConfigCandidates(searchPath = process.env.PATH ?? ""): string[] {
-  const candidates = new Set<string>(process.platform === "win32" ? [] : ["/etc/gitconfig"]);
-  for (const dir of searchPath.split(path.delimiter)) {
-    if (path.isAbsolute(dir)) candidates.add(path.join(path.dirname(path.resolve(dir)), "etc", "gitconfig"));
+export function systemConfigCandidates(searchPath = process.env.PATH ?? "", p: path.PlatformPath = path): string[] {
+  const windows = p.sep === "\\";
+  const candidates = new Set<string>(windows ? [] : ["/etc/gitconfig"]);
+  for (const dir of searchPath.split(p.delimiter)) {
+    if (p.isAbsolute(dir)) candidates.add(p.join(p.dirname(p.resolve(dir)), "etc", "gitconfig"));
   }
   return [...candidates];
 }
@@ -157,21 +160,21 @@ export function systemConfigCandidates(searchPath = process.env.PATH ?? ""): str
  * condition holds today (`~/` is the home folder; a relative target is relative to the file that
  * includes it). Origins git prints relative are relative to the top level.
  */
-export function configSources(listing: string, topLevel: string): string[] {
+export function configSources(listing: string, topLevel: string, p: path.PlatformPath = path): string[] {
   const home = process.env.HOME || os.homedir();
   const sources = new Set<string>();
   const parts = listing.split("\0");
   for (let i = 0; i + 1 < parts.length; i += 2) {
     const origin = parts[i]!;
     if (!origin.startsWith("file:")) continue; // "command line:" comes from the environment
-    const file = path.resolve(topLevel, origin.slice("file:".length));
+    const file = p.resolve(topLevel, origin.slice("file:".length));
     sources.add(file);
     const entry = parts[i + 1]!;
     const newline = entry.indexOf("\n");
     const key = (newline === -1 ? entry : entry.slice(0, newline)).toLowerCase();
     if (newline === -1 || !/^include(if\..*)?\.path$/.test(key)) continue;
     const target = entry.slice(newline + 1);
-    if (target) sources.add(target.startsWith("~/") ? path.join(home, target.slice(2)) : path.resolve(path.dirname(file), target));
+    if (target) sources.add(target.startsWith("~/") ? p.join(home, target.slice(2)) : p.resolve(p.dirname(file), target));
   }
   return [...sources];
 }

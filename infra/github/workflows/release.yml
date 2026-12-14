@@ -4,7 +4,8 @@
 #
 # Owner decision 2026-12-11: publish 0.1.0 from CI with --provenance, and 2FA on the npm account.
 # Setup before the first run:
-#   1. Replace GITHUB-ORG-TBD in backend/package.json and code/dsh-plugin/package.json. npm
+#   1. Replace GITHUB-ORG-TBD in backend/package.json (also `mcpName`), code/dsh-plugin/package.json
+#      and infra/registry/server.json (the MCP Registry entry; publish it with mcp-publisher). npm
 #      provenance checks `repository.url` against the repository that runs this workflow.
 #   2. On npmjs.com, for both packages, add this repository and workflow as a trusted publisher
 #      (OIDC, so no long-lived token is stored here), keep 2FA on the account, and set publishing
@@ -37,7 +38,7 @@ jobs:
       - run: npm install -g npm@latest # trusted publishing needs a recent npm CLI
       - name: Refuse the placeholder repository
         run: |
-          if grep -q 'GITHUB-ORG-TBD' backend/package.json code/dsh-plugin/package.json; then
+          if grep -q 'GITHUB-ORG-TBD' backend/package.json code/dsh-plugin/package.json infra/registry/server.json; then
             echo "repository/homepage/bugs still name GITHUB-ORG-TBD; set the real org first." >&2
             exit 1
           fi

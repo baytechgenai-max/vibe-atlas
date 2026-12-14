@@ -9,6 +9,7 @@ import { countLines, looksBinary, parseChurn, parseStatus, scanRepo } from "../s
 import { AtlasStore, isInside, MAX_CACHED_SCANS } from "../src/store.ts";
 import { FLAG_BINARY, FLAG_DIRTY, FLAG_ESTIMATED, type AtlasSnapshot, type FileTuple } from "../src/types.ts";
 import { canSymlink } from "./support/symlinks.ts";
+import { removeTempDir } from "./support/tmp.ts";
 
 let tmp: string;
 let repo: string;
@@ -31,7 +32,9 @@ function write(root: string, rel: string, content: string | Buffer): void {
 const fileOf = (snapshot: AtlasSnapshot, rel: string): FileTuple | undefined => snapshot.files.find((f) => f[0] === rel);
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-test-")));
+  // `.native`: on Windows the JS realpath keeps 8.3 short names (`RUNNER~1`) that the store and
+  // scanner (native realpath) expand, so a key built from it would never match theirs.
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-test-")));
   repo = path.join(tmp, "repo");
   plain = path.join(tmp, "plain");
   outside = path.join(tmp, "outside");
@@ -68,7 +71,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
+  removeTempDir(tmp);
 });
 
 describe("pure helpers", () => {
@@ -392,7 +395,7 @@ describe("AtlasStore", () => {
     expect(again.files).not.toBe(scans[1]!.files);
     expect(again.files).toEqual(scans[1]!.files);
     expect(again.highlights.map((h) => h.path)).toEqual(["f.ts"]);
-  });
+  }, 20_000); // many git processes: slow to start on Windows
 
   test("preview returns leading lines and refuses to leave the root", async () => {
     const store = await AtlasStore.create(repo);
