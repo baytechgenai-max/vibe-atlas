@@ -37,8 +37,11 @@ export const HELP = `Vibe Atlas — watch your AI agent work on a live map of yo
 Usage:
   vibe-atlas [--stdio]            run as an MCP server over stdio (default)
   vibe-atlas --http [--port N]    run as an MCP server over Streamable HTTP on 127.0.0.1
+                                  (default port 3001)
   vibe-atlas scan [dir] [--json]  print a summary of a directory and exit
-  vibe-atlas open [dir]           serve the interactive map to your browser
+  vibe-atlas open [dir]           serve the interactive map to your browser (default dir: the
+                                  current directory); prints a private link, Ctrl+C stops it
+  vibe-atlas help                 show this help
 
 Options:
   --root <dir>           workspace root; file access is limited to it (default: current directory,
@@ -181,6 +184,11 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   }
 
   const command = positional[0];
+  if (command === "help") {
+    // `vibe-atlas help` is what many people type first; treat it as --help, not as an error.
+    options.help = true;
+    return options;
+  }
   if (command === "scan" || command === "open") {
     options.command = command;
     options.dir = positional[1];

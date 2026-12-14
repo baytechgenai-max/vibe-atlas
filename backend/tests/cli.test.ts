@@ -57,6 +57,9 @@ describe("parseArgs", () => {
     // Help wins over anything after it; an unknown option before it is still an error.
     expect(parseArgs(["--help", "--bogus"], {}).help).toBe(true);
     expect(() => parseArgs(["--bogus", "--help"], {})).toThrow(UsageError);
+    // `vibe-atlas help` is the newcomer's first guess; it used to fail with "unknown command help".
+    expect(parseArgs(["help"], {}).help).toBe(true);
+    expect(parseArgs(["help", "open"], {}).help).toBe(true);
   });
 
   test("rejects usage errors with a throw", () => {

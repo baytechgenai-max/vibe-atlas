@@ -33,7 +33,8 @@ highlights (reading, editing, a failing test, done):
 Requires Node 20+ and `git` (without git, the map still works and ranks files by size).
 
 **Pre-release.** `vibe-atlas` is not on npm yet. Until 0.1.0 is published, run it from a clone
-of this repository. Building needs [bun](https://bun.sh) 1.3 or newer:
+of this repository. Building needs [bun](https://bun.sh) 1.3 or newer. Clone the repository, then
+run these from its root:
 
 <!-- quickstart -->
 ```sh
@@ -42,8 +43,9 @@ bun run build
 node backend/dist/index.js open .
 ```
 
-The last line maps the clone itself; give it your project's path instead of `.`. Everywhere below,
-replace `npx -y vibe-atlas` with `node <clone>/backend/dist/index.js` (see [Development](#development)).
+The last line maps the clone itself; give it your project's path instead of `.` (quote a path
+with spaces). Everywhere below, replace `npx -y vibe-atlas` with
+`node <clone>/backend/dist/index.js` (see [Development](#development)).
 CI follows these lines on a fresh machine (`infra/scripts/quickstart-check.mjs`).
 <!-- TODO(lead): when the npm package is published, delete this note and move the quickstart marker to the npx block. -->
 
@@ -55,11 +57,16 @@ npx -y vibe-atlas open .
 
 It prints a `127.0.0.1` link. Open it, then start your agent as usual (Claude Code, Cursor,
 Codex, anything). Keep the tab beside the terminal or editor. Files the agent changes pulse on the
-map, then fade over a few seconds. Ignored files, `.git`, dependency folders and build output are
-left out, and bursts such as a branch checkout or a package install are grouped so the map does
-not flicker. `--no-live` (or `VIBE_ATLAS_LIVE=0`) turns this off.
+map, then fade over a few seconds; until something changes, the map just sits there. Ignored
+files, `.git`, dependency folders and build output are left out, and bursts such as a branch
+checkout or a package install are grouped so the map does not flicker. `--no-live` (or
+`VIBE_ATLAS_LIVE=0`) turns this off.
 With Claude Code, an optional hook (`code/claude-hook/`) labels each pulse with the tool call that
 made it, and lights up what Claude reads and searches.
+
+Ctrl+C stops it. The `t=` part of the link is a token that is new on every run, so after a restart
+open the new link (the old tab stops updating). A second `open` while one runs picks another port
+and says so.
 
 Add `&color=churn`, `&focus=src/api`, `&ui=list`, `&theme=dark` or `&density=compact` to the link
 to open a specific view. The page binds to loopback and requires the per-process token from the
@@ -109,6 +116,11 @@ Code, today:
 ```sh
 claude mcp add vibe-atlas -- node /path/to/vibe-atlas/backend/dist/index.js --stdio
 ```
+
+For the JSON and TOML clients below, today: `"command": "node"` and
+`"args": ["/path/to/vibe-atlas/backend/dist/index.js", "--stdio", "--root", "/path/to/project"]`.
+Use absolute paths. In a terminal agent the map's link comes back in the `show_atlas` reply: ask
+the agent to "show me the atlas".
 
 **Claude Code** (after the 0.1.0 npm release)
 
@@ -227,7 +239,8 @@ node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
   the agent works, with one-line notes, and a legend chip that jumps to each.
 - **Drill-down without losing context.** Click a directory to zoom, the breadcrumb walks back,
   `/` filters by path, Esc steps back. The detail panel shows size, churn, last commit, and the
-  first lines of the file, with one-click prompts to explain it, review it, or suggest tests.
+  first lines of the file; inside a chat host, also one-click prompts to explain it, review it, or
+  suggest tests.
 - **Share it.** One button saves the current map as a PNG, through the host's download API inside
   chat, or straight to your downloads folder in the browser view.
 - **Hotspots that mean something.** Large files that change often, with lockfiles excluded and

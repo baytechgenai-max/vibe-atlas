@@ -11,7 +11,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { HELP, parseArgs, UsageError } from "./cli.ts";
-import { startCompanion, type Companion } from "./companion.ts";
+import { openHints, startCompanion, type Companion } from "./companion.ts";
 import { summarize, summaryText } from "./insights.ts";
 import { liveOff, startLiveWatch, type LiveWatch } from "./live-watch.ts";
 import { installHttpAccess, resolveToken } from "./http-access.ts";
@@ -117,11 +117,12 @@ async function main(): Promise<void> {
       process.once("SIGINT", stop);
       process.once("SIGTERM", stop);
     });
-    process.stdout.write(`Vibe Atlas for ${store.base}\n  ${companion.url()}\n`);
+    process.stdout.write(`Vibe Atlas for ${store.base}\n  ${companion.url()}\n${openHints(companion)}`);
     const live = await Promise.race([liveReady, stopped.then(() => null)]);
     if (live) process.stdout.write(`${liveLine(live)}Press Ctrl+C to stop.\n`);
     else if (!args.live) process.stdout.write("Press Ctrl+C to stop.\n");
     await stopped;
+    process.stdout.write("Stopped.\n");
     // `VIBE_ATLAS_LIVE_STATS=1`: the watcher's counters on exit (benchmarks, bug reports).
     if (live && process.env.VIBE_ATLAS_LIVE_STATS === "1") process.stderr.write(`live stats: ${JSON.stringify(live.stats())}\n`);
     // A scan in progress would otherwise hold the exit until its git calls finished.

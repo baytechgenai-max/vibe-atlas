@@ -55,6 +55,15 @@ function legendRamp(stops: Rgb[], from: string, to: string): HTMLSpanElement {
   return item;
 }
 
+/**
+ * How many languages present in the files on screen the legend leaves out. `snapshot.languages`
+ * is the scanner's whole language table, not what this folder holds: counting it said "+32 more
+ * languages" under a map that held TypeScript only.
+ */
+export function moreLanguages(byLanguage: ReadonlyMap<number, number>, shown: number): number {
+  return Math.max(0, byLanguage.size - shown);
+}
+
 export function createLegend(root: HTMLElement, events: LegendEvents): { render(input: LegendInput): void } {
   return {
     render(input) {
@@ -75,10 +84,11 @@ export function createLegend(root: HTMLElement, events: LegendEvents): { render(
             ),
           );
         }
-        if (snapshot.languages.length > top.length) {
+        const hidden = moreLanguages(byLanguage, top.length);
+        if (hidden > 0) {
           const more = document.createElement("span");
           more.className = "item more";
-          more.textContent = `+${num(snapshot.languages.length - top.length)} more languages`;
+          more.textContent = `+${num(hidden)} more ${hidden === 1 ? "language" : "languages"}`;
           root.append(more);
         }
       } else if (!snapshot.git.isRepo) {

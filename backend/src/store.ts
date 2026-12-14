@@ -124,7 +124,14 @@ export class AtlasStore {
   ) {}
 
   static async create(base: string, options: StoreOptions = {}): Promise<AtlasStore> {
-    const real = await fs.realpath(path.resolve(base));
+    let real: string;
+    try {
+      real = await fs.realpath(path.resolve(base));
+    } catch (error) {
+      if (isDenied(error)) throw permissionError(path.resolve(base));
+      // Raw ENOENT from realpath read like a crash; say what to fix instead.
+      throw new Error(`Directory not found: ${path.resolve(base)}. Check the path; a relative one starts from the current directory.`);
+    }
     const stat = await fs.stat(real);
     if (!stat.isDirectory()) throw new Error(`Workspace root is not a directory: ${real}`);
     return new AtlasStore(real, options);

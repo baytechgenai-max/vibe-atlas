@@ -13,7 +13,7 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { startCompanion, type Companion } from "../src/companion.ts";
+import { openHints, startCompanion, type Companion } from "../src/companion.ts";
 import { RESOURCE_URI } from "../src/server.ts";
 import { AtlasStore } from "../src/store.ts";
 import type { AtlasSnapshot, Highlight } from "../src/types.ts";
@@ -452,7 +452,18 @@ describe("CLI", () => {
     expect(bad.stderr).toContain("unknown option --bogus");
     const missing = run("scan", path.join(tmp, "nope"));
     expect(missing.status).toBe(1);
-    expect(missing.stderr).toContain("no such file");
+    // A plain sentence, not Node's "ENOENT: no such file or directory, realpath ...".
+    expect(missing.stderr).toContain(`vibe-atlas: Directory not found: ${path.join(tmp, "nope")}. Check the path`);
+    expect(missing.stderr).not.toContain("ENOENT");
+    const openMissing = run("open", path.join(tmp, "nope"));
+    expect(openMissing.status).toBe(1);
+    expect(openMissing.stderr).toContain("Directory not found");
+  });
+
+  test("`help` is the same as --help", () => {
+    const help = run("help");
+    expect(help.status).toBe(0);
+    expect(help.stdout).toBe(run("--help").stdout);
   });
 });
 
@@ -537,6 +548,12 @@ describe("companion browser view", () => {
     try {
       expect(second.port).not.toBe(taken);
       expect((await request(second.url())).status).toBe(200);
+      // A second `open` used to move to a random port without a word; now it says why.
+      expect(second.portTaken).toBe(taken);
+      expect(openHints(second)).toContain(`Port ${taken} was in use (another vibe-atlas open?), so this one uses ${second.port}.`);
+      expect(companion.portTaken).toBeUndefined();
+      expect(openHints(companion)).not.toContain("was in use");
+      expect(openHints(companion)).toContain("t= token is private to this run");
     } finally {
       await second.close();
       await new Promise<void>((resolve) => blocker.close(() => resolve()));

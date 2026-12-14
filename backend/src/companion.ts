@@ -8,6 +8,8 @@ import { isInside, MAX_READ_PULSES, READ_TOOLS, type AtlasStore } from "./store.
 
 export interface Companion {
   port: number;
+  /** The preferred port, when it was taken and an ephemeral one is used instead. */
+  portTaken?: number;
   /** Browser URL for the map of `root` (defaults to the workspace root). */
   url(root?: string): string;
   close(): Promise<void>;
@@ -25,6 +27,18 @@ export interface CompanionDeps {
   hookState?: boolean;
   /** Longest hold of a highlight poll, in ms (default {@link MAX_HOLD_MS}; tests use less). */
   holdMs?: number;
+}
+
+/**
+ * What `vibe-atlas open` prints under its link: what the token is for, and why the port is not
+ * the usual one when a second `open` (or anything else) already holds it.
+ */
+export function openHints(companion: Pick<Companion, "port" | "portTaken">): string {
+  const lines = ["Open the link in your browser. Its t= token is private to this run; a restart prints a new link."];
+  if (companion.portTaken !== undefined) {
+    lines.push(`Port ${companion.portTaken} was in use (another vibe-atlas open?), so this one uses ${companion.port}.`);
+  }
+  return lines.map((line) => `${line}\n`).join("");
 }
 
 /** Longest a highlight poll is held open waiting for a change, in ms. */
@@ -179,11 +193,14 @@ export async function startCompanion(deps: CompanionDeps): Promise<Companion> {
     })();
   });
 
+  const preferred = deps.port ?? DEFAULT_PORT;
+  let portTaken: number | undefined;
   try {
-    port = await listen(server, deps.port ?? DEFAULT_PORT);
+    port = await listen(server, preferred);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
     port = await listen(server, 0); // preferred port is taken: let the OS pick one
+    portTaken = preferred;
   }
   server.unref(); // the companion never keeps the MCP process alive on its own
   const stateFile = deps.hookState
@@ -192,6 +209,7 @@ export async function startCompanion(deps: CompanionDeps): Promise<Companion> {
 
   return {
     port,
+    portTaken,
     url(root?: string): string {
       const query = new URLSearchParams({ t: token });
       if (root && root !== deps.store.base) query.set("path", root);
