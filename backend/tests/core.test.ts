@@ -9,6 +9,7 @@ import { countLines, looksBinary, parseChurn, parseStatus, scanRepo } from "../s
 import { AtlasStore, isInside, MAX_CACHED_SCANS } from "../src/store.ts";
 import { FLAG_BINARY, FLAG_DIRTY, FLAG_ESTIMATED, type AtlasSnapshot, type FileTuple } from "../src/types.ts";
 import { canSymlink } from "./support/symlinks.ts";
+import { removeTempDir } from "./support/tmp.ts";
 
 let tmp: string;
 let repo: string;
@@ -70,7 +71,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
+  removeTempDir(tmp);
 });
 
 describe("pure helpers", () => {

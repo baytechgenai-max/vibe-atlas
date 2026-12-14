@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { buildTree, layoutTree, leaves, squarify } from "../../frontend/src/treemap.ts";
 import { scanRepo } from "../src/scanner.ts";
+import { removeTempDir } from "./support/tmp.ts";
 
 let tmp: string;
 let big: string;
@@ -26,7 +27,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
+  removeTempDir(tmp);
 });
 
 describe("performance ceilings", () => {

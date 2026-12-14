@@ -14,6 +14,7 @@ import { createServer } from "../src/server.ts";
 import { AtlasStore, canonicalCase, isInside, isUncPath } from "../src/store.ts";
 import type { Highlight } from "../src/types.ts";
 import { canSymlink } from "./support/symlinks.ts";
+import { removeTempDir } from "./support/tmp.ts";
 
 let tmp: string;
 let repo: string;
@@ -51,7 +52,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
+  removeTempDir(tmp);
 });
 
 describe("scanner", () => {

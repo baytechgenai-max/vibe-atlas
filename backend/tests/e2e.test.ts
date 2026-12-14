@@ -17,6 +17,7 @@ import { startCompanion, type Companion } from "../src/companion.ts";
 import { RESOURCE_URI } from "../src/server.ts";
 import { AtlasStore } from "../src/store.ts";
 import type { AtlasSnapshot, Highlight } from "../src/types.ts";
+import { removeTempDir } from "./support/tmp.ts";
 
 const ENTRY = path.join(import.meta.dir, "..", "dist", "index.js");
 
@@ -62,7 +63,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
+  removeTempDir(tmp);
 });
 
 describe("MCP server over stdio", () => {

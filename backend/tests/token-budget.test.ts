@@ -20,6 +20,7 @@ import path from "node:path";
 import { SUMMARY_HIGHLIGHTS } from "../src/insights.ts";
 import { createServer } from "../src/server.ts";
 import { AtlasStore } from "../src/store.ts";
+import { removeTempDir } from "./support/tmp.ts";
 
 const estimateTokens = (text: string): number => Math.ceil(Buffer.byteLength(text, "utf8") / 3);
 
@@ -97,7 +98,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await client?.close();
   await server?.close();
-  fs.rmSync(tmp, { recursive: true, force: true });
+  removeTempDir(tmp);
 });
 
 describe("model-facing response budget", () => {

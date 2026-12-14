@@ -23,6 +23,7 @@ import {
 } from "../src/churn-cache.ts";
 import { scanRepo } from "../src/scanner.ts";
 import type { AtlasSnapshot } from "../src/types.ts";
+import { removeTempDir } from "./support/tmp.ts";
 
 const DAY = 86_400;
 
@@ -131,7 +132,7 @@ describe("scans reuse churn at the same HEAD", () => {
   });
 
   afterEach(() => setSystemTime());
-  afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  afterAll(() => removeTempDir(tmp));
 
   test("a rescan reuses the history until the oldest kept commit leaves the window", async () => {
     const first = await uncached();
@@ -304,7 +305,7 @@ describe("a rescan at the same HEAD notices", () => {
     if (savedGlobal === undefined) delete process.env.GIT_CONFIG_GLOBAL;
     else process.env.GIT_CONFIG_GLOBAL = savedGlobal;
     churnCache.clear();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    removeTempDir(tmp);
   });
 
   test("diff.renames changed in the repository config", async () => {

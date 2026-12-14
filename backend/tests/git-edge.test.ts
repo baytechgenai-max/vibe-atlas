@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { scanRepo } from "../src/scanner.ts";
 import { FLAG_DIRTY, type AtlasSnapshot, type FileTuple } from "../src/types.ts";
+import { removeTempDir } from "./support/tmp.ts";
 
 let tmp: string;
 
@@ -46,7 +47,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
+  removeTempDir(tmp);
 });
 
 describe("repository states", () => {

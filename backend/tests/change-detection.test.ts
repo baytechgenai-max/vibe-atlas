@@ -16,6 +16,7 @@ import { etagMatches, filesRevision, splitMapRevision } from "../src/revision.ts
 import { createServer } from "../src/server.ts";
 import { AtlasStore } from "../src/store.ts";
 import type { AtlasSnapshot, Highlight } from "../src/types.ts";
+import { removeTempDir } from "./support/tmp.ts";
 
 let tmp: string;
 let repo: string;
@@ -39,7 +40,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
+  removeTempDir(tmp);
 });
 
 describe("revisions", () => {

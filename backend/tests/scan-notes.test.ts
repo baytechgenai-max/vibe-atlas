@@ -13,6 +13,7 @@ import { AtlasStore } from "../src/store.ts";
 import { EMPTY_NOTE, scanNotes, truncatedNote, unreadableNote } from "../src/scan-notes.ts";
 import { summarize, summaryText } from "../src/insights.ts";
 import { statsText } from "../../frontend/src/components/stats.ts";
+import { removeTempDir } from "./support/tmp.ts";
 
 let tmp: string;
 const locked: string[] = [];
@@ -50,7 +51,7 @@ beforeAll(() => {
 
 afterAll(() => {
   for (const target of locked) fs.chmodSync(target, 0o755);
-  fs.rmSync(tmp, { recursive: true, force: true });
+  removeTempDir(tmp);
 });
 
 describe("scan notes", () => {
