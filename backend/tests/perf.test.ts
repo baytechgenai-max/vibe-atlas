@@ -24,11 +24,13 @@ beforeAll(() => {
       fs.writeFileSync(path.join(dir, `file${f}.ts`), body);
     }
   }
-});
+  // Writing (and removing) the 3,000 files passed bun's 5 s hook default at a load average of
+  // ~50 on 2026-12-15. The ceilings below time the scan itself, not this setup.
+}, 60_000);
 
 afterAll(() => {
   removeTempDir(tmp);
-});
+}, 60_000);
 
 describe("performance ceilings", () => {
   test("scans 3,000 files without git in under 4 seconds", async () => {
