@@ -1,6 +1,6 @@
 # Vibe Atlas — status
 
-Updated: 2026-12-15 (live mode from file changes, D3). This is the single status page for the product, updated in place: what works,
+Updated: 2026-12-15 (live mode on Linux: per-folder inotify watches). This is the single status page for the product, updated in place: what works,
 what is verified, what is open, and what the owner needs to decide. Design rationale lives in
 `key_decisions/`, review findings in `reviews/`, and dated engineering logs in `logs/`. The previous
 page is archived at `logs/2026-12-05-progress-archive.md`.
@@ -20,7 +20,7 @@ hosts, as a `dsh` plugin (text summary and browser link), and as a loopback brow
 | Build | `bun run build` green; UI bundle 309.11 KB (87.24 KB gzip; was 313.60 / 88.71 before round 3), single `ui://` resource |
 | Release | 0.1.0, publish from CI with `--provenance` (owner, 2026-12-11); the GitHub org is still a placeholder. Local rehearsal **20/20** (`pack-check.mjs`): both tarballs clean, server installs offline with no dependencies, MCP over stdio from the installed bin, the dsh plugin's registered command starts it; bin runs on Node 20, 22, 24. Not published |
 | Types | `bun run typecheck` clean in backend and frontend |
-| Unit / e2e | **523 pass, 0 fail** across 37 files on macOS (real MCP client over stdio and HTTP; real sources against the real server; live mode through the built CLI with real file writes, also with the Linux polling path forced). CI on PR #2 (`8997c30`): Ubuntu Node 20 and 24 **522 pass, 1 skip**; Windows **519 pass, 4 skip**, all green |
+| Unit / e2e | **542 pass, 1 skip, 0 fail** across 38 files on macOS (real MCP client over stdio and HTTP; real sources against the real server; live mode through the built CLI with real file writes, in both watcher modes). CI on PR #3 (`ad00adf`): Ubuntu Node 20 and 24 **543 pass, 1 skip** (the Linux watcher's real-inotify tests included); Windows **532 pass, 12 skip**, all green |
 | Browser | Map **15/15**; views/settings **45/45** with axe at **0 violations** on both views; interaction + phone **34/34** (phases k and q updated for held polls, 2026-12-15); first-run states **30/30**; **live mode 20/20** (`ui-check-live.mjs`: write on disk → pulse on screen, median 193–197 ms; fade-out; ignored paths quiet; new file gets a tile; hook names the tool; axe 0 with a Changed badge, light and dark; `--no-live`) |
 | Inline host | Single view **6/6**, `_meta` stripped **6/6**, parallel keyed-hint runs **4 × 11/11**, poll cadence in the iframe **16/16** (**17/17** stripped), every App method the view uses through the bridge **13/13** (`mode=bridge`, also stripped) |
 | Windows | CI `windows-latest` (Node 24) **442 pass, 2 skip, 0 fail**, blocking since 2026-12-15 (was 36 fail on the first run). Skipped: the SIGTERM shutdown cases (Windows has no SIGTERM; closing stdin is tested and passes). Test suite only: no release rehearsal, browser or inline-host suite on Windows. `logs/2026-12-15-windows.md` |
@@ -29,7 +29,8 @@ hosts, as a `dsh` plugin (text summary and browser link), and as a loopback brow
 | Model tokens | Tool replies held to a budget: 200 highlights went from ~21.5k to ~714 tokens (tested) |
 | Views | Treemap and list behind one `View` contract, switchable in the toolbar and `?ui=` |
 | Live updates | Health chip: Connecting / Live / Reconnecting, then Paused with Retry after 3 failures. Browser view: the companion holds each poll until something changes (25 s at most), so highlights and pulses arrive at once. In a host: adaptive cadence 4 → 12 s when idle, snaps back on activity |
-| Live mode (D3) | **On by default for `open`** (`--no-live`), `--live` for the MCP server: files pulse as they change on disk, with no agent call. Git decides what changed; `.git`, `node_modules` and ignored files never pulse; bursts folded; at most 24 pulses (newest); never in tool replies (summary text identical, tested). Idle: 0.03 s CPU in 120 s on a 63k-file repo with file events, RSS unchanged. Bursts on 63k and 100k files: 20,000-file install 0 git calls, 0 lit; checkout of 2,158–3,000 files 1 git read, 0 lit; 2,000-file formatter 24 lit. Linux polls `git status` at 5–6% of a core, 15–25 s between polls on 63k–100k files under load. `logs/2026-12-15-live-mode.md` |
+| Live mode (D3) | **On by default for `open`** (`--no-live`), `--live` for the MCP server: files pulse as they change on disk, with no agent call. Git decides what changed; `.git`, `node_modules` and ignored files never pulse; bursts folded; at most 24 pulses (newest); never in tool replies (summary text identical, tested). Idle: 0.03 s CPU in 120 s on a 63k-file repo with file events, RSS unchanged. Bursts on 63k and 100k files: 20,000-file install 0 git calls, 0 lit; checkout of 2,158–3,000 files 1 git read, 0 lit; 2,000-file formatter 24 lit. `logs/2026-12-15-live-mode.md` |
+| Live mode on Linux | **File events** (was `git status` polling): one inotify watch per folder that matters; never `.git`, `node_modules`, gitignored folders or nested repositories. CI, 62k-file tree (10k folders, 6k in `node_modules`): **3,482 watches**, setup 158–300 ms, write → pulse **162 ms** (polling: 2.6 s idle, 15–25 s under load), idle CPU 0 (polling 4–5% of a core). Node 20's own recursive watch took all 64k watches and crashed on the next new file; Node 24's took 10,903. At most half of `fs.inotify.max_user_watches`; over it, ENOSPC or EMFILE → polling with the `sysctl` line to raise it. Network mounts and WSL2 `/mnt/c` poll. Outside git, Linux now has live mode. CI-only (no real Linux desktop / WSL2 run). `logs/2026-12-15-linux-watch.md` |
 | Interaction | Hover dwell, micro-tile rule, canvas arrow keys, small files reachable by keyboard, touch long-press peek, phone layout at ≤520 px |
 | First-run states | Empty folder, unreadable root (an error, not an empty map), unreadable subfolders/files (counted), file cap (`--max-files` named), missing path, no git, no commits: each says what to do, in the stage message, a dismissible note bar, the stats line, the legend and the model's summary |
 | Settings | Nine-key versioned settings, presets, URL → storage → embed precedence, popover |
@@ -60,7 +61,7 @@ source/               types (transport-free contract), mcp (App Bridge), http (c
 Backend: `scanner.ts` (git-aware scan, tracked files first; pure parsing in `scan-parse.ts`; churn reused per HEAD in
 `churn-cache.ts`, keyed also on the git config (absent system files included), replace refs, grafts and the shallow file it reads, never for a shallow clone; line counts per file stamp in `count-cache.ts`) →
 `store.ts` (root confinement, cache of the 8 most recent scans, previews, revisions from
-`revision.ts`) → `server.ts` (MCP tools + `ui://` resource) → `companion.ts` (loopback browser view with ETags and held polls). Live mode: `live-watch.ts` (file events or `git status` polling, git's verdict, `index.lock` wait, newest-first cap) over `live-coalesce.ts` (pure ignore rules, burst folding, classification) feeds `store.addLiveChanges`; `live-hook.ts` leaves the address for the Claude Code hook in `code/claude-hook/`. `revision-format.ts` (the map revision's shape)
+`revision.ts`) → `server.ts` (MCP tools + `ui://` resource) → `companion.ts` (loopback browser view with ETags and held polls). Live mode: `live-watch.ts` (file events or `git status` polling, git's verdict, `index.lock` wait, newest-first cap; on Linux the events come from `live-folders.ts`, the per-folder inotify watch set) over `live-coalesce.ts` (pure ignore rules, burst folding, classification) feeds `store.addLiveChanges`; `live-hook.ts` leaves the address for the Claude Code hook in `code/claude-hook/`. `revision-format.ts` (the map revision's shape)
 and `scan-notes.ts` (what a scan left out, in words) are pure and shared with the view. The dsh
 plugin bundle is under `code/dsh-plugin/`. The inline-host harness is `infra/host-check/`; the
 release rehearsal is `infra/scripts/pack-check.mjs`.
@@ -94,7 +95,7 @@ Verified on macOS (Apple Silicon) against the built artifacts; details in `logs/
   MCP manager and Schemastery). Checklist: `reviews/2026-12-11-release-readiness.md`.
 - First-run states in headless Chrome, both views, including a 390 px phone.
 
-**Not verified:** Windows beyond the CI test suite (no real desktop, no release rehearsal, browser
+**Not verified:** Linux live mode beyond CI runners (no real Linux desktop, WSL2, container or remote box), Windows beyond the CI test suite (no real desktop, no release rehearsal, browser
 or inline-host checks there), real commercial MCP Apps hosts (Claude, ChatGPT, VS Code; every inline check
 runs against our own harness), `dsh-mcp-apps` (read statically, never run), real phones (the
 phone checks are Chrome emulation), npm name availability, and `dsh plugin add` of the packed
@@ -130,11 +131,13 @@ tarball (no `dsh` on this machine).
 9. Unreadable-path counts have blind spots. Outside git, the walk stops at the 60,000-candidate
    ceiling, so files past it are not counted as left out. Inside git, an unreadable folder with
    only untracked files is skipped by git itself, and nothing counts it.
-10. **Live mode on Linux polls.** There is no event watcher on Linux (Node's recursive watch opens
-    one inotify watch per folder, `node_modules` included). Polling is held to about 5% of a core,
-    so on 63k–100k files a change can take 15–25 s to show under load; outside git, Linux has no
-    live mode. In a burst of more than 4,096 files, a file that was already uncommitted and is
-    edited again does not pulse (the map refresh still shows it).
+10. **Live mode on Linux: limits of the folder watcher.** A tree needing more than half of
+    `fs.inotify.max_user_watches` polls (15–25 s on 63k–100k files under load) until the user
+    raises the limit; network mounts and WSL2's Windows drives poll; a container bind mount from a
+    macOS or Windows host may not deliver events (`VIBE_ATLAS_LIVE_MODE=poll`); a burst past the
+    inotify queue (16,384) loses events. Verified on CI runners only. In a burst of more than
+    4,096 files, a file that was already uncommitted and is edited again does not pulse (the map
+    refresh still shows it).
 11. Not yet published: the release needs the GitHub organization name (the packages hold the
     `GITHUB-ORG-TBD` placeholder) and the npm-side setup listed in
     `infra/github/workflows/release.yml`.
@@ -182,6 +185,20 @@ Still pending:
 
 Newest first, one entry per day. Details are in `logs/`; entries up to 2026-12-05 are in
 `logs/2026-12-05-progress-archive.md`.
+
+**2026-12-15, live mode on Linux: per-folder inotify watches** (branch `feat/linux-watch`, draft PR #3).
+- Linux hears file events instead of polling `git status`: `live-folders.ts` watches each folder
+  that can matter (not `.git`, `node_modules`, gitignored folders or nested repositories), follows
+  new, removed and renamed folders, keeps to half the inotify limit and falls back to polling with
+  a clear message. Network mounts and WSL2 Windows drives poll. Coalescing and git's verdict unchanged.
+- CI benchmark (report only): 3,482 watches on a 62k-file tree, write → pulse 162 ms (polling
+  2.6 s idle); Node 20's recursive watch crashed, Node 24's took 10,903 watches, bun's lost writes once.
+- Bug found by the benchmark: setup 1.9 s on a committed tree (`git check-ignore` with the index);
+  now `--no-index` plus `ls-files`, 158–300 ms. A Windows CI timeout in `hardening.test.ts`
+  (7.4 s vs bun's 5 s default) got a 60 s timeout.
+
+Verified: typecheck clean; **542 pass, 1 skip** on macOS; CI at `ad00adf` Ubuntu 20/24 543 pass,
+Windows 532 pass, all green; `ui-check-live.mjs` 20/20 (macOS path unchanged).
 
 **2026-12-15, live mode from file changes (D3)** (branch `feat/live-mode`, draft PR #2).
 - The map lights up from disk changes with no tool call: a watcher (file events on macOS and

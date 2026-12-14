@@ -16,21 +16,24 @@ folders git ignores (`git check-ignore --stdin`, one call per level of the walk)
 repositories; outside git, it skips the scanner's build and dependency folders. Linux's default
 mode is now `events`.
 
-**Why, with data** (CI, Ubuntu, kernel 7.0, `max_user_watches` 64,088; a generated tree of
+**Why, with data** (CI, Ubuntu, kernel 7.0, `max_user_watches` 64,097; run 49349371532; a generated tree of
 62,250 files in 10,006 folders, 6,000 of them in `node_modules`; `infra/scripts/linux-watch-bench.mjs`):
 
 | Watcher | Setup | inotify watches | `node_modules` heard | Writes heard | RSS added |
 |---|---|---|---|---|---|
-| ours, Node 20 / 24 | 142 / 110 ms | **3,482** | no | 20/20 | 19–23 MB |
-| ours, bun 1.3.14 | 651–757 ms | 3,482 | no | 20/20 | 22 MB |
-| `fs.watch(recursive)`, Node 24 | 262 ms | 10,900 | yes | 20/20 | 99 MB |
-| `fs.watch(recursive)`, Node 20 | 887 ms | **64,075** (the whole limit: one per file) | yes | 14/20 | 167 MB |
-| `fs.watch(recursive)`, bun 1.3.14 | 91–121 ms | 10,900 | yes | **11/20** | 12 MB |
+| ours, Node 20 / 24 | 189 / 169 ms | **3,482** | no | 20/20 | 19–21 MB |
+| ours, bun 1.3.14 | 158–279 ms | 3,482 | no | 20/20 | 21–23 MB |
+| `fs.watch(recursive)`, Node 24 | 440 ms | 10,903 | yes | 20/20 | 94 MB |
+| `fs.watch(recursive)`, Node 20 | — | all 64,097 (one per file) | — | **crashed** (uncaught ENOSPC on the next new file) | — |
+| `fs.watch(recursive)`, bun 1.3.14 | 153–157 ms | 10,903 | yes | 20/20 (**11/20** on one run) | 11–12 MB |
 
-The runtime's recursive watch has no way to leave folders out. On Node 20 (our minimum) it used
-up every watch the user had, starving editors and losing events; on bun it lost half the writes;
-on Node 24 it took three times the watches we need. Our set is the smallest that hears
-everything live mode can pulse for.
+Whole pipeline, write to pulse: **162 ms** with the folder set, **2.6 s** polling `git status` on
+an idle runner (15–25 s under load on 63k–100k files); idle CPU 0 against 4–5% of a core.
+
+The runtime's recursive watch has no way to leave folders out. On Node 20 (our minimum) it took
+every watch the user had and then crashed the process; on bun it once lost half the writes; on
+Node 24 it took three times the watches we need, `node_modules` included. Our set is the
+smallest that hears everything live mode can pulse for.
 
 ## 2. A watch budget of half the kernel limit, and a clean fallback
 
