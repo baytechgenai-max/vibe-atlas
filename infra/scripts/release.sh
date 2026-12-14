@@ -34,10 +34,10 @@ EOF
 # The packages name a placeholder GitHub organization until the owner names the real one. npm
 # provenance checks `repository.url` against the repository that built the package, so a release
 # with the placeholder must not go out.
-if grep -q 'GITHUB-ORG-TBD' backend/package.json code/dsh-plugin/package.json; then
+if grep -q 'GITHUB-ORG-TBD' backend/package.json code/dsh-plugin/package.json infra/registry/server.json; then
   echo "" >&2
   echo "Not ready to publish: repository/homepage/bugs still name the placeholder org GITHUB-ORG-TBD." >&2
-  echo "Replace it in backend/package.json and code/dsh-plugin/package.json once the org is named." >&2
+  echo "Replace it in backend/package.json, code/dsh-plugin/package.json and infra/registry/server.json once the org is named." >&2
   exit 1
 fi
 

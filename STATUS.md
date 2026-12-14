@@ -33,6 +33,9 @@ hosts, as a `dsh` plugin (text summary and browser link), and as a loopback brow
 | Settings | Nine-key versioned settings, presets, URL → storage → embed precedence, popover |
 | Security | Workspace-root confinement, git-listed symlinks not followed, UNC paths refused, loopback + token + Host check, strict CSP, view-only tools hidden |
 | dsh | Plugin installs and runs; no `dsh` release renders MCP App views (see Open issues). Option C accepted; `--snapshot-in-result` lets `dsh-mcp-apps` render the map without app tool calls (unverified there) |
+| Web demo | **Live at https://vibe-atlas.pages.dev/** (Cloudflare Pages, deployed 2026-12-15): the unmodified built view on a snapshot of `sst/opencode` (6,563 files) with a scripted 22 s agent-session replay; CSP `connect-src 'none'`, no local paths (build fails on one). Headless Chrome against the live URL **14/14**; `web-demo.test.ts` **12/12** |
+| Positioning (D2) | README leads with "Watch your AI agent work on a live map of your codebase", one-command quick start, MCP configs for Claude Code / Cursor / Codex (not yet run in those clients), integrations lower. Live-mode lines depend on `feat/live-mode` (marked `TODO(lead)`) |
+| Launch kit | `docs/launch/`: Show HN, X thread, three Reddit drafts, ≤15 s clip script, launch-day checklist with registries/lists and their requirements, owner-only actions. Nothing posted. MCP Registry entry prepared (`mcpName`, `infra/registry/server.json`, on the org placeholder) |
 
 ## Architecture (frontend)
 
@@ -155,6 +158,10 @@ and [`key_decisions/2026-12-11-host-layer-bet.md`](key_decisions/2026-12-11-host
 
 Still pending:
 
+- Review of the any-agent repositioning and the launch kit
+  ([`key_decisions/2026-12-15-any-agent-repositioning.md`](key_decisions/2026-12-15-any-agent-repositioning.md),
+  [`docs/launch/owner-actions.md`](docs/launch/owner-actions.md)); the D4 real-host run and the
+  real-session clip are owner-only.
 - The GitHub organization name (and with it the repository URL for both packages).
 - Review of three optimize-loop calls made by Claude for the owner
   ([`key_decisions/2026-12-12-optimize-calls.md`](key_decisions/2026-12-12-optimize-calls.md)):
@@ -166,6 +173,32 @@ Still pending:
 
 Newest first, one entry per day. Details are in `logs/`; entries up to 2026-12-05 are in
 `logs/2026-12-05-progress-archive.md`.
+
+**2026-12-15, launch kit: README repositioning, web demo, launch drafts** (branch `launch/kit`).
+- README rewritten for D2: the hook, "works with any coding agent", the live demo and a hero GIF
+  (recorded from the web demo, marked to be replaced by the D4 real-session clip), a pre-release
+  note (npm not published), then MCP setup per client and the integrations. Claims we have not
+  verified say so; merge-dependent live-mode lines carry `TODO(lead)`.
+- Static web demo: `infra/scripts/build-web-demo.mjs` inlines the built `atlas.html` with a fetch
+  shim that answers its companion requests from an embedded snapshot and a scripted session
+  (`infra/web-demo/`). The snapshot comes from a fresh clone of `sst/opencode` at a pushed commit
+  (`make-demo-snapshot.mjs`). Deployed to Cloudflare Pages project `vibe-atlas`.
+- `docs/launch/`: Show HN, X, Reddit drafts, clip script, checklist (registry and list rules read
+  from their GitHub repos where marked), owner actions. Package descriptions and keywords updated;
+  `mcpName` and `infra/registry/server.json` added, guarded by the existing placeholder check.
+
+Verified:
+- typecheck clean; **442 pass / 0 fail** (31 files);
+- build (bundle unchanged: no `frontend/src` change);
+- web demo: `web-demo.test.ts` 12/12 (its leak guard mutation-checked: disabling it fails the
+  planted-path test); `web-demo-check.mjs` 14/14 locally, against the live URL, and at 390×844;
+- live URL: `curl` 200, title "Vibe Atlas — watch your AI agent work on a live map of your
+  codebase", body byte-identical to the build, 0 `/Users/` hits;
+- pack-check 20/20.
+
+Not rerun: the map, views, interaction, states and host suites (no view code changed).
+
+Log: `logs/2026-12-15-launch-kit.md`.
 
 **2026-12-13, review of the 2026-12-12 optimize rounds.** An independent read of the code. Every
 fix below followed a failing test.
@@ -449,6 +482,11 @@ node infra/scripts/poll-bytes.mjs /tmp/vibe-atlas-ui-fixture
 
 # Release rehearsal, offline: pack, install, MCP over stdio, the dsh plugin's command. Publishes nothing.
 node infra/scripts/pack-check.mjs
+
+# Web demo: build (after `bun run build`), check in headless Chrome (starts its own Chrome), deploy the folder.
+node infra/scripts/build-web-demo.mjs
+node infra/scripts/web-demo-check.mjs --serve infra/web-demo/dist --shot /tmp/web-demo.png
+node infra/scripts/web-demo-check.mjs --url https://vibe-atlas.pages.dev/
 ```
 
 ## Roadmap, in priority order

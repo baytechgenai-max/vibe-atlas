@@ -4,6 +4,7 @@
   "type": "module",
   "description": "Watch your AI agent work on a live map of your codebase. Works with any coding agent; MCP server, browser view and MCP App.",
   "license": "MIT",
+  "mcpName": "io.github.GITHUB-ORG-TBD/vibe-atlas",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/GITHUB-ORG-TBD/vibe-atlas.git",

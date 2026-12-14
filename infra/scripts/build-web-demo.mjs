@@ -115,7 +115,8 @@ const head = `
     .demo-pill button, .demo-pill a { font: inherit; color: #9db8ff; background: none; border: 0; padding: 0;
       cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
     .demo-pill .demo-close { flex: none; margin-left: auto; text-decoration: none; color: #aab3c2; font-size: 16px; line-height: 1; }
-    @media (max-width: 520px) { .demo-pill { bottom: 8px; } .demo-src { display: none; } }
+    /* Phones: one row, above the legend (which wraps to two rows there). */
+    @media (max-width: 520px) { .demo-pill { bottom: 76px; padding: 8px 10px; } .demo-row + .demo-row { display: none; } }
   </style>
   <script type="application/json" id="atlas-demo-data">${scriptJson(data)}</script>
   <script>
