@@ -158,14 +158,19 @@ async function readDirty(root: string, view: GitView, paths?: readonly string[],
   // `-uall` names each untracked file (not its folder); `--literal-pathspecs` keeps a file named
   // `*.ts` or `:x` from being read as a pattern. Porcelain paths are relative to the repository.
   // `serial`: one thread of `lstat`s (polling, where CPU matters more than the wall time).
-  const spec = paths ? ["--", ...paths] : ["--", "."];
+  // A whole-tree read leaves `node_modules` out (a repository that does not ignore it would
+  // otherwise list, and walk, every installed file on each read); named paths are taken literally.
+  const spec = paths ? ["--literal-pathspecs", "status"] : ["status"];
+  const where = paths ? ["--", ...paths] : ["--", ".", ":(exclude,glob)**/node_modules/**"];
   const quiet = serial ? ["-c", "core.preloadIndex=false"] : [];
-  const out = await git(root, [...quiet, "--literal-pathspecs", "status", "--porcelain", "-z", "--untracked-files=all", ...spec]);
+  const out = await git(root, [...quiet, ...spec, "--porcelain", "-z", "--untracked-files=all", ...where]);
   if (out === null) return null;
   const dirty = new Set<string>();
   for (const entry of parseStatus(out)) {
     if (!entry.startsWith(view.prefix)) continue;
-    dirty.add(entry.slice(view.prefix.length));
+    // The same folders the file events drop (`.git`, `node_modules`), in every mode.
+    const rel = eventPath(entry.slice(view.prefix.length), ALWAYS_IGNORED);
+    if (rel) dirty.add(rel);
   }
   return dirty;
 }

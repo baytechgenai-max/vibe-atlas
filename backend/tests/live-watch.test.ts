@@ -87,9 +87,12 @@ describe("poll mode (git status on a timer; Linux default, and the fallback)", (
     fs.rmSync(path.join(repo, "README.md"));
     write(repo, "dist/out.js", "x\n"); // ignored by .gitignore
     write(repo, "debug.log", "x\n"); // ignored by pattern
-    write(repo, "node_modules/x/index.js", "x\n"); // untracked, but git lists it: still a change? see below
+    // Not in .gitignore, so git lists it as untracked; dependency folders never pulse anyway.
+    // (Found by CI on Linux, 2026-12-15: poll mode pulsed these, events mode did not.)
+    write(repo, "node_modules/x/index.js", "x\n");
+    write(repo, "packages/web/node_modules/y/index.js", "x\n");
     await live.settle();
-    expect(seen.filter((p) => !p.startsWith("node_modules/")).sort()).toEqual(["README.md", "src/a.ts", "src/new.ts"]);
+    expect(seen.sort()).toEqual(["README.md", "src/a.ts", "src/new.ts"]);
   });
 
   test("an already-uncommitted file edited again pulses again (stat stamp)", async () => {
