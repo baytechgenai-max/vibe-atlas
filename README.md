@@ -60,7 +60,8 @@ later; new files get their own tiles.
 - Bursts are folded: at most 24 files pulse at once (the most recently changed), and an
   `npm install` costs a few `git` calls, not one per file.
 - From a write on disk to the pulse on screen: about 0.2 s. Idle, the watcher costs nothing
-  measurable (macOS and Windows file events; Linux polls `git status` at about 5% of one core).
+  measurable (file events on macOS, Windows and Linux; on Linux one inotify watch per folder,
+  skipping `.git`, `node_modules` and ignored folders).
 - The model never sees the pulses: tool replies stay the same size.
 - `--no-live` turns it off. The MCP server (`vibe-atlas --stdio` or `--http`) watches only with
   `--live`.

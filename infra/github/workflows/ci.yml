@@ -36,6 +36,23 @@ jobs:
       # Release rehearsal: pack both packages, install the server offline, MCP over stdio from the
       # installed bin, and the dsh plugin's registered command. Publishes nothing.
       - run: node infra/scripts/pack-check.mjs
+      # Linux live-mode watchers on a generated tree (about 60k files, half in node_modules):
+      # setup time, inotify watches held, event latency, idle CPU, under Node and bun, and the
+      # whole pipeline write -> pulse with file events vs. git status polling. Report only:
+      # numbers never fail the build. logs/2026-12-15-linux-watch.md
+      - name: Linux watcher benchmark (report only)
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        timeout-minutes: 12
+        env:
+          BENCH_DIRS: "3000"
+          BENCH_NM_DIRS: "6000"
+        run: |
+          bun build backend/src/live-folders.ts --target=node --outfile="$RUNNER_TEMP/live-folders.mjs"
+          bun build backend/src/live-watch.ts --target=node --outfile="$RUNNER_TEMP/live-watch.mjs"
+          export ATLAS_FOLDERS_MODULE="$RUNNER_TEMP/live-folders.mjs" ATLAS_LIVE_MODULE="$RUNNER_TEMP/live-watch.mjs"
+          node --expose-gc infra/scripts/linux-watch-bench.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+          bun infra/scripts/linux-watch-bench.mjs | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Windows, blocking since 2026-12-15 (logs/2026-12-15-windows.md). Symlink tests skip here
   # when the runner refuses symlinks (EPERM without Developer Mode); the SIGTERM shutdown tests

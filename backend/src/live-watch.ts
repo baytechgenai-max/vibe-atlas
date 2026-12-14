@@ -3,11 +3,11 @@
  * works with any coding agent.
  *
  * Two ways to hear changes:
- * - `events` (macOS and Windows): one recursive `fs.watch` on the root. The OS reports changed
- *   names (FSEvents, ReadDirectoryChangesW); an idle tree costs nothing.
- * - `poll` (Linux, or when watching fails): `git status` on a timer that stretches with the
- *   repository's size. Recursive `fs.watch` on Linux opens one inotify watch per folder,
- *   `node_modules` included, which is exactly what a big repository cannot afford.
+ * - `events`: on macOS and Windows one recursive `fs.watch` on the root (FSEvents,
+ *   ReadDirectoryChangesW); on Linux one inotify watch per folder that can matter, skipping
+ *   `.git`, `node_modules` and ignored folders (`live-folders.ts`). An idle tree costs nothing.
+ * - `poll` (other systems, or when watching fails, e.g. the inotify limit): `git status` on a
+ *   timer that stretches with the repository's size.
  *
  * Either way git decides what "changed" means (see `classify` in `live-coalesce.ts`): a file pulses
  * when git lists it as uncommitted, or when it stops being uncommitted. Ignored files, `.git` and
@@ -22,6 +22,7 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { gitCheckIgnore, remoteFileSystem, watchFolders, type FolderWatchOptions } from "./live-folders.ts";
 import { ALWAYS_IGNORED, Coalescer, PLAIN_IGNORED, classify, diffStatus, eventPath, type Batch, type CoalescerOptions, type Stamp } from "./live-coalesce.ts";
 import { parseStatus } from "./scan-parse.ts";
 import { git } from "./scanner.ts";
@@ -47,14 +48,28 @@ export interface LiveWatchOptions {
   log?(text: string): void;
   now?(): number;
   platform?: NodeJS.Platform;
-  /** The file-event source; a recursive `fs.watch` by default (tests feed events directly). */
+  /**
+   * The file-event source. Default: a recursive `fs.watch`, or on Linux the per-folder watch set
+   * (`watcher: "folders"`). Tests feed events directly.
+   */
   subscribe?: Subscribe;
+  /** Which default event source: `recursive` (default on macOS and Windows) or `folders` (Linux). */
+  watcher?: "recursive" | "folders";
+  /** Seams for the per-folder watcher (watch budget, the kernel's limit, the per-folder watch). */
+  folders?: Partial<Omit<FolderWatchOptions, "ignoredNames" | "gitIgnored">>;
+  /** The text of `/proc/self/mounts` (Linux; tests). Default: read it. */
+  mounts?: string | null;
 }
 
-/** A stream of changed names (relative to the root; null = unknown) until `close`. */
-export type Subscribe = (root: string, onEvent: (name: string | null) => void, onError: (error: Error) => void) => Subscription;
+/**
+ * A stream of changed names (relative to the root; null = unknown) until `close`. It may start
+ * asynchronously; a start that fails rejects (or throws), and the caller polls instead.
+ */
+export type Subscribe = (root: string, onEvent: (name: string | null) => void, onError: (error: Error) => void) => Subscription | Promise<Subscription>;
 export interface Subscription {
   close(): void;
+  /** Folders watched one by one (the per-folder watcher only). */
+  folders?(): number;
 }
 
 /**
@@ -85,6 +100,8 @@ export interface LiveStats {
   lastBatchMs: number;
   /** Times a due batch waited because git was rewriting the tree (`index.lock`). */
   deferred: number;
+  /** Folders watched one by one (Linux); 0 for a recursive watch or polling. */
+  folders: number;
 }
 
 export interface LiveWatch {
@@ -176,7 +193,7 @@ async function readDirty(root: string, view: GitView, paths?: readonly string[],
 }
 
 function defaultMode(platform: NodeJS.Platform): LiveMode {
-  return platform === "darwin" || platform === "win32" ? "events" : "poll";
+  return platform === "darwin" || platform === "win32" || platform === "linux" ? "events" : "poll";
 }
 
 /**
@@ -189,15 +206,20 @@ export async function startLiveWatch(options: LiveWatchOptions): Promise<LiveWat
   const cap = options.cap ?? MAX_LIVE_PULSES;
   const log = options.log ?? (() => {});
   const platform = options.platform ?? process.platform;
-  const stats: LiveStats = { mode: "off", events: 0, ignored: 0, batches: 0, gitCalls: 0, pulses: 0, dropped: 0, fullReads: 0, lastBatchMs: 0, deferred: 0 };
+  const stats: LiveStats = { mode: "off", events: 0, ignored: 0, batches: 0, gitCalls: 0, pulses: 0, dropped: 0, fullReads: 0, lastBatchMs: 0, deferred: 0, folders: 0 };
   let stopped = false;
 
   const view = await gitView(root);
   stats.gitCalls++;
   let mode: LiveMode = options.mode && options.mode !== "auto" ? options.mode : defaultMode(platform);
+  // inotify does not hear changes made on the other side of a network mount or a WSL2 drive.
+  const remote = platform === "linux" && (!options.mode || options.mode === "auto") ? remoteFileSystem(root, options.mounts) : null;
+  if (remote) mode = "poll";
   if (!view && mode === "poll") {
-    return off(stats, "live mode outside git needs a recursive file watcher (macOS or Windows)");
+    if (remote) return off(stats, `${root} is on a ${remote} file system, where Linux does not report changes made elsewhere, and polling needs git`);
+    return off(stats, "live mode outside git needs a file watcher (macOS, Windows or Linux)");
   }
+  if (remote) log(`live mode: ${root} is on a ${remote} file system, where Linux does not report changes made elsewhere; polling git status instead.`);
 
   const report = (rels: string[], dropped: number) => {
     stats.pulses += rels.length;
@@ -223,9 +245,20 @@ export async function startLiveWatch(options: LiveWatchOptions): Promise<LiveWat
   /** The polling watcher that took over after the file watcher failed. */
   let swap: LiveWatch | null = null;
   let swapping: Promise<LiveWatch> | null = null;
+  const folderWatch = (options.watcher ?? (platform === "linux" ? "folders" : "recursive")) === "folders";
+  const subscribe: Subscribe =
+    options.subscribe ??
+    (folderWatch
+      ? (dir, onEvent, onError) =>
+          watchFolders(dir, onEvent, onError, {
+            ...options.folders,
+            ignoredNames: ignored,
+            gitIgnored: view ? (rels) => gitCheckIgnore(root, rels) : undefined,
+          })
+      : watchTree);
   let watcher: Subscription;
   try {
-    watcher = (options.subscribe ?? watchTree)(
+    watcher = await subscribe(
       root,
       (raw) => {
         if (stopped) return;
@@ -252,7 +285,7 @@ export async function startLiveWatch(options: LiveWatchOptions): Promise<LiveWat
     );
   } catch (error) {
     if (!view) return off(stats, `cannot watch ${root}: ${(error as Error).message}`);
-    log(`live mode: recursive watch unavailable (${(error as Error).message}); polling git status instead.`);
+    log(`live mode: file watcher unavailable (${(error as Error).message}); polling git status instead.`);
     return startPoll();
   }
   stats.mode = "events";
@@ -341,7 +374,7 @@ export async function startLiveWatch(options: LiveWatchOptions): Promise<LiveWat
     get mode() {
       return swap ? swap.mode : stats.mode;
     },
-    stats: () => (swap ? swap.stats() : { ...stats }),
+    stats: () => (swap ? swap.stats() : { ...stats, folders: watcher.folders?.() ?? 0 }),
     async settle() {
       if (swapping) return (await swapping).settle();
       if (working) await working;
@@ -438,7 +471,7 @@ export async function startLiveWatch(options: LiveWatchOptions): Promise<LiveWat
 
 /** A watcher that watches nothing, with the reason why. */
 export function liveOff(reason: string): LiveWatch {
-  return off({ mode: "off", events: 0, ignored: 0, batches: 0, gitCalls: 0, pulses: 0, dropped: 0, fullReads: 0, lastBatchMs: 0, deferred: 0 }, reason);
+  return off({ mode: "off", events: 0, ignored: 0, batches: 0, gitCalls: 0, pulses: 0, dropped: 0, fullReads: 0, lastBatchMs: 0, deferred: 0, folders: 0 }, reason);
 }
 
 function off(stats: LiveStats, reason: string): LiveWatch {
