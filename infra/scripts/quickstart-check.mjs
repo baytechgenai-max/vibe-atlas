@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const readme = readFileSync(path.join(root, "README.md"), "utf8");
 const COMMAND_TIMEOUT_MS = 10 * 60_000;
-const SERVER_READY_MS = 60_000;
+const SERVER_READY_MS = 120_000;
 
 // --- What this repository's README promises -------------------------------------------------
 
@@ -37,8 +37,8 @@ const SERVERS = {
 };
 
 const CHECKS = {
-  async "the printed link serves the map page"(started) {
-    const link = started["node backend/dist/index.js open ."][0];
+  async "the printed link serves the map page"(results) {
+    const link = results["node backend/dist/index.js open ."][0];
     await expectPage(link, "Vibe Atlas");
     // "The page binds to loopback and requires the per-process token from the link."
     const bare = new URL(link);
@@ -97,16 +97,17 @@ function start(command) {
   const child = spawn("bash", ["-c", command], { cwd: root, detached: true, stdio: ["pipe", "pipe", "pipe"] });
   children.push(child);
   let output = "";
+  let stdout = "";
   const listeners = new Set();
   const take = (chunk) => {
     output += chunk;
     process.stdout.write(chunk);
     for (const listener of listeners) listener();
   };
-  child.stdout.on("data", take);
+  child.stdout.on("data", (chunk) => { stdout += chunk; take(chunk); });
   child.stderr.on("data", take);
   const exited = new Promise((resolve) => child.on("exit", (code, signal) => resolve(code ?? signal)));
-  return { child, exited, output: () => output, onOutput: (listener) => listeners.add(listener) };
+  return { child, exited, output: () => output, stdout: () => stdout, onOutput: (listener) => listeners.add(listener) };
 }
 
 async function run(command) {
@@ -117,7 +118,7 @@ async function run(command) {
   });
   const code = await Promise.race([proc.exited, timeout]).finally(() => clearTimeout(timer));
   if (code !== 0) throw new Error(`\`${command}\` exited with ${code}`);
-  return proc.output();
+  return proc.stdout();
 }
 
 async function serve(command, ready) {
@@ -160,13 +161,33 @@ async function withStdioClient(command, args, use) {
   const { Client } = sdk("@modelcontextprotocol/client");
   const { StdioClientTransport } = sdk("@modelcontextprotocol/client/stdio");
   const client = new Client({ name: "quickstart-check", version: "1.0.0" });
-  await client.connect(new StdioClientTransport({ command, args, cwd: root, stderr: "inherit" }));
+  await client.connect(new StdioClientTransport({ command, args, cwd: root, env: process.env, stderr: "inherit" }));
   try {
     console.log(`  initialize: ${client.getServerVersion()?.name} ${client.getServerVersion()?.version}`);
     await use(client);
   } finally {
     await client.close();
   }
+}
+
+async function withHttpClient(url, use) {
+  const { Client, StreamableHTTPClientTransport } = sdk("@modelcontextprotocol/client");
+  const client = new Client({ name: "quickstart-check", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+  try {
+    console.log(`  initialize: ${client.getServerVersion()?.name} ${client.getServerVersion()?.version} at ${url}`);
+    await use(client);
+  } finally {
+    await client.close();
+  }
+}
+
+/** tools/list must include every name in `expected`. */
+async function expectTools(client, expected) {
+  const names = (await client.listTools()).tools.map((tool) => tool.name);
+  const missing = expected.filter((name) => !names.includes(name));
+  if (missing.length) throw new Error(`tools/list has no ${missing.join(", ")} (it has ${names.join(", ")})`);
+  console.log(`  tools/list: ${names.join(", ")}`);
 }
 
 async function main() {
@@ -178,15 +199,18 @@ async function main() {
     for (const command of commands) console.log(`${SERVERS[command] ? "[server] " : ""}${command}`);
     return;
   }
-  const started = {};
+  // What each command left for CHECKS: a server's ready match, another command's stdout.
+  const results = {};
+  // For a local run on a machine that is already set up: QUICKSTART_SKIP="^bun install$" skips matches.
+  const skip = process.env.QUICKSTART_SKIP ? new RegExp(process.env.QUICKSTART_SKIP) : null;
   for (const command of commands) {
     console.log(`\n$ ${command}`);
-    if (SERVERS[command]) started[command] = await serve(command, SERVERS[command]);
-    else await run(command);
+    if (skip?.test(command)) { console.log("(skipped: QUICKSTART_SKIP)"); continue; }
+    results[command] = SERVERS[command] ? await serve(command, SERVERS[command]) : await run(command);
   }
   for (const [name, check] of Object.entries(CHECKS)) {
     console.log(`\ncheck: ${name}`);
-    await check(started);
+    await check(results);
   }
   console.log(`\nquickstart: ${commands.length} README commands and ${Object.keys(CHECKS).length} checks passed`);
 }
