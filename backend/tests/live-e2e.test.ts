@@ -250,4 +250,23 @@ describe("MCP server with --live", () => {
       await client.close();
     }
   }, 30_000);
+
+  // The watcher's timers are not unref'd (bun on Windows never fired one), so its shutdown must
+  // not depend on them: closing stdin ends a live MCP server at once, in both watcher modes.
+  for (const mode of ["events", "poll"]) {
+    test(`a --live stdio server exits when the host closes stdin (${mode})`, async () => {
+      const repo = makeRepo();
+      const child = spawn(NODE, [ENTRY, "--stdio", "--live", "--no-companion", "--root", repo], {
+        stdio: ["pipe", "ignore", "pipe"],
+        env: { ...process.env, VIBE_ATLAS_LIVE_MODE: mode },
+      });
+      children.push(child);
+      let err = "";
+      await new Promise<void>((resolve) => child.stderr!.on("data", (chunk: Buffer) => /Live mode/.test((err += chunk)) && resolve()));
+      const exited = new Promise((resolve) => child.once("exit", resolve));
+      child.stdin!.end();
+      await exited; // the test timeout is the bound
+      expect(child.exitCode ?? child.signalCode).toBe(0);
+    }, 30_000);
+  }
 });
