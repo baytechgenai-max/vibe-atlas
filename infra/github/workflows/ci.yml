@@ -51,7 +51,7 @@ jobs:
           bun build backend/src/live-folders.ts --target=node --outfile="$RUNNER_TEMP/live-folders.mjs"
           bun build backend/src/live-watch.ts --target=node --outfile="$RUNNER_TEMP/live-watch.mjs"
           export ATLAS_FOLDERS_MODULE="$RUNNER_TEMP/live-folders.mjs" ATLAS_LIVE_MODULE="$RUNNER_TEMP/live-watch.mjs"
-          node infra/scripts/linux-watch-bench.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+          node --expose-gc infra/scripts/linux-watch-bench.mjs | tee -a "$GITHUB_STEP_SUMMARY"
           bun infra/scripts/linux-watch-bench.mjs | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Windows, blocking since 2026-12-15 (logs/2026-12-15-windows.md). Symlink tests skip here

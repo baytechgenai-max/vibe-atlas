@@ -24,6 +24,12 @@ import os from "node:os";
 import path from "node:path";
 
 const runtime = typeof Bun !== "undefined" ? `bun ${Bun.version}` : `node ${process.versions.node}`;
+/** A full collection when the runtime allows one (bun always; Node with --expose-gc). */
+function collect() {
+  if (typeof Bun !== "undefined") Bun.gc(true);
+  else if (typeof globalThis.gc === "function") globalThis.gc();
+}
+
 function tick(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -79,7 +85,7 @@ async function main() {
 /** Runs one case in its own process (fresh inotify state, its own CPU and RSS), at most 240 s. */
 function child(name, root) {
   return new Promise((resolve) => {
-    const args = [process.argv[1], `--case=${name}`, `--root=${root}`];
+    const args = [...process.execArgv, process.argv[1], `--case=${name}`, `--root=${root}`];
     const proc = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "inherit"], env: process.env });
     let out = "";
     proc.stdout.on("data", (d) => (out += d));
@@ -161,6 +167,7 @@ async function runCase(name, root) {
     if (rel.startsWith("node_modules/")) nmEvents++;
     if (!heard.has(rel)) heard.set(rel, performance.now());
   };
+  collect();
   const rss0 = process.memoryUsage().rss;
   const t0 = performance.now();
   let close;
@@ -221,6 +228,7 @@ async function runCase(name, root) {
   // node_modules: does an install-like write reach the listener at all?
   for (let i = 0; i < 20; i++) fs.writeFileSync(path.join(root, `node_modules/dep${i}/lib/d${i}/installed.js`), "x\n");
   await tick(300);
+  collect(); // RSS after a collection: the watches, not the walk's garbage
   const rssMb = (process.memoryUsage().rss - rss0) / 1048576;
   close();
   lat.sort((a, b) => a - b);
