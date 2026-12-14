@@ -1,6 +1,6 @@
 # Vibe Atlas — status
 
-Updated: 2026-12-15 (Claude Code hook shows reads on the live map; visible live pulse; the map keeps its shape on refresh; hero clip re-recorded on the whole map). This is the single status page for the product, updated in place: what works,
+Updated: 2026-12-15 (`--http` refuses browser origins unless allowed, bearer token; claims-audit doc fixes; Claude Code hook shows reads on the live map; visible live pulse; the map keeps its shape on refresh; hero clip re-recorded on the whole map). This is the single status page for the product, updated in place: what works,
 what is verified, what is open, and what the owner needs to decide. Design rationale lives in
 `key_decisions/`, review findings in `reviews/`, and dated engineering logs in `logs/`. The previous
 page is archived at `logs/2026-12-05-progress-archive.md`.
@@ -10,20 +10,21 @@ page is archived at `logs/2026-12-05-progress-archive.md`.
 An MCP App and DeepSeek Harness plugin that draws a codebase as a live map: files sized by lines of
 code, colored by language, git churn or age, with uncommitted changes marked and agent highlights
 pulsing while it works. The model gets a few hundred tokens of summary; the full map travels out of
-band, so a 5,000-file repository costs no more context than a 50-file one. It runs inline in MCP Apps
-hosts, as a `dsh` plugin (text summary and browser link), and as a loopback browser view.
+band, so a 5,000-file repository costs no more context than a 50-file one. It is built to run
+inline in MCP Apps hosts (so far tested only in our own AppBridge host), as a `dsh` plugin (text
+summary and browser link), and as a loopback browser view.
 
 ## Status at a glance
 
 | Area | State |
 |---|---|
-| Build | `bun run build` green; UI bundle `atlas.html` 315,799 bytes (89.3 KB gzip; +4.7 KB / +1.7 KB gzip for the visible pulse and stable layout, 2026-12-15), single `ui://` resource |
+| Build | `bun run build` green; UI bundle 315.87 kB, 89.81 kB gzip (Vite's report on `docs/claims-fix` after merging `main`, 2026-12-15; +4.7 KB / +1.7 KB gzip for the visible pulse and stable layout), single `ui://` resource |
 | Release | 0.1.0, publish from CI with `--provenance` (owner, 2026-12-11); the GitHub org is still a placeholder. Local rehearsal **20/20** (`pack-check.mjs`): both tarballs clean, server installs offline with no dependencies, MCP over stdio from the installed bin, the dsh plugin's registered command starts it; bin runs on Node 20, 22, 24. Not published |
 | Types | `bun run typecheck` clean in backend and frontend |
-| Unit / e2e | **578 pass, 1 skip, 0 fail** across 40 files on macOS (branch `feat/hook-reads`; 558 before it) (real MCP client over stdio and HTTP; real sources against the real server; live mode through the built CLI with real file writes, in both watcher modes). CI on PR #3 (`ad00adf`): Ubuntu Node 20 and 24 **543 pass, 1 skip** (the Linux watcher's real-inotify tests included); Windows **532 pass, 12 skip**, all green |
+| Unit / e2e | **591 pass, 1 skip, 0 fail** across 40 files on macOS (branch `docs/claims-fix` merged with `main`; 578 before it: +13 `--http` access tests) (real MCP client over stdio and HTTP; real sources against the real server; live mode through the built CLI with real file writes, in both watcher modes). CI run 49379366361 on PR #8 (`659ccb9`): Ubuntu Node 20 and 24 **591 pass, 1 skip** (the Linux watcher's real-inotify tests included), pack-check 20/20; Windows **580 pass, 12 skip**; quickstart pass; all green. On `main` before it (run 49372319811, `64e5ad8`): Ubuntu 558 / 1, Windows 547 / 12 |
 | Browser | Map **15/15**; views/settings **45/45** with axe at **0 violations** on both views; interaction + phone **34/34** (phases k and q updated for held polls, 2026-12-15); first-run states **30/30**; **live mode 36/36** (`ui-check-live.mjs`: write on disk → pulse on screen, median 189–197 ms; fade-out; ignored paths quiet; new file gets a tile; hook names the tool; hook Read/Grep light their files in reading blue, fade, leave the legend; axe 0 with a Changed badge, light and dark; `--no-live`; a pulsed ~2 px tile sampled on the canvas in language, churn and age, light and dark: white core, dark halo, ≥250 px changed, folder outlined) |
-| Inline host | Single view **6/6**, `_meta` stripped **6/6**, parallel keyed-hint runs **4 × 11/11**, poll cadence in the iframe **16/16** (**17/17** stripped), every App method the view uses through the bridge **13/13** (`mode=bridge`, also stripped) |
-| Windows | CI `windows-latest` (Node 24) **442 pass, 2 skip, 0 fail**, blocking since 2026-12-15 (was 36 fail on the first run). Skipped: the SIGTERM shutdown cases (Windows has no SIGTERM; closing stdin is tested and passes). Test suite only: no release rehearsal, browser or inline-host suite on Windows. `logs/2026-12-15-windows.md` |
+| Inline host | Single view **6/6**, `_meta` stripped **6/6**, parallel keyed-hint runs **4 × 11/11**, poll cadence in the iframe **16/16** (**17/17** stripped), every App method the view uses through the bridge **13/13** (`mode=bridge`, also stripped). Re-run 2026-12-15 against `--http --allow-origin` with the bearer token: 6/6, 6/6 stripped, 11/11 parallel, 13/13 bridge (and stripped), 16/16 cadence |
+| Windows | CI `windows-latest` (Node 24) **580 pass, 12 skip, 0 fail** (run 49379366361, PR #8; 547 / 12 on `main` at `64e5ad8`, run 49372319811), blocking since 2026-12-15 (was 36 fail on the first run). Skipped: 12 cases, among them the SIGTERM shutdown cases (Windows has no SIGTERM; closing stdin is tested and passes). Test suite only: no release rehearsal, browser or inline-host suite on Windows, no real desktop. `logs/2026-12-15-windows.md` |
 | Scan speed | First scan, warm, node: 20k files (`mastra`) **319 ms** (was 526), 25k files with 5,000 commits in the window **624 ms** (was 776), 63k files **1,075 ms** (was 1,320); peak RSS 220 → 138 MB. **Rescans** (same HEAD, churn and unchanged files' counts reused, output identical): `mastra` 254 → 116 ms, `deepseek-harness` 556 → 154 ms, `openclaw` 884 → 321 ms; an agent's `highlight_files` after the 4 s scan cache expires 601 → 169 ms end to end. Cold (dropped page cache, 25k files): 1,160 ms first scan. Synthetic 100k files (loop 2, not rerun): 1,146 ms cold, 383 ms warm |
 | Poll cost | Idle polls are conditional: 20 highlights went from 7.4 KB to 473 B per poll over MCP, and from 7.3 KB to a 158 B 304 over HTTP. A pushed or read map now carries the highlight revision, so the poll after each agent update is "not modified" too (it was one full list: 7.4 KB at 20 highlights, 70.6 KB at 200) |
 | Model tokens | Tool replies held to a budget: 200 highlights went from ~21.5k to ~714 tokens (tested) |
@@ -36,7 +37,7 @@ hosts, as a `dsh` plugin (text summary and browser link), and as a loopback brow
 | Interaction | Hover dwell, micro-tile rule, canvas arrow keys, small files reachable by keyboard, touch long-press peek, phone layout at ≤520 px |
 | First-run states | Empty folder, unreadable root (an error, not an empty map), unreadable subfolders/files (counted), file cap (`--max-files` named), missing path, no git, no commits: each says what to do, in the stage message, a dismissible note bar, the stats line, the legend and the model's summary |
 | Settings | Nine-key versioned settings, presets, URL → storage → embed precedence, popover |
-| Security | Workspace-root confinement, git-listed symlinks not followed, UNC paths refused, loopback + token + Host check, strict CSP, view-only tools hidden |
+| Security | Workspace-root confinement, git-listed symlinks not followed, UNC paths refused, loopback + token + Host check, strict CSP, view-only tools hidden. `--http` (2026-12-15): loopback only, SDK Host check, **no browser origin unless `--allow-origin` names it exactly** (403; CORS only for those, never `*`), bearer token (`--token`, or generated and printed once any origin is allowed; 401 without it). Was `cors()` for every origin with no token. `key_decisions/2026-12-15-http-access.md` |
 | dsh | Plugin installs and runs; no `dsh` release renders MCP App views (see Open issues). Option C accepted; `--snapshot-in-result` lets `dsh-mcp-apps` render the map without app tool calls (unverified there) |
 | Web demo | **Live at https://vibe-atlas.pages.dev/** (Cloudflare Pages, deployed 2026-12-15): the unmodified built view on a snapshot of `sst/opencode` (6,563 files) with a scripted 22 s agent-session replay; CSP `connect-src 'none'`, no local paths (build fails on one). Headless Chrome against the live URL **14/14**; `web-demo.test.ts` **12/12** |
 | Positioning (D2) | README leads with "Watch your AI agent work on a live map of your codebase", one-command quick start, MCP configs for Claude Code / Cursor / Codex (not yet run in those clients), integrations lower. README "Live mode" section from `docs/live-mode.md`; the `TODO(lead)` live-mode lines are resolved on `feat/live-mode` |
@@ -76,6 +77,9 @@ Verified on macOS (Apple Silicon) against the built artifacts; details in `logs/
 
 - MCP over stdio and Streamable HTTP with a real client; path escapes, outward symlinks and
   `/etc/passwd` previews refused; companion returns 403 for no token, a wrong token or a foreign Host.
+  `--http` refuses cross-origin preflights and requests by default, answers an allowed origin
+  with that origin only, returns 401 without the bearer token, and keeps the Host check (e2e,
+  and in headless Chrome through the host-check harness).
 - Inline rendering in our own minimal MCP Apps host (sandboxed iframe, AppBridge): single view,
   stripped `_meta` (cached read, no rescan), and two parallel calls with per-view `toolInfo.id`,
   results delivered in reverse order, with and without ids echoed on results. Poll cadence timed at
@@ -191,6 +195,25 @@ Still pending:
 Newest first, one entry per day. Details are in `logs/`; entries up to 2026-12-05 are in
 `logs/2026-12-05-progress-archive.md`.
 
+**2026-12-15, `--http` locked down; claims-audit fixes** (branch `docs/claims-fix`, draft PR #8).
+- `--http` sent `Access-Control-Allow-Origin: *` and had no token, so a page on any localhost port
+  could read file previews through it (the SDK already refused other hosts). Now: no browser origin
+  unless `--allow-origin` names it exactly, CORS only for those, a bearer token (`--token`, or
+  generated and printed once an origin is allowed), Host check kept. stdio refuses the flags.
+  The host-check harness takes `&token=`.
+- Docs from `.lead/claims-audit-2026-12-15.md`: npm names marked "after the 0.1.0 npm release"
+  with runnable from-clone forms (README, package READMEs, launch drafts); real hosts = our
+  harness only; Windows CI facts; `GET` plus the token-checked `POST /api/tool`; sizes, Node
+  versions, Docker and dsh dates. `web-demo.gif` and `social-preview.png` re-made without the
+  npx Copy line.
+
+Verified: typecheck clean; **591 pass, 1 skip** (+13; the new e2e tests fail on the old build);
+inline host with the token in headless Chrome: 6/6, 6/6 stripped, 11/11 parallel, 13/13 bridge
+(also stripped), 16/16 cadence; 401 without the token; another origin blocked by Chrome. CI run
+49379366361: Ubuntu 20/24 591 pass, Windows 580 pass / 12 skip, pack-check 20/20, quickstart pass.
+
+Log: `logs/2026-12-15-claims-fix.md`. Decision: `key_decisions/2026-12-15-http-access.md`.
+
 **2026-12-15, what the agent reads shows on the live map** (branch `feat/hook-reads`, draft PR #7).
 - Live mode saw only writes. The optional Claude Code hook now also runs after `Read`, `Grep`,
   `Glob` and `LS`: the files read or returned (≤16 per search, else the searched folder) light up
@@ -215,7 +238,7 @@ Log: `logs/2026-12-15-hook-reads.md`. Decision: `key_decisions/2026-12-15-hook-r
 - Found while re-recording: a one-line edit made the whole map jump (near-tied folders swapped,
   then squarified rows flipped). A refresh now keeps order and rows; a resize lays out afresh.
 - README hero re-recorded on `facebook/react`, whole map, no zoom, 2×; end card without the npx
-  line until publish. Web demo rebuilt (not deployed).
+  line until publish. Web demo rebuilt and deployed.
 
 Verified: typecheck clean; **558 pass, 1 skip**; map 15/15, views 45/45, interaction 34/34,
 states 30/30, live 32/32 (new micro-tile checks fail on the old build); web demo 14/14.
@@ -566,6 +589,7 @@ node backend/dist/index.js open /tmp/vibe-atlas-ui-fixture --companion-port 4411
 node infra/scripts/ui-check-interaction.mjs "<printed URL>" 9333
 
 # Inline-in-chat host (real AppBridge): see infra/host-check/README.md for the two servers.
+# The server needs --allow-origin <harness origin>; <host URL> carries &token=<printed token>.
 node infra/scripts/host-check.mjs "<host URL>&strip_meta=1" 9335
 node infra/scripts/host-check.mjs "<host URL>&mode=parallel&echo_id=1" 9335
 node infra/scripts/host-check.mjs "<host URL>&mode=cadence" 9335          # about 70 s
