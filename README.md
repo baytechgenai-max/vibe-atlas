@@ -59,7 +59,7 @@ map, then fade over a few seconds. Ignored files, `.git`, dependency folders and
 left out, and bursts such as a branch checkout or a package install are grouped so the map does
 not flicker. `--no-live` (or `VIBE_ATLAS_LIVE=0`) turns this off.
 With Claude Code, an optional hook (`code/claude-hook/`) labels each pulse with the tool call that
-made it.
+made it, and lights up what Claude reads and searches.
 
 Add `&color=churn`, `&focus=src/api`, `&ui=list`, `&theme=dark` or `&density=compact` to the link
 to open a specific view. The page binds to loopback and requires the per-process token from the
@@ -81,8 +81,9 @@ later; new files get their own tiles.
 - The model never sees the pulses: tool replies stay the same size.
 - `--no-live` turns it off. The MCP server (`vibe-atlas --stdio` or `--http`) watches only with
   `--live`.
-- Optional: a Claude Code hook names the tool call behind each change, see
-  [`code/claude-hook/`](code/claude-hook/README.md).
+- Optional, Claude Code only: a hook names the tool call behind each change and lights up what
+  Claude reads and searches (`Read`, `Grep`, `Glob`) in blue, so you see it look before it writes.
+  Setup: [Claude Code hook](docs/live-mode.md#claude-code-hook-optional).
 
 How it works, the options and the limits: [`docs/live-mode.md`](docs/live-mode.md).
 

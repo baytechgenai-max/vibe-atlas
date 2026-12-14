@@ -92,9 +92,10 @@ export function summarize(snapshot: AtlasSnapshot, hotspotLimit = 8, browserUrl?
     .sort((a, b) => b.lines - a.lines || b.files - a.files)
     .slice(0, 6);
 
-  // Live-mode pulses (`changed`) are for the view only: the model already knows what it edited,
-  // and a busy working tree must not grow its tool replies (see `live-watch.ts`).
-  const agentHighlights = snapshot.highlights.filter((h) => h.kind !== "changed");
+  // Live-mode pulses (`changed`) and the hook's reads (`live`) are for the view only: the model
+  // already knows what it edited and read, and a busy session must not grow its tool replies
+  // (see `live-watch.ts`).
+  const agentHighlights = snapshot.highlights.filter((h) => h.kind !== "changed" && !h.live);
   return {
     name: snapshot.name,
     root: snapshot.root,

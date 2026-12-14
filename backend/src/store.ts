@@ -46,6 +46,12 @@ export const LIVE_TTL_MS = 20_000;
 const TOOL_NOTE_MS = 5_000;
 /** Tool names the hook may report; anything else is shown as a plain change. */
 const TOOL_NAMES = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+/** Read and search tools the hook may report; each lights the files it read as `reading`. */
+export const READ_TOOLS: ReadonlySet<string> = new Set(["Read", "NotebookRead", "Grep", "Glob", "LS"]);
+/** Reads the hook reported, kept at once across the workspace; the oldest go first. */
+export const MAX_READ_PULSES = 24;
+/** A read is dropped from the list this long after it was reported, in ms (the view fades it sooner). */
+export const READ_TTL_MS = 10_000;
 const PREVIEW_BYTES = 64 * 1024;
 /**
  * Directories whose scans stay cached. A scan of a 4,000-file map holds about 2.7 MB, and an
@@ -104,6 +110,8 @@ export class AtlasStore {
   private readonly live = new Map<string, { at: number; note?: string }>();
   /** Tool names the hook reported for files that have not pulsed yet, by absolute path. */
   private readonly toolNotes = new Map<string, { tool: string; at: number }>();
+  /** Files and folders the hook reported as read, by absolute path, oldest first: when, and by which tool. */
+  private readonly reads = new Map<string, { at: number; tool: string }>();
   /** Every directory a revision was handed out for; a live change bumps the ones it lies in. */
   private readonly roots = new Set<string>();
   /** Long polls waiting for a directory's highlights to change. */
@@ -204,13 +212,17 @@ export class AtlasStore {
     return { highlights, rev: `${this.epoch}-${this.highlightRevs.get(root) ?? 0}` };
   }
 
-  /** The live pulses under `root`, as view highlights relative to it. */
+  /** The live pulses and the hook's reads under `root`, as view highlights relative to it. */
   private livePulses(root: string): Highlight[] {
     const out: Highlight[] = [];
+    const rel = (abs: string) => path.relative(root, abs).split(path.sep).join("/");
     for (const [abs, pulse] of this.live) {
       if (!isInside(root, abs) || abs === root) continue;
-      const rel = path.relative(root, abs).split(path.sep).join("/");
-      out.push({ path: rel, kind: "changed", note: pulse.note, at: pulse.at });
+      out.push({ path: rel(abs), kind: "changed", note: pulse.note, at: pulse.at });
+    }
+    for (const [abs, read] of this.reads) {
+      if (!isInside(root, abs) || abs === root) continue;
+      out.push({ path: rel(abs), kind: "reading", note: read.tool, at: read.at, live: true });
     }
     return out;
   }
@@ -232,14 +244,18 @@ export class AtlasStore {
     for (const resolve of waiting) resolve();
   }
 
-  /** Drops live pulses older than {@link LIVE_TTL_MS}; their directories get a new revision. */
+  /** Drops live pulses older than {@link LIVE_TTL_MS} and reads older than {@link READ_TTL_MS}; their directories get a new revision. */
   private pruneLive(now: number): void {
     const expired: string[] = [];
     for (const [abs, pulse] of this.live) if (now - pulse.at >= LIVE_TTL_MS) expired.push(abs);
-    for (const [abs, note] of this.toolNotes) if (now - note.at >= TOOL_NOTE_MS) this.toolNotes.delete(abs);
-    if (expired.length === 0) return;
     for (const abs of expired) this.live.delete(abs);
-    this.touchRoots(expired);
+    for (const [abs, note] of this.toolNotes) if (now - note.at >= TOOL_NOTE_MS) this.toolNotes.delete(abs);
+    for (const [abs, read] of this.reads) {
+      if (now - read.at < READ_TTL_MS) continue;
+      this.reads.delete(abs);
+      expired.push(abs);
+    }
+    if (expired.length > 0) this.touchRoots(expired);
   }
 
   /**
@@ -291,6 +307,25 @@ export class AtlasStore {
       if (this.toolNotes.size <= MAX_LIVE_PULSES * 4) break;
       this.toolNotes.delete(key);
     }
+  }
+
+  /**
+   * The Claude Code hook reported that a read or search tool (`READ_TOOLS`) touched these files
+   * or folders (absolute, real paths inside the root). Each lights up as `reading`, named after
+   * the tool, until {@link READ_TTL_MS}; at most {@link MAX_READ_PULSES} at once, the newest kept.
+   * View-only, like live pulses: never in tool replies.
+   */
+  noteRead(paths: readonly string[], tool: string, now = Date.now()): void {
+    if (!READ_TOOLS.has(tool) || paths.length === 0) return;
+    for (const abs of paths) {
+      this.reads.delete(abs); // re-insert: the newest read sorts last
+      this.reads.set(abs, { at: now, tool });
+    }
+    for (const abs of this.reads.keys()) {
+      if (this.reads.size <= MAX_READ_PULSES) break;
+      this.reads.delete(abs);
+    }
+    this.touchRoots(paths);
   }
 
   /**

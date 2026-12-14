@@ -25,8 +25,9 @@ This is the text for the "Live mode" section of the top-level README.
 > - The model never sees the pulses. Tool replies stay the same size.
 > - `--no-live` turns it off. The MCP server (`vibe-atlas --stdio` or `--http`) watches only with
 >   `--live`.
-> - Optional: a Claude Code hook names the tool call behind each change. See
->   [`code/claude-hook/`](../code/claude-hook/README.md).
+> - Optional, Claude Code only: a hook names the tool call behind each change and lights up what
+>   Claude reads and searches (`Read`, `Grep`, `Glob`) in blue, so you see it look before it writes.
+>   Setup: [Claude Code hook](#claude-code-hook-optional) (in the README: `docs/live-mode.md#claude-code-hook-optional`).
 
 ## How it works
 
@@ -45,6 +46,69 @@ This is the text for the "Live mode" section of the top-level README.
 4. **Show it.** Pulses travel with the agent's highlights. The browser tab holds one request open
    and the server answers it as soon as something changes (write to pulse on screen: about 0.2 s
    in our tests). The map itself is re-read 1.5 s after a change, at most every 10 s.
+
+## Claude Code hook (optional)
+
+Live mode sees writes, because it watches the disk. It cannot see what the agent reads. For
+Claude Code, a small hook closes that gap:
+
+- **Reads and searches light up in blue** (the "Reading" color agents use for `highlight_files`):
+  the file a `Read` opened; the files a `Grep` or `Glob` returned (at most 16 per call); the folder
+  it searched when the result names no files (for example `Grep` in content mode); the folder an
+  `LS` listed. Each read arrives with a flash, fades out over 6 seconds and is gone from the
+  legend after 10. At most 24 reads show at once, the newest kept.
+- **Writes keep their cyan pulse** and gain the tool's name (`Edit`, `Write`, `MultiEdit`,
+  `NotebookEdit`) in the tooltip, the details panel and the legend.
+
+Like the write pulses, reads are for the view only: the model's tool replies do not change.
+
+### Set up
+
+1. Copy [`code/claude-hook/vibe-atlas-hook.mjs`](../code/claude-hook/vibe-atlas-hook.mjs) to
+   `.claude/hooks/vibe-atlas-hook.mjs` in your project. It is one file with no dependencies.
+2. Add this to the project's `.claude/settings.json` (or merge the `PostToolUse` entry into the
+   `hooks` you already have):
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Read|NotebookRead|Grep|Glob|LS",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/vibe-atlas-hook.mjs",
+            "timeout": 2
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+3. Run `npx vibe-atlas open` in the project (or the MCP server with `--live`), open the printed
+   link, then start Claude Code in the same folder.
+
+For all projects, put the script in `~/.claude/hooks/` and the same entry in
+`~/.claude/settings.json`, with `"command": "node ~/.claude/hooks/vibe-atlas-hook.mjs"`.
+To remove it, delete the entry. Live mode keeps working without it.
+
+### What it does, and does not do
+
+- It runs after each matching tool call (`PostToolUse`, because only then does it know which
+  files a search returned). It reads Claude Code's JSON on stdin (`tool_name`, `tool_input`,
+  `tool_response`, `cwd`) and ignores anything missing or malformed.
+- It finds the running map through the address file the companion leaves while live mode is on
+  (`live-<hash>.json` in `$TMPDIR/vibe-atlas-<uid>`, mode 0600, or `$VIBE_ATLAS_STATE_DIR`): the
+  map whose root holds the paths. It sends one `POST /api/tool` to `127.0.0.1` with the
+  companion's token, the tool name and the paths. Paths outside a mapped root are dropped by the
+  hook and again by the companion. Nothing leaves the machine, and file contents are never sent.
+- It never blocks Claude Code: no output, exit code 0 in every case, an 800 ms limit on its own
+  request (a whole run takes about 40 ms on an M-series Mac, 25 ms of it Node starting). With no map open it does nothing.
+- `PreToolUse` is not needed and not used: a pre-hook could block a tool call, this one only
+  watches.
 
 ## Options
 

@@ -1,6 +1,6 @@
 # Vibe Atlas — status
 
-Updated: 2026-12-15 (visible live pulse; the map keeps its shape on refresh; hero clip re-recorded on the whole map). This is the single status page for the product, updated in place: what works,
+Updated: 2026-12-15 (Claude Code hook shows reads on the live map; visible live pulse; the map keeps its shape on refresh; hero clip re-recorded on the whole map). This is the single status page for the product, updated in place: what works,
 what is verified, what is open, and what the owner needs to decide. Design rationale lives in
 `key_decisions/`, review findings in `reviews/`, and dated engineering logs in `logs/`. The previous
 page is archived at `logs/2026-12-05-progress-archive.md`.
@@ -20,8 +20,8 @@ hosts, as a `dsh` plugin (text summary and browser link), and as a loopback brow
 | Build | `bun run build` green; UI bundle `atlas.html` 315,799 bytes (89.3 KB gzip; +4.7 KB / +1.7 KB gzip for the visible pulse and stable layout, 2026-12-15), single `ui://` resource |
 | Release | 0.1.0, publish from CI with `--provenance` (owner, 2026-12-11); the GitHub org is still a placeholder. Local rehearsal **20/20** (`pack-check.mjs`): both tarballs clean, server installs offline with no dependencies, MCP over stdio from the installed bin, the dsh plugin's registered command starts it; bin runs on Node 20, 22, 24. Not published |
 | Types | `bun run typecheck` clean in backend and frontend |
-| Unit / e2e | **558 pass, 1 skip, 0 fail** across 39 files on macOS (branch `ui/visible-pulse`; 542 before it) (real MCP client over stdio and HTTP; real sources against the real server; live mode through the built CLI with real file writes, in both watcher modes). CI on PR #3 (`ad00adf`): Ubuntu Node 20 and 24 **543 pass, 1 skip** (the Linux watcher's real-inotify tests included); Windows **532 pass, 12 skip**, all green |
-| Browser | Map **15/15**; views/settings **45/45** with axe at **0 violations** on both views; interaction + phone **34/34** (phases k and q updated for held polls, 2026-12-15); first-run states **30/30**; **live mode 32/32** (`ui-check-live.mjs`: write on disk → pulse on screen, median 189–197 ms; fade-out; ignored paths quiet; new file gets a tile; hook names the tool; axe 0 with a Changed badge, light and dark; `--no-live`; a pulsed ~2 px tile sampled on the canvas in language, churn and age, light and dark: white core, dark halo, ≥250 px changed, folder outlined) |
+| Unit / e2e | **578 pass, 1 skip, 0 fail** across 40 files on macOS (branch `feat/hook-reads`; 558 before it) (real MCP client over stdio and HTTP; real sources against the real server; live mode through the built CLI with real file writes, in both watcher modes). CI on PR #3 (`ad00adf`): Ubuntu Node 20 and 24 **543 pass, 1 skip** (the Linux watcher's real-inotify tests included); Windows **532 pass, 12 skip**, all green |
+| Browser | Map **15/15**; views/settings **45/45** with axe at **0 violations** on both views; interaction + phone **34/34** (phases k and q updated for held polls, 2026-12-15); first-run states **30/30**; **live mode 36/36** (`ui-check-live.mjs`: write on disk → pulse on screen, median 189–197 ms; fade-out; ignored paths quiet; new file gets a tile; hook names the tool; hook Read/Grep light their files in reading blue, fade, leave the legend; axe 0 with a Changed badge, light and dark; `--no-live`; a pulsed ~2 px tile sampled on the canvas in language, churn and age, light and dark: white core, dark halo, ≥250 px changed, folder outlined) |
 | Inline host | Single view **6/6**, `_meta` stripped **6/6**, parallel keyed-hint runs **4 × 11/11**, poll cadence in the iframe **16/16** (**17/17** stripped), every App method the view uses through the bridge **13/13** (`mode=bridge`, also stripped) |
 | Windows | CI `windows-latest` (Node 24) **442 pass, 2 skip, 0 fail**, blocking since 2026-12-15 (was 36 fail on the first run). Skipped: the SIGTERM shutdown cases (Windows has no SIGTERM; closing stdin is tested and passes). Test suite only: no release rehearsal, browser or inline-host suite on Windows. `logs/2026-12-15-windows.md` |
 | Scan speed | First scan, warm, node: 20k files (`mastra`) **319 ms** (was 526), 25k files with 5,000 commits in the window **624 ms** (was 776), 63k files **1,075 ms** (was 1,320); peak RSS 220 → 138 MB. **Rescans** (same HEAD, churn and unchanged files' counts reused, output identical): `mastra` 254 → 116 ms, `deepseek-harness` 556 → 154 ms, `openclaw` 884 → 321 ms; an agent's `highlight_files` after the 4 s scan cache expires 601 → 169 ms end to end. Cold (dropped page cache, 25k files): 1,160 ms first scan. Synthetic 100k files (loop 2, not rerun): 1,146 ms cold, 383 ms warm |
@@ -31,6 +31,7 @@ hosts, as a `dsh` plugin (text summary and browser link), and as a loopback brow
 | Live updates | Health chip: Connecting / Live / Reconnecting, then Paused with Retry after 3 failures. Browser view: the companion holds each poll until something changes (25 s at most), so highlights and pulses arrive at once. In a host: adaptive cadence 4 → 12 s when idle, snaps back on activity |
 | Live pulse look | A changed file arrives white-hot with a ripple, then holds a dark-edged cyan ring (big tiles) or a beacon with a white core (tiles under 14 px), with its folder outlined; files the map leaves out light their nearest drawn folder; legend chips ring once. Reads at 960 px on a 7,325-file map in every color mode and both themes; reduced motion gets the static mark. Per frame with 24 pulses: 0.1 ms median at 1× CPU. A refresh keeps sibling order and squarified rows, so the map no longer jumps under the pulses. `key_decisions/2026-12-15-visible-pulse.md` |
 | Live mode (D3) | **On by default for `open`** (`--no-live`), `--live` for the MCP server: files pulse as they change on disk, with no agent call. Git decides what changed; `.git`, `node_modules` and ignored files never pulse; bursts folded; at most 24 pulses (newest); never in tool replies (summary text identical, tested). Idle: 0.03 s CPU in 120 s on a 63k-file repo with file events, RSS unchanged. Bursts on 63k and 100k files: 20,000-file install 0 git calls, 0 lit; checkout of 2,158–3,000 files 1 git read, 0 lit; 2,000-file formatter 24 lit. `logs/2026-12-15-live-mode.md` |
+| Reads on the live map | **Claude Code hook only, opt-in** (`code/claude-hook/`, `PostToolUse` on `Read`, `Grep`, `Glob`, `LS`, `NotebookRead`): the file read, the files a search returned (≤16, else the searched folder) light up in reading blue and fade in 6 s; server keeps the newest 24 for 10 s; view-only, never in tool replies. Writes keep cyan with the tool name. Hook run 41 ms median, exit 0 always, 800 ms cap. Synthetic payloads only (no real Claude Code run). `key_decisions/2026-12-15-hook-reads.md`, `logs/2026-12-15-hook-reads.md` |
 | Live mode on Linux | **File events** (was `git status` polling): one inotify watch per folder that matters; never `.git`, `node_modules`, gitignored folders or nested repositories. CI, 62k-file tree (10k folders, 6k in `node_modules`): **3,482 watches**, setup 158–300 ms, write → pulse **162 ms** (polling: 2.6 s idle, 15–25 s under load), idle CPU 0 (polling 4–5% of a core). Node 20's own recursive watch took all 64k watches and crashed on the next new file; Node 24's took 10,903. At most half of `fs.inotify.max_user_watches`; over it, ENOSPC or EMFILE → polling with the `sysctl` line to raise it. Network mounts and WSL2 `/mnt/c` poll. Outside git, Linux now has live mode. CI-only (no real Linux desktop / WSL2 run). `logs/2026-12-15-linux-watch.md` |
 | Interaction | Hover dwell, micro-tile rule, canvas arrow keys, small files reachable by keyboard, touch long-press peek, phone layout at ≤520 px |
 | First-run states | Empty folder, unreadable root (an error, not an empty map), unreadable subfolders/files (counted), file cap (`--max-files` named), missing path, no git, no commits: each says what to do, in the stage message, a dismissible note bar, the stats line, the legend and the model's summary |
@@ -189,6 +190,21 @@ Still pending:
 
 Newest first, one entry per day. Details are in `logs/`; entries up to 2026-12-05 are in
 `logs/2026-12-05-progress-archive.md`.
+
+**2026-12-15, what the agent reads shows on the live map** (branch `feat/hook-reads`).
+- Live mode saw only writes. The optional Claude Code hook now also runs after `Read`, `Grep`,
+  `Glob` and `LS`: the files read or returned (≤16 per search, else the searched folder) light up
+  in the reading blue, fade over 6 s and drop after 10 s (newest 24 kept). Writes stay cyan and
+  named. Same loopback endpoint, token and root check; paths outside the root are dropped.
+- Reads are view-only (`live: true` on the highlight): not in tool replies, no map refresh.
+- Docs: `docs/live-mode.md` "Claude Code hook (optional)" with the project `.claude/settings.json`
+  snippet; README bullet.
+
+Verified: typecheck clean; **578 pass, 1 skip** (+20 hook tests: every tool, malformed input,
+outside paths, no/stale/hung companion all exit 0); live 36/36, map 15/15, views 45/45, states
+30/30, interaction 34/34. Hook run 41 ms median.
+
+Log: `logs/2026-12-15-hook-reads.md`. Decision: `key_decisions/2026-12-15-hook-reads.md`.
 
 **2026-12-15, a live pulse you cannot miss; a map that does not jump** (branch `ui/visible-pulse`, draft PR #6).
 - The pulse was a thin cyan outline that did not read on the full map at GIF size or on blue tiles.
