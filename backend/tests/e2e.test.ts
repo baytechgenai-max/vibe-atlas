@@ -47,7 +47,7 @@ function git(...args: string[]): void {
 
 beforeAll(() => {
   if (!fs.existsSync(ENTRY)) throw new Error(`Built server not found at ${ENTRY}. Run \`bun run build\` first.`);
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-e2e-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-e2e-")));
   repo = path.join(tmp, "project");
   fs.mkdirSync(repo);
   fs.writeFileSync(path.join(tmp, "secret.txt"), "outside the workspace\n");
@@ -534,7 +534,11 @@ describe("shutdown with a client still connected", () => {
   }, 30_000);
 });
 
-describe("shutdown during a scan", () => {
+// Not on Windows: the stand-in git below is a shell script, and Windows' process spawning only
+// runs `.exe` / `.com` files from PATH, so the server would run the real git and the slow scan
+// never happens. Windows also has no SIGTERM to deliver: `kill("SIGTERM")` ends the process
+// outright, before any shutdown handler can stop its git.
+describe.skipIf(process.platform === "win32")("shutdown during a scan", () => {
   // Found by review on 2026-12-13: a stop during a scan either waited for git (`open`, stdin
   // closed) or exited and left git running with no one to read it (`--http`, SIGTERM to a stdio
   // server). A `git` early on PATH stands in for a slow `git log` on a large repository.

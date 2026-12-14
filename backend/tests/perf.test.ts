@@ -13,7 +13,7 @@ let tmp: string;
 let big: string;
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-perf-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-perf-")));
   big = path.join(tmp, "big");
   for (let d = 0; d < 30; d++) {
     const dir = path.join(big, `pkg${d}`, "src");

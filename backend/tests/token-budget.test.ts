@@ -58,7 +58,7 @@ async function measure(name: string, args: Record<string, unknown>): Promise<Mea
 }
 
 beforeAll(async () => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-budget-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-budget-")));
   repo = path.join(tmp, "a-repository-with-a-fairly-long-directory-name");
   const extensions = ["ts", "py", "go", "rs", "java", "css", "md", "json", "rb", "swift"];
   filePaths = [];

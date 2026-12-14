@@ -42,7 +42,7 @@ const paths = (snapshot: AtlasSnapshot) => snapshot.files.map((f) => f[0]);
 const fileOf = (snapshot: AtlasSnapshot, rel: string): FileTuple | undefined => snapshot.files.find((f) => f[0] === rel);
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-git-edge-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-git-edge-")));
 });
 
 afterAll(() => {

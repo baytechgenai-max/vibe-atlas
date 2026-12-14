@@ -59,7 +59,7 @@ describe("scans reuse counts of unchanged files", () => {
   };
 
   beforeAll(() => {
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-counts-")));
+    dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-counts-")));
     fs.writeFileSync(path.join(dir, "a.txt"), "1\n2\n3\n");
     fs.writeFileSync(path.join(dir, "b.txt"), "x\n");
   });

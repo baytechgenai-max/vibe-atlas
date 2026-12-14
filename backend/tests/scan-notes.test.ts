@@ -45,7 +45,7 @@ function permissionsApply(): boolean {
 }
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-notes-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-notes-")));
 });
 
 afterAll(() => {

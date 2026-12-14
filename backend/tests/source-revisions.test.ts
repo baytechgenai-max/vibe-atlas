@@ -22,7 +22,7 @@ let repo: string;
 let store: AtlasStore;
 
 beforeAll(async () => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-source-rev-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-source-rev-")));
   repo = path.join(tmp, "project");
   fs.mkdirSync(path.join(repo, "src"), { recursive: true });
   fs.writeFileSync(path.join(repo, "src/a.ts"), "export const a = 1;\n".repeat(10));

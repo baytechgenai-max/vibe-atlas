@@ -27,7 +27,7 @@ function write(rel: string, content: string): void {
 }
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-revision-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-revision-")));
   repo = path.join(tmp, "project");
   fs.mkdirSync(repo);
   write("src/a.ts", "export const a = 1;\n".repeat(20));

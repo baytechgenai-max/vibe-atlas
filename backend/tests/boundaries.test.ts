@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, posix } from "node:path";
 
 const ROOT = join(import.meta.dir, "..", "..", "frontend", "src");
 
+/** `.ts` files under `dir`, relative to `ROOT` and always with `/` separators (Windows too). */
 function filesUnder(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
-    const path = join(dir, entry.name);
+    const path = posix.join(dir, entry.name);
     if (entry.isDirectory()) out.push(...filesUnder(path));
     else if (entry.name.endsWith(".ts")) out.push(path);
   }
@@ -88,6 +89,6 @@ describe("import boundaries", () => {
     const runtime = offenders.filter((path) =>
       readFileSync(join(ROOT, path), "utf8").includes("createSource"),
     );
-    expect(runtime.map((path) => relative(ROOT, join(ROOT, path)))).toEqual([]);
+    expect(runtime).toEqual([]);
   });
 });

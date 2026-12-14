@@ -31,7 +31,9 @@ function write(root: string, rel: string, content: string | Buffer): void {
 const fileOf = (snapshot: AtlasSnapshot, rel: string): FileTuple | undefined => snapshot.files.find((f) => f[0] === rel);
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-test-")));
+  // `.native`: on Windows the JS realpath keeps 8.3 short names (`RUNNER~1`) that the store and
+  // scanner (native realpath) expand, so a key built from it would never match theirs.
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-test-")));
   repo = path.join(tmp, "repo");
   plain = path.join(tmp, "plain");
   outside = path.join(tmp, "outside");

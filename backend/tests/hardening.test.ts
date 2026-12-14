@@ -33,7 +33,7 @@ function write(root: string, rel: string, content: string): void {
 }
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-hardening-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-hardening-")));
   repo = path.join(tmp, "repo");
   outside = path.join(tmp, "outside");
   fs.mkdirSync(outside);

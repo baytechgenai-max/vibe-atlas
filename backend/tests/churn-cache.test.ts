@@ -121,7 +121,7 @@ describe("scans reuse churn at the same HEAD", () => {
   }
 
   beforeAll(() => {
-    tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-churn-")));
+    tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-churn-")));
     repo = path.join(tmp, "repo");
     fs.mkdirSync(repo);
     git(["init", "-q", "-b", "main"]);
@@ -167,11 +167,21 @@ describe("scans reuse churn at the same HEAD", () => {
 });
 
 describe("what the log reads besides HEAD", () => {
+  // The parsers take the platform's path module, so both spellings are checked on every OS.
   test("parseGitDirs resolves the common dir and the top level from a subfolder", () => {
-    const dirs = parseGitDirs("/w/repo/a/b", "a/b/\nfalse\n/w/repo/.git\n../../.git\n");
+    const dirs = parseGitDirs("/w/repo/a/b", "a/b/\nfalse\n/w/repo/.git\n../../.git\n", path.posix);
     expect(dirs).toEqual({ gitDir: "/w/repo/.git", commonDir: "/w/repo/.git", topLevel: "/w/repo" });
     expect(parseGitDirs("/w/repo", "\nfalse\n")).toBeNull(); // an older listing without the dirs
     expect(parseGitDirs("/w/repo", null)).toBeNull();
+  });
+
+  test("parseGitDirs on Windows: git's forward slashes and CRLF come back as Windows paths", () => {
+    const out = "a/b/\r\nfalse\r\nC:/w/repo/.git/worktrees/x\r\nC:/w/repo/.git\r\n";
+    expect(parseGitDirs("C:\\w\\x\\a\\b", out, path.win32)).toEqual({
+      gitDir: "C:\\w\\repo\\.git\\worktrees\\x",
+      commonDir: "C:\\w\\repo\\.git",
+      topLevel: "C:\\w\\x",
+    });
   });
 
   test("configSources names every config file and include target, relative ones resolved", () => {
@@ -183,27 +193,53 @@ describe("what the log reads besides HEAD", () => {
       "command line:", "core.quotepath\noff",
       "",
     ].join("\0");
-    expect(configSources(listing, "/w/repo").sort()).toEqual(
-      ["/etc/gitconfig", "/w/repo/.git/config", "/w/repo/.git/extra.inc", "/home/u/.gitconfig", path.join(home, "branch.inc")].sort(),
+    expect(configSources(listing, "/w/repo", path.posix).sort()).toEqual(
+      ["/etc/gitconfig", "/w/repo/.git/config", "/w/repo/.git/extra.inc", "/home/u/.gitconfig", path.posix.join(home, "branch.inc")].sort(),
+    );
+  });
+
+  test("configSources on Windows: Git for Windows origins and include targets become Windows paths", () => {
+    const home = process.env.HOME || os.homedir();
+    const listing = [
+      "file:C:/Program Files/Git/etc/gitconfig", "core.autocrlf\ntrue",
+      "file:.git/config", "include.path\nextra.inc",
+      "file:C:/Users/u/.gitconfig", "includeIf.gitdir:C:/w/.path\n~/work.inc",
+      "file:C:/Users/u/.gitconfig", "include.path\nD:/shared/team.inc",
+      "",
+    ].join("\0");
+    expect(configSources(listing, "C:\\w\\repo", path.win32).sort()).toEqual(
+      [
+        "C:\\Program Files\\Git\\etc\\gitconfig",
+        "C:\\w\\repo\\.git\\config",
+        "C:\\w\\repo\\.git\\extra.inc",
+        "C:\\Users\\u\\.gitconfig",
+        path.win32.join(home, "work.inc"),
+        "D:\\shared\\team.inc",
+      ].sort(),
     );
   });
 
   test("watchedPaths covers the repository and global config, HEAD, replace refs and grafts", () => {
-    const dirs = { gitDir: "/w/repo/.git/worktrees/x", commonDir: "/w/repo/.git", topLevel: "/w/x" };
-    const watched = watchedPaths(dirs, ["/etc/gitconfig"]);
+    // In this platform's spelling: `\\w\\repo\\...` on Windows.
+    const n = (p: string) => path.join(p);
+    const dirs = { gitDir: n("/w/repo/.git/worktrees/x"), commonDir: n("/w/repo/.git"), topLevel: n("/w/x") };
+    const watched = watchedPaths(dirs, [n("/etc/gitconfig")]);
     for (const p of [
       "/w/repo/.git/config", "/w/repo/.git/worktrees/x/config.worktree", "/w/repo/.git/worktrees/x/HEAD",
       "/w/repo/.git/refs/replace/", "/w/repo/.git/packed-refs", "/w/repo/.git/reftable/tables.list",
       "/w/repo/.git/info/grafts", "/w/repo/.git/shallow", "/etc/gitconfig",
-    ]) expect(watched).toContain(p);
+    ]) expect(watched).toContain(n(p));
   });
 
   test("the system config is watched where each git on PATH would keep it, absent or not", () => {
-    const sep = path.delimiter;
-    const candidates = systemConfigCandidates(["/opt/homebrew/bin", "/usr/bin", "relative/bin", "/usr/local/bin/"].join(sep));
+    const candidates = systemConfigCandidates(["/opt/homebrew/bin", "/usr/bin", "relative/bin", "/usr/local/bin/"].join(":"), path.posix);
     expect(candidates.sort()).toEqual(
       ["/etc/gitconfig", "/opt/homebrew/etc/gitconfig", "/usr/etc/gitconfig", "/usr/local/etc/gitconfig"].sort(),
     );
+    // Git for Windows keeps it in `<install>\\etc\\gitconfig`, next to the `cmd` folder on PATH;
+    // there is no `/etc/gitconfig`.
+    const windows = systemConfigCandidates(["C:\\Program Files\\Git\\cmd", "relative\\bin", "C:\\tools\\bin\\"].join(";"), path.win32);
+    expect(windows.sort()).toEqual(["C:\\Program Files\\Git\\etc\\gitconfig", "C:\\tools\\etc\\gitconfig"].sort());
     const saved = process.env.GIT_CONFIG_SYSTEM;
     try {
       delete process.env.GIT_CONFIG_SYSTEM;
@@ -246,7 +282,7 @@ describe("a rescan at the same HEAD notices", () => {
   }
 
   beforeAll(() => {
-    tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-churn-inputs-")));
+    tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-churn-inputs-")));
     repo = path.join(tmp, "repo");
     fs.mkdirSync(repo);
     // An isolated global config, so the user's own settings do not take part.
@@ -297,7 +333,8 @@ describe("a rescan at the same HEAD notices", () => {
   test("a setting in a file the global config includes", async () => {
     const included = path.join(tmp, "included");
     fs.writeFileSync(included, "");
-    fs.writeFileSync(path.join(tmp, "global"), `[include]\n\tpath = ${included}\n`);
+    // Forward slashes: in a git config value a backslash starts an escape (`C:\\Users` is an error).
+    fs.writeFileSync(path.join(tmp, "global"), `[include]\n\tpath = ${included.replaceAll("\\", "/")}\n`);
     await uncached();
     await scanRepo(repo); // the first miss learns about the included file
     expect(churnOf(await rescanIsExact())).toEqual({ "x.ts": 2, "y.ts": 1 });
@@ -306,7 +343,10 @@ describe("a rescan at the same HEAD notices", () => {
     fs.writeFileSync(path.join(tmp, "global"), "");
   });
 
-  test("a system config created where none existed", async () => {
+  // The stand-in git is a shell script; Windows' process spawning only runs `.exe` / `.com` files
+  // from PATH, so it is never picked up there. The candidate places for Git for Windows are
+  // checked above ("the system config is watched where each git on PATH would keep it").
+  test.skipIf(process.platform === "win32")("a system config created where none existed", async () => {
     // A git whose system file is `<prefix>/etc/gitconfig`, as built with `--prefix=<prefix>`. The
     // variable is set inside the wrapper only, so this process (and its fingerprint) does not see
     // it: the file is absent, so no listing names it, and only its place next to git can.
