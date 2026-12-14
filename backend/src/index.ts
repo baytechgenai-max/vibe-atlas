@@ -11,7 +11,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { HELP, parseArgs, UsageError } from "./cli.ts";
-import { openHints, startCompanion, type Companion } from "./companion.ts";
+import { openHints, startCompanion, type Companion, type LiveModeName } from "./companion.ts";
 import { summarize, summaryText } from "./insights.ts";
 import { liveOff, startLiveWatch, type LiveWatch } from "./live-watch.ts";
 import { installHttpAccess, resolveToken } from "./http-access.ts";
@@ -103,10 +103,14 @@ async function main(): Promise<void> {
   // an MCP host's handshake. Its timers and watcher never keep the process alive on their own.
   const liveReady = args.live ? startLive(store) : null;
   const stopLive = () => void liveReady?.then((watch) => watch.stop());
+  // The companion tells the tab how files are watched (`X-Atlas-Live`) once the watcher is up.
+  let liveMode: LiveModeName | undefined;
+  void liveReady?.then((watch) => { liveMode = watch.mode; });
+  const companionLive = args.live ? { hookState: true, liveMode: () => liveMode } : {};
 
   if (args.command === "open") {
     await loadUi();
-    const companion = await startCompanion({ store, loadUi, port: args.companionPort, hookState: args.live });
+    const companion = await startCompanion({ store, loadUi, port: args.companionPort, ...companionLive });
     // The link first: the tab's first map read runs while the watcher's first `git status` does
     // (0.7 s on a 63k-file repository).
     // Stop on Ctrl+C or SIGTERM from here on, also while the watcher is still starting: a signal
@@ -135,7 +139,7 @@ async function main(): Promise<void> {
   let companion: Companion | undefined;
   if (args.companion) {
     try {
-      companion = await startCompanion({ store, loadUi, port: args.companionPort, hookState: args.live });
+      companion = await startCompanion({ store, loadUi, port: args.companionPort, ...companionLive });
     } catch (error) {
       process.stderr.write(`vibe-atlas: local browser view unavailable (${(error as Error).message}); continuing without it.\n`);
     }

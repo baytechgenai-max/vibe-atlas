@@ -43,6 +43,11 @@ export interface Source {
    * with `wait`). The poller then asks again right after each answer instead of waiting a gap.
    */
   holdsPolls?(): boolean;
+  /**
+   * How the server watches files for live mode, as its last reply said (`events`, `poll`, `off`),
+   * or null when it does not say. Only the companion page knows; an MCP host never does.
+   */
+  liveWatcher?(): string | null;
   /** Gives up a held poll in flight (it rejects). The poller calls it when it restarts. */
   release?(): void;
   preview(root: string, file: string): Promise<FilePreview>;

@@ -13,7 +13,7 @@ export interface ChromePlan {
   resetHover: boolean;
   /** The live-updates health chip changed: its state, or the cadence its tooltip names. */
   liveStatus: boolean;
-  /** The note bar: scan notes (with the stats) or the reason live updates paused. */
+  /** The note bar: scan notes (with the stats), the reason live updates paused, the first-run hint. */
   notice: boolean;
   /** Toolbar pressed/busy states and the settings popover. */
   sync: boolean;
@@ -40,7 +40,7 @@ export function planChrome(next: AppState, prev: AppState): ChromePlan {
     // A view switch removes the canvas without firing pointerleave; the old card would float.
     resetHover: (next.hover === null && prev.hover !== null) || moved,
     liveStatus: next.liveHealth !== prev.liveHealth || next.liveCadenceMs !== prev.liveCadenceMs,
-    notice: (next.liveIssue ?? "") !== (prev.liveIssue ?? ""),
+    notice: (next.liveIssue ?? "") !== (prev.liveIssue ?? "") || (next.liveHint ?? "") !== (prev.liveHint ?? ""),
     stats: false,
     breadcrumb: false,
     legend: false,
@@ -68,4 +68,13 @@ export function planChrome(next: AppState, prev: AppState): ChromePlan {
     next.highlights !== prev.highlights ||
     snapshotChanged;
   return plan;
+}
+
+/**
+ * The note bar's lines: scan notes first, then the reason live updates paused or, while live mode
+ * waits for its first change, the first-run hint (a paused tab is not waiting for anything).
+ */
+export function noticeLines(notes: readonly string[], state: Pick<AppState, "liveIssue" | "liveHint">): string[] {
+  const live = state.liveIssue || state.liveHint;
+  return live ? [...notes, live] : [...notes];
 }

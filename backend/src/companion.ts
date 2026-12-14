@@ -27,6 +27,21 @@ export interface CompanionDeps {
   hookState?: boolean;
   /** Longest hold of a highlight poll, in ms (default {@link MAX_HOLD_MS}; tests use less). */
   holdMs?: number;
+  /**
+   * Live mode was asked for: how files are watched once the watcher has started (`events`,
+   * `poll`, or `off` when it could not start), undefined while it is still starting. Sent as
+   * `X-Atlas-Live` on map and highlight reads, so a fresh tab can say it waits for changes.
+   */
+  liveMode?: () => LiveModeName | undefined;
+}
+
+/** What `X-Atlas-Live` says: the watcher kind, or `off`. Absent when live mode was not asked for. */
+export type LiveModeName = "events" | "poll" | "off";
+
+/** The `X-Atlas-Live` header for a reply, or none. A header, not a body field: 304s carry it too. */
+function liveHeader(deps: Pick<CompanionDeps, "liveMode">): Record<string, string> {
+  const mode = deps.liveMode?.();
+  return mode ? { "X-Atlas-Live": mode } : {};
 }
 
 /**
@@ -145,7 +160,7 @@ export async function startCompanion(deps: CompanionDeps): Promise<Companion> {
           const root = await deps.store.resolveDir(dir);
           const read = await deps.store.revisedSnapshot(root, url.searchParams.get("rescan") === "1");
           const rev = mapRevision(read.filesRev, read.highlightsRev);
-          return sendRevised(req, res, rev, () => JSON.stringify({ snapshot: read.snapshot }));
+          return sendRevised(req, res, rev, () => JSON.stringify({ snapshot: read.snapshot }), liveHeader(deps));
         }
         if (url.pathname === "/api/highlights") {
           const root = await deps.store.resolveDir(dir);
@@ -164,7 +179,7 @@ export async function startCompanion(deps: CompanionDeps): Promise<Companion> {
             }
           }
           const { highlights, rev } = deps.store.revisedHighlights(root);
-          return sendRevised(req, res, rev, () => JSON.stringify({ root, highlights }), held);
+          return sendRevised(req, res, rev, () => JSON.stringify({ root, highlights }), { ...held, ...liveHeader(deps) });
         }
         if (post) {
           // A write tool names one file; a read or search tool (`READ_TOOLS`) may name several

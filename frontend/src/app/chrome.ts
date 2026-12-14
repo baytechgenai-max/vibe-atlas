@@ -8,7 +8,7 @@ import type { Source } from "../source.ts";
 import type { AppState, Store } from "./store.ts";
 import type { SettingsControl } from "./controller.ts";
 import { breadcrumbChain, languageIndexOf, subtreeStats } from "./selectors.ts";
-import { planChrome } from "./chrome-plan.ts";
+import { noticeLines, planChrome } from "./chrome-plan.ts";
 import { describeHit } from "./describe.ts";
 import type { PollPlan } from "./poll-policy.ts";
 import { healthText } from "../core/live-health.ts";
@@ -143,7 +143,7 @@ export function createChrome(deps: ChromeDeps): Chrome {
     if (plan.notice) {
       // An empty map already says why in the stage message; a drawn one gets the slim note.
       const notes = next.snapshot && next.snapshot.files.length > 0 ? scanNotes(next.snapshot.totals) : [];
-      notice.render(next.liveIssue ? [...notes, next.liveIssue] : notes);
+      notice.render(noticeLines(notes, next));
     }
     if (plan.breadcrumb) {
       withPreservedFocus(crumbsRoot, stage, () =>

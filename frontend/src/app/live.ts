@@ -39,14 +39,40 @@ export function pausedNote(health: string, reason: string | undefined): string {
   return health === "paused" && reason ? `Live updates paused. ${reason}` : "";
 }
 
+/** The first-run line: until something pulses, a still map looks broken to a newcomer. */
+export const FIRST_RUN_HINT = "Live: edits in this folder will light up here.";
+
+/** A highlight that live mode made: a change on disk, or a read the Claude Code hook reported. */
+export function isPulse(highlight: Highlight): boolean {
+  return highlight.kind === "changed" || highlight.live === true;
+}
+
+/**
+ * The note-bar hint for a fresh live tab, or "" (no note). Only when the server says it watches
+ * files (`events` or `poll`), and only until the first pulse: after that the map speaks for
+ * itself. A server that does not say (older, `--no-live`, an MCP host) gets no hint.
+ */
+export function firstRunHint(watcher: string | null | undefined, pulsed: boolean): string {
+  return !pulsed && (watcher === "events" || watcher === "poll") ? FIRST_RUN_HINT : "";
+}
+
 export function createLive(deps: LiveDeps): Live {
   const { store, announce } = deps;
   let seenSnapshot = false;
+  /** A pulse has been seen in this tab: the hint never comes back after it. */
+  let pulsed = false;
+
+  function onHighlights(list: Highlight[]): void {
+    deps.onHighlights(list);
+    pulsed ||= list.some(isPulse);
+    const hint = firstRunHint(deps.source.liveWatcher?.(), pulsed);
+    if (hint !== (store.get().liveHint ?? "")) store.set({ liveHint: hint });
+  }
 
   const poller = createPoller({
     source: deps.source,
     store,
-    onHighlights: deps.onHighlights,
+    onHighlights,
     onHealth(health, reason) {
       const note = pausedNote(health, reason);
       store.set({ liveHealth: health, liveIssue: note });

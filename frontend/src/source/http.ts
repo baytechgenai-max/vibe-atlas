@@ -21,6 +21,11 @@ export class HttpSource implements Source {
   private readonly revised = new Map<string, { etag: string; body: unknown }>();
   /** The companion said it holds highlight polls (`X-Atlas-Hold`); older ones answer at once. */
   private hold = 0;
+  /**
+   * How the companion watches files for live mode (`X-Atlas-Live`: `events`, `poll` or `off`);
+   * null until a reply names it, and always from a server without live mode or older than it.
+   */
+  private live: string | null = null;
   /** Aborts the held highlight poll in flight, if any. */
   private held: AbortController | null = null;
 
@@ -59,6 +64,7 @@ export class HttpSource implements Source {
       if (abort && this.held === abort) this.held = null;
     }
     if (endpoint === "/api/highlights") this.hold = Number(response.headers.get("X-Atlas-Hold")) || 0;
+    if (endpoint !== "/api/preview") this.live = response.headers.get("X-Atlas-Live");
     if (response.status === 304 && last) return last.body as T;
     if (response.status === 403) throw new Error("This link has expired. Reopen the link printed by vibe-atlas.");
     const body = (await response.json()) as T & { error?: string };
@@ -99,6 +105,10 @@ export class HttpSource implements Source {
     // Never the first poll after a (re)start: that one must answer now, to show the map is live.
     const extra: Record<string, string> = this.hold > 0 && options.hold ? { wait: String(this.hold) } : {};
     return (await this.get<{ highlights: Highlight[] }>("/api/highlights", extra)).highlights;
+  }
+
+  liveWatcher(): string | null {
+    return this.live;
   }
 
   holdsPolls(): boolean {

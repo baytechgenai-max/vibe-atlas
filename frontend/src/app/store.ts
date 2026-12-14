@@ -32,6 +32,8 @@ export interface AppState {
   liveCadenceMs: number;
   /** Why live updates paused, shown in the note bar; "" (or absent) when there is nothing to say. */
   liveIssue?: string;
+  /** The first-run live hint in the note bar until the first pulse; "" (or absent) for none. */
+  liveHint?: string;
 }
 
 export interface Store {

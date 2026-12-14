@@ -8,6 +8,7 @@
  * and drives headless Chrome over CDP:
  *
  * - the chip says changes show as they happen (the companion holds polls);
+ * - a fresh tab says in the note bar that edits will light up, until the first pulse;
  * - a write on disk lights the file up in the legend; the time from the write to the chip is
  *   reported (median of 5);
  * - the overlay draws the pulse, then fades it to nothing (the frame loop stops);
@@ -175,6 +176,10 @@ async function openTab(targetUrl, { reducedMotion = false } = {}) {
 }
 
 const legend = "document.getElementById('legend').textContent";
+/** The note bar (scan notes, a pause reason, the first-run hint) and its text. */
+const noticeShown = "document.getElementById('notice').hidden === false";
+const noticeText = "document.querySelector('#notice .notice-text').textContent";
+const FIRST_RUN_HINT = "Live: edits in this folder will light up here.";
 const chipFor = (name) => `[...document.querySelectorAll('#legend .chip')].find((c) => c.textContent === ${JSON.stringify(`Changed: ${name}`)})`;
 const readChipFor = (name) => `[...document.querySelectorAll('#legend .chip')].find((c) => c.textContent === ${JSON.stringify(`Reading: ${name}`)})`;
 /** Overlay pixels in the reading blue (#5b8cff), told apart from the write cyan (#22d3ee) by green. */
@@ -249,11 +254,16 @@ try {
   await tab.until("document.getElementById('message').hidden === true && !!document.getElementById('map')", "the map");
   await tab.until("document.getElementById('live-status').dataset.health === 'live'", "the Live chip");
   check("the chip says changes show as they happen", (await tab.evaluate("document.getElementById('live-status').title")) === "Changes show as they happen.");
+  // First run: until something changes, the note bar says the still map is waiting for edits.
+  const hint = await tab.until(`${noticeShown} && ${noticeText}`, "the first-run hint");
+  check("first run: the note bar says edits will light up here", hint === FIRST_RUN_HINT, hint);
 
   // Warm-up: FSEvents can drop the first events of a new watcher; rewrite until one shows.
   let n = 0;
   await tab.until(chipFor("a.ts"), "the first pulse", 20_000, () => write("src/a.ts", `export const a = ${++n};\n`));
   check("a write on disk lights the file up, with no agent call", true, `after ${n} write(s)`);
+  await tab.until(`!${noticeShown}`, "the first-run hint to go after the first pulse", 5_000);
+  check("the first-run hint goes after the first pulse", true);
 
   // Latency: write, then watch the legend. Median of 5 distinct files.
   const latencies = [];
@@ -362,6 +372,7 @@ try {
     await sleep(300);
   }
   check("--no-live: writes light nothing up", !(await off.evaluate(legend)).includes("Changed"), await off.evaluate(legend));
+  check("--no-live: no first-run hint", !(await off.evaluate(`${noticeShown} && ${noticeText}`)), await off.evaluate(noticeText));
   await quiet.stop();
 
   // --- a pulsed micro tile is unmistakable, in every color mode and both themes --------------
