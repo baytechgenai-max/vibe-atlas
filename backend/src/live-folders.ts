@@ -83,6 +83,43 @@ function exhausted(limit: number, watched: number): WatchLimitError {
   );
 }
 
+/**
+ * File systems where inotify hears only changes made on this machine's Linux side: network
+ * mounts, and WSL2's view of Windows drives (`/mnt/c` is 9p or drvfs), where a Windows editor's
+ * saves are never reported. Live mode polls `git status` there instead.
+ */
+const REMOTE_FS = new Set(["9p", "drvfs", "nfs", "nfs4", "cifs", "smb3", "smbfs", "fuse.sshfs", "fuse.rclone", "afs", "ceph", "glusterfs", "fuse.glusterfs"]);
+
+/**
+ * The file system type of the mount holding `dir` when it is one of `REMOTE_FS`, else null.
+ * `mounts` is the text of `/proc/self/mounts` (read when not given; null when unreadable).
+ */
+export function remoteFileSystem(dir: string, mounts?: string | null): string | null {
+  let text = mounts;
+  if (text === undefined) {
+    try {
+      text = fs.readFileSync("/proc/self/mounts", "utf8");
+    } catch {
+      text = null;
+    }
+  }
+  if (!text) return null;
+  let best = "";
+  let type = "";
+  for (const line of text.split("\n")) {
+    const [, rawPoint, fsType] = line.split(" ");
+    if (!rawPoint || !fsType) continue;
+    // Spaces, tabs and backslashes in mount points are octal escapes (\040).
+    const point = rawPoint.replace(/\\([0-7]{3})/g, (_m, oct: string) => String.fromCharCode(Number.parseInt(oct, 8)));
+    const inside = point === "/" || dir === point || dir.startsWith(point.endsWith("/") ? point : `${point}/`);
+    if (inside && point.length >= best.length) {
+      best = point;
+      type = fsType;
+    }
+  }
+  return REMOTE_FS.has(type) ? type : null;
+}
+
 export const watchDirNative: WatchDir = (abs, listener, onError) => {
   const watcher = fs.watch(abs, { persistent: false }, (type, name) => {
     listener(type, typeof name === "string" ? name : name ? String(name) : null);
@@ -163,10 +200,12 @@ export async function watchFolders(
         abs,
         (type, name) => {
           if (closed || failed) return;
+          if (name === "" && fs.existsSync(abs)) return; // nothing to name
           if (name === null) return onEvent(null);
-          // A watch on a folder that is removed or moved reports the folder's own name. A file
-          // inside it with the same name would too, so look before treating it as the folder.
-          if (name === base && type === "rename" && !fs.existsSync(abs)) {
+          // A watch on a folder that is removed or moved reports the folder's own name (or no
+          // name). A file inside it with the same name would too, so look before treating it as
+          // the folder.
+          if ((name === "" || (name === base && type === "rename")) && !fs.existsSync(abs)) {
             if (!rel) return fail(new Error(`${root} was removed`));
             return check(rel);
           }
@@ -211,7 +250,15 @@ export async function watchFolders(
           chunk.map((rel) => fsp.readdir(rel ? path.join(root, ...rel.split("/")) : root, { withFileTypes: true }).catch(() => [])),
         );
         chunk.forEach((rel, j) => {
-          for (const entry of listed[j]!) {
+          const entries = listed[j]!;
+          // A nested repository (a submodule, a vendored clone): git does not report the files
+          // inside it, so nothing there can pulse. Its own watch goes too.
+          if (options.gitIgnored && rel && entries.some((entry) => entry.name === ".git")) {
+            watched.get(rel)?.close();
+            watched.delete(rel);
+            return;
+          }
+          for (const entry of entries) {
             const child = rel ? `${rel}/${entry.name}` : entry.name;
             // Symlinked folders are not followed (the scan does not follow them either).
             if (entry.isDirectory()) {

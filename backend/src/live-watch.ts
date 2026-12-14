@@ -22,7 +22,7 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { gitCheckIgnore, watchFolders, type FolderWatchOptions } from "./live-folders.ts";
+import { gitCheckIgnore, remoteFileSystem, watchFolders, type FolderWatchOptions } from "./live-folders.ts";
 import { ALWAYS_IGNORED, Coalescer, PLAIN_IGNORED, classify, diffStatus, eventPath, type Batch, type CoalescerOptions, type Stamp } from "./live-coalesce.ts";
 import { parseStatus } from "./scan-parse.ts";
 import { git } from "./scanner.ts";
@@ -57,6 +57,8 @@ export interface LiveWatchOptions {
   watcher?: "recursive" | "folders";
   /** Seams for the per-folder watcher (watch budget, the kernel's limit, the per-folder watch). */
   folders?: Partial<Omit<FolderWatchOptions, "ignoredNames" | "gitIgnored">>;
+  /** The text of `/proc/self/mounts` (Linux; tests). Default: read it. */
+  mounts?: string | null;
 }
 
 /**
@@ -210,9 +212,14 @@ export async function startLiveWatch(options: LiveWatchOptions): Promise<LiveWat
   const view = await gitView(root);
   stats.gitCalls++;
   let mode: LiveMode = options.mode && options.mode !== "auto" ? options.mode : defaultMode(platform);
+  // inotify does not hear changes made on the other side of a network mount or a WSL2 drive.
+  const remote = platform === "linux" && (!options.mode || options.mode === "auto") ? remoteFileSystem(root, options.mounts) : null;
+  if (remote) mode = "poll";
   if (!view && mode === "poll") {
+    if (remote) return off(stats, `${root} is on a ${remote} file system, where Linux does not report changes made elsewhere, and polling needs git`);
     return off(stats, "live mode outside git needs a file watcher (macOS, Windows or Linux)");
   }
+  if (remote) log(`live mode: ${root} is on a ${remote} file system, where Linux does not report changes made elsewhere; polling git status instead.`);
 
   const report = (rels: string[], dropped: number) => {
     stats.pulses += rels.length;

@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { watchDirNative, type WatchDir } from "../src/live-folders.ts";
+import { remoteFileSystem, watchDirNative, type WatchDir } from "../src/live-folders.ts";
 import { startLiveWatch, type LiveWatch, type LiveWatchOptions } from "../src/live-watch.ts";
 import { removeTempDir } from "./support/tmp.ts";
 
@@ -158,6 +158,17 @@ describe("which folders get a watch", () => {
     expect(live.stats().folders).toBe(9);
     live.stop();
     expect(r.folders.size).toBe(0); // stop closes every watch
+  });
+
+  test("in git: a nested repository (a vendored clone, a submodule) gets no watch", async () => {
+    const repo = makeRepo();
+    write(repo, "vendor/clone/.git/HEAD", "ref: refs/heads/main\n");
+    write(repo, "vendor/clone/lib/x.ts");
+    const r = recording(false);
+    await watch(repo, { folders: { watchDir: r.watchDir } });
+    const watched = rel(repo, r.folders);
+    expect(watched).toContain("vendor");
+    expect(watched.filter((f) => f.startsWith("vendor/"))).toEqual([]);
   });
 
   test("outside git: the scanner's build and dependency folders are skipped", async () => {
@@ -331,5 +342,43 @@ describe.skipIf(process.platform !== "linux")("Linux defaults", () => {
     expect(live.stats().folders).toBe(9); // node_modules, dist, target and .git never watched
     write(repo, "src/a.ts", "changed\n");
     await until(() => seen.includes("src/a.ts"), "src/a.ts to pulse");
+  });
+});
+
+describe("file systems where inotify cannot hear every change", () => {
+  const mounts = [
+    "/dev/sdc / ext4 rw,relatime 0 0",
+    "drvfs /mnt/c 9p rw,noatime,dirsync,aname=drvfs 0 0",
+    "server:/export /home/me/net nfs4 rw 0 0",
+    "/dev/sdd /home/me/net/local ext4 rw 0 0",
+    "me@box:/src /home/me/My\\040Box fuse.sshfs rw 0 0",
+  ].join("\n");
+
+  test("the mount holding a folder decides, longest mount point first", () => {
+    expect(remoteFileSystem("/mnt/c/Users/me/repo", mounts)).toBe("9p");
+    expect(remoteFileSystem("/mnt/c", mounts)).toBe("9p");
+    expect(remoteFileSystem("/mnt/cdrom", mounts)).toBeNull(); // not under /mnt/c
+    expect(remoteFileSystem("/home/me/net/app", mounts)).toBe("nfs4");
+    expect(remoteFileSystem("/home/me/net/local/app", mounts)).toBeNull(); // a local disk mounted inside it
+    expect(remoteFileSystem("/home/me/My Box/app", mounts)).toBe("fuse.sshfs"); // \040 is a space
+    expect(remoteFileSystem("/home/me/code", mounts)).toBeNull();
+    expect(remoteFileSystem("/home/me/code", null)).toBeNull(); // no /proc: assume local
+  });
+
+  test("on Linux, a repository on a WSL2 Windows drive polls git status, and says why", async () => {
+    const repo = makeRepo();
+    const logs: string[] = [];
+    const live = await startLiveWatch({ root: repo, platform: "linux", pollMs: 60_000, mounts: `/dev/sdc / ext4 rw 0 0\ndrvfs ${repo} 9p rw 0 0`, onChanges() {}, log: (t) => logs.push(t) });
+    watches.push(live);
+    expect(live.mode).toBe("poll");
+    expect(logs.join("\n")).toContain("9p file system");
+  });
+
+  test("forcing events mode is still allowed there (VIBE_ATLAS_LIVE_MODE=events)", async () => {
+    const repo = makeRepo();
+    const r = recording(false);
+    const live = await startLiveWatch({ root: repo, platform: "linux", mode: "events", watcher: "folders", folders: { watchDir: r.watchDir }, mounts: `drvfs ${repo} 9p rw 0 0`, onChanges() {} });
+    watches.push(live);
+    expect(live.mode).toBe("events");
   });
 });
