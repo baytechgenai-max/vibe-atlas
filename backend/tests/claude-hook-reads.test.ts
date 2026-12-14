@@ -450,7 +450,8 @@ describe("the documented settings", () => {
   const REPO = path.join(import.meta.dir, "..", "..");
   for (const doc of ["docs/live-mode.md", "code/claude-hook/README.md"]) {
     test(`${doc}: the settings.json snippet parses and its matcher covers every tool the hook handles`, () => {
-      const text = fs.readFileSync(path.join(REPO, doc), "utf8");
+      // Windows checkouts may turn line endings into CRLF.
+      const text = fs.readFileSync(path.join(REPO, doc), "utf8").replace(/\r\n/g, "\n");
       const block = [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]!).find((b) => b.includes("PostToolUse"));
       expect(block).toBeDefined();
       const settings = JSON.parse(block!);
