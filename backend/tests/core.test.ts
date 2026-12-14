@@ -395,7 +395,7 @@ describe("AtlasStore", () => {
     expect(again.files).not.toBe(scans[1]!.files);
     expect(again.files).toEqual(scans[1]!.files);
     expect(again.highlights.map((h) => h.path)).toEqual(["f.ts"]);
-  });
+  }, 20_000); // many git processes: slow to start on Windows
 
   test("preview returns leading lines and refuses to leave the root", async () => {
     const store = await AtlasStore.create(repo);

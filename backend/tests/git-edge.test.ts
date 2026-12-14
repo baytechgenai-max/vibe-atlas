@@ -116,7 +116,7 @@ describe("repository structure", () => {
     const sub = await scanRepo(path.join(dir, "vendor/lib"));
     expect(sub.git.isRepo).toBe(true);
     expect(paths(sub)).toEqual(["src/main.ts"]);
-  });
+  }, 20_000); // many git processes: slow to start on Windows
 
   test("an unmerged path is drawn once, flagged dirty", async () => {
     const dir = repoWithCommit("conflict");

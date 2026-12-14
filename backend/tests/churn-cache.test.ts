@@ -26,6 +26,12 @@ import type { AtlasSnapshot } from "../src/types.ts";
 import { removeTempDir } from "./support/tmp.ts";
 
 const DAY = 86_400;
+/**
+ * For tests that run git and rescan a dozen times: Windows starts a process many times slower
+ * than Linux, and these took 3.4-4.4 s on a windows-latest runner (one passed the 5 s default
+ * by a hair, then kept running and broke the tests after it).
+ */
+const GIT_HEAVY_MS = 30_000;
 
 /** `rev-list --timestamp --parents` lines: [time, parent count]. */
 function walkOf(commits: Array<[number, number]>): string {
@@ -154,7 +160,7 @@ describe("scans reuse churn at the same HEAD", () => {
     const later = await scanRepo(repo);
     expect(churnOf(later)).toEqual({ "a.ts": 1, "edge.ts": 0, "old.ts": 0 });
     expect(later.git.commitsScanned).toBe(1);
-  });
+  }, GIT_HEAVY_MS);
 
   test("a new commit is counted on the next scan", async () => {
     const before = await scanRepo(repo);
@@ -164,7 +170,7 @@ describe("scans reuse churn at the same HEAD", () => {
     expect(churnOf(after)).toEqual({ "a.ts": 2, "edge.ts": 2, "old.ts": 0 });
     expect(after.git.commitsScanned).toBe(3);
     expect({ ...after, scannedAt: 0 }).toEqual({ ...(await uncached()), scannedAt: 0 });
-  });
+  }, GIT_HEAVY_MS);
 });
 
 describe("what the log reads besides HEAD", () => {
@@ -315,7 +321,7 @@ describe("a rescan at the same HEAD notices", () => {
     expect(churnOf(await rescanIsExact())).toEqual({ "x.ts": 3, "y.ts": 1 }); // now a delete of x
     git(["config", "--unset", "diff.renames"]);
     expect(churnOf(await rescanIsExact())).toEqual({ "x.ts": 2, "y.ts": 1 });
-  });
+  }, GIT_HEAVY_MS);
 
   test("a replace ref added and removed", async () => {
     await uncached();
@@ -329,7 +335,7 @@ describe("a rescan at the same HEAD notices", () => {
     const restored = await rescanIsExact();
     expect(restored.git.commitsScanned).toBe(3);
     expect(churnOf(restored)).toEqual({ "x.ts": 2, "y.ts": 1 });
-  });
+  }, GIT_HEAVY_MS);
 
   test("a setting in a file the global config includes", async () => {
     const included = path.join(tmp, "included");
@@ -342,7 +348,7 @@ describe("a rescan at the same HEAD notices", () => {
     fs.writeFileSync(included, "[diff]\n\trenames = false\n");
     expect(churnOf(await rescanIsExact())).toEqual({ "x.ts": 3, "y.ts": 1 });
     fs.writeFileSync(path.join(tmp, "global"), "");
-  });
+  }, GIT_HEAVY_MS);
 
   test("a system config created where none existed", async () => {
     // A git whose system file is `<prefix>/etc/gitconfig`, as built with `--prefix=<prefix>`. The
@@ -408,6 +414,6 @@ describe("a rescan at the same HEAD notices", () => {
     }
     expect((await rescanIsExact()).git.commitsScanned).toBe(2);
     git(["replace", "-d", git(["rev-parse", "HEAD~1"]).trim()]);
-  });
+  }, GIT_HEAVY_MS);
 });
 
