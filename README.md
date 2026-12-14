@@ -1,40 +1,157 @@
 # Vibe Atlas
 
-See your codebase the way your agent does.
+**Watch your AI agent work on a live map of your codebase.**
 
-Vibe Atlas draws a codebase as a live, interactive map: every file is a tile sized by lines of
-code and colored by language, git churn, or age. Your agent draws it, highlights the files it is
-working on, and points you at the hotspots worth reading before a refactor. It runs in two places:
+Every file is a tile, sized by lines of code and colored by language, git churn or age. While your
+coding agent works, the files it touches light up: you see where it is reading, what it is
+editing, and how far its changes spread, without scrolling through a transcript.
 
-- **Inline in chat** through [MCP Apps](https://github.com/modelcontextprotocol/ext-apps), in
-  Claude, ChatGPT, and VS Code, whenever a host supports the extension.
-- **Inside [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)** as a plugin that
-  registers the same map as an MCP server. Core `dsh` is an MCP client and shows tools as tool cards,
-  not MCP App views; community host plugins such as `sugarforever/dsh-mcp-apps` and
-  `creativedswork/dsh-uni-editor` add view rendering. Without one, the map opens in a browser view
-  linked from the tool result.
+It works with any coding agent: Claude Code, Cursor, Codex, DeepSeek Harness (`dsh`), Aider, or
+your own. The map runs in a browser tab next to your agent and needs nothing from it.
+<!-- TODO(lead): live mode ships on feat/live-mode (confirmed by atlas-live, 2026-12-15). Merge it with or before this README. -->
+It watches the working tree, so files light up as soon as they change on disk. Agents that speak
+MCP can do more: open the map themselves, mark the files they plan to touch, and point you at
+hotspots.
 
-![Vibe Atlas: the agent highlights the files it reads and edits, the map switches to churn, and a directory opens](docs/assets/demo.gif)
+**[Try the live demo](https://vibe-atlas.pages.dev/)**: the real map, in your browser, replaying a
+scripted agent session on the [`sst/opencode`](https://github.com/sst/opencode) repository. No
+install, nothing leaves the page.
 
-_Recorded on the `ext-apps` repository: the agent marks files as it reads and edits them, the map
-switches to churn heat, and the breadcrumb walks into a directory._
+![Vibe Atlas: an agent reads, edits and tests files in sst/opencode while the map lights them up](docs/assets/web-demo.gif)
+
+_The web demo: a scripted replay on a map of `sst/opencode`, colored by churn. Blue is reading,
+amber is editing, red is a failing test, green is done._
+<!-- TODO(owner, D4): replace this GIF with a ≤15 s clip recorded from a real agent session; script in docs/launch/demo-clip.md. -->
+
+> **Pre-release.** `vibe-atlas` is not on npm yet. Until 0.1.0 is published, run the commands
+> below from a clone: run `bun install && bun run build` in it, then replace `npx -y vibe-atlas`
+> with `node <clone>/backend/dist/index.js` (see [Development](#development)).
+> <!-- TODO(lead): delete this note when the npm package is published. -->
+
+## Quick start
+
+Requires Node 20+ and `git` (without git, the map still works and ranks files by size).
+
+In your project, next to your agent:
+
+```sh
+npx -y vibe-atlas open .
+```
+
+It prints a `127.0.0.1` link. Open it, then start your agent as usual (Claude Code, Cursor,
+Codex, anything). Keep the tab beside the terminal or editor. Files the agent changes pulse on the
+map, then fade over a few seconds. Ignored files, `.git`, dependency folders and build output are
+left out, and bursts such as a branch checkout or a package install are grouped so the map does
+not flicker. `--no-live` (or `VIBE_ATLAS_LIVE=0`) turns this off.
+With Claude Code, an optional hook (`code/claude-hook/`) labels each pulse with the tool call that
+made it.
+
+Add `&color=churn`, `&focus=src/api`, `&ui=list`, `&theme=dark` or `&density=compact` to the link
+to open a specific view. The page binds to loopback and requires the per-process token from the
+link (details in [Security](#security)).
+
+<!-- LIVE-MODE-SECTION: paste the "README section" from docs/live-mode.md (feat/live-mode) here at merge. -->
+
+## Let your agent draw on the map (MCP)
+
+Any agent that speaks [MCP](https://modelcontextprotocol.io) can use the map directly: it opens
+the map (`show_atlas`), marks files as reading, editing, planned, done or issue with a one-line note
+(`highlight_files`), and asks where the risky code is (`get_hotspots`). The model gets a summary of
+a few hundred tokens; the full map goes to the view out of band, so a 5,000-file repository costs
+no more context than a 50-file one.
+
+The server also starts the browser page and puts its link in every `show_atlas` reply, so in a
+terminal agent you ask "show me the atlas" and open the link. `--no-companion` turns the page off.
+Add `--live` after `--stdio` to have that page pulse changed files too (live mode is on by default
+only in `vibe-atlas open`).
+
+**Claude Code**
+
+```sh
+claude mcp add vibe-atlas -- npx -y vibe-atlas --stdio
+```
+
+**Cursor** (`.cursor/mcp.json` in the project, or `~/.cursor/mcp.json`)
+
+```json
+{
+  "mcpServers": {
+    "vibe-atlas": { "command": "npx", "args": ["-y", "vibe-atlas", "--stdio", "--root", "/path/to/project"] }
+  }
+}
+```
+
+**Codex** (`~/.codex/config.toml`)
+
+```toml
+[mcp_servers.vibe-atlas]
+command = "npx"
+args = ["-y", "vibe-atlas", "--stdio", "--root", "/path/to/project"]
+```
+
+**Claude Desktop and other stdio clients**
+
+```json
+{
+  "mcpServers": {
+    "vibe-atlas": { "command": "npx", "args": ["-y", "vibe-atlas", "--stdio", "--root", "/path/to/project"] }
+  }
+}
+```
+
+The server maps one directory, its workspace root: `--root`, or the directory the client starts it
+in. Flags such as `--max-files 10000` or `--churn-days 365` go after `--stdio`. Streamable HTTP:
+`npx -y vibe-atlas --http --port 3001` serves `127.0.0.1:3001/mcp`.
+
+These client configurations follow each client's documented MCP format. The server itself is
+tested with a real MCP client over stdio and HTTP; it has not yet been run inside each of these
+clients (see [Verification](#verification)).
+
+To have an agent mark files without being asked each time, add a line to its instructions file
+(`CLAUDE.md`, `AGENTS.md`, `.cursor/rules`): _"While you work, call `highlight_files` with the
+files you read and edit, and mark them done when finished."_
+
+## Integrations
+
+### Inline in chat (MCP Apps)
+
+The same server ships the map as one self-contained `ui://` resource for
+[MCP Apps](https://github.com/modelcontextprotocol/ext-apps) hosts, so a host that supports the
+extension (Claude, ChatGPT and VS Code have announced it) renders the map inside the conversation
+instead of linking to it. We have verified this in a minimal MCP Apps host of our own
+(`infra/host-check`), not yet in those commercial hosts.
+
+![Vibe Atlas rendered inside an MCP Apps host](docs/assets/atlas-inline-host.png)
+
+### DeepSeek Harness
+
+```sh
+dsh plugin --profile web add dsh-vibe-atlas
+```
+
+This registers the server, so the agent gets `show_atlas`, `highlight_files` and `get_hotspots`.
+Core `dsh` shows tool cards, not MCP App views, so the map opens from the browser link in the tool
+result. To render it inline, use the community `dsh-mcp-apps` host plugin instead and allow the
+view's own read-only calls (`allowAppToolCalls: 'allow'` or `'approve'`); that setup is documented
+but not yet verified end to end. See the
+[plugin README](code/dsh-plugin/README.md#with-the-dsh-mcp-apps-host-plugin-not-yet-verified-end-to-end).
+
+### Docker
+
+`docker build -f infra/docker/Dockerfile -t vibe-atlas .`, then
+`docker run -i --rm -v "$PWD:/workspace:ro" vibe-atlas` runs the stdio server over a read-only
+mount.
+
+### Summary without a view
+
+```sh
+npx -y vibe-atlas scan /path/to/project        # text summary
+npx -y vibe-atlas scan /path/to/project --json # full snapshot
+```
 
 | Color by churn | File details in dark theme |
 |---|---|
 | ![Files colored by recent commit count](docs/assets/atlas-churn.png) | ![A file's size, churn, last commit and source preview](docs/assets/atlas-panel.png) |
-
-The same view inside a minimal MCP Apps host (the harness in `infra/host-check`): the map arrives
-from `show_atlas` and renders in a sandboxed iframe, exactly as Claude and ChatGPT mount it.
-
-![Vibe Atlas rendered inside an MCP Apps host](docs/assets/atlas-inline-host.png)
-
-## Why it exists
-
-Agent chats tell you about code one file at a time. You end up without a picture of the whole
-project: what is big, what changes every week, what the agent has been touching for the last twenty
-minutes. Vibe Atlas makes that picture, puts the agent's own activity on it, and keeps the model's
-context small while doing it. The model sees a summary of a few hundred tokens; the full map goes
-to the view out of band, so a 5,000-file repository costs no more context than a 50-file one.
 
 ## What you get
 
@@ -48,6 +165,8 @@ to the view out of band, so a 5,000-file repository costs no more context than a
   scale); age (how long since each file last changed).
 - **Uncommitted work is marked.** Files with changes in the working tree get a corner flag, and the
   header counts them.
+- **Live from disk.** In `vibe-atlas open`, a file that changes pulses in cyan and fades, whichever
+  agent (or person) changed it. No tool calls needed.
 - **Agent highlights.** Reading, editing, planned, done, and issue highlights pulse on the map as
   the agent works, with one-line notes, and a legend chip that jumps to each.
 - **Drill-down without losing context.** Click a directory to zoom, the breadcrumb walks back,
@@ -58,6 +177,7 @@ to the view out of band, so a 5,000-file repository costs no more context than a
 - **Hotspots that mean something.** Large files that change often, with lockfiles excluded and
   small manifests such as `package.json` weighted below real code. Without git history, it falls
   back to largest files and says so.
+<!-- TODO(lead): feat/live-mode holds the browser poll open; check this bullet's cadence numbers after merge. -->
 - **Live, and cheap to keep live.** A status chip shows Live, Reconnecting or Paused (with Retry).
   Polls slow down while nothing happens (2 → 8 s in a browser, 4 → 12 s in a host) and snap back on
   activity, and every poll is conditional: an idle one costs a few hundred bytes whether the map
@@ -66,69 +186,7 @@ to the view out of band, so a 5,000-file repository costs no more context than a
   it skipped and how to draw more (`--max-files`); unreadable folders, an empty folder, a missing
   path or a repository without history each get a message that says what to do next.
 
-## Quick start
-
-Requires Node 20+ and `git` (without git, the map still works and ranks by size).
-
-### In DeepSeek Harness
-
-```sh
-dsh plugin --profile web add dsh-vibe-atlas
-```
-
-This registers the server, so the agent gets `show_atlas`, `highlight_files` and `get_hotspots`.
-Core `dsh` shows tool cards, not MCP App views, so the map itself opens from the browser link in
-the tool result. To render it inline, use the community `dsh-mcp-apps` host plugin instead of this
-one and allow the view's own read-only calls (`allowAppToolCalls: 'allow'` or `'approve'`); that
-setup is documented but not yet verified end to end. See the
-[plugin README](code/dsh-plugin/README.md#with-the-dsh-mcp-apps-host-plugin-not-yet-verified-end-to-end)
-for both, and for configuration.
-
-### As an MCP server
-
-The server speaks stdio and Streamable HTTP, and ships the UI as one self-contained `ui://`
-resource. The npm package is a single bundle with no runtime dependencies (about 600 KB), so the
-first `npx` run is quick.
-
-```sh
-npx -y vibe-atlas --stdio --root /path/to/project
-npx -y vibe-atlas --http --port 3001     # Streamable HTTP on 127.0.0.1:3001/mcp
-```
-
-Claude Desktop and other stdio clients (flags such as `--max-files 10000` or `--churn-days 365` go
-after `--stdio`):
-
-```json
-{
-  "mcpServers": {
-    "vibe-atlas": {
-      "command": "npx",
-      "args": ["-y", "vibe-atlas", "--stdio", "--root", "/path/to/project"]
-    }
-  }
-}
-```
-
-### In a browser
-
-```sh
-npx -y vibe-atlas open /path/to/project
-```
-
-Prints a `127.0.0.1` link. The page binds to loopback, requires the per-process token from the
-link, and rejects foreign `Host` headers, so another site in your browser cannot read your files
-through it. Add `&color=churn`, `&focus=src/api`, `&ui=list`, `&theme=dark` or `&density=compact`
-to the link to open a specific view. The MCP server also starts this page by default and puts its
-link in every `show_atlas` summary (`--no-companion` turns it off).
-
-### Summary without a host
-
-```sh
-npx -y vibe-atlas scan /path/to/project        # text summary
-npx -y vibe-atlas scan /path/to/project --json # full snapshot
-```
-
-## Tools
+## MCP tools
 
 | Tool | Who calls it | What it returns |
 |---|---|---|
@@ -180,8 +238,8 @@ frontend/   The map: canvas treemap + list view behind one View contract  (TypeS
   settings/   versioned settings schema, store, adapters, bootstrap
 code/       dsh plugin bundle (Cordis plugin + patch, published as dsh-vibe-atlas)
 data/       A sample snapshot and summary (ext-apps) and a six-file fixture
-infra/      Browser, host and packaging checks, the MCP Apps test host, Dockerfile, CI workflow
-docs/       Architecture, launch plan, screenshots
+infra/      Browser, host and packaging checks, the MCP Apps test host, the web demo build, Dockerfile, CI workflow
+docs/       Architecture, launch plan and launch kit (docs/launch/), screenshots
 ```
 
 The UI ships as a single `ui://` resource of about 310 KB, gzip about 89 KB, with nothing loaded
@@ -208,10 +266,14 @@ Everything below runs on macOS against the built artifacts. Current pass counts 
 | DeepSeek Harness | `dsh plugin add` into a throwaway profile on `0.2.2-rc.5`; the profile composes the plugin row, the harness starts the server and registers its tools. `0.2.3-alpha.3` accepts and composes the bundle too |
 | Large repository | React (`facebook/react`, 7,284 files): scanned in ~0.5 s, 4,000 drawn, the other 3,284 reported as not drawn; synthetic 20k and 100k-file trees |
 | Container | `docker build` of `infra/docker/Dockerfile`, then `scan` on a read-only mount and a real MCP client talking to the server inside the container |
+| Web demo | `infra/scripts/web-demo-check.mjs` loads the deployed page in headless Chrome: the map draws from the embedded snapshot, the replay reaches the map and moves on, a file's preview opens, no console error or CSP violation. `backend/tests/web-demo.test.ts` checks the page is self-contained (CSP `connect-src 'none'`) and holds no local path |
+| Claude Code, Cursor, Codex | Not yet. The configurations above follow each client's MCP documentation; the server they start is the one tested over stdio |
 
-Known gaps: core DeepSeek Harness does not render MCP App views (community host plugins add that),
-so inside plain `dsh` the map opens in a browser; Windows is untested; the inline-host and
-`_meta`-stripping checks run against our own harness, not against every commercial host.
+Known gaps: the agent clients above (Claude Code, Cursor, Codex) and the commercial MCP Apps hosts
+(Claude, ChatGPT, VS Code) have not been run with Vibe Atlas yet; the inline-host and
+`_meta`-stripping checks run against our own harness. Core DeepSeek Harness does not render MCP App
+views (community host plugins add that), so inside plain `dsh` the map opens in a browser. Windows
+is untested.
 
 ## Development
 

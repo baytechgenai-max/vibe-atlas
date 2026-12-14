@@ -7,6 +7,7 @@
  *   node infra/scripts/web-demo-check.mjs --serve infra/web-demo/dist [--shot /tmp/demo.png]
  *   node infra/scripts/web-demo-check.mjs --url https://<project>.pages.dev/ [--shot /tmp/demo.png]
  *
+ * `--record <dir> [--seconds 23] [--size 1100x700]` also saves JPEG frames of one replay loop for a GIF.
  * `--query a=b&c=d` appends view parameters (for screenshots of other views).
  * `--serve` starts a loopback static server for the folder that applies its `_headers` file (the
  * CSP Cloudflare Pages sends). The script starts its own headless Chrome (`CHROME` overrides the
@@ -37,6 +38,9 @@ const serveDir = args.get("--serve");
 let url = args.get("--url");
 const shot = args.get("--shot") ?? path.join(os.tmpdir(), "vibe-atlas-web-demo.png");
 const cdpPort = Number(args.get("--cdp") ?? 9347);
+const record = args.get("--record");
+const recordSeconds = Number(args.get("--seconds") ?? 23);
+const viewport = (args.get("--size") ?? "1280x800").split("x").map(Number);
 if (!serveDir === !url) {
   console.error("usage: node infra/scripts/web-demo-check.mjs (--serve <dir> | --url <url>) [--shot file.png] [--cdp port]");
   process.exit(2);
@@ -168,13 +172,29 @@ try {
   await send("Runtime.enable");
   await send("Log.enable");
   await send("Page.enable");
-  await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await send("Emulation.setDeviceMetricsOverride", { width: viewport[0], height: viewport[1], deviceScaleFactor: 1, mobile: false });
   const started = Date.now();
   await send("Page.navigate", { url });
 
   check("page title", await waitFor(`document.title.startsWith("Vibe Atlas")`, 20000), await evaluate("document.title"));
   const drawn = await waitFor(`document.getElementById("message")?.hidden === true && !!document.querySelector("#view canvas")`, 20000);
   check("map drawn from the embedded snapshot", drawn, `${Date.now() - started} ms after navigation`);
+  if (record && drawn) {
+    // Frames for a GIF of one replay loop; assemble with the ffmpeg command printed below.
+    fs.mkdirSync(record, { recursive: true });
+    const until = Date.now() + recordSeconds * 1000;
+    let frame = 0;
+    const t0 = Date.now();
+    while (Date.now() < until) {
+      const next = Date.now() + 160;
+      const image = await send("Page.captureScreenshot", { format: "jpeg", quality: 85 });
+      fs.writeFileSync(path.join(record, `frame-${String(++frame).padStart(4, "0")}.jpg`), Buffer.from(image.data, "base64"));
+      await sleep(Math.max(0, next - Date.now()));
+    }
+    const fps = (frame / ((Date.now() - t0) / 1000)).toFixed(2);
+    check("recorded frames", frame > 20, `${frame} frames at ${fps} fps in ${record}`);
+    console.log(`ffmpeg -y -framerate ${fps} -i ${record}/frame-%04d.jpg -vf "scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer" docs/assets/web-demo.gif`);
+  }
   check("stats count the files", await waitFor(`/^[\\d,]+ files/.test(document.getElementById("stats")?.textContent ?? "")`, 5000),
     await evaluate(`document.getElementById("stats")?.textContent`));
   // With no parameters the demo opens on the folder the session works in (session.json "view").
