@@ -191,7 +191,7 @@ Still pending:
 Newest first, one entry per day. Details are in `logs/`; entries up to 2026-12-05 are in
 `logs/2026-12-05-progress-archive.md`.
 
-**2026-12-15, what the agent reads shows on the live map** (branch `feat/hook-reads`).
+**2026-12-15, what the agent reads shows on the live map** (branch `feat/hook-reads`, draft PR #7).
 - Live mode saw only writes. The optional Claude Code hook now also runs after `Read`, `Grep`,
   `Glob` and `LS`: the files read or returned (≤16 per search, else the searched folder) light up
   in the reading blue, fade over 6 s and drop after 10 s (newest 24 kept). Writes stay cyan and
@@ -202,7 +202,8 @@ Newest first, one entry per day. Details are in `logs/`; entries up to 2026-12-0
 
 Verified: typecheck clean; **578 pass, 1 skip** (+20 hook tests: every tool, malformed input,
 outside paths, no/stale/hung companion all exit 0); live 36/36, map 15/15, views 45/45, states
-30/30, interaction 34/34. Hook run 41 ms median.
+30/30, interaction 34/34. Hook run 41 ms median. CI on draft PR #7 (`83a2b62`): Ubuntu 20/24 578 pass,
+Windows 567 pass / 12 skip, quickstart pass.
 
 Log: `logs/2026-12-15-hook-reads.md`. Decision: `key_decisions/2026-12-15-hook-reads.md`.
 

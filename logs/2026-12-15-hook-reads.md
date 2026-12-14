@@ -71,6 +71,10 @@ expects all 24 still lit (fails on the first push's code).
   17,484 overlay pixels in the reading blue; faded 6.07 s after; gone from the legend after the
   server TTL; no console errors). Map 15/15, views 45/45 (axe 0), states 30/30, interaction +
   phone 34/34.
+- CI on draft PR #7 (run 49376832485, `83a2b62`): Ubuntu Node 20 and 24 **578 pass, 1 skip**;
+  Windows **567 pass, 12 skip**; quickstart pass; all green. The first run failed on Windows only:
+  the docs-snippet test read the Markdown with CRLF line endings (checkout); the test now
+  normalizes them. Every hook test (spawned script, real companion, hung companion) passed there.
 - Hook cost, 15 runs each, Node 24, load average about 27: **41 ms** median with a map open
   (Grep, one request), 39 ms with none; `node -e 0` alone is 23 ms.
 
