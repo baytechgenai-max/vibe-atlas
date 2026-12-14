@@ -344,10 +344,7 @@ describe("a rescan at the same HEAD notices", () => {
     fs.writeFileSync(path.join(tmp, "global"), "");
   });
 
-  // The stand-in git is a shell script; Windows' process spawning only runs `.exe` / `.com` files
-  // from PATH, so it is never picked up there. The candidate places for Git for Windows are
-  // checked above ("the system config is watched where each git on PATH would keep it").
-  test.skipIf(process.platform === "win32")("a system config created where none existed", async () => {
+  test("a system config created where none existed", async () => {
     // A git whose system file is `<prefix>/etc/gitconfig`, as built with `--prefix=<prefix>`. The
     // variable is set inside the wrapper only, so this process (and its fingerprint) does not see
     // it: the file is absent, so no listing names it, and only its place next to git can.
@@ -355,8 +352,13 @@ describe("a rescan at the same HEAD notices", () => {
     const system = path.join(prefix, "etc", "gitconfig");
     fs.mkdirSync(path.join(prefix, "bin"), { recursive: true });
     fs.mkdirSync(path.dirname(system), { recursive: true });
-    const realGit = Bun.which("git")!;
-    fs.writeFileSync(path.join(prefix, "bin", "git"), `#!/bin/sh\nGIT_CONFIG_SYSTEM='${system}' exec '${realGit}' "$@"\n`, { mode: 0o755 });
+    // A compiled stand-in (`git.exe` on Windows), see support/config-git.ts.
+    execFileSync(process.execPath, [
+      "build", "--compile", path.join(import.meta.dir, "support", "config-git.ts"),
+      "--define", `STAND_IN_REAL_GIT=${JSON.stringify(Bun.which("git")!)}`,
+      "--define", `STAND_IN_CONFIG_SYSTEM=${JSON.stringify(system)}`,
+      "--outfile", path.join(prefix, "bin", "git"),
+    ], { stdio: "ignore" });
     const savedPath = process.env.PATH;
     process.env.PATH = `${path.join(prefix, "bin")}${path.delimiter}${savedPath}`;
     try {
@@ -370,7 +372,7 @@ describe("a rescan at the same HEAD notices", () => {
       process.env.PATH = savedPath;
       churnCache.clear();
     }
-  }, 30_000); // a dozen scans and git calls through a shell wrapper: slow on a loaded machine
+  }, 60_000); // a compile, then a dozen scans and git calls through the stand-in: slow on a loaded machine
 
   test("a full clone made shallow by `fetch --depth`", async () => {
     // `git fetch --depth` on a full clone writes `.git/shallow` and keeps HEAD where it was, so
