@@ -28,6 +28,8 @@ First CI run on the PR (run 49367717647): `quickstart` passed in 21 s (3 README 
 could not be repeated: `bun run build` hangs with no output on this machine (load average 32, other
 sessions' builds); CI is the clean machine anyway.
 
+Second run, after the runner update and this log: all jobs green again (quickstart 20 s, test Node 20 and 24, windows).
+
 ## README bugs found
 
 - The Quick start said "Requires Node 20+ and `git`", but the only path that works today (from a
