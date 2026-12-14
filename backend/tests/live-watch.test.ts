@@ -208,12 +208,13 @@ describe("events mode (recursive fs.watch; macOS and Windows default)", () => {
     const repo = makeRepo();
     const f = feed();
     const { live, seen } = await watch(repo, { mode: "events", subscribe: f.subscribe });
-    write(repo, "src/[id].ts", "export const page = 1;\n");
-    write(repo, "src/:weird*.ts", "x\n");
+    // `:` and `*` cannot be in a Windows file name; `[id]` and `(group)` can (Next.js routes).
+    const odd = process.platform === "win32" ? ["src/[id].ts", "src/(group)/page.ts"] : ["src/[id].ts", "src/(group)/page.ts", "src/:weird*.ts"];
+    for (const rel of odd) write(repo, rel, "export const page = 1;\n");
     write(repo, "src/deep/new/file.ts", "x\n");
-    f.emit("src/[id].ts", "src/:weird*.ts", "src/deep", "src/deep/new", "src/deep/new/file.ts");
+    f.emit(...odd, "src/deep", "src/deep/new", "src/deep/new/file.ts");
     await live.settle();
-    expect(seen.sort()).toEqual(["src/:weird*.ts", "src/[id].ts", "src/deep/new/file.ts"]);
+    expect(seen.sort()).toEqual([...odd, "src/deep/new/file.ts"].sort());
   });
 
   test("a checkout's events light up nothing; undoing an edit pulses once", async () => {
