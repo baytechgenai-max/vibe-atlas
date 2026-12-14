@@ -21,6 +21,12 @@ export interface TreeNode extends Rect {
   file?: FileTuple;
   /** Height of the label strip drawn above a directory's children; 0 when hidden. */
   header: number;
+  /**
+   * How the children were last split into squarified rows: the index after each row, and the
+   * aspect (w / h) of the box they filled. Carried over a refresh by `buildTree` when the
+   * children are the same and their weights barely moved, so the map keeps its shape.
+   */
+  rows?: { ends: number[]; across: boolean[]; aspect: number };
 }
 
 /** Area a file takes on the map: its line count, with a small floor so empty and binary files stay visible. */
@@ -29,8 +35,47 @@ export function weightOf(file: FileTuple): number {
   return Math.max(3, file[1]);
 }
 
-/** Builds the directory tree from flat file tuples, collapsing single-child directory chains. */
-export function buildTree(files: FileTuple[]): TreeNode {
+/**
+ * Siblings whose weights differ by at most this share keep the order they had in the previous
+ * tree. Without it, an edit that adds one line to a folder of nearly the same size as its
+ * neighbor swaps them, and the whole map jumps while the user watches (live mode, a rescan).
+ */
+export const STICKY_ORDER_SHARE = 0.05;
+
+/**
+ * Builds the directory tree from flat file tuples, collapsing single-child directory chains.
+ * Children are sorted by weight, heaviest first; with `previous` (the tree of the same folder
+ * before a refresh), near-ties keep their previous order (see {@link STICKY_ORDER_SHARE}).
+ */
+export function buildTree(files: FileTuple[], previous?: TreeNode | null): TreeNode {
+  const rank = new Map<string, number>();
+  if (previous) {
+    const walk = (node: TreeNode): void => {
+      node.children?.forEach((child, index) => {
+        rank.set(child.path, index);
+        walk(child);
+      });
+    };
+    walk(previous);
+  }
+  const before = new Map<string, TreeNode>();
+  if (previous) {
+    const index = (node: TreeNode): void => {
+      if (!node.children) return;
+      before.set(node.path, node);
+      for (const child of node.children) index(child);
+    };
+    index(previous);
+  }
+  const byWeight = (a: TreeNode, b: TreeNode): number => b.weight - a.weight || (a.name < b.name ? -1 : 1);
+  const order = (a: TreeNode, b: TreeNode): number => {
+    const ra = rank.get(a.path);
+    const rb = rank.get(b.path);
+    if (ra !== undefined && rb !== undefined && Math.abs(a.weight - b.weight) <= STICKY_ORDER_SHARE * Math.max(a.weight, b.weight)) {
+      return ra - rb;
+    }
+    return byWeight(a, b);
+  };
   const blank = (name: string, path: string): TreeNode => ({ name, path, weight: 0, depth: 0, header: 0, x: 0, y: 0, w: 0, h: 0 });
   const root = blank("", "");
   root.children = [];
@@ -78,7 +123,16 @@ export function buildTree(files: FileTuple[]): TreeNode {
       total += child.weight;
     }
     node.weight = total;
-    children.sort((a, b) => b.weight - a.weight || (a.name < b.name ? -1 : 1));
+    children.sort(rank.size > 0 ? order : byWeight);
+    // Same children in the same order, weights within the sticky share: keep last layout's rows.
+    const old = before.get(node.path);
+    if (old?.rows && old.children && old.children.length === children.length) {
+      const same = children.every((child, i) => {
+        const was = old.children![i]!;
+        return was.path === child.path && Math.abs(was.weight - child.weight) <= STICKY_ORDER_SHARE * Math.max(was.weight, child.weight);
+      });
+      if (same) node.rows = old.rows;
+    }
   };
   finish(root, 0);
   return root;
@@ -100,7 +154,17 @@ export function findNode(root: TreeNode, path: string): TreeNode {
  * Squarified treemap (Bruls, Huizing, van Wijk): splits a rectangle into one tile per
  * weight, keeping tiles close to square. `weights` must be positive and sorted descending.
  */
-export function squarify(weights: number[], x: number, y: number, w: number, h: number): Rect[] {
+export function squarify(
+  weights: number[],
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  rows?: { use?: { ends: number[]; across: boolean[] }; out?: { ends: number[]; across: boolean[] } },
+): Rect[] {
+  const hint = rows?.use;
+  const use = hint && hint.ends.length > 0 && hint.ends.length === hint.across.length && hint.ends[hint.ends.length - 1] === weights.length ? hint : null;
+  let row = 0;
   const n = weights.length;
   const rects: Rect[] = new Array(n);
   let total = 0;
@@ -124,7 +188,12 @@ export function squarify(weights: number[], x: number, y: number, w: number, h: 
     let rowMin = Infinity;
     let best = Infinity;
     let j = i;
-    while (j < n) {
+    if (use) {
+      // Rows given (a refresh that barely changed anything): same breaks, so the same shape.
+      const end = Math.max(i + 1, Math.min(n, use.ends[row] ?? n));
+      for (; j < end; j++) rowSum += weights[j]! * scale;
+    }
+    while (!use && j < n) {
       const area = weights[j]! * scale;
       const sum = rowSum + area;
       const max = Math.max(rowMax, area);
@@ -137,20 +206,26 @@ export function squarify(weights: number[], x: number, y: number, w: number, h: 
       rowMin = min;
       j++;
     }
-    const thickness = short > 0 ? rowSum / short : 0;
+    // A row runs along the short side. With rows given, keep their direction too: a box that is
+    // nearly square would otherwise flip between a column and a row on a one-line change.
+    const column = use ? (use.across[row++] ?? rw >= rh) : rw >= rh;
+    const side = column ? rh : rw;
+    const thickness = side > 0 ? rowSum / side : 0;
     let offset = 0;
     for (let k = i; k < j; k++) {
       const length = thickness > 0 ? (weights[k]! * scale) / thickness : 0;
-      rects[k] = rw >= rh ? { x: rx, y: ry + offset, w: thickness, h: length } : { x: rx + offset, y: ry, w: length, h: thickness };
+      rects[k] = column ? { x: rx, y: ry + offset, w: thickness, h: length } : { x: rx + offset, y: ry, w: length, h: thickness };
       offset += length;
     }
-    if (rw >= rh) {
+    if (column) {
       rx += thickness;
       rw -= thickness;
     } else {
       ry += thickness;
       rh -= thickness;
     }
+    rows?.out?.ends.push(j);
+    rows?.out?.across.push(column);
     i = j;
   }
   return rects;
@@ -189,7 +264,12 @@ export function layoutTree(node: TreeNode, x: number, y: number, w: number, h: n
     for (const child of node.children) layoutTree(child, ix, iy, 0, 0, options, false);
     return;
   }
-  const rects = squarify(node.children.map((c) => c.weight), ix, iy, iw, ih);
+  // Reuse the rows of the last layout when the box has the same shape (a refresh, not a resize).
+  const aspect = iw / ih;
+  const hint = node.rows && Math.abs(node.rows.aspect - aspect) <= 0.01 * aspect ? node.rows : undefined;
+  const out = { ends: [] as number[], across: [] as boolean[] };
+  const rects = squarify(node.children.map((c) => c.weight), ix, iy, iw, ih, { use: hint, out });
+  node.rows = { ...out, aspect };
   node.children.forEach((child, index) => {
     const r = rects[index]!;
     layoutTree(child, r.x, r.y, r.w, r.h, options, false);

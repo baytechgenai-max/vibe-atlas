@@ -18,6 +18,12 @@
  *     Cost per move = the synchronous pointermove dispatch + the animation-frame callbacks it
  *     caused. The page is instrumented from the outside (a wrapped requestAnimationFrame
  *     installed before the bundle runs); nothing ships in the bundle.
+ *   - pulses (only with a 5th argument, the mapped repository): 24 files written at once, then
+ *     every animation frame's callback time for 2 s while the live pulses flash, ripple and fade,
+ *     at CPU 1x and 4x. The files are appended to: run it on a scratch fixture committed to git
+ *     (live mode asks git what changed).
+ *
+ *   node infra/scripts/ui-check-perf.mjs "<printed URL>" 9431 5 /tmp/vibe-atlas-ui-fixture-4k
  */
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -37,6 +43,7 @@ if (typeof WebSocket === "undefined") {
 const url = process.argv[2];
 const cdpPort = process.argv[3] ?? "9333";
 const runs = Number(process.argv[4] ?? 5);
+const pulseRepo = process.argv[5];
 if (!url) {
   console.error("usage: node infra/scripts/ui-check-perf.mjs <companion-url> [cdp-port] [runs]");
   process.exit(2);
@@ -64,7 +71,11 @@ const INSTRUMENT = `(() => {
   const raf = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = (callback) => raf((time) => {
     const start = performance.now();
-    try { callback(time); } finally { perf.rafMs += performance.now() - start; perf.rafCount += 1; }
+    try { callback(time); } finally {
+      const spent = performance.now() - start;
+      perf.rafMs += spent; perf.rafCount += 1;
+      if (perf.frames) perf.frames.push(spent);
+    }
   });
   const watch = () => {
     // The stats line and the map paint in the same store update; a bare canvas is 300 px wide
@@ -237,6 +248,29 @@ try {
     );
   }
   await session.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+
+  if (pulseRepo) {
+    const { execFileSync } = await import("node:child_process");
+    const { appendFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    // Live mode asks git what changed: the fixture must be a git repository with a commit.
+    const tracked = execFileSync("git", ["ls-files"], { cwd: pulseRepo, encoding: "utf8" }).split("\n").filter(Boolean);
+    for (const rate of [1, 4]) {
+      await session.send("Emulation.setCPUThrottlingRate", { rate });
+      const step = Math.max(1, Math.floor(tracked.length / 24));
+      for (let i = 0; i < 24; i++) appendFileSync(join(pulseRepo, tracked[(i * step + rate) % tracked.length]), "\n");
+      const started = Date.now();
+      while (Date.now() - started < 15000 && !(await session.evaluate("document.querySelectorAll('#legend .chip').length > 0"))) await sleep(50);
+      await session.evaluate("window.__perf.frames = []");
+      await sleep(2000);
+      const frames = await session.evaluate("(() => { const f = window.__perf.frames; window.__perf.frames = null; return f; })()");
+      console.log(
+        `pulses @${rate}x CPU (24 written): ${frames.length} frames in 2 s, per frame median ${ms(median(frames))}, p95 ${ms(percentile(frames, 0.95))}, max ${ms(Math.max(...frames))}`,
+      );
+      await sleep(5000); // let them fade before the next rate
+    }
+    await session.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  }
 } catch (error) {
   failed = true;
   console.log(`FAIL  ${error.message}`);

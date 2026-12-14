@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { buildTree, directories, findNode, layoutTree, leaves, weightOf } from "../../frontend/src/treemap.ts";
+import { STICKY_ORDER_SHARE, buildTree, squarify, directories, findNode, layoutTree, leaves, weightOf } from "../../frontend/src/treemap.ts";
 import type { FileTuple } from "../src/types.ts";
 
 const file = (p: string, lines: number, flags = 0, bytes = 0): FileTuple => [p, lines, bytes, 1, 0, 0, flags];
@@ -62,4 +62,72 @@ test("an empty tree lays out without producing leaves", () => {
   layoutTree(tree, 0, 0, 100, 100, { header: 16, pad: 2 });
   expect(leaves(tree)).toEqual([]);
   expect(tree.weight).toBe(0);
+});
+
+test("a refresh keeps near-tied siblings in their previous order, so the map does not jump", () => {
+  // Two folders of almost the same size: one added line makes the smaller one the larger.
+  const before = [file("reconciler/a.js", 1000), file("devtools/b.js", 1002), file("small/c.js", 10)];
+  const after = [file("reconciler/a.js", 1004), file("devtools/b.js", 1002), file("small/c.js", 10)];
+  const names = (root: ReturnType<typeof buildTree>) => root.children!.map((c) => c.name);
+  const first = buildTree(before);
+  expect(names(first)).toEqual(["devtools", "reconciler", "small"]);
+  // Without the previous tree the order flips (pure weight order)...
+  expect(names(buildTree(after))).toEqual(["reconciler", "devtools", "small"]);
+  // ...with it, the near tie keeps its place.
+  expect(names(buildTree(after, first))).toEqual(["devtools", "reconciler", "small"]);
+  // A real change in size still reorders.
+  const grown = [file("reconciler/a.js", Math.ceil(1002 * (1 + STICKY_ORDER_SHARE)) + 10), file("devtools/b.js", 1002), file("small/c.js", 10)];
+  expect(names(buildTree(grown, first))).toEqual(["reconciler", "devtools", "small"]);
+  // New siblings take their place by weight.
+  const added = [...after, file("huge/d.js", 5000)];
+  expect(names(buildTree(added, first))).toEqual(["huge", "devtools", "reconciler", "small"]);
+});
+
+test("a refresh that barely changes weights keeps the squarified rows, so tiles stay put", () => {
+  const options = { header: 16, pad: 2 };
+  const names = ["a", "b", "c", "d", "e", "f", "g"];
+  const base = [900, 880, 610, 400, 390, 120, 60];
+  const filesOf = (weights: number[]) => weights.map((w, i) => file(`${names[i]}/x.ts`, w));
+  const rowsOf = (weights: number[], previous?: ReturnType<typeof buildTree>) => {
+    const tree = buildTree(filesOf(weights), previous);
+    layoutTree(tree, 0, 0, 640, 400, options);
+    return tree;
+  };
+  // Find a small change (one folder grows by under 5%) that changes the greedy rows on its own.
+  const first = rowsOf(base);
+  let found: number[] | null = null;
+  for (let k = 0; k < base.length && !found; k++) {
+    for (let step = 1; step <= 40 && !found; step++) {
+      const next = [...base];
+      next[k] = Math.round(base[k]! * (1 + step / 1000));
+      const fresh = rowsOf(next);
+      const sameOrder = fresh.children!.every((c, i) => c.path === first.children![i]!.path);
+      if (sameOrder && JSON.stringify(fresh.rows!.ends) !== JSON.stringify(first.rows!.ends)) found = next;
+    }
+  }
+  expect(found).not.toBeNull();
+  // With the previous tree, the rows are the old ones and every folder stays where it was.
+  const kept = rowsOf(found!, first);
+  expect(kept.rows!.ends).toEqual(first.rows!.ends);
+  kept.children!.forEach((child, i) => {
+    const was = first.children![i]!;
+    expect(Math.abs(child.x - was.x) + Math.abs(child.y - was.y)).toBeLessThan(12);
+  });
+  // A resize lays out afresh (rows are only reused for the same box shape).
+  layoutTree(kept, 0, 0, 400, 640, options);
+  expect(kept.rows!.aspect).toBeCloseTo(400 / 640);
+});
+
+test("given rows, squarify keeps their direction even when a nearly square box tips the other way", () => {
+  const weights = [50, 30, 20];
+  const out = { ends: [] as number[], across: [] as boolean[] };
+  const first = squarify(weights, 0, 0, 100.4, 100, { out });
+  expect(out.across[0]).toBe(true); // wider than tall: the first row is a column
+  // The same weights in a box a hair taller than wide: greedy turns the first row around...
+  const greedy = squarify(weights, 0, 0, 100, 100.4);
+  expect(greedy[0]!.w > greedy[0]!.h).not.toBe(first[0]!.w > first[0]!.h);
+  // ...the hint does not.
+  const kept = squarify(weights, 0, 0, 100, 100.4, { use: out });
+  expect(kept[0]!.w > kept[0]!.h).toBe(first[0]!.w > first[0]!.h);
+  expect(Math.abs(kept[1]!.x - first[1]!.x) + Math.abs(kept[1]!.y - first[1]!.y)).toBeLessThan(1);
 });

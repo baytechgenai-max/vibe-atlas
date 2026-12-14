@@ -183,7 +183,8 @@ export function createController(deps: ControllerDeps): Controller {
 
   function setSnapshot(next: AtlasSnapshot, hint: ViewHint): void {
     const state = store.get();
-    const tree = buildTree(next.files);
+    // A refresh of the same folder keeps near-tied siblings in place, so the map does not jump.
+    const tree = buildTree(next.files, state.snapshot?.root === next.root ? state.tree : null);
     const local = localizePulses(next.highlights, seenPulses, Date.now()).list;
     const highlights = new Map(local.map((highlight) => [highlight.path, highlight]));
     const signature = highlightSignature(next.highlights);

@@ -131,7 +131,7 @@ export function drawMarks(
       edged(ctx, ring, color, ink.halo, 2.5, 0.9 * strength * beat, 0.7 * strength * beat);
       continue;
     }
-    ctx.globalAlpha = (0.34 + 0.3 * flash) * strength;
+    ctx.globalAlpha = (0.4 + 0.3 * flash) * strength;
     ctx.fillStyle = color;
     ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
     if (flash > 0) {
@@ -139,13 +139,13 @@ export function drawMarks(
       ctx.fillStyle = ink.flash;
       ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
     }
-    const box = () => ctx.strokeRect(rect.x + 1.5, rect.y + 1.5, rect.w - 3, rect.h - 3);
+    const box = () => ctx.strokeRect(rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4);
     // A soft glow first (a wide, faint stroke: cheaper than a canvas shadow blur).
     ctx.globalAlpha = 0.22 * strength * beat;
     ctx.strokeStyle = color;
     ctx.lineWidth = 12;
     box();
-    edged(ctx, box, color, ink.halo, 3, strength * beat, 0.85 * strength);
+    edged(ctx, box, color, ink.halo, 4, strength * beat, 0.85 * strength);
   }
   ctx.globalAlpha = 1;
 }

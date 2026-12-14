@@ -290,7 +290,7 @@ button:focus-visible, input:focus-visible, .preview:focus-visible { outline: 2px
 .legend .chip {
   border: 1px solid var(--border); background: none; color: var(--text); font: inherit; font-size: 12px;
   padding: 1px 7px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
-  max-width: 220px; overflow: hidden; text-overflow: ellipsis;
+  max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 /* Highlight chips: the border carries the kind color; text stays --text on the legend (WCAG). */
 .legend .chip[data-kind] { border-color: var(--kind); }
