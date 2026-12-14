@@ -14,9 +14,17 @@ import { removeTempDir } from "./support/tmp.ts";
 // Git-heavy: slow Windows runners need more than bun's 5 s default.
 setDefaultTimeout(60_000);
 
+/** Waits for `ready()`, checking each macrotask; fails after `ms` instead of spinning on after a test timeout. */
+async function until(ready: () => boolean, what: string, ms = 20_000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!ready()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 let tmp: string;
 const watches: LiveWatch[] = [];
-const EVENTS = process.platform === "darwin" || process.platform === "win32";
 
 function git(cwd: string, ...args: string[]): void {
   execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, stdio: "ignore" });
@@ -275,11 +283,11 @@ describe("events mode (recursive fs.watch; macOS and Windows default)", () => {
     fs.writeFileSync(lock, "");
     write(repo, "src/a.ts", "half-way\n"); // dirty only while the "checkout" runs
     f.emit("src/a.ts");
-    while (live.stats().deferred < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+    await until(() => live.stats().deferred >= 2, "the batch to be held back");
     expect(seen).toEqual([]); // nothing read while git was busy
     write(repo, "src/a.ts", "export const a = 1;\n"); // the "checkout" finishes: committed content again...
     fs.rmSync(lock); // ...and releases the lock
-    while (live.stats().batches < 1) await new Promise((resolve) => setTimeout(resolve, 5));
+    await until(() => live.stats().batches >= 1, "the batch to run");
     await live.settle();
     expect(seen).toEqual([]); // a file that ends where it started does not pulse
   });
@@ -307,7 +315,7 @@ describe("events mode (recursive fs.watch; macOS and Windows default)", () => {
     const { live, seen } = await watch(repo, { mode: "events", subscribe: f.subscribe, pollMs: 60_000, log: (t) => logs.push(t) });
     f.fail(new Error("EMFILE: too many open files"));
     expect(f.closed()).toBe(1);
-    while (live.mode !== "poll") await new Promise((resolve) => setImmediate(resolve));
+    await until(() => live.mode === "poll", "the switch to polling");
     write(repo, "src/b.ts", "changed\n");
     await live.settle();
     expect(seen).toEqual(["src/b.ts"]);
@@ -328,7 +336,8 @@ describe("events mode (recursive fs.watch; macOS and Windows default)", () => {
     expect(seen.sort()).toEqual(["src/app.ts", "src/removed.ts"]);
   });
 
-  test.skipIf(!EVENTS)("the real recursive watcher starts and stops cleanly", async () => {
+  // macOS only under bun: on Windows the real watcher is covered by live-e2e (under Node).
+  test.skipIf(process.platform !== "darwin")("the real recursive watcher starts and stops cleanly", async () => {
     const repo = makeRepo();
     const { live } = await watch(repo, { mode: "auto" });
     expect(live.mode).toBe("events");

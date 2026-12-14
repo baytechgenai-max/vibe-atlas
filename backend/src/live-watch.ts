@@ -261,8 +261,9 @@ export async function startLiveWatch(options: LiveWatchOptions): Promise<LiveWat
     if (timer || working) return; // a running batch re-arms when it finishes
     const at = coalescer.wakeAt();
     if (at < 0) return;
+    // Timers are not unref'd (bun on Windows never fired one): `stop()` clears them, and every
+    // shutdown path in `index.ts` calls it.
     timer = setTimeout(fire, Math.max(0, at - now()));
-    timer.unref?.();
   }
 
   /** When git started holding back the current batch, or -1. */
@@ -281,7 +282,6 @@ export async function startLiveWatch(options: LiveWatchOptions): Promise<LiveWat
         if (batch.overflow) coalescer.add(null, at);
         for (const rel of batch.paths) coalescer.add(rel, at);
         timer = setTimeout(fire, GIT_BUSY_RETRY_MS);
-        timer.unref?.();
         return;
       }
     }
@@ -412,7 +412,6 @@ export async function startLiveWatch(options: LiveWatchOptions): Promise<LiveWat
             schedule();
           });
       }, Math.max(pollMs, stats.lastBatchMs * POLL_COST_FACTOR));
-      pollTimer.unref?.();
     }
     schedule();
 

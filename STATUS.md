@@ -1,6 +1,6 @@
 # Vibe Atlas — status
 
-Updated: 2026-12-13 (review of the optimize rounds). This is the single status page for the product, updated in place: what works,
+Updated: 2026-12-15 (live mode from file changes, D3). This is the single status page for the product, updated in place: what works,
 what is verified, what is open, and what the owner needs to decide. Design rationale lives in
 `key_decisions/`, review findings in `reviews/`, and dated engineering logs in `logs/`. The previous
 page is archived at `logs/2026-12-05-progress-archive.md`.
@@ -20,22 +20,23 @@ hosts, as a `dsh` plugin (text summary and browser link), and as a loopback brow
 | Build | `bun run build` green; UI bundle 309.11 KB (87.24 KB gzip; was 313.60 / 88.71 before round 3), single `ui://` resource |
 | Release | 0.1.0, publish from CI with `--provenance` (owner, 2026-12-11); the GitHub org is still a placeholder. Local rehearsal **20/20** (`pack-check.mjs`): both tarballs clean, server installs offline with no dependencies, MCP over stdio from the installed bin, the dsh plugin's registered command starts it; bin runs on Node 20, 22, 24. Not published |
 | Types | `bun run typecheck` clean in backend and frontend |
-| Unit / e2e | **430 pass, 0 fail** across 31 files (real MCP client over stdio and HTTP; real sources against the real server) |
-| Browser | Map **15/15**; views/settings **45/45** with axe at **0 violations** on both views (0 of any impact since 2026-12-12); interaction + phone **34/34** (also on the 840-file fixture since 2026-12-13); first-run states **30/30** (both views, axe 0 including the error state, phone) |
+| Unit / e2e | **521 pass, 0 fail** across 37 files on macOS (real MCP client over stdio and HTTP; real sources against the real server; live mode through the built CLI with real file writes, also with the Linux polling path forced). CI on PR #2: Ubuntu Node 20 and 24 pass |
+| Browser | Map **15/15**; views/settings **45/45** with axe at **0 violations** on both views; interaction + phone **34/34** (phases k and q updated for held polls, 2026-12-15); first-run states **30/30**; **live mode 20/20** (`ui-check-live.mjs`: write on disk → pulse on screen, median 193–197 ms; fade-out; ignored paths quiet; new file gets a tile; hook names the tool; axe 0 with a Changed badge, light and dark; `--no-live`) |
 | Inline host | Single view **6/6**, `_meta` stripped **6/6**, parallel keyed-hint runs **4 × 11/11**, poll cadence in the iframe **16/16** (**17/17** stripped), every App method the view uses through the bridge **13/13** (`mode=bridge`, also stripped) |
 | Windows | CI `windows-latest` (Node 24) **442 pass, 2 skip, 0 fail**, blocking since 2026-12-15 (was 36 fail on the first run). Skipped: the SIGTERM shutdown cases (Windows has no SIGTERM; closing stdin is tested and passes). Test suite only: no release rehearsal, browser or inline-host suite on Windows. `logs/2026-12-15-windows.md` |
 | Scan speed | First scan, warm, node: 20k files (`mastra`) **319 ms** (was 526), 25k files with 5,000 commits in the window **624 ms** (was 776), 63k files **1,075 ms** (was 1,320); peak RSS 220 → 138 MB. **Rescans** (same HEAD, churn and unchanged files' counts reused, output identical): `mastra` 254 → 116 ms, `deepseek-harness` 556 → 154 ms, `openclaw` 884 → 321 ms; an agent's `highlight_files` after the 4 s scan cache expires 601 → 169 ms end to end. Cold (dropped page cache, 25k files): 1,160 ms first scan. Synthetic 100k files (loop 2, not rerun): 1,146 ms cold, 383 ms warm |
 | Poll cost | Idle polls are conditional: 20 highlights went from 7.4 KB to 473 B per poll over MCP, and from 7.3 KB to a 158 B 304 over HTTP. A pushed or read map now carries the highlight revision, so the poll after each agent update is "not modified" too (it was one full list: 7.4 KB at 20 highlights, 70.6 KB at 200) |
 | Model tokens | Tool replies held to a budget: 200 highlights went from ~21.5k to ~714 tokens (tested) |
 | Views | Treemap and list behind one `View` contract, switchable in the toolbar and `?ui=` |
-| Live updates | Health chip: Connecting / Live / Reconnecting, then Paused with Retry after 3 failures; adaptive cadence (local 2 → 8 s, host 4 → 12 s when idle, snaps back on activity) |
+| Live updates | Health chip: Connecting / Live / Reconnecting, then Paused with Retry after 3 failures. Browser view: the companion holds each poll until something changes (25 s at most), so highlights and pulses arrive at once. In a host: adaptive cadence 4 → 12 s when idle, snaps back on activity |
+| Live mode (D3) | **On by default for `open`** (`--no-live`), `--live` for the MCP server: files pulse as they change on disk, with no agent call. Git decides what changed; `.git`, `node_modules` and ignored files never pulse; bursts folded; at most 24 pulses (newest); never in tool replies (summary text identical, tested). Idle: 0.03 s CPU in 120 s on a 63k-file repo with file events, RSS unchanged. Bursts on 63k and 100k files: 20,000-file install 0 git calls, 0 lit; checkout of 2,158–3,000 files 1 git read, 0 lit; 2,000-file formatter 24 lit. Linux polls `git status` at 5–6% of a core, 15–25 s between polls on 63k–100k files under load. `logs/2026-12-15-live-mode.md` |
 | Interaction | Hover dwell, micro-tile rule, canvas arrow keys, small files reachable by keyboard, touch long-press peek, phone layout at ≤520 px |
 | First-run states | Empty folder, unreadable root (an error, not an empty map), unreadable subfolders/files (counted), file cap (`--max-files` named), missing path, no git, no commits: each says what to do, in the stage message, a dismissible note bar, the stats line, the legend and the model's summary |
 | Settings | Nine-key versioned settings, presets, URL → storage → embed precedence, popover |
 | Security | Workspace-root confinement, git-listed symlinks not followed, UNC paths refused, loopback + token + Host check, strict CSP, view-only tools hidden |
 | dsh | Plugin installs and runs; no `dsh` release renders MCP App views (see Open issues). Option C accepted; `--snapshot-in-result` lets `dsh-mcp-apps` render the map without app tool calls (unverified there) |
 | Web demo | **Live at https://vibe-atlas.pages.dev/** (Cloudflare Pages, deployed 2026-12-15): the unmodified built view on a snapshot of `sst/opencode` (6,563 files) with a scripted 22 s agent-session replay; CSP `connect-src 'none'`, no local paths (build fails on one). Headless Chrome against the live URL **14/14**; `web-demo.test.ts` **12/12** |
-| Positioning (D2) | README leads with "Watch your AI agent work on a live map of your codebase", one-command quick start, MCP configs for Claude Code / Cursor / Codex (not yet run in those clients), integrations lower. Live-mode lines depend on `feat/live-mode` (marked `TODO(lead)`) |
+| Positioning (D2) | README leads with "Watch your AI agent work on a live map of your codebase", one-command quick start, MCP configs for Claude Code / Cursor / Codex (not yet run in those clients), integrations lower. README "Live mode" section from `docs/live-mode.md`; the `TODO(lead)` live-mode lines are resolved on `feat/live-mode` |
 | Launch kit | `docs/launch/`: Show HN, X thread, three Reddit drafts, ≤15 s clip script, launch-day checklist with registries/lists and their requirements, owner-only actions. Nothing posted. MCP Registry entry prepared (`mcpName`, `infra/registry/server.json`, on the org placeholder) |
 
 ## Architecture (frontend)
@@ -59,7 +60,7 @@ source/               types (transport-free contract), mcp (App Bridge), http (c
 Backend: `scanner.ts` (git-aware scan, tracked files first; pure parsing in `scan-parse.ts`; churn reused per HEAD in
 `churn-cache.ts`, keyed also on the git config (absent system files included), replace refs, grafts and the shallow file it reads, never for a shallow clone; line counts per file stamp in `count-cache.ts`) →
 `store.ts` (root confinement, cache of the 8 most recent scans, previews, revisions from
-`revision.ts`) → `server.ts` (MCP tools + `ui://` resource) → `companion.ts` (loopback browser view with ETags). `revision-format.ts` (the map revision's shape)
+`revision.ts`) → `server.ts` (MCP tools + `ui://` resource) → `companion.ts` (loopback browser view with ETags and held polls). Live mode: `live-watch.ts` (file events or `git status` polling, git's verdict, `index.lock` wait, newest-first cap) over `live-coalesce.ts` (pure ignore rules, burst folding, classification) feeds `store.addLiveChanges`; `live-hook.ts` leaves the address for the Claude Code hook in `code/claude-hook/`. `revision-format.ts` (the map revision's shape)
 and `scan-notes.ts` (what a scan left out, in words) are pure and shared with the view. The dsh
 plugin bundle is under `code/dsh-plugin/`. The inline-host harness is `infra/host-check/`; the
 release rehearsal is `infra/scripts/pack-check.mjs`.
@@ -129,7 +130,12 @@ tarball (no `dsh` on this machine).
 9. Unreadable-path counts have blind spots. Outside git, the walk stops at the 60,000-candidate
    ceiling, so files past it are not counted as left out. Inside git, an unreadable folder with
    only untracked files is skipped by git itself, and nothing counts it.
-10. Not yet published: the release needs the GitHub organization name (the packages hold the
+10. **Live mode on Linux polls.** There is no event watcher on Linux (Node's recursive watch opens
+    one inotify watch per folder, `node_modules` included). Polling is held to about 5% of a core,
+    so on 63k–100k files a change can take 15–25 s to show under load; outside git, Linux has no
+    live mode. In a burst of more than 4,096 files, a file that was already uncommitted and is
+    edited again does not pulse (the map refresh still shows it).
+11. Not yet published: the release needs the GitHub organization name (the packages hold the
     `GITHUB-ORG-TBD` placeholder) and the npm-side setup listed in
     `infra/github/workflows/release.yml`.
 
@@ -176,6 +182,29 @@ Still pending:
 
 Newest first, one entry per day. Details are in `logs/`; entries up to 2026-12-05 are in
 `logs/2026-12-05-progress-archive.md`.
+
+**2026-12-15, live mode from file changes (D3)** (branch `feat/live-mode`, draft PR #2).
+- The map lights up from disk changes with no tool call: a watcher (file events on macOS and
+  Windows, `git status` polling on Linux) folds bursts, asks git which files are uncommitted, and
+  hands pulses to the store as a view-only `changed` highlight on the existing list and revision.
+  The model never sees them. The companion now holds highlight polls until something changes.
+- On by default for `open`, `--live` for the MCP server; optional Claude Code hook names the tool.
+- Six bugs found and fixed with failing tests first: Retry stuck on Connecting behind a held poll;
+  the cap hid the newest edit after a formatter run; a checkout under load lit 49 files mid-way
+  (now waits for `index.lock`); a signal during startup left git running; polling cost 18–25% of a
+  core (now 5–6%); `node_modules` pulsed in poll mode (CI on Linux).
+- Measured on `openclaw` (63k files) and a synthetic 100k-file repo: idle costs nothing measurable
+  with file events; installs, checkouts and formatter runs stay at one git read or none and at most
+  24 tiles; write → pulse on screen ~0.2 s in Chrome. D3's revisit criterion is not met for file
+  events; Linux polling is the weak spot (latency, not CPU).
+
+Verified:
+- typecheck clean; **521 pass / 0 fail** (37 files);
+- map 15/15, views 45/45, interaction + phone 34/34, states 30/30, live 20/20;
+- host 6/6, 6/6, 11/11, cadence 16/16 and 17/17, bridge 13/13 (mini-repo);
+- CI on PR #2: Ubuntu Node 20 and 24 pass; Windows: see the PR.
+
+Log: `logs/2026-12-15-live-mode.md`. Decision: `key_decisions/2026-12-15-live-mode.md`.
 
 **2026-12-15, launch kit: README repositioning, web demo, launch drafts** (branch `launch/kit`).
 - README rewritten for D2: the hook, "works with any coding agent", the live demo and a hero GIF
@@ -476,6 +505,12 @@ node infra/scripts/host-check.mjs "<host URL>&strip_meta=1" 9335
 node infra/scripts/host-check.mjs "<host URL>&mode=parallel&echo_id=1" 9335
 node infra/scripts/host-check.mjs "<host URL>&mode=cadence" 9335          # about 70 s
 node infra/scripts/host-check.mjs "<host URL>&mode=bridge" 9335           # every App method the view uses
+
+# Live mode in the browser (starts its own server on a scratch repo; only Chrome must be running).
+node infra/scripts/ui-check-live.mjs 9333 4471
+
+# Live mode cost: CPU (git included) and RSS, idle and bursts. Writes to the repo: use a throwaway clone.
+node infra/scripts/live-bench.mjs /tmp/scratch-clone --idle 30 [--mode poll] [--back 300]
 
 # First-run states in both views (starts its own server; only Chrome must be running).
 node infra/scripts/ui-check-states.mjs 9333 4463

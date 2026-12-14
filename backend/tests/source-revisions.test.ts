@@ -195,6 +195,15 @@ describe("McpSource", () => {
   });
 });
 
+/** Waits for `ready()`, checking each macrotask; fails after `ms` instead of spinning on after a test timeout. */
+async function until(ready: () => boolean, what: string, ms = 20_000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!ready()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 describe("HttpSource", () => {
   let companion: Companion;
   const realFetch = globalThis.fetch;
@@ -243,7 +252,7 @@ describe("HttpSource", () => {
       const held = source.highlights(repo, { hold: true });
       // Change the list once the request is waiting on the store.
       const waiting = () => (store as unknown as { waiters: Map<string, Set<unknown>> }).waiters.get(repo)?.size ?? 0;
-      while (waiting() === 0) await new Promise((resolve) => setImmediate(resolve));
+      await until(() => waiting() > 0, "the poll to be held");
       store.setHighlights(repo, [{ path: "src/a.ts" }]);
       const moved = await held;
       expect(moved.map((h) => h.path)).toEqual(["README.md", "src/a.ts"]);
@@ -288,11 +297,11 @@ describe("HttpSource", () => {
     url.searchParams.set("wait", "300");
     const request = realFetch(url, { headers: { "If-None-Match": `"${rev}"` }, signal: gone.signal }).catch(() => "aborted");
     const waiting = () => (store as unknown as { waiters: Map<string, Set<unknown>> }).waiters.get(repo)?.size ?? 0;
-    while (waiting() === 0) await new Promise((resolve) => setImmediate(resolve));
+    await until(() => waiting() > 0, "the poll to be held");
     gone.abort();
     expect(await request).toBe("aborted");
     // The server dropped its waiter with the connection, so nothing is left to wake.
-    while (waiting() !== 0) await new Promise((resolve) => setImmediate(resolve));
+    await until(() => waiting() === 0, "the held poll to be dropped");
     expect(waiting()).toBe(0);
   });
 

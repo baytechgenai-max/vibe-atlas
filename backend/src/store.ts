@@ -308,8 +308,10 @@ export class AtlasStore {
         this.waiters.get(root)?.delete(done);
         resolve();
       };
+      // Not unref'd: bun on Windows never fired an unref'd timer that only a held poll was waiting
+      // on (CI hung in `waitForHighlights gives up after its time`). Shutdown aborts every hold
+      // (`closeAllConnections` closes the request), which clears the timer.
       const timer = setTimeout(done, ms);
-      timer.unref?.();
       signal?.addEventListener("abort", done, { once: true });
       waiting.add(done);
     });
