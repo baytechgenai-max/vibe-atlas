@@ -20,7 +20,7 @@ hosts, as a `dsh` plugin (text summary and browser link), and as a loopback brow
 | Build | `bun run build` green; UI bundle 309.11 KB (87.24 KB gzip; was 313.60 / 88.71 before round 3), single `ui://` resource |
 | Release | 0.1.0, publish from CI with `--provenance` (owner, 2026-12-11); the GitHub org is still a placeholder. Local rehearsal **20/20** (`pack-check.mjs`): both tarballs clean, server installs offline with no dependencies, MCP over stdio from the installed bin, the dsh plugin's registered command starts it; bin runs on Node 20, 22, 24. Not published |
 | Types | `bun run typecheck` clean in backend and frontend |
-| Unit / e2e | **521 pass, 0 fail** across 37 files on macOS (real MCP client over stdio and HTTP; real sources against the real server; live mode through the built CLI with real file writes, also with the Linux polling path forced). CI on PR #2: Ubuntu Node 20 and 24 pass |
+| Unit / e2e | **523 pass, 0 fail** across 37 files on macOS (real MCP client over stdio and HTTP; real sources against the real server; live mode through the built CLI with real file writes, also with the Linux polling path forced). CI on PR #2 (`8997c30`): Ubuntu Node 20 and 24 **522 pass, 1 skip**; Windows **519 pass, 4 skip**, all green |
 | Browser | Map **15/15**; views/settings **45/45** with axe at **0 violations** on both views; interaction + phone **34/34** (phases k and q updated for held polls, 2026-12-15); first-run states **30/30**; **live mode 20/20** (`ui-check-live.mjs`: write on disk → pulse on screen, median 193–197 ms; fade-out; ignored paths quiet; new file gets a tile; hook names the tool; axe 0 with a Changed badge, light and dark; `--no-live`) |
 | Inline host | Single view **6/6**, `_meta` stripped **6/6**, parallel keyed-hint runs **4 × 11/11**, poll cadence in the iframe **16/16** (**17/17** stripped), every App method the view uses through the bridge **13/13** (`mode=bridge`, also stripped) |
 | Windows | CI `windows-latest` (Node 24) **442 pass, 2 skip, 0 fail**, blocking since 2026-12-15 (was 36 fail on the first run). Skipped: the SIGTERM shutdown cases (Windows has no SIGTERM; closing stdin is tested and passes). Test suite only: no release rehearsal, browser or inline-host suite on Windows. `logs/2026-12-15-windows.md` |
@@ -189,20 +189,22 @@ Newest first, one entry per day. Details are in `logs/`; entries up to 2026-12-0
   hands pulses to the store as a view-only `changed` highlight on the existing list and revision.
   The model never sees them. The companion now holds highlight polls until something changes.
 - On by default for `open`, `--live` for the MCP server; optional Claude Code hook names the tool.
-- Six bugs found and fixed with failing tests first: Retry stuck on Connecting behind a held poll;
+- Seven bugs found and fixed with failing tests first: Retry stuck on Connecting behind a held poll;
   the cap hid the newest edit after a formatter run; a checkout under load lit 49 files mid-way
   (now waits for `index.lock`); a signal during startup left git running; polling cost 18–25% of a
-  core (now 5–6%); `node_modules` pulsed in poll mode (CI on Linux).
+  core (now 5–6%); `node_modules` pulsed in poll mode (CI on Linux); a hold's unref'd timer hung
+  bun on Windows (CI).
 - Measured on `openclaw` (63k files) and a synthetic 100k-file repo: idle costs nothing measurable
   with file events; installs, checkouts and formatter runs stay at one git read or none and at most
   24 tiles; write → pulse on screen ~0.2 s in Chrome. D3's revisit criterion is not met for file
   events; Linux polling is the weak spot (latency, not CPU).
 
 Verified:
-- typecheck clean; **521 pass / 0 fail** (37 files);
+- typecheck clean; **523 pass / 0 fail** (37 files);
 - map 15/15, views 45/45, interaction + phone 34/34, states 30/30, live 20/20;
 - host 6/6, 6/6, 11/11, cadence 16/16 and 17/17, bridge 13/13 (mini-repo);
-- CI on PR #2: Ubuntu Node 20 and 24 pass; Windows: see the PR.
+- CI on PR #2: Ubuntu Node 20 and 24 522 pass / 1 skip; Windows 519 pass / 4 skip. Windows first
+  hung on an unref'd timer under bun and then failed on a `:` file name; both fixed.
 
 Log: `logs/2026-12-15-live-mode.md`. Decision: `key_decisions/2026-12-15-live-mode.md`.
 
