@@ -83,6 +83,8 @@ export interface LiveStats {
   fullReads: number;
   /** Time spent handling the last batch, git included, in ms. */
   lastBatchMs: number;
+  /** Times a due batch waited because git was rewriting the tree (`index.lock`). */
+  deferred: number;
 }
 
 export interface LiveWatch {
@@ -102,17 +104,50 @@ const POLL_COST_FACTOR = 10;
 /** Most uncommitted files whose stat stamp the poll compares; past it only status changes count. */
 const POLL_STAMP_MAX = 2000;
 
+/** Past this many candidates, the cap keeps the first in path order instead of stat-ing them all. */
+const RANK_MAX = 4096;
+
+/**
+ * Keeps the `cap` most recently modified of `rels` (a removed file counts as newest: it just
+ * changed). In a burst wider than the cap, the files changed last pulse, so the agent's edit
+ * right after a formatter run is the one the user sees, not the alphabetically first ones.
+ */
+export async function newestFirst(root: string, rels: readonly string[], cap: number): Promise<{ pulse: string[]; dropped: number }> {
+  if (rels.length <= cap) return { pulse: [...rels], dropped: 0 };
+  if (rels.length > RANK_MAX) return { pulse: rels.slice(0, cap), dropped: rels.length - cap };
+  const times: { rel: string; at: number }[] = [];
+  for (let i = 0; i < rels.length; i += 64) {
+    const chunk = rels.slice(i, i + 64);
+    const stats = await Promise.all(chunk.map((rel) => fsp.lstat(path.join(root, rel)).catch(() => null)));
+    chunk.forEach((rel, j) => times.push({ rel, at: stats[j] ? stats[j]!.mtimeMs : Infinity }));
+  }
+  times.sort((a, b) => b.at - a.at || (a.rel < b.rel ? -1 : 1));
+  return { pulse: times.slice(0, cap).map((t) => t.rel), dropped: rels.length - cap };
+}
+
 interface GitView {
   /** The root's path inside the repository, `sub/dir/` or empty. */
   prefix: string;
+  /** The repository's git directory (a worktree's own), absolute. */
+  gitDir: string;
 }
 
 /** The root's place in a git repository, or null when it is not in one (or git is missing). */
 async function gitView(root: string): Promise<GitView | null> {
-  const out = await git(root, ["rev-parse", "--show-prefix"]);
+  const out = await git(root, ["rev-parse", "--absolute-git-dir", "--show-prefix"]);
   if (out === null) return null;
-  return { prefix: out.trim() };
+  const [gitDir = "", prefix = ""] = out.split("\n");
+  return { prefix: prefix.trim(), gitDir: gitDir.trim() };
 }
+
+/**
+ * While git holds `index.lock`, a checkout, merge or rebase is rewriting the tree: a status read
+ * now sees files half-way (dirty for a moment, then clean) and would pulse them. A batch waits
+ * for the lock to go, up to this long (a lock left behind by a crashed git must not stop live mode).
+ */
+const GIT_BUSY_MAX_MS = 10_000;
+/** How often a batch held back by a busy git looks again, in ms. */
+const GIT_BUSY_RETRY_MS = 200;
 
 /** Uncommitted paths under the root, relative to it: all of them, or among `paths` only. */
 async function readDirty(root: string, view: GitView, paths?: readonly string[]): Promise<Set<string> | null> {
@@ -143,7 +178,7 @@ export async function startLiveWatch(options: LiveWatchOptions): Promise<LiveWat
   const cap = options.cap ?? MAX_LIVE_PULSES;
   const log = options.log ?? (() => {});
   const platform = options.platform ?? process.platform;
-  const stats: LiveStats = { mode: "off", events: 0, ignored: 0, batches: 0, gitCalls: 0, pulses: 0, dropped: 0, fullReads: 0, lastBatchMs: 0 };
+  const stats: LiveStats = { mode: "off", events: 0, ignored: 0, batches: 0, gitCalls: 0, pulses: 0, dropped: 0, fullReads: 0, lastBatchMs: 0, deferred: 0 };
   let stopped = false;
 
   const view = await gitView(root);
@@ -219,10 +254,27 @@ export async function startLiveWatch(options: LiveWatchOptions): Promise<LiveWat
     timer.unref?.();
   }
 
+  /** When git started holding back the current batch, or -1. */
+  let busySince = -1;
+
   function fire(): void {
     timer = undefined;
-    const batch = coalescer.due(now());
+    const at = now();
+    const batch = coalescer.due(at);
     if (!batch) return arm();
+    if (view && fs.existsSync(path.join(view.gitDir, "index.lock"))) {
+      if (busySince < 0) busySince = at;
+      if (at - busySince < GIT_BUSY_MAX_MS) {
+        // Put the batch back and look again shortly; new events keep joining it.
+        stats.deferred++;
+        if (batch.overflow) coalescer.add(null, at);
+        for (const rel of batch.paths) coalescer.add(rel, at);
+        timer = setTimeout(fire, GIT_BUSY_RETRY_MS);
+        timer.unref?.();
+        return;
+      }
+    }
+    busySince = -1;
     run(batch);
   }
 
@@ -240,16 +292,15 @@ export async function startLiveWatch(options: LiveWatchOptions): Promise<LiveWat
     stats.batches++;
     if (!view) {
       if (batch.overflow) options.onStale?.();
-      const pulse: string[] = [];
-      let dropped = 0;
+      const files: string[] = [];
       for (const rel of batch.paths) {
         // A file that exists, or one that was just removed; folders do not pulse.
         const stat = await fsp.lstat(path.join(root, rel)).catch(() => null);
         if (stat && !stat.isFile()) continue;
-        if (pulse.length < cap) pulse.push(rel);
-        else dropped++;
+        files.push(rel);
       }
-      report(pulse, dropped);
+      const ranked = await newestFirst(root, files, cap);
+      report(ranked.pulse, ranked.dropped);
     } else if (batch.overflow || batch.paths.length > PATHSPEC_MAX) {
       const dirty = await readDirty(root, view);
       stats.gitCalls++;
@@ -257,17 +308,19 @@ export async function startLiveWatch(options: LiveWatchOptions): Promise<LiveWat
       if (dirty) {
         // Names unknown (overflow): what changed is what moved in or out of git's list.
         const paths = batch.overflow ? [...new Set([...dirty, ...known])].filter((rel) => dirty.has(rel) !== known.has(rel)).sort() : batch.paths;
-        const result = classify(paths, dirty, new Set(known), cap);
+        const result = classify(paths, dirty, new Set(known), Infinity);
         known = dirty;
-        report(result.pulse, result.dropped);
+        const ranked = await newestFirst(root, result.pulse, cap);
+        report(ranked.pulse, ranked.dropped);
       }
       if (batch.overflow) options.onStale?.();
     } else {
       const dirty = await readDirty(root, view, batch.paths);
       stats.gitCalls++;
       if (dirty) {
-        const result = classify(batch.paths, dirty, known, cap);
-        report(result.pulse, result.dropped);
+        const result = classify(batch.paths, dirty, known, Infinity);
+        const ranked = await newestFirst(root, result.pulse, cap);
+        report(ranked.pulse, ranked.dropped);
       }
     }
     stats.lastBatchMs = now() - started;
@@ -332,7 +385,8 @@ export async function startLiveWatch(options: LiveWatchOptions): Promise<LiveWat
         const changed = diffStatus(before, after);
         before = after;
         known = dirty;
-        report(changed.slice(0, cap), Math.max(0, changed.length - cap));
+        const ranked = await newestFirst(root, changed, cap);
+        report(ranked.pulse, ranked.dropped);
       }
       stats.lastBatchMs = now() - started;
     }
@@ -374,7 +428,7 @@ export async function startLiveWatch(options: LiveWatchOptions): Promise<LiveWat
 
 /** A watcher that watches nothing, with the reason why. */
 export function liveOff(reason: string): LiveWatch {
-  return off({ mode: "off", events: 0, ignored: 0, batches: 0, gitCalls: 0, pulses: 0, dropped: 0, fullReads: 0, lastBatchMs: 0 }, reason);
+  return off({ mode: "off", events: 0, ignored: 0, batches: 0, gitCalls: 0, pulses: 0, dropped: 0, fullReads: 0, lastBatchMs: 0, deferred: 0 }, reason);
 }
 
 function off(stats: LiveStats, reason: string): LiveWatch {

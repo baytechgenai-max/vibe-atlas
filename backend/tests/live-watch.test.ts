@@ -122,12 +122,17 @@ describe("poll mode (git status on a timer; Linux default, and the fallback)", (
     expect(seen).toEqual([]);
   });
 
-  test("past the cap, a poll reports the first files and counts the rest", async () => {
+  test("past the cap, a poll reports the most recently changed files and counts the rest", async () => {
     const repo = makeRepo();
     const { live, seen } = await watch(repo, { mode: "poll", pollMs: 60_000, cap: 5 });
-    for (let i = 0; i < 12; i++) write(repo, `burst/f${String(i).padStart(2, "0")}.ts`, "x\n");
+    const base = Date.now() / 1000 - 1000;
+    for (let i = 0; i < 12; i++) {
+      const rel = `burst/f${String(i).padStart(2, "0")}.ts`;
+      write(repo, rel, "x\n");
+      fs.utimesSync(path.join(repo, rel), base + i, base + i); // f11 newest, f00 oldest
+    }
     await live.settle();
-    expect(seen).toEqual(["burst/f00.ts", "burst/f01.ts", "burst/f02.ts", "burst/f03.ts", "burst/f04.ts"]);
+    expect(seen).toEqual(["burst/f11.ts", "burst/f10.ts", "burst/f09.ts", "burst/f08.ts", "burst/f07.ts"]);
     expect(live.stats().dropped).toBe(7);
   });
 
@@ -229,6 +234,47 @@ describe("events mode (recursive fs.watch; macOS and Windows default)", () => {
     expect(stats.fullReads).toBe(1);
     expect(seen.length).toBe(24);
     expect(stats.dropped).toBe(376);
+  });
+
+  // Found by live-bench on openclaw, 2026-12-15: after a formatter touched 2,000 files, a file
+  // written right after it never pulsed, because the cap kept the alphabetically first 24.
+  test("in a burst wider than the cap, the file changed last pulses (not the alphabetically first)", async () => {
+    const repo = makeRepo();
+    const f = feed();
+    const { live, seen } = await watch(repo, { mode: "events", subscribe: f.subscribe, cap: 24 });
+    const old = Date.now() / 1000 - 600;
+    const names: string[] = [];
+    for (let i = 0; i < 300; i++) {
+      const rel = `fmt/f${String(i).padStart(3, "0")}.ts`;
+      write(repo, rel, "formatted\n");
+      fs.utimesSync(path.join(repo, rel), old, old);
+      names.push(rel);
+    }
+    write(repo, "zz-agent-edit.ts", "the agent's edit\n");
+    f.emit(...names, "zz-agent-edit.ts");
+    await live.settle();
+    expect(seen).toContain("zz-agent-edit.ts");
+    expect(seen.length).toBe(24);
+  });
+
+  // Found by live-bench on openclaw under load, 2026-12-15: a checkout to an older commit and
+  // back lit up 49 files, because a batch was read while git was half-way through rewriting
+  // the tree (files dirty for a moment, then clean again).
+  test("while git holds index.lock (a checkout in progress), a batch waits for it", async () => {
+    const repo = makeRepo();
+    const f = feed();
+    const { live, seen } = await watch(repo, { mode: "events", subscribe: f.subscribe, coalesce: { quietMs: 10, maxWaitMs: 20 } });
+    const lock = path.join(repo, ".git", "index.lock");
+    fs.writeFileSync(lock, "");
+    write(repo, "src/a.ts", "half-way\n"); // dirty only while the "checkout" runs
+    f.emit("src/a.ts");
+    while (live.stats().deferred < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(seen).toEqual([]); // nothing read while git was busy
+    write(repo, "src/a.ts", "export const a = 1;\n"); // the "checkout" finishes: committed content again...
+    fs.rmSync(lock); // ...and releases the lock
+    while (live.stats().batches < 1) await new Promise((resolve) => setTimeout(resolve, 5));
+    await live.settle();
+    expect(seen).toEqual([]); // a file that ends where it started does not pulse
   });
 
   test("an overflowing burst (or a nameless event) compares git's whole list and marks scans stale", async () => {

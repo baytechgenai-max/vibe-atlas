@@ -104,15 +104,24 @@ async function main(): Promise<void> {
 
   if (args.command === "open") {
     await loadUi();
-    const live = await liveReady;
-    const companion = await startCompanion({ store, loadUi, port: args.companionPort, hookState: live !== null && live.mode !== "off" });
-    process.stdout.write(`Vibe Atlas for ${store.base}\n  ${companion.url()}\n${liveLine(live)}Press Ctrl+C to stop.\n`);
-    await new Promise<void>((resolve) => {
+    const companion = await startCompanion({ store, loadUi, port: args.companionPort, hookState: args.live });
+    // The link first: the tab's first map read runs while the watcher's first `git status` does
+    // (0.7 s on a 63k-file repository).
+    // Stop on Ctrl+C or SIGTERM from here on, also while the watcher is still starting: a signal
+    // before these handlers ends the process at once and leaves a scan's git running.
+    const stopped = new Promise<void>((resolve) => {
       const keepAlive = setInterval(() => {}, 1 << 30);
       const stop = () => { clearInterval(keepAlive); resolve(); };
       process.once("SIGINT", stop);
       process.once("SIGTERM", stop);
     });
+    process.stdout.write(`Vibe Atlas for ${store.base}\n  ${companion.url()}\n`);
+    const live = await Promise.race([liveReady, stopped.then(() => null)]);
+    if (live) process.stdout.write(`${liveLine(live)}Press Ctrl+C to stop.\n`);
+    else if (!args.live) process.stdout.write("Press Ctrl+C to stop.\n");
+    await stopped;
+    // `VIBE_ATLAS_LIVE_STATS=1`: the watcher's counters on exit (benchmarks, bug reports).
+    if (live && process.env.VIBE_ATLAS_LIVE_STATS === "1") process.stderr.write(`live stats: ${JSON.stringify(live.stats())}\n`);
     // A scan in progress would otherwise hold the exit until its git calls finished.
     stopLive();
     stopGit();

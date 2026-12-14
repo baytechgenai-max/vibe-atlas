@@ -157,8 +157,8 @@ export interface Classified {
  *   (`git checkout` rewrites thousands of those, and none of them should light up).
  *
  * `known` is updated in place to the new set of uncommitted paths for the batch's paths.
- * Pulses past `cap` are counted, not returned (the batch's paths are sorted, so which ones
- * make it is stable).
+ * Pulses past `cap` are counted, not returned. The watcher passes no cap here and keeps the most
+ * recently modified instead (`newestFirst` in `live-watch.ts`).
  */
 export function classify(paths: readonly string[], dirtyNow: ReadonlySet<string>, known: Set<string>, cap: number): Classified {
   const pulse: string[] = [];
