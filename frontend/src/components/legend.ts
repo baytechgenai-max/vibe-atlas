@@ -8,6 +8,9 @@ import { num } from "../core/format.ts";
 import type { ColorBy } from "../settings/schema.ts";
 import type { AtlasSnapshot } from "../../../backend/src/types.ts";
 
+/** How long a new highlight's chip rings after it arrived; matches `chip-arrive` in style.css. */
+export const CHIP_ARRIVAL_MS = 1600;
+
 export interface LegendInput {
   colorBy: ColorBy;
   snapshot: AtlasSnapshot;
@@ -105,6 +108,15 @@ export function createLegend(root: HTMLElement, events: LegendEvents): { render(
           const chip = document.createElement("button");
           chip.type = "button";
           chip.className = "chip";
+          chip.dataset.kind = highlight.kind;
+          chip.style.setProperty("--kind", KIND_COLOR[highlight.kind]);
+          // A chip that just arrived rings once in its kind color (style.css). The legend is rebuilt
+          // on every highlight change, so the animation resumes where it was, not from the start.
+          const age = Date.now() - highlight.at;
+          if (age >= 0 && age < CHIP_ARRIVAL_MS) {
+            chip.classList.add("is-fresh");
+            chip.style.animationDelay = `-${Math.round(age)}ms`;
+          }
           const swatch = document.createElement("span");
           swatch.className = "swatch";
           swatch.style.background = KIND_COLOR[highlight.kind];

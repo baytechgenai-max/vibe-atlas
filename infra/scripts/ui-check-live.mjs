@@ -15,7 +15,10 @@
  * - a new file gets its own tile (list view row with a "Changed" badge) without a rescan click;
  * - the optional Claude Code hook names the tool behind a change;
  * - axe finds no serious or critical violations with a "Changed" badge, light and dark;
- * - with --no-live, a write lights nothing up.
+ * - with --no-live, a write lights nothing up;
+ * - a pulsed micro tile (about 2 px) is unmistakable in every color mode, light and dark: the
+ *   canvas is sampled around it for the beacon's white core, its dark halo and enough changed
+ *   pixels, and the folder around it is outlined (reduced motion, so the mark holds still).
  *
  * Any console error or exception fails the run.
  */
@@ -72,8 +75,9 @@ git("commit", "-q", "-m", "init");
 
 // --- servers -----------------------------------------------------------------------------------
 const servers = [];
-function start(...flags) {
-  const child = spawn(process.execPath, [entry, "open", repo, "--companion-port", String(flags.shift()), ...flags], {
+const start = (...flags) => startAt(repo, ...flags);
+function startAt(dir, ...flags) {
+  const child = spawn(process.execPath, [entry, "open", dir, "--companion-port", String(flags.shift()), ...flags], {
     stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, VIBE_ATLAS_STATE_DIR: stateDir },
   });
@@ -105,7 +109,7 @@ function cleanup() {
 }
 
 // --- CDP ---------------------------------------------------------------------------------------
-async function openTab(targetUrl) {
+async function openTab(targetUrl, { reducedMotion = false } = {}) {
   const response = await fetch(`${CDP}/json/new?${encodeURIComponent("about:blank")}`, { method: "PUT" });
   const target = await response.json();
   const socket = new WebSocket(target.webSocketDebuggerUrl);
@@ -160,6 +164,7 @@ async function openTab(targetUrl) {
   await send("Log.enable");
   await send("Page.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  if (reducedMotion) await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await send("Page.navigate", { url: targetUrl });
   const close = async () => {
     socket.close();
@@ -177,6 +182,38 @@ const overlayInk = `(() => {
   let n = 0;
   for (let i = 3; i < d.length; i += 4) if (d[i] > 8) n++;
   return n;
+})()`;
+
+/**
+ * Samples the canvas around a pulsed micro tile (the only pulse on the map): finds the beacon by
+ * its white core on the overlay, then counts, within 16 CSS px of it, overlay pixels in the dark
+ * halo and composite pixels that differ clearly from the map under them (RGB distance > 90).
+ * `folder` says the overlay also draws well away from the beacon (the outlined folder). Null
+ * until the beacon is drawn.
+ */
+const microSample = `(() => {
+  const o = document.getElementById('overlay'), m = document.getElementById('map');
+  const W = o.width, H = o.height, dpr = W / o.clientWidth;
+  const od = o.getContext('2d').getImageData(0, 0, W, H).data;
+  const md = m.getContext('2d').getImageData(0, 0, W, H).data;
+  let sx = 0, sy = 0, core = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4;
+    if (od[i + 3] > 230 && od[i] > 235 && od[i + 1] > 235 && od[i + 2] > 235) { sx += x; sy += y; core++; }
+  }
+  if (core === 0) return null;
+  const cx = Math.round(sx / core), cy = Math.round(sy / core), r = Math.round(16 * dpr);
+  let halo = 0, changed = 0, far = 0;
+  for (let y = Math.max(0, cy - r); y < Math.min(H, cy + r); y++) for (let x = Math.max(0, cx - r); x < Math.min(W, cx + r); x++) {
+    const i = (y * W + x) * 4, a = od[i + 3] / 255;
+    if (od[i + 3] > 150 && od[i] + od[i + 1] + od[i + 2] < 120) halo++;
+    const dr = (od[i] - md[i]) * a, dg = (od[i + 1] - md[i + 1]) * a, db = (od[i + 2] - md[i + 2]) * a;
+    if (Math.hypot(dr, dg, db) > 90) changed++;
+  }
+  for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) {
+    if (od[(y * W + x) * 4 + 3] > 100 && Math.hypot(x - cx, y - cy) > 40 * dpr) far++;
+  }
+  return { core, halo: Math.round(halo / dpr / dpr), changed: Math.round(changed / dpr / dpr), folder: far > 100, at: [cx / dpr, cy / dpr] };
 })()`;
 
 let axeSource = null;
@@ -289,6 +326,51 @@ try {
   }
   check("--no-live: writes light nothing up", !(await off.evaluate(legend)).includes("Changed"), await off.evaluate(legend));
   await quiet.stop();
+
+  // --- a pulsed micro tile is unmistakable, in every color mode and both themes --------------
+  // A repository where one file is a ~2 px tile next to huge ones; it is the only pulse, so the
+  // beacon's white core finds it. Reduced motion: the strong static mark, no flash or ripple.
+  const microRepo = path.join(scratch, "micro");
+  const put = (rel, text) => {
+    fs.mkdirSync(path.dirname(path.join(microRepo, rel)), { recursive: true });
+    fs.writeFileSync(path.join(microRepo, rel), text);
+  };
+  const microGit = (...args) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: microRepo, stdio: "ignore" });
+  fs.mkdirSync(microRepo);
+  for (let i = 0; i < 4; i++) put(`big/b${i}.ts`, `export const b${i} = 1;\n`.repeat(60_000));
+  for (let i = 0; i < 3; i++) put(`pkg/other/o${i}.ts`, `export const o${i} = 1;\n`.repeat(3_000));
+  put("pkg/tiny/t.ts", "export const t = 1;\n");
+  microGit("init", "-q", "-b", "main");
+  microGit("add", "-A");
+  microGit("commit", "-q", "-m", "init");
+  // 1 line of 249,001: about 3.5 px² of a 1280 px wide map, so a tile under 2 px on a side.
+  const micro = startAt(microRepo, Number(companionPort) + 2);
+  const microUrl = await micro.url();
+  let m = 0;
+  for (const theme of ["dark", "light"]) {
+    for (const color of ["language", "churn", "age"]) {
+      const view = await openTab(`${microUrl}&theme=${theme}&color=${color}`, { reducedMotion: true });
+      tabs.push(view);
+      await view.until("document.getElementById('message').hidden === true && !!document.getElementById('map')", "the micro map");
+      await view.until(
+        `[...document.querySelectorAll('#legend .chip')].some((c) => c.textContent === "Changed: t.ts")`,
+        `the micro pulse (${theme}, ${color})`,
+        20_000,
+        () => put("pkg/tiny/t.ts", `export const t = ${++m};\n`),
+      );
+      const sample = await view.until(microSample, `the micro beacon on the canvas (${theme}, ${color})`, 5_000);
+      check(
+        `(${theme}, ${color}) a pulsed ~2 px tile is unmistakable: white core, dark halo, a beacon far bigger than the tile, its folder outlined`,
+        sample.core >= 4 && sample.halo >= 30 && sample.changed >= 250 && sample.folder,
+        { ...sample, tileArea: "≈3.5 px²" },
+      );
+      check(`(${theme}, ${color}) micro tab: no console errors`, view.problems.length === 0, view.problems);
+      await view.close();
+      tabs.splice(tabs.indexOf(view), 1);
+    }
+  }
+  await micro.stop();
 } catch (error) {
   check("script", false, error.message);
 } finally {

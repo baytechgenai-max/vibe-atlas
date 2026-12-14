@@ -10,6 +10,10 @@
   --danger: var(--color-text-danger, #ff7a59);
   --tile-gap: #0e1116;
   --dir-label: #aeb6c4;
+  /* Highlight marks on the map (core/pulse.ts): a dark edge so the kind color reads on any tile,
+     and a white-hot arrival flash. */
+  --pulse-halo: #000000;
+  --pulse-flash: #ffffff;
   --font: var(--font-sans, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
   --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
 }
@@ -26,6 +30,8 @@
   --danger: var(--color-text-danger, #c2410c);
   --tile-gap: #ffffff;
   --dir-label: #4a5361;
+  --pulse-halo: #0b1220;
+  --pulse-flash: #ffffff;
 }
 
 @media (prefers-color-scheme: light) {
@@ -40,6 +46,8 @@
     --danger: #c2410c;
     --tile-gap: #ffffff;
     --dir-label: #4a5361;
+    --pulse-halo: #0b1220;
+    --pulse-flash: #ffffff;
   }
 }
 
@@ -284,7 +292,14 @@ button:focus-visible, input:focus-visible, .preview:focus-visible { outline: 2px
   padding: 1px 7px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
   max-width: 220px; overflow: hidden; text-overflow: ellipsis;
 }
+/* Highlight chips: the border carries the kind color; text stays --text on the legend (WCAG). */
+.legend .chip[data-kind] { border-color: var(--kind); }
 .legend .chip:hover { border-color: var(--accent); }
+.legend .chip.is-fresh { animation: chip-arrive 1.6s ease-out both; }
+@keyframes chip-arrive {
+  0%, 25% { box-shadow: 0 0 0 3px var(--kind); background: var(--surface); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
 .legend .spacer { flex: 1 1 auto; }
 
 /* ---------- settings popover ---------- */
@@ -339,4 +354,5 @@ button:focus-visible, input:focus-visible, .preview:focus-visible { outline: 2px
 
 @media (prefers-reduced-motion: reduce) {
   .icon.busy { animation: none; }
+  .legend .chip.is-fresh { animation: none; }
 }

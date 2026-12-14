@@ -6,6 +6,7 @@ import type { Hit, View, ViewContext, ViewProps } from "../../core/view.ts";
 import { hitTestLayout, layoutTreemap, type TreemapLayout } from "./layout.ts";
 import { paintBase } from "./paint.ts";
 import { drawOverlay, type FocusRing } from "./overlay.ts";
+import { DEFAULT_INK, type PulseInk } from "../../core/pulse.ts";
 import { navTargets, type NavTarget } from "./spatial.ts";
 import { attachTreemapInput, type TreemapInput } from "./input.ts";
 
@@ -27,6 +28,7 @@ export function createTreemapView(): View {
   let input: TreemapInput | null = null;
   let targets: NavTarget[] | null = null;
   let ringColors = { accent: "#5b8cff", halo: "#0e1116" };
+  let ink: PulseInk = DEFAULT_INK;
 
   function focusRing(): FocusRing | null {
     const rect = input?.focusRing();
@@ -34,7 +36,7 @@ export function createTreemapView(): View {
   }
 
   function overlayFrame(now: number): boolean {
-    return drawOverlay(overlayCtx!, props!, layout!, now, textColor, focusRing());
+    return drawOverlay(overlayCtx!, props!, layout!, now, textColor, focusRing(), Date.now(), ink);
   }
 
   function sizeCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D): void {
@@ -80,6 +82,10 @@ export function createTreemapView(): View {
     ringColors = {
       accent: rootStyle.getPropertyValue("--accent").trim() || ringColors.accent,
       halo: rootStyle.getPropertyValue("--tile-gap").trim() || ringColors.halo,
+    };
+    ink = {
+      halo: rootStyle.getPropertyValue("--pulse-halo").trim() || DEFAULT_INK.halo,
+      flash: rootStyle.getPropertyValue("--pulse-flash").trim() || DEFAULT_INK.flash,
     };
     input?.relayout();
     paintedWidth = width;
