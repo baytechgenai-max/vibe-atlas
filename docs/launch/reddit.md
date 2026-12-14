@@ -4,6 +4,12 @@ One subreddit per day, not all at once (D5). Read each subreddit's sidebar rules
 change, and self-promotion rules are enforced. Reply to every comment in the first hours. Post from
 the owner's account; never ask anyone to upvote.
 
+**Before posting:** every `npx -y vibe-atlas …` line below works only after the 0.1.0 npm
+release. Today the name `vibe-atlas` is not registered on npm (404), so anyone could claim it and
+readers would run their code. Post these drafts only after the release, or replace each line
+marked **[after the 0.1.0 npm release]** with the from-clone steps (`bun install && bun run build`,
+then `node backend/dist/index.js open .`). Remove the bracketed markers before posting.
+
 Rules as remembered, to re-check on the day (not verified tonight):
 - r/ClaudeAI: project posts need the showcase flair and usually a line on how Claude was used to
   build it, and whether it is free.
@@ -22,11 +28,12 @@ Rules as remembered, to re-check on the day (not verified tonight):
 > I let Claude Code run for long stretches and kept losing the plot: which files has it read, what
 > did it change, how far did the change spread? So I built Vibe Atlas.
 >
-> Run `npx -y vibe-atlas open .` in your project and open the link. Every file is a tile sized by
-> lines of code. While Claude Code works, each file it changes pulses on the map. There's an
+> Run `npx -y vibe-atlas open .` **[after the 0.1.0 npm release]** in your project and open the
+> link. Every file is a tile sized by lines of code. While Claude Code works, each file it changes pulses on the map. There's an
 > optional PostToolUse hook that labels each pulse with the tool call (Edit, Write...).
 >
-> If you add it as an MCP server (`claude mcp add vibe-atlas -- npx -y vibe-atlas --stdio`), Claude
+> If you add it as an MCP server (`claude mcp add vibe-atlas -- npx -y vibe-atlas --stdio`
+> **[after the 0.1.0 npm release]**), Claude
 > can also mark the files it is reading or planning to touch, and ask for hotspots (large files
 > that change often). The model only sees a summary of a few hundred tokens, so it doesn't eat
 > your context.
@@ -53,7 +60,8 @@ Rules as remembered, to re-check on the day (not verified tonight):
 > (tiles sized by lines of code, colored by language, git churn or age), and every file that
 > changes on disk pulses as the agent edits it.
 >
-> Run `npx -y vibe-atlas open .` in the project and put the tab next to Cursor. Nothing to configure
+> Run `npx -y vibe-atlas open .` **[after the 0.1.0 npm release]** in the project and put the
+> tab next to Cursor. Nothing to configure
 > in Cursor for that. If you want the agent to mark files itself, add it as an MCP server in
 > `.cursor/mcp.json` (snippet in the README); then it can highlight what it is reading or planning,
 > and you can ask it for the hotspots before a refactor.
@@ -77,10 +85,11 @@ Rules as remembered, to re-check on the day (not verified tonight):
 > UI loads nothing from the network, and there's no telemetry.
 >
 > If your agent supports MCP, it can also call `highlight_files` and `get_hotspots`. Those replies
-> are capped at a few hundred tokens (200 highlights ≈ 700 tokens), which matters more when your
+> are capped at a few hundred tokens (200 highlights ≈ 700 tokens, estimated), which matters more when your
 > context window is 32k than when it's 200k.
 >
-> `npx -y vibe-atlas open .`, or the browser demo: https://vibe-atlas.pages.dev/
+> `npx -y vibe-atlas open .` **[after the 0.1.0 npm release]**, or the browser demo:
+> https://vibe-atlas.pages.dev/
 >
 > Repo: https://github.com/<org>/vibe-atlas. Happy to hear what would make it useful for
 > local-model setups.

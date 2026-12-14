@@ -1,6 +1,6 @@
 # code
 
-The DeepSeek Harness plugin bundle, published as `dsh-vibe-atlas`.
+The DeepSeek Harness plugin bundle, to be published as `dsh-vibe-atlas` with 0.1.0 (not on npm yet).
 
 - `dsh-plugin/package.json` declares `dsh.bundle.patch`; `dsh plugin add` reads that key to decide
   the package is a bundle and appends it to the profile's bundle list.

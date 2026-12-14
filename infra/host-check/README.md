@@ -1,7 +1,8 @@
 # infra/host-check
 
-A minimal **MCP Apps host**, for verifying the inline-in-chat path the way Claude, ChatGPT, and
-VS Code use it: connect to the server over Streamable HTTP, list tools, read the `ui://` resource,
+A minimal **MCP Apps host** of our own, for verifying the inline-in-chat path as the MCP Apps
+specification defines it (hosts such as Claude, ChatGPT and VS Code implement the same spec; this
+harness is not one of them, and passing here does not prove those hosts render the map): connect to the server over Streamable HTTP, list tools, read the `ui://` resource,
 mount it in a sandboxed iframe, and deliver the tool result through the official
 [`AppBridge`](https://github.com/modelcontextprotocol/ext-apps).
 

@@ -1,7 +1,9 @@
 # Launch plan
 
-The concrete drafts and the launch-day checklist are in [launch/](launch/README.md); this page is
-the original plan.
+**Superseded by [launch/](launch/README.md)** (drafts and the launch-day checklist). This page is
+the original plan of 2026-12-03, kept for the record: some steps below are out of date (CI runs on
+Ubuntu and Windows, not macOS, while the repository is private; the README hero is
+`docs/assets/demo-real.*`, not `demo.gif`).
 
 Stars are a distribution outcome, not a code outcome. The repository is built to be worth a star
 (working demo, honest README, tests, MIT license, one-command install); this file is about getting it

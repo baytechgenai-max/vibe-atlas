@@ -47,7 +47,7 @@ replace `npx -y vibe-atlas` with `node <clone>/backend/dist/index.js` (see [Deve
 CI follows these lines on a fresh machine (`infra/scripts/quickstart-check.mjs`).
 <!-- TODO(lead): when the npm package is published, delete this note and move the quickstart marker to the npx block. -->
 
-Once it is on npm, in your project, next to your agent:
+After the 0.1.0 npm release (not yet), the same in your project, next to your agent:
 
 ```sh
 npx -y vibe-atlas open .
@@ -99,13 +99,23 @@ terminal agent you ask "show me the atlas" and open the link. `--no-companion` t
 Add `--live` after `--stdio` to have that page pulse changed files too (live mode is on by default
 only in `vibe-atlas open`).
 
-**Claude Code**
+**Not on npm yet.** The configurations below use `npx -y vibe-atlas`, which works only after the
+0.1.0 npm release. Until then the name is not registered on npm, so do not run them as written:
+build from a clone (see [Quick start](#quick-start)) and use `node`, with the path to
+`<clone>/backend/dist/index.js` as the first argument, in place of `npx -y vibe-atlas`. For Claude
+Code, today:
+
+```sh
+claude mcp add vibe-atlas -- node /path/to/vibe-atlas/backend/dist/index.js --stdio
+```
+
+**Claude Code** (after the 0.1.0 npm release)
 
 ```sh
 claude mcp add vibe-atlas -- npx -y vibe-atlas --stdio
 ```
 
-**Cursor** (`.cursor/mcp.json` in the project, or `~/.cursor/mcp.json`)
+**Cursor** (`.cursor/mcp.json` in the project, or `~/.cursor/mcp.json`; after the 0.1.0 npm release)
 
 ```json
 {
@@ -115,7 +125,7 @@ claude mcp add vibe-atlas -- npx -y vibe-atlas --stdio
 }
 ```
 
-**Codex** (`~/.codex/config.toml`)
+**Codex** (`~/.codex/config.toml`; after the 0.1.0 npm release)
 
 ```toml
 [mcp_servers.vibe-atlas]
@@ -123,7 +133,7 @@ command = "npx"
 args = ["-y", "vibe-atlas", "--stdio", "--root", "/path/to/project"]
 ```
 
-**Claude Desktop and other stdio clients**
+**Claude Desktop and other stdio clients** (after the 0.1.0 npm release)
 
 ```json
 {
@@ -134,8 +144,14 @@ args = ["-y", "vibe-atlas", "--stdio", "--root", "/path/to/project"]
 ```
 
 The server maps one directory, its workspace root: `--root`, or the directory the client starts it
-in. Flags such as `--max-files 10000` or `--churn-days 365` go after `--stdio`. Streamable HTTP:
-`npx -y vibe-atlas --http --port 3001` serves `127.0.0.1:3001/mcp`.
+in. Flags such as `--max-files 10000` or `--churn-days 365` go after `--stdio`.
+
+Streamable HTTP: `node <clone>/backend/dist/index.js --http --port 3001` serves
+`127.0.0.1:3001/mcp` (loopback only). By default no web page may call it: a request from a browser
+origin is refused unless you name that origin, for a browser-based host, with
+`--allow-origin http://127.0.0.1:4320` (repeatable). Allowing an origin turns on a bearer token,
+printed at start-up; send it as `Authorization: Bearer <token>`. `--token <secret>` sets your own.
+Details in [SECURITY.md](SECURITY.md#mcp-transport).
 
 These client configurations follow each client's documented MCP format. The server itself is
 tested with a real MCP client over stdio and HTTP; it has not yet been run inside each of these
@@ -151,13 +167,16 @@ files you read and edit, and mark them done when finished."_
 
 The same server ships the map as one self-contained `ui://` resource for
 [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) hosts, so a host that supports the
-extension (Claude, ChatGPT and VS Code have announced it) renders the map inside the conversation
-instead of linking to it. We have verified this in a minimal MCP Apps host of our own
-(`infra/host-check`), not yet in those commercial hosts.
+extension should render the map inside the conversation instead of linking to it. So far this is
+tested only in a minimal MCP Apps host of our own (`infra/host-check`, through the official
+`AppBridge`), not yet in a real host such as Claude, ChatGPT or VS Code.
 
 ![Vibe Atlas rendered inside an MCP Apps host](docs/assets/atlas-inline-host.png)
 
 ### DeepSeek Harness
+
+After the 0.1.0 npm release (the plugin package `dsh-vibe-atlas` is not on npm yet; until then,
+install it from a clone as described in [`code/dsh-plugin/README.md`](code/dsh-plugin/README.md)):
 
 ```sh
 dsh plugin --profile web add dsh-vibe-atlas
@@ -174,14 +193,16 @@ but not yet verified end to end. See the
 
 `docker build -f infra/docker/Dockerfile -t vibe-atlas .`, then
 `docker run -i --rm -v "$PWD:/workspace:ro" vibe-atlas` runs the stdio server over a read-only
-mount.
+mount. (Last built and checked 2026-12-11, before live mode.)
 
 ### Summary without a view
 
 ```sh
-npx -y vibe-atlas scan /path/to/project        # text summary
-npx -y vibe-atlas scan /path/to/project --json # full snapshot
+node <clone>/backend/dist/index.js scan /path/to/project        # text summary
+node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
 ```
+
+(After the 0.1.0 npm release: `npx -y vibe-atlas scan /path/to/project`.)
 
 | Color by churn | File details in dark theme |
 |---|---|
@@ -255,7 +276,11 @@ repository of its own, with its own churn and uncommitted changes.
   that point out of the tree. `--allow-any-path` lifts this; the default is closed.
 - File previews read at most 64 KB and 400 characters per line.
 - The browser view binds to `127.0.0.1`, checks the token with a constant-time compare on every
-  request, checks the `Host` header, answers `GET` only, and sends a strict CSP.
+  request, checks the `Host` header, answers `GET` plus one token-checked `POST` (the optional
+  Claude Code hook naming the tool behind a change), and sends a strict CSP.
+- MCP over HTTP (`--http`) binds to `127.0.0.1`, refuses every browser origin not named with
+  `--allow-origin`, and requires a bearer token once any origin is allowed (see
+  [SECURITY.md](SECURITY.md#mcp-transport)). stdio, the default, opens no port for MCP.
 - The scan skips `.git`, `node_modules`, build output, and everything `.gitignore` covers. Files
   larger than 512 KB are not read for line counts.
 
@@ -270,13 +295,13 @@ frontend/   The map: canvas treemap + list view behind one View contract  (TypeS
   views/      treemap/ and list/ renderers, registered statically
   components/ breadcrumb, stats, notice, legend, live status, panel, popover, view switch, tooltip, message
   settings/   versioned settings schema, store, adapters, bootstrap
-code/       dsh plugin bundle (Cordis plugin + patch, published as dsh-vibe-atlas)
+code/       dsh plugin bundle (Cordis plugin + patch, to be published as dsh-vibe-atlas)
 data/       A sample snapshot and summary (ext-apps) and a six-file fixture
 infra/      Browser, host and packaging checks, the MCP Apps test host, the web demo build, Dockerfile, CI workflow
 docs/       Architecture, launch plan and launch kit (docs/launch/), screenshots
 ```
 
-The UI ships as a single `ui://` resource of about 310 KB, gzip about 89 KB, with nothing loaded
+The UI ships as a single `ui://` resource of about 310 KB, gzip about 90 KB, with nothing loaded
 from the network. The snapshot is a compact tuple format: path, lines, bytes, language index,
 churn, last commit, flags. Module boundaries (views never reach the source; only `source/mcp.ts`
 touches the MCP SDK; source modules stay under 250 lines) are enforced by
@@ -284,30 +309,34 @@ touches the MCP SDK; source modules stay under 250 lines) are enforced by
 
 ## Verification
 
-Everything below runs on macOS against the built artifacts. Current pass counts and dates are in
-[STATUS.md](STATUS.md); this table says what each check covers.
+Everything below runs on macOS against the built artifacts. CI also runs the unit and end-to-end
+suite on Ubuntu (Node 20 and 24) and Windows (Node 24), and the release rehearsal and the quick
+start on Ubuntu; the browser and inline-host checks run on macOS only. Current pass counts and
+dates are in [STATUS.md](STATUS.md); this table says what each check covers.
 
 | Surface | How it was verified |
 |---|---|
-| MCP over stdio | Real MCP client: lists 5 tools, reads the `ui://` resource, calls every tool, checks path-escape errors; runs on Node 20, 22, and 25 |
-| MCP over Streamable HTTP | Real MCP client against `--http --port 0`, plus CORS preflight for browser hosts |
-| Inline in chat | Minimal MCP Apps host (`infra/host-check`) mounts the view in a sandboxed iframe and delivers the result through the official `AppBridge`; verified with `_meta` stripped too, where the view falls back to `atlas_data`, with two parallel calls, and with the poll cadence timed at the bridge; automated by `infra/scripts/host-check.mjs` |
+| MCP over stdio | Real MCP client: lists 5 tools, reads the `ui://` resource, calls every tool, checks path-escape errors; Node 20 and 24 in CI, 22 locally |
+| MCP over Streamable HTTP | Real MCP client against `--http --port 0`; cross-origin requests refused by default; an allowed origin gets CORS for that origin only; 401 without the bearer token; foreign `Host` refused |
+| Inline in chat (our test host only) | Minimal MCP Apps host (`infra/host-check`) mounts the view in a sandboxed iframe and delivers the result through the official `AppBridge`; verified with `_meta` stripped too, where the view falls back to `atlas_data`, with two parallel calls, and with the poll cadence timed at the bridge; automated by `infra/scripts/host-check.mjs` |
 | Browser view | Headless Chrome drives hover, click, preview, Escape, color modes, filter, legend filter, zoom, breadcrumb, `/` shortcut, and the PNG export; fails on any console error |
 | Views and settings | A second headless suite switches treemap ↔ list, opens a list row into the panel, toggles density/labels and theme, checks `?ui=list&theme=dark&density=compact`, verifies reduced motion and ARIA/focus invariants, and runs axe-core (WCAG A/AA) over both views |
 | Interaction and phone | Hover dwell, micro tiles, canvas arrow keys, the "small files" keyboard target, live health and conditional polls, and a 390×844 touch phone |
 | First-run states | Empty folder, unreadable folder and files, a file cap, a missing path, no git, no commits: the message, note bar, stats and legend in both views, axe on the note bar, a phone |
 | Packaging | `npm pack` of both packages, an offline install of the server tarball, MCP over stdio from the installed bin, and the dsh plugin's registered command (`infra/scripts/pack-check.mjs`) |
-| DeepSeek Harness | `dsh plugin add` into a throwaway profile on `0.2.2-rc.5`; the profile composes the plugin row, the harness starts the server and registers its tools. `0.2.3-alpha.3` accepts and composes the bundle too |
-| Large repository | React (`facebook/react`, 7,284 files): scanned in ~0.5 s, 4,000 drawn, the other 3,284 reported as not drawn; synthetic 20k and 100k-file trees |
-| Container | `docker build` of `infra/docker/Dockerfile`, then `scan` on a read-only mount and a real MCP client talking to the server inside the container |
+| DeepSeek Harness | `dsh plugin add` into a throwaway profile on `0.2.2-rc.5`; the profile composes the plugin row, the harness starts the server and registers its tools. `0.2.3-alpha.3` accepts and composes the bundle too (2026-12-05, from a dsh checkout; not rerun since) |
+| Large repository | React (`facebook/react`, 7,284 files, an earlier clone): scanned in ~0.5 s, 4,000 drawn, the other 3,284 reported as not drawn; synthetic 20k and 100k-file trees |
+| Container | `docker build` of `infra/docker/Dockerfile`, then `scan` on a read-only mount and a real MCP client talking to the server inside the container (last built 2026-12-11, before live mode) |
 | Web demo | `infra/scripts/web-demo-check.mjs` loads the deployed page in headless Chrome: the map draws from the embedded snapshot, the replay reaches the map and moves on, a file's preview opens, no console error or CSP violation. `backend/tests/web-demo.test.ts` checks the page is self-contained (CSP `connect-src 'none'`) and holds no local path |
 | Claude Code, Cursor, Codex | Not yet. The configurations above follow each client's MCP documentation; the server they start is the one tested over stdio |
 
 Known gaps: the agent clients above (Claude Code, Cursor, Codex) and the commercial MCP Apps hosts
 (Claude, ChatGPT, VS Code) have not been run with Vibe Atlas yet; the inline-host and
 `_meta`-stripping checks run against our own harness. Core DeepSeek Harness does not render MCP App
-views (community host plugins add that), so inside plain `dsh` the map opens in a browser. Windows
-is untested.
+views (community host plugins add that), so inside plain `dsh` the map opens in a browser. On
+Windows, the full unit and end-to-end suite passes in CI (`windows-latest`, Node 24); the browser
+checks, the inline-host checks, the release rehearsal and a real Windows desktop have not been
+run.
 
 ## Development
 

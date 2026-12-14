@@ -8,7 +8,8 @@ order. Everything else in [checklist.md](checklist.md) the lead or an agent can 
 2. **Name the GitHub organization** and say whether the npm packages go under its scope. This
    replaces `GITHUB-ORG-TBD` in `backend/package.json` (including `mcpName`),
    `code/dsh-plugin/package.json` and `infra/registry/server.json`.
-3. **npm account:** check `vibe-atlas` and `dsh-vibe-atlas` are still free, turn on 2FA, add the
+3. **npm account:** reserve `vibe-atlas` and `dsh-vibe-atlas` (or one scope) before the repository
+   goes public (both were still unregistered on 2026-12-15; the README names them), turn on 2FA, add the
    repository's release workflow as a trusted publisher for both packages (steps in the header of
    `infra/github/workflows/release.yml`). Agents are not logged in to npm and must not be.
 4. **D4 real-host run** (about 15 minutes per host): Claude Desktop, ChatGPT and VS Code for the
@@ -21,7 +22,8 @@ order. Everything else in [checklist.md](checklist.md) the lead or an agent can 
 6. **Approve the release:** tag `v0.1.0` (or approve the workflow run) so CI publishes with
    provenance.
 7. **Make the repository public**, set its description, website (https://vibe-atlas.pages.dev/)
-   and topics, upload `docs/assets/social-preview.png` as the social preview, enable Discussions.
+   and topics, upload `docs/assets/social-preview.png` as the social preview (re-made from the
+   current demo first: the current image still shows the old `npx` Copy line), enable Discussions.
    Agents must not change repository visibility or settings.
 8. **Optional: a custom domain** for the demo (e.g. `atlas.<your domain>` → the `vibe-atlas` Pages
    project) in the Cloudflare dashboard.

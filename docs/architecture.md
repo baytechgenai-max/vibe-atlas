@@ -19,7 +19,7 @@ AtlasSnapshot           files as tuples: [path, lines, bytes, language, churn, l
    ▼
 server.ts               MCP tools: show_atlas, highlight_files, get_hotspots (model)
    │                    atlas_data, file_preview (view only) + ui:// resource
-   ├──────────► MCP Apps host (Claude, ChatGPT, VS Code) renders the ui:// resource
+   ├──────────► MCP Apps host renders the ui:// resource (tested: our infra/host-check only)
    ├──────────► dsh plugin (code/dsh-plugin) registers the same server in DeepSeek Harness
    └──────────► companion.ts serves the same UI to a browser tab on 127.0.0.1
                         │

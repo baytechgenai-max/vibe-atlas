@@ -28,7 +28,7 @@ first 3 seconds, show a map lighting up while an agent works.
 | 1.0–5.0 s | The agent reads: 2–3 tiles pulse in one folder. | The "it sees what the agent does" moment |
 | 5.0–10.0 s | The agent edits: tiles pulse again, a test file lights up, the legend chips update. | The whoa: the change spreading across the map |
 | 10.0–12.5 s | Cut or zoom to the map only: the touched tiles still glowing as they fade. | Lets the eye land |
-| 12.5–15.0 s | End card over the map: **Watch your AI agent work on a live map of your codebase** and `npx -y vibe-atlas open .` | The one thing to remember |
+| 12.5–15.0 s | End card over the map: **Watch your AI agent work on a live map of your codebase** and `npx -y vibe-atlas open .` (only after the 0.1.0 npm release; until then `github.com/…/vibe-atlas`) | The one thing to remember |
 
 Speed up the middle (2–4×) if the agent is slow; keep the first second at real speed. No music
 needed (most people watch muted). Captions are not needed: the end card carries the words.

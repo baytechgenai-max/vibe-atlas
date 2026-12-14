@@ -1,5 +1,11 @@
 # X thread draft (also fits Bluesky)
 
+**Before posting:** every `npx -y vibe-atlas …` line below works only after the 0.1.0 npm
+release. Today the name `vibe-atlas` is not registered on npm (404), so anyone could claim it and
+readers would run their code. Post these drafts only after the release, or replace each line
+marked **[after the 0.1.0 npm release]** with the from-clone steps (`bun install && bun run build`,
+then `node backend/dist/index.js open .`). Remove the bracketed markers before posting.
+
 Attach the D4 clip (≤15 s, real session) to post 1: `docs/assets/demo-real.mp4` (X takes MP4,
 not GIF). If you use `docs/assets/web-demo.gif` instead, say it is the demo replay. Post from the owner's account; reply-chain the rest.
 Each post is under 280 characters.
@@ -10,9 +16,9 @@ Each post is under 280 characters.
 
 > Watch your AI agent work on a live map of your codebase.
 >
-> Every file is a tile. When Claude Code, Cursor or Codex touches one, it lights up.
+> Every file is a tile. When your agent (Claude Code, Cursor, Codex…) changes one, it lights up.
 >
-> npx -y vibe-atlas open .
+> npx -y vibe-atlas open .   **[after the 0.1.0 npm release]**
 >
 > Try it in your browser, no install: https://vibe-atlas.pages.dev
 
@@ -32,12 +38,13 @@ Each post is under 280 characters.
 > Agents that speak MCP can draw on it themselves: open the map, mark files as reading / editing /
 > done / failing with a note, ask for hotspots.
 >
-> The model only sees a few hundred tokens. 200 highlights cost ~700 tokens, not ~21k.
+> The model only sees a few hundred tokens. 200 highlights cost ~700 tokens, not ~21k (estimated).
 
 **5/6** (with `docs/assets/atlas-inline-host.png`)
 
-> In MCP Apps hosts the same map renders inline in the chat. It's one 309 KB HTML file, nothing
-> loaded from the network; the local page is loopback-only with a per-process token.
+> It's also built as an MCP App, so a host that supports MCP Apps can show it inline in the chat;
+> so far tested only in our own test host. One ~310 KB HTML file, nothing loaded from the network;
+> the local page is loopback-only with a token.
 
 **6/6**
 

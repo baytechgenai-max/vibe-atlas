@@ -19,11 +19,22 @@ The agent gets a text summary in its context; the full map is delivered out of b
 
 ## Install
 
+**Not on npm yet.** `dsh-vibe-atlas` and the `vibe-atlas` server it starts are published with
+0.1.0; until then the names are not registered on npm, so do not run the npm form below. From a
+clone of the repository (after `bun install && bun run build`), add the plugin folder and point it
+at the built server (the `command` / `args` patch under [Configure](#configure)):
+
+```sh
+dsh plugin --profile web add ./code/dsh-plugin
+```
+
+After the 0.1.0 npm release:
+
 ```sh
 dsh plugin --profile web add dsh-vibe-atlas
 ```
 
-The first run downloads the `vibe-atlas` server with `npx`: one ~600 KB package with no
+Then the first run downloads the `vibe-atlas` server with `npx`: one ~600 KB package with no
 dependencies. To map a directory other than the one `dsh` was started in, set `root` (see below).
 
 ## Configure
@@ -72,11 +83,12 @@ it does not render MCP App views. Community host plugins (`sugarforever/dsh-mcp-
 for the full map, the server also serves a browser view:
 
 ```sh
-npx -y vibe-atlas open /path/to/project
+node /path/to/vibe-atlas/backend/dist/index.js open /path/to/project   # npx -y vibe-atlas open … after the 0.1.0 npm release
 ```
 
-It prints a `127.0.0.1` link. In Claude, ChatGPT, and VS Code the same map renders inline in the
-chat through [MCP Apps](../../README.md#as-an-mcp-server).
+It prints a `127.0.0.1` link. The same map is built to render inline in MCP Apps hosts such as
+Claude and VS Code ([MCP Apps](../../README.md#inline-in-chat-mcp-apps)); so far that is tested only
+in our own test host.
 
 ### With the `dsh-mcp-apps` host plugin (not yet verified end to end)
 

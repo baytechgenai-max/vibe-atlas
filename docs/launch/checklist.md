@@ -16,17 +16,20 @@ the full list is in [owner-actions.md](owner-actions.md).
       the README hero (recorded by an agent on a clone of facebook/react, whole map; how:
       [demo-clip.md](demo-clip.md)). Owner: watch it once before launch.
 - [ ] **A3. Clean-machine quick start.** On a machine (or fresh user account) that never had the
-      repo: `npx -y vibe-atlas open .` in some project, open the link, edit a file, see it pulse.
+      repo: `npx -y vibe-atlas open .` (after the 0.1.0 npm release; before it, the from-clone
+      steps in the README) in some project, open the link, edit a file, see it pulse.
       Then the Claude Code MCP line from the README. Time it; it should take under a minute.
-- [ ] **A4. Release blockers (owner).** The GitHub org name (replaces `GITHUB-ORG-TBD` in both
+- [ ] **A4. Release blockers (owner).** Reserve the npm names `vibe-atlas` and `dsh-vibe-atlas`
+      (or one scope) before the repository goes public: the README and these drafts name them, and
+      an unregistered name can be claimed by anyone. The GitHub org name (replaces `GITHUB-ORG-TBD` in both
       `package.json` files, `mcpName` and `infra/registry/server.json`), and the npm side: names
       `vibe-atlas` and `dsh-vibe-atlas` still free (`npm view vibe-atlas` → 404), trusted publisher
       and 2FA set up as listed in the header of `infra/github/workflows/release.yml`.
 
 ## B. Release (day before launch)
 
-- [ ] Merge `feat/live-mode` and `launch/kit` (lead); resolve the README `TODO(lead)` markers and
-      paste the live-mode section from `docs/live-mode.md` at the `LIVE-MODE-SECTION` marker.
+- [x] Merge `feat/live-mode` and `launch/kit` (lead); the README live-mode section is in (done
+      2026-12-15; the `LIVE-MODE-SECTION` marker is gone).
 - [ ] Gate green: `bun run typecheck`, `bun run build`, `bun test`, the browser suites, the host
       checks and `node infra/scripts/pack-check.mjs` (commands in STATUS.md). `infra/scripts/release.sh`
       runs them and refuses while the placeholder org remains.
@@ -35,14 +38,17 @@ the full list is in [owner-actions.md](owner-actions.md).
       Check it: `node infra/scripts/web-demo-check.mjs --url https://vibe-atlas.pages.dev/`.
 - [ ] Tag `v0.1.0`; the release workflow publishes both packages with `--provenance` **(owner
       approves the workflow / holds the npm account)**.
-- [ ] Delete the README "Pre-release" note. Run the README quick start once more against the
-      published package.
+- [ ] Delete the README "Pre-release" and "Not on npm yet" notes and the "(after the 0.1.0 npm
+      release)" labels, and the **[after the 0.1.0 npm release]** markers in the drafts. Run the
+      README quick start once more against the published package.
 - [ ] Make the repository public **(owner)**. Add topics: `mcp`, `mcp-server`, `mcp-apps`,
       `coding-agent`, `claude-code`, `cursor`, `codex`, `treemap`, `developer-tools`,
       `dsh-plugin` (the DeepSeek Harness README asks for that one). Set the description to the
       hook and the website to https://vibe-atlas.pages.dev/.
-- [ ] Upload a social preview image (Settings → Social preview, 1280×640) **(owner)**:
-      `docs/assets/social-preview.png`.
+- [ ] Re-make `docs/assets/social-preview.png` and `docs/assets/web-demo.gif` from the current
+      demo: both still show the old page with an `npx -y vibe-atlas open .` Copy line (the live
+      demo now says "not on npm yet"). Then upload the social preview (Settings → Social preview,
+      1280×640) **(owner)**.
 - [ ] Enable Discussions; add 3–5 `good first issue` issues (e.g. Windows check, submodule drawing,
       44 px touch targets on folder headers).
 
