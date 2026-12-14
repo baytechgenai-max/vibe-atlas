@@ -62,11 +62,16 @@ export function createLive(deps: LiveDeps): Live {
   /** A pulse has been seen in this tab: the hint never comes back after it. */
   let pulsed = false;
 
-  function onHighlights(list: Highlight[]): void {
-    deps.onHighlights(list);
+  /** Updates the first-run hint from the highlights the tab now shows. */
+  function noteHighlights(list: readonly Highlight[]): void {
     pulsed ||= list.some(isPulse);
     const hint = firstRunHint(deps.source.liveWatcher?.(), pulsed);
     if (hint !== (store.get().liveHint ?? "")) store.set({ liveHint: hint });
+  }
+
+  function onHighlights(list: Highlight[]): void {
+    deps.onHighlights(list);
+    noteHighlights(list);
   }
 
   const poller = createPoller({
@@ -105,6 +110,9 @@ export function createLive(deps: LiveDeps): Live {
       else poller.restart();
     },
     afterSnapshot() {
+      // The map read says how files are watched too: the hint lands with the first map, in the
+      // same frame, instead of moving the map down a moment later.
+      noteHighlights(store.get().snapshot?.highlights ?? []);
       // Every pushed map is activity; the first one also polls right away instead of waiting.
       if (seenSnapshot) return poller.nudge();
       seenSnapshot = true;

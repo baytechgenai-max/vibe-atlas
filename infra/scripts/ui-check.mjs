@@ -118,6 +118,16 @@ try {
   check("legend rendered", (await evaluate("document.querySelectorAll('#legend .item, #legend .chip').length")) > 0);
   check("save button available", (await evaluate("!document.getElementById('save').hidden")) === true);
 
+  // A live `open` shows a first-run note until something changes. The checks below click at
+  // fixed points of the map, so dismiss it (that is also how a user gets rid of it early).
+  await until("document.getElementById('live-status').dataset.health === 'live'", "the first poll");
+  const hint = await evaluate("document.getElementById('notice').hidden ? '' : document.querySelector('#notice .notice-text').textContent");
+  if (hint.includes("will light up here")) {
+    await evaluate("document.querySelector('#notice .notice-close').click()");
+    await until("document.getElementById('notice').hidden === true", "the note bar to close");
+    check("the first-run live note can be dismissed", true, hint);
+  }
+
   // Hover a large tile. Try a few points: a fixed point can land in the 2px gutter between tiles.
   let tip = "";
   for (const [x, y] of [[900, 200], [880, 230], [820, 260], [700, 300], [500, 200]]) {

@@ -49,10 +49,15 @@ describe("firstRunHint", () => {
 
 describe("note bar", () => {
   test("the hint follows the scan notes; a pause reason replaces it", () => {
-    expect(noticeLines(["Showing 10 of 20 files."], { liveHint: FIRST_RUN_HINT })).toEqual(["Showing 10 of 20 files.", FIRST_RUN_HINT]);
-    expect(noticeLines([], { liveHint: FIRST_RUN_HINT })).toEqual([FIRST_RUN_HINT]);
-    expect(noticeLines([], { liveHint: FIRST_RUN_HINT, liveIssue: "Live updates paused. x" })).toEqual(["Live updates paused. x"]);
-    expect(noticeLines(["n"], {})).toEqual(["n"]);
+    expect(noticeLines(["Showing 10 of 20 files."], { liveHint: FIRST_RUN_HINT }, true)).toEqual(["Showing 10 of 20 files.", FIRST_RUN_HINT]);
+    expect(noticeLines([], { liveHint: FIRST_RUN_HINT }, true)).toEqual([FIRST_RUN_HINT]);
+    expect(noticeLines([], { liveHint: FIRST_RUN_HINT, liveIssue: "Live updates paused. x" }, true)).toEqual(["Live updates paused. x"]);
+    expect(noticeLines(["n"], {}, true)).toEqual(["n"]);
+  });
+
+  test("an empty map gets no hint (its stage message says why, with no bar on top); a pause still shows", () => {
+    expect(noticeLines([], { liveHint: FIRST_RUN_HINT }, false)).toEqual([]);
+    expect(noticeLines([], { liveHint: FIRST_RUN_HINT, liveIssue: "Live updates paused. x" }, false)).toEqual(["Live updates paused. x"]);
   });
 
   test("the note bar is redrawn when the hint comes and goes", () => {
@@ -119,6 +124,14 @@ describe("createLive", () => {
     } finally {
       r.live.poller.stop();
     }
+  });
+
+  test("the hint comes with the first map (same frame), not a poll later", () => {
+    const r = run("events");
+    r.store.set({ snapshot: { root: "/repo", highlights: [agent] } } as unknown as Partial<AppState>);
+    r.live.afterSnapshot();
+    r.live.poller.stop();
+    expect(r.store.get().liveHint).toBe(FIRST_RUN_HINT);
   });
 
   test("a tab opened after changes were made never shows it", async () => {

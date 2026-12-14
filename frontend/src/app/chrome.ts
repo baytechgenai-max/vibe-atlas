@@ -142,8 +142,8 @@ export function createChrome(deps: ChromeDeps): Chrome {
     }
     if (plan.notice) {
       // An empty map already says why in the stage message; a drawn one gets the slim note.
-      const notes = next.snapshot && next.snapshot.files.length > 0 ? scanNotes(next.snapshot.totals) : [];
-      notice.render(noticeLines(notes, next));
+      const drawn = !!next.snapshot && next.snapshot.files.length > 0;
+      notice.render(noticeLines(drawn ? scanNotes(next.snapshot!.totals) : [], next, drawn));
     }
     if (plan.breadcrumb) {
       withPreservedFocus(crumbsRoot, stage, () =>
