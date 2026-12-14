@@ -5,7 +5,10 @@
  *
  * - `folders`: Vibe Atlas's per-folder watcher (`backend/src/live-folders.ts`, bundled first; pass
  *   its path in ATLAS_FOLDERS_MODULE), which skips `.git`, `node_modules` and ignored folders;
- * - `recursive`: the runtime's own `fs.watch(root, { recursive: true })` (Node or bun).
+ * - `recursive`: the runtime's own `fs.watch(root, { recursive: true })` (Node or bun);
+ * - `atlas events` / `atlas poll`: the whole live-mode pipeline (`startLiveWatch`, bundled first;
+ *   ATLAS_LIVE_MODULE) with its default coalescing and git's verdict, write to pulse: the
+ *   per-folder watcher against the `git status` polling it replaces.
  *
  * For each: setup time, inotify watches held (from /proc/self/fdinfo), whether `node_modules`
  * events arrive, write-to-event latency (median and max of 20 writes in deep folders), CPU while
@@ -53,9 +56,11 @@ async function main() {
       `tree: ${counts.files} files in ${counts.dirs} folders (${counts.nmDirs} in node_modules, ${counts.ignoredDirs} gitignored, ${counts.gitDirs} in .git); built in ${((performance.now() - t0) / 1000).toFixed(1)} s`,
     );
     const rows = [];
-    for (const name of ["folders", "recursive"]) rows.push(await child(name, root));
+    const cases = ["folders", "recursive"];
+    if (process.env.ATLAS_LIVE_MODULE) cases.push("atlas-events", "atlas-poll");
+    for (const name of cases) rows.push(await child(name, root));
     console.log("");
-    console.log("| watcher | setup | inotify watches | node_modules events | event latency median / max | idle CPU 3 s | RSS added |");
+    console.log("| watcher | setup | inotify watches | node_modules events | write to event (to pulse for atlas) median / max | idle CPU 6 s (git included) | RSS added |");
     console.log("|---|---|---|---|---|---|---|");
     for (const r of rows) {
       if (r.error) {
@@ -71,21 +76,21 @@ async function main() {
   }
 }
 
-/** Runs one case in its own process (fresh inotify state, its own CPU and RSS), at most 120 s. */
+/** Runs one case in its own process (fresh inotify state, its own CPU and RSS), at most 240 s. */
 function child(name, root) {
   return new Promise((resolve) => {
     const args = [process.argv[1], `--case=${name}`, `--root=${root}`];
     const proc = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "inherit"], env: process.env });
     let out = "";
     proc.stdout.on("data", (d) => (out += d));
-    const timer = setTimeout(() => proc.kill("SIGKILL"), 120_000);
+    const timer = setTimeout(() => proc.kill("SIGKILL"), 240_000);
     proc.on("close", (code) => {
       clearTimeout(timer);
       const line = out.trim().split("\n").pop() ?? "";
       try {
         resolve({ name, ...JSON.parse(line) });
       } catch {
-        resolve({ name, error: code === null ? "timed out (120 s)" : `exit ${code}` });
+        resolve({ name, error: code === null ? "timed out (240 s)" : `exit ${code}` });
       }
     });
   });
@@ -94,7 +99,7 @@ function child(name, root) {
 function makeTree(root, dirs, nmDirs) {
   const counts = { files: 0, dirs: 0, nmDirs: 0, ignoredDirs: 0, gitDirs: 0 };
   execFileSync("git", ["init", "-q"], { cwd: root });
-  fs.writeFileSync(path.join(root, ".gitignore"), "dist/\n*.log\n");
+  fs.writeFileSync(path.join(root, ".gitignore"), "dist/\nnode_modules/\n*.log\n");
   const mk = (rel, files, kind) => {
     const abs = path.join(root, rel);
     fs.mkdirSync(abs, { recursive: true });
@@ -108,7 +113,23 @@ function makeTree(root, dirs, nmDirs) {
   for (let i = 0; i < nmDirs; i++) mk(`node_modules/dep${i % 200}/lib/d${i}`, 5, "nmDirs");
   for (let i = 0; i < Math.max(1, Math.floor(dirs / 4)); i++) mk(`dist/chunks/c${i}`, 3, "ignoredDirs");
   for (let i = 0; i < 256; i++) mk(`.git/objects/${i.toString(16).padStart(2, "0")}`, 0, "gitDirs");
+  // Commit the sources, so git's view is a real repository's (tracked files, a clean tree).
+  const opts = { cwd: root, stdio: "ignore" };
+  execFileSync("git", ["add", "-A"], opts);
+  execFileSync("git", ["-c", "user.name=bench", "-c", "user.email=bench@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "tree"], opts);
   return counts;
+}
+
+/** CPU used by this process and the children it waited for (git), in ms; null without /proc. */
+function cpuWithChildren() {
+  try {
+    const fields = fs.readFileSync("/proc/self/stat", "utf8").split(") ")[1].split(" ");
+    // utime, stime, cutime, cstime are fields 14-17; here offset by the two before ") ".
+    const ticks = [11, 12, 13, 14].reduce((sum, i) => sum + Number(fields[i]), 0);
+    return ticks * 10; // USER_HZ is 100 on Linux
+  } catch {
+    return null;
+  }
 }
 
 /** inotify watches this process holds, summed over its inotify file descriptors. */
@@ -142,7 +163,25 @@ async function runCase(name, root) {
   const rss0 = process.memoryUsage().rss;
   const t0 = performance.now();
   let close;
-  if (name === "folders") {
+  let samples = 20;
+  let deadlineMs = 2000;
+  if (name.startsWith("atlas-")) {
+    const { startLiveWatch } = await import(path.resolve(process.env.ATLAS_LIVE_MODULE));
+    const live = await startLiveWatch({
+      root,
+      mode: name === "atlas-poll" ? "poll" : "events",
+      onChanges: (paths) => paths.forEach((p) => onRel(path.relative(root, p))),
+      log: (text) => console.error(`  ${name}: ${text}`),
+    });
+    close = () => live.stop();
+    if (name === "atlas-poll") {
+      samples = 3;
+      deadlineMs = 60_000;
+    } else {
+      samples = 10;
+      deadlineMs = 10_000;
+    }
+  } else if (name === "folders") {
     const modulePath = process.env.ATLAS_FOLDERS_MODULE;
     if (!modulePath) throw new Error("set ATLAS_FOLDERS_MODULE to the bundled live-folders module");
     const { watchFolders, gitCheckIgnore } = await import(path.resolve(modulePath));
@@ -160,19 +199,21 @@ async function runCase(name, root) {
   await tick(500);
   const watches = inotifyWatches();
 
-  // Idle CPU over 3 s.
+  // Idle CPU over 6 s (with git's, where /proc has it).
+  const proc0 = cpuWithChildren();
   const cpu0 = process.cpuUsage();
-  await tick(3000);
+  await tick(6000);
+  const proc1 = cpuWithChildren();
   const cpu1 = process.cpuUsage(cpu0);
-  const idleCpuMs = (cpu1.user + cpu1.system) / 1000;
+  const idleCpuMs = proc0 !== null && proc1 !== null ? proc1 - proc0 : (cpu1.user + cpu1.system) / 1000;
 
-  // Event latency: 20 writes in deep source folders, one at a time, each waiting for its event.
+  // Latency: writes in deep source folders, one at a time, each waiting for its event (or pulse).
   const lat = [];
-  for (let i = 0; i < 20; i++) {
-    const rel = `packages/p${i % 40}/src/m0/d${i}/bench-${i}.ts`;
+  for (let i = 0; i < samples; i++) {
+    const rel = `packages/p${i % 40}/src/m0/d${i}/bench-${name}-${i}.ts`;
     const written = performance.now();
     fs.writeFileSync(path.join(root, rel), "x\n");
-    const deadline = written + 2000;
+    const deadline = written + deadlineMs;
     while (!heard.has(rel) && performance.now() < deadline) await tick(1);
     if (heard.has(rel)) lat.push(heard.get(rel) - written);
   }
@@ -184,5 +225,5 @@ async function runCase(name, root) {
   lat.sort((a, b) => a - b);
   const median = lat.length ? lat[Math.floor(lat.length / 2)] : NaN;
   const max = lat.length ? lat[lat.length - 1] : NaN;
-  console.log(JSON.stringify({ setupMs, watches, nmEvents: nmEvents > 0, median, max, heard: lat.length, samples: 20, idleCpuMs, rssMb }));
+  console.log(JSON.stringify({ setupMs, watches, nmEvents: nmEvents > 0, median, max, heard: lat.length, samples, idleCpuMs, rssMb }));
 }
