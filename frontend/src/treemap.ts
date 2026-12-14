@@ -22,8 +22,8 @@ export interface TreeNode extends Rect {
   /** Height of the label strip drawn above a directory's children; 0 when hidden. */
   header: number;
   /**
-   * How the children were last split into squarified rows: the index after each row, and the
-   * aspect (w / h) of the box they filled. Carried over a refresh by `buildTree` when the
+   * How the children were last split into squarified rows: the index after each row, its
+   * direction, and the aspect (w / h) of the box the rows were computed for. Carried over a refresh by `buildTree` when the
    * children are the same and their weights barely moved, so the map keeps its shape.
    */
   rows?: { ends: number[]; across: boolean[]; aspect: number };
@@ -41,6 +41,9 @@ export function weightOf(file: FileTuple): number {
  * neighbor swaps them, and the whole map jumps while the user watches (live mode, a rescan).
  */
 export const STICKY_ORDER_SHARE = 0.05;
+
+/** Rows are reused while the box's aspect stays within this share of the one they were made for. */
+export const ROWS_ASPECT_SLACK = 0.08;
 
 /**
  * Builds the directory tree from flat file tuples, collapsing single-child directory chains.
@@ -264,12 +267,14 @@ export function layoutTree(node: TreeNode, x: number, y: number, w: number, h: n
     for (const child of node.children) layoutTree(child, ix, iy, 0, 0, options, false);
     return;
   }
-  // Reuse the rows of the last layout when the box has the same shape (a refresh, not a resize).
+  // Reuse the rows of the last layout while the box keeps about the same shape: a refresh, or
+  // the legend gaining a row of chips (a few px). `aspect` stays the one the rows were computed
+  // for, so many small resizes cannot drift far from a squarified layout.
   const aspect = iw / ih;
-  const hint = node.rows && Math.abs(node.rows.aspect - aspect) <= 0.01 * aspect ? node.rows : undefined;
+  const hint = node.rows && Math.abs(node.rows.aspect - aspect) <= ROWS_ASPECT_SLACK * node.rows.aspect ? node.rows : undefined;
   const out = { ends: [] as number[], across: [] as boolean[] };
   const rects = squarify(node.children.map((c) => c.weight), ix, iy, iw, ih, { use: hint, out });
-  node.rows = { ...out, aspect };
+  node.rows = { ...out, aspect: hint ? hint.aspect : aspect };
   node.children.forEach((child, index) => {
     const r = rects[index]!;
     layoutTree(child, r.x, r.y, r.w, r.h, options, false);

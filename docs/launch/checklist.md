@@ -13,7 +13,7 @@ the full list is in [owner-actions.md](owner-actions.md).
       and the "Do not claim" list in [README.md](README.md). Fix anything that breaks before
       launch.
 - [x] **A2. Demo clip.** ≤15 s, from a real session: `docs/assets/demo-real.mp4` and `.gif` are
-      the README hero (recorded by an agent on a clone of excalidraw; how:
+      the README hero (recorded by an agent on a clone of facebook/react, whole map; how:
       [demo-clip.md](demo-clip.md)). Owner: watch it once before launch.
 - [ ] **A3. Clean-machine quick start.** On a machine (or fresh user account) that never had the
       repo: `npx -y vibe-atlas open .` in some project, open the link, edit a file, see it pulse.

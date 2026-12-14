@@ -92,7 +92,7 @@ export function drawOverlay(
       strength,
       beat,
       flash: flashLeft(age, pulsing),
-      ripples: ripples(age, pulsing),
+      ripples: ripples(age, pulsing, highlight.kind === "changed"),
       folder: node.children ? null : folderToOutline(node, layout.root, mapArea),
     });
   }

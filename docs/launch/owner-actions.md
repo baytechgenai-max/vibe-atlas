@@ -15,7 +15,8 @@ order. Everything else in [checklist.md](checklist.md) the lead or an agent can 
    inline view; Claude Code, Cursor and Codex with the README's quick start and MCP config. Write
    down what rendered and what broke (checklist A1).
 5. **Check the ≤15 s clip.** An agent recorded one from its own session on a clone of
-   excalidraw (`docs/assets/demo-real.mp4`, the README hero). Watch it once; if you want the
+   facebook/react (`docs/assets/demo-real.mp4`, the README hero; whole map, 2×). Its end card
+   shows `github.com/…/vibe-atlas`; after publishing, re-cut with `PUBLISHED=1` (demo-clip.md). Watch it once; if you want the
    split-screen version with the terminal visible, record it yourself: [demo-clip.md](demo-clip.md).
 6. **Approve the release:** tag `v0.1.0` (or approve the workflow run) so CI publishes with
    provenance.

@@ -7,6 +7,7 @@ import { describe, expect, test } from "bun:test";
 import {
   ARRIVAL_MS,
   BEACON_SIDE,
+  ECHOES_END_MS,
   FLASH_MS,
   FOLDER_GLOW_MAX_SHARE,
   FOLDER_MIN_SIDE,
@@ -46,9 +47,14 @@ describe("ripples", () => {
     const echo = ripples(2300, true);
     expect(echo.length).toBe(1);
     expect(echo[0]!.alpha).toBeLessThan(0.7);
-    expect(ripples(ARRIVAL_MS, true)).toEqual([]);
-    expect(ARRIVAL_MS).toBeLessThan(PULSE_FADE_MS); // echoes end before the pulse has faded
+    expect(ripples(ECHOES_END_MS, true)).toEqual([]);
+    expect(ECHOES_END_MS).toBeLessThan(PULSE_FADE_MS); // echoes end before the pulse has faded
     expect(ARRIVAL_MS).toBeGreaterThanOrEqual(RIPPLE_MS);
+  });
+  test("agent highlights ripple on arrival only, no echoes", () => {
+    expect(ripples(600, true, false).length).toBe(2);
+    expect(ripples(2300, true, false)).toEqual([]);
+    expect(ripples(ARRIVAL_MS, true, false)).toEqual([]);
   });
   test("none without motion, none before arrival", () => {
     expect(ripples(100, false)).toEqual([]);

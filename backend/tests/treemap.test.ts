@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { STICKY_ORDER_SHARE, buildTree, squarify, directories, findNode, layoutTree, leaves, weightOf } from "../../frontend/src/treemap.ts";
+import { ROWS_ASPECT_SLACK, STICKY_ORDER_SHARE, buildTree, squarify, directories, findNode, layoutTree, leaves, weightOf } from "../../frontend/src/treemap.ts";
 import type { FileTuple } from "../src/types.ts";
 
 const file = (p: string, lines: number, flags = 0, bytes = 0): FileTuple => [p, lines, bytes, 1, 0, 0, flags];
@@ -113,9 +113,15 @@ test("a refresh that barely changes weights keeps the squarified rows, so tiles 
     const was = first.children![i]!;
     expect(Math.abs(child.x - was.x) + Math.abs(child.y - was.y)).toBeLessThan(12);
   });
-  // A resize lays out afresh (rows are only reused for the same box shape).
+  // The legend gaining a row (the box 20 px shorter) keeps the rows; a real resize lays out
+  // afresh, and many small steps cannot drift (the rows remember the shape they were made for).
+  layoutTree(kept, 0, 0, 640, 380, options);
+  expect(kept.rows!.ends).toEqual(first.rows!.ends);
+  expect(kept.rows!.aspect).toBeCloseTo(first.rows!.aspect);
   layoutTree(kept, 0, 0, 400, 640, options);
   expect(kept.rows!.aspect).toBeCloseTo(400 / 640);
+  for (let h = 400; h <= 560; h += 10) layoutTree(kept, 0, 0, 640, h, options);
+  expect(Math.abs(kept.rows!.aspect - 640 / 560)).toBeLessThanOrEqual(ROWS_ASPECT_SLACK * kept.rows!.aspect);
 });
 
 test("given rows, squarify keeps their direction even when a nearly square box tips the other way", () => {

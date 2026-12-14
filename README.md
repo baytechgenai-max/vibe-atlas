@@ -16,14 +16,13 @@ hotspots.
 scripted agent session on the [`sst/opencode`](https://github.com/sst/opencode) repository. No
 install, nothing leaves the page.
 
-![Vibe Atlas recorded from a real agent session on excalidraw/excalidraw: as the agent edits five files in three packages, each tile pulses cyan and a "Changed" chip appears](docs/assets/demo-real.gif)
+![Vibe Atlas recorded from a real agent session on facebook/react: the whole map of 7,325 files; as the agent edits six files in three packages, each one flashes white, ripples and stays ringed in cyan while a "Changed" chip appears](docs/assets/demo-real.gif)
 
 _Recorded from a real agent session on a fresh clone of
-[`excalidraw/excalidraw`](https://github.com/excalidraw/excalidraw): `vibe-atlas open` in live
-mode, colored by churn, while an AI coding agent (Claude, in Claude Code) added an angle-snapping
-helper, its test, the call sites and a changelog entry (five files in three packages). Nothing is
-scripted; the middle is zoomed and sped up 2.8×. [MP4](docs/assets/demo-real.mp4) ·
-[how it was recorded](docs/launch/demo-clip.md#how-the-current-clip-was-made)._
+[`facebook/react`](https://github.com/facebook/react) (7,325 files, the whole map, no zoom):
+`vibe-atlas open` in live mode, colored by language, while an AI coding agent (Claude, in Claude
+Code) added a `shallowEqual` test and documented its `Object.is` semantics where it is used (six
+files in three packages). Nothing is scripted; the middle runs at 2×. [MP4](docs/assets/demo-real.mp4) · [how it was recorded](docs/launch/demo-clip.md#how-the-current-clip-was-made)._
 
 The [web demo](https://vibe-atlas.pages.dev/) replays a scripted session with the MCP
 highlights (reading, editing, a failing test, done):

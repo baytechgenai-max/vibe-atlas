@@ -21,11 +21,11 @@ export const RIPPLE_MS = 1100;
  * close rings are the arrival; the softer echoes keep a live pulse findable in any frame of a
  * screen recording or a quick glance, until it fades.
  */
-export const RIPPLE_WAVES: readonly { start: number; strength: number }[] = [
+export const RIPPLE_WAVES: readonly { start: number; strength: number; echo?: true }[] = [
   { start: 0, strength: 1 },
   { start: 420, strength: 1 },
-  { start: 2200, strength: 0.6 },
-  { start: 4200, strength: 0.45 },
+  { start: 2200, strength: 0.6, echo: true },
+  { start: 4200, strength: 0.45, echo: true },
 ];
 /** How far a ripple spreads past the tile's edge (or from a beacon's center), in CSS px. */
 export const RIPPLE_REACH = 54;
@@ -62,11 +62,15 @@ export interface Ripple {
   alpha: number;
 }
 
-/** The ripple rings `age` ms after arrival; none without motion, before arrival or once spent. */
-export function ripples(age: number, motion: boolean): Ripple[] {
+/**
+ * The ripple rings `age` ms after arrival; none without motion, before arrival or once spent.
+ * Echoes are for live pulses only: an agent's highlights stay on screen, a ring on arrival is enough.
+ */
+export function ripples(age: number, motion: boolean, echoes = true): Ripple[] {
   const rings: Ripple[] = [];
   if (!motion || age < 0) return rings;
   for (const wave of RIPPLE_WAVES) {
+    if (wave.echo && !echoes) continue;
     const t = (age - wave.start) / RIPPLE_MS;
     if (t < 0 || t >= 1) continue;
     const eased = 1 - (1 - t) ** 3; // fast out, slow settle
@@ -75,8 +79,10 @@ export function ripples(age: number, motion: boolean): Ripple[] {
   return rings;
 }
 
-/** Last moment (ms after arrival) anything of the arrival is still moving: flash or ripple. */
-export const ARRIVAL_MS = Math.max(FLASH_MS, ...RIPPLE_WAVES.map((wave) => wave.start + RIPPLE_MS));
+/** Last moment (ms after arrival) the arrival itself is still moving: flash or first ripples. */
+export const ARRIVAL_MS = Math.max(FLASH_MS, ...RIPPLE_WAVES.filter((wave) => !wave.echo).map((wave) => wave.start + RIPPLE_MS));
+/** Last moment a live pulse's echo ripples move (they end before the pulse has faded). */
+export const ECHOES_END_MS = Math.max(...RIPPLE_WAVES.map((wave) => wave.start + RIPPLE_MS));
 
 /** Whether a tile is too small for a ring to be seen, so it gets a beacon instead. */
 export function needsBeacon(w: number, h: number): boolean {
