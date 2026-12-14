@@ -1,6 +1,6 @@
 # Vibe Atlas — status
 
-Updated: 2026-12-15 (live mode on Linux: per-folder inotify watches). This is the single status page for the product, updated in place: what works,
+Updated: 2026-12-15 (visible live pulse; the map keeps its shape on refresh; hero clip re-recorded on the whole map). This is the single status page for the product, updated in place: what works,
 what is verified, what is open, and what the owner needs to decide. Design rationale lives in
 `key_decisions/`, review findings in `reviews/`, and dated engineering logs in `logs/`. The previous
 page is archived at `logs/2026-12-05-progress-archive.md`.
@@ -17,11 +17,11 @@ hosts, as a `dsh` plugin (text summary and browser link), and as a loopback brow
 
 | Area | State |
 |---|---|
-| Build | `bun run build` green; UI bundle 309.11 KB (87.24 KB gzip; was 313.60 / 88.71 before round 3), single `ui://` resource |
+| Build | `bun run build` green; UI bundle `atlas.html` 315,799 bytes (89.3 KB gzip; +4.7 KB / +1.7 KB gzip for the visible pulse and stable layout, 2026-12-15), single `ui://` resource |
 | Release | 0.1.0, publish from CI with `--provenance` (owner, 2026-12-11); the GitHub org is still a placeholder. Local rehearsal **20/20** (`pack-check.mjs`): both tarballs clean, server installs offline with no dependencies, MCP over stdio from the installed bin, the dsh plugin's registered command starts it; bin runs on Node 20, 22, 24. Not published |
 | Types | `bun run typecheck` clean in backend and frontend |
-| Unit / e2e | **542 pass, 1 skip, 0 fail** across 38 files on macOS (real MCP client over stdio and HTTP; real sources against the real server; live mode through the built CLI with real file writes, in both watcher modes). CI on PR #3 (`ad00adf`): Ubuntu Node 20 and 24 **543 pass, 1 skip** (the Linux watcher's real-inotify tests included); Windows **532 pass, 12 skip**, all green |
-| Browser | Map **15/15**; views/settings **45/45** with axe at **0 violations** on both views; interaction + phone **34/34** (phases k and q updated for held polls, 2026-12-15); first-run states **30/30**; **live mode 20/20** (`ui-check-live.mjs`: write on disk → pulse on screen, median 193–197 ms; fade-out; ignored paths quiet; new file gets a tile; hook names the tool; axe 0 with a Changed badge, light and dark; `--no-live`) |
+| Unit / e2e | **558 pass, 1 skip, 0 fail** across 39 files on macOS (branch `ui/visible-pulse`; 542 before it) (real MCP client over stdio and HTTP; real sources against the real server; live mode through the built CLI with real file writes, in both watcher modes). CI on PR #3 (`ad00adf`): Ubuntu Node 20 and 24 **543 pass, 1 skip** (the Linux watcher's real-inotify tests included); Windows **532 pass, 12 skip**, all green |
+| Browser | Map **15/15**; views/settings **45/45** with axe at **0 violations** on both views; interaction + phone **34/34** (phases k and q updated for held polls, 2026-12-15); first-run states **30/30**; **live mode 32/32** (`ui-check-live.mjs`: write on disk → pulse on screen, median 189–197 ms; fade-out; ignored paths quiet; new file gets a tile; hook names the tool; axe 0 with a Changed badge, light and dark; `--no-live`; a pulsed ~2 px tile sampled on the canvas in language, churn and age, light and dark: white core, dark halo, ≥250 px changed, folder outlined) |
 | Inline host | Single view **6/6**, `_meta` stripped **6/6**, parallel keyed-hint runs **4 × 11/11**, poll cadence in the iframe **16/16** (**17/17** stripped), every App method the view uses through the bridge **13/13** (`mode=bridge`, also stripped) |
 | Windows | CI `windows-latest` (Node 24) **442 pass, 2 skip, 0 fail**, blocking since 2026-12-15 (was 36 fail on the first run). Skipped: the SIGTERM shutdown cases (Windows has no SIGTERM; closing stdin is tested and passes). Test suite only: no release rehearsal, browser or inline-host suite on Windows. `logs/2026-12-15-windows.md` |
 | Scan speed | First scan, warm, node: 20k files (`mastra`) **319 ms** (was 526), 25k files with 5,000 commits in the window **624 ms** (was 776), 63k files **1,075 ms** (was 1,320); peak RSS 220 → 138 MB. **Rescans** (same HEAD, churn and unchanged files' counts reused, output identical): `mastra` 254 → 116 ms, `deepseek-harness` 556 → 154 ms, `openclaw` 884 → 321 ms; an agent's `highlight_files` after the 4 s scan cache expires 601 → 169 ms end to end. Cold (dropped page cache, 25k files): 1,160 ms first scan. Synthetic 100k files (loop 2, not rerun): 1,146 ms cold, 383 ms warm |
@@ -29,6 +29,7 @@ hosts, as a `dsh` plugin (text summary and browser link), and as a loopback brow
 | Model tokens | Tool replies held to a budget: 200 highlights went from ~21.5k to ~714 tokens (tested) |
 | Views | Treemap and list behind one `View` contract, switchable in the toolbar and `?ui=` |
 | Live updates | Health chip: Connecting / Live / Reconnecting, then Paused with Retry after 3 failures. Browser view: the companion holds each poll until something changes (25 s at most), so highlights and pulses arrive at once. In a host: adaptive cadence 4 → 12 s when idle, snaps back on activity |
+| Live pulse look | A changed file arrives white-hot with a ripple, then holds a dark-edged cyan ring (big tiles) or a beacon with a white core (tiles under 14 px), with its folder outlined; files the map leaves out light their nearest drawn folder; legend chips ring once. Reads at 960 px on a 7,325-file map in every color mode and both themes; reduced motion gets the static mark. Per frame with 24 pulses: 0.1 ms median at 1× CPU. A refresh keeps sibling order and squarified rows, so the map no longer jumps under the pulses. `key_decisions/2026-12-15-visible-pulse.md` |
 | Live mode (D3) | **On by default for `open`** (`--no-live`), `--live` for the MCP server: files pulse as they change on disk, with no agent call. Git decides what changed; `.git`, `node_modules` and ignored files never pulse; bursts folded; at most 24 pulses (newest); never in tool replies (summary text identical, tested). Idle: 0.03 s CPU in 120 s on a 63k-file repo with file events, RSS unchanged. Bursts on 63k and 100k files: 20,000-file install 0 git calls, 0 lit; checkout of 2,158–3,000 files 1 git read, 0 lit; 2,000-file formatter 24 lit. `logs/2026-12-15-live-mode.md` |
 | Live mode on Linux | **File events** (was `git status` polling): one inotify watch per folder that matters; never `.git`, `node_modules`, gitignored folders or nested repositories. CI, 62k-file tree (10k folders, 6k in `node_modules`): **3,482 watches**, setup 158–300 ms, write → pulse **162 ms** (polling: 2.6 s idle, 15–25 s under load), idle CPU 0 (polling 4–5% of a core). Node 20's own recursive watch took all 64k watches and crashed on the next new file; Node 24's took 10,903. At most half of `fs.inotify.max_user_watches`; over it, ENOSPC or EMFILE → polling with the `sysctl` line to raise it. Network mounts and WSL2 `/mnt/c` poll. Outside git, Linux now has live mode. CI-only (no real Linux desktop / WSL2 run). `logs/2026-12-15-linux-watch.md` |
 | Interaction | Hover dwell, micro-tile rule, canvas arrow keys, small files reachable by keyboard, touch long-press peek, phone layout at ≤520 px |
@@ -39,7 +40,7 @@ hosts, as a `dsh` plugin (text summary and browser link), and as a loopback brow
 | Web demo | **Live at https://vibe-atlas.pages.dev/** (Cloudflare Pages, deployed 2026-12-15): the unmodified built view on a snapshot of `sst/opencode` (6,563 files) with a scripted 22 s agent-session replay; CSP `connect-src 'none'`, no local paths (build fails on one). Headless Chrome against the live URL **14/14**; `web-demo.test.ts` **12/12** |
 | Positioning (D2) | README leads with "Watch your AI agent work on a live map of your codebase", one-command quick start, MCP configs for Claude Code / Cursor / Codex (not yet run in those clients), integrations lower. README "Live mode" section from `docs/live-mode.md`; the `TODO(lead)` live-mode lines are resolved on `feat/live-mode` |
 | Launch kit | `docs/launch/`: Show HN, X thread, three Reddit drafts, ≤15 s clip script, launch-day checklist with registries/lists and their requirements, owner-only actions. Nothing posted. MCP Registry entry prepared (`mcpName`, `infra/registry/server.json`, on the org placeholder) |
-| Hero clip (D4 item 2) | **README hero is a real agent session** (2026-12-15): `docs/assets/demo-real.gif` (2.2 MB) and `.mp4` (14.7 s, 385 KB). Claude edited five files in three packages of a fresh `excalidraw/excalidraw` clone while `vibe-atlas open` (live mode, churn colors) was recorded headless; middle zoomed and 2.8× (captioned). Map only, no terminal, no hook labels. Reproducible: `infra/scripts/record-clip.mjs` + `cut-clip.sh`; recipe in `docs/launch/demo-clip.md`. `logs/2026-12-15-real-clip.md` |
+| Hero clip (D4 item 2) | **README hero is a real agent session on the whole map** (2026-12-15, second take): `docs/assets/demo-real.gif` (1.96 MB) and `.mp4` (14.2 s, 668 KB). Claude added a `shallowEqual` test and comments in six files of a fresh `facebook/react` clone (7,325 files, all drawn) while `vibe-atlas open` (live mode, language colors) was recorded headless; no zoom, middle at 2× (captioned). End card shows `github.com/…/vibe-atlas` until `PUBLISHED=1`. The first take (excalidraw, zoomed 2.8×, churn) is in `logs/2026-12-15-real-clip.md`. Map only, no terminal, no hook labels. Reproducible: `infra/scripts/record-clip.mjs` + `cut-clip.sh`; recipe in `docs/launch/demo-clip.md`. `logs/2026-12-15-real-clip.md` |
 
 ## Architecture (frontend)
 
@@ -187,6 +188,21 @@ Still pending:
 
 Newest first, one entry per day. Details are in `logs/`; entries up to 2026-12-05 are in
 `logs/2026-12-05-progress-archive.md`.
+
+**2026-12-15, a live pulse you cannot miss; a map that does not jump** (branch `ui/visible-pulse`, draft PR #6).
+- The pulse was a thin cyan outline that did not read on the full map at GIF size or on blue tiles.
+  Now: white flash and ripples on arrival, a dark-edged ring or a white-cored beacon for tiny
+  tiles, the enclosing folder outlined, undrawn files light their folder, chips ring once.
+  Timing in `core/pulse.ts`, drawing in `views/treemap/pulse.ts`, inks as `--pulse-*` tokens.
+- Found while re-recording: a one-line edit made the whole map jump (near-tied folders swapped,
+  then squarified rows flipped). A refresh now keeps order and rows; a resize lays out afresh.
+- README hero re-recorded on `facebook/react`, whole map, no zoom, 2×; end card without the npx
+  line until publish. Web demo rebuilt (not deployed).
+
+Verified: typecheck clean; **558 pass, 1 skip**; map 15/15, views 45/45, interaction 34/34,
+states 30/30, live 32/32 (new micro-tile checks fail on the old build); web demo 14/14.
+
+Log: `logs/2026-12-15-visible-pulse.md`. Decision: `key_decisions/2026-12-15-visible-pulse.md`.
 
 **2026-12-15, README hero clip from a real agent session** (branch `launch/clip`).
 - The hero GIF is no longer the scripted web demo: Claude made a real change (angle-snapping
