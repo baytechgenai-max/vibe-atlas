@@ -45,10 +45,10 @@ the full list is in [owner-actions.md](owner-actions.md).
       `coding-agent`, `claude-code`, `cursor`, `codex`, `treemap`, `developer-tools`,
       `dsh-plugin` (the DeepSeek Harness README asks for that one). Set the description to the
       hook and the website to https://vibe-atlas.pages.dev/.
-- [ ] Re-make `docs/assets/social-preview.png` and `docs/assets/web-demo.gif` from the current
-      demo: both still show the old page with an `npx -y vibe-atlas open .` Copy line (the live
-      demo now says "not on npm yet"). Then upload the social preview (Settings → Social preview,
-      1280×640) **(owner)**.
+- [ ] Upload the social preview (Settings → Social preview, 1280×640) **(owner)**:
+      `docs/assets/social-preview.png`. It and `docs/assets/web-demo.gif` were re-made from the
+      current demo on 2026-12-15 (they say "not on npm yet", no `npx` Copy line); if the demo is
+      rebuilt with `--npm-published` after the release, re-make both again.
 - [ ] Enable Discussions; add 3–5 `good first issue` issues (e.g. Windows check, submodule drawing,
       44 px touch targets on folder headers).
 

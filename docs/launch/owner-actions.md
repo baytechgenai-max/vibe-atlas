@@ -23,7 +23,7 @@ order. Everything else in [checklist.md](checklist.md) the lead or an agent can 
    provenance.
 7. **Make the repository public**, set its description, website (https://vibe-atlas.pages.dev/)
    and topics, upload `docs/assets/social-preview.png` as the social preview (re-made from the
-   current demo first: the current image still shows the old `npx` Copy line), enable Discussions.
+   current demo on 2026-12-15), enable Discussions.
    Agents must not change repository visibility or settings.
 8. **Optional: a custom domain** for the demo (e.g. `atlas.<your domain>` → the `vibe-atlas` Pages
    project) in the Cloudflare dashboard.
