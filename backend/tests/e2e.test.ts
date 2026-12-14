@@ -534,29 +534,37 @@ describe("shutdown with a client still connected", () => {
   }, 30_000);
 });
 
-// Not on Windows: the stand-in git below is a shell script, and Windows' process spawning only
-// runs `.exe` / `.com` files from PATH, so the server would run the real git and the slow scan
-// never happens. Windows also has no SIGTERM to deliver: `kill("SIGTERM")` ends the process
-// outright, before any shutdown handler can stop its git.
-describe.skipIf(process.platform === "win32")("shutdown during a scan", () => {
+// Windows has no SIGTERM to deliver: `kill("SIGTERM")` ends the process outright, before any
+// shutdown handler can stop its git. The SIGTERM cases are POSIX only; closing stdin (how a host
+// ends a stdio server) is checked everywhere.
+const POSIX_SIGNALS = process.platform !== "win32";
+
+describe("shutdown during a scan", () => {
   // Found by review on 2026-12-13: a stop during a scan either waited for git (`open`, stdin
   // closed) or exited and left git running with no one to read it (`--http`, SIGTERM to a stdio
-  // server). A `git` early on PATH stands in for a slow `git log` on a large repository.
+  // server). A `git` early on PATH stands in for a slow `git log` on a large repository: a
+  // compiled program (support/slow-git.ts), since Windows runs no shell script from PATH.
   const SHIPPED_RUNTIME = Bun.which("node") ?? process.execPath;
   let slowBin: string;
   let pidFile: string;
+  let env: NodeJS.ProcessEnv;
 
   beforeAll(() => {
     slowBin = path.join(tmp, "slow-git-bin");
     pidFile = path.join(tmp, "slow-git.pid");
     fs.mkdirSync(slowBin, { recursive: true });
     const realGit = Bun.which("git")!;
-    fs.writeFileSync(
-      path.join(slowBin, "git"),
-      `#!/bin/sh\ncase " $* " in *" log "*) echo $$ > '${pidFile}'; exec sleep 30;; esac\nexec '${realGit}' "$@"\n`,
-      { mode: 0o755 },
-    );
-  });
+    const standIn = path.join(import.meta.dir, "support", "slow-git.ts");
+    execFileSync(process.execPath, ["build", "--compile", standIn, "--outfile", path.join(slowBin, "git")], { stdio: "ignore" });
+    // Windows spells it `Path`; a second `PATH` key would leave which one wins to chance.
+    const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
+    env = {
+      ...process.env,
+      [pathKey]: `${slowBin}${path.delimiter}${process.env[pathKey]}`,
+      SLOW_GIT_PID_FILE: pidFile,
+      SLOW_GIT_REAL: realGit,
+    };
+  }, 60_000);
 
   const alive = (pid: number) => {
     try {
@@ -580,7 +588,7 @@ describe.skipIf(process.platform === "win32")("shutdown during a scan", () => {
     fs.rmSync(pidFile, { force: true });
     const child = spawn(SHIPPED_RUNTIME, [ENTRY, ...args], {
       stdio: ["pipe", "pipe", "pipe"],
-      env: { ...process.env, PATH: `${slowBin}${path.delimiter}${process.env.PATH}` },
+      env,
     });
     let output = "";
     child.stdout!.on("data", (chunk: Buffer) => (output += chunk.toString("utf8")));
@@ -627,7 +635,7 @@ describe.skipIf(process.platform === "win32")("shutdown during a scan", () => {
     send({ id: 2, method: "tools/call", params: { name: "show_atlas", arguments: {} } });
   }
 
-  test("`open` stops its git and exits on SIGTERM", async () => {
+  test.skipIf(!POSIX_SIGNALS)("`open` stops its git and exits on SIGTERM", async () => {
     const { took, gitLeft } = await stopDuringScan(
       ["open", repo, "--companion-port", "0"],
       (_, output) => scanThroughCompanion(output),
@@ -638,7 +646,7 @@ describe.skipIf(process.platform === "win32")("shutdown during a scan", () => {
     expect(gitLeft).toBe(false);
   }, 40_000);
 
-  test("`--http` stops its git when it exits on SIGTERM", async () => {
+  test.skipIf(!POSIX_SIGNALS)("`--http` stops its git when it exits on SIGTERM", async () => {
     const { took, gitLeft } = await stopDuringScan(
       ["--http", "--port", "0", "--root", repo, "--companion-port", "0"],
       (_, output) => scanThroughCompanion(output),
@@ -648,8 +656,10 @@ describe.skipIf(process.platform === "win32")("shutdown during a scan", () => {
     expect(gitLeft).toBe(false);
   }, 40_000);
 
-  test("`--stdio` stops its git on SIGTERM and when the host closes stdin", async () => {
-    for (const stop of [(child: ChildProcess) => child.kill("SIGTERM"), (child: ChildProcess) => child.stdin!.end()]) {
+  test("`--stdio` stops its git when the host closes stdin, and on SIGTERM (POSIX)", async () => {
+    const sigterm = (child: ChildProcess) => child.kill("SIGTERM");
+    const closeStdin = (child: ChildProcess) => child.stdin!.end();
+    for (const stop of POSIX_SIGNALS ? [sigterm, closeStdin] : [closeStdin]) {
       const { took, gitLeft } = await stopDuringScan(["--stdio", "--root", repo, "--no-companion"], scanOverStdio, stop);
       expect(took).not.toBeNull();
       expect(took!).toBeLessThan(5000);
