@@ -11,7 +11,7 @@ This is the text for the "Live mode" section of the top-level README.
 > ## Live mode
 >
 > ```sh
-> npx vibe-atlas open
+> node <clone>/backend/dist/index.js open .   # npx -y vibe-atlas open . after the 0.1.0 npm release
 > ```
 >
 > Open the printed link, then start your agent in the same folder. Each file it changes pulses on
@@ -88,8 +88,8 @@ Like the write pulses, reads are for the view only: the model's tool replies do 
 }
 ```
 
-3. Run `npx vibe-atlas open` in the project (or the MCP server with `--live`), open the printed
-   link, then start Claude Code in the same folder.
+3. Run `node <clone>/backend/dist/index.js open .` in the project (or `npx -y vibe-atlas open .` once
+   0.1.0 is on npm; or the MCP server with `--live`), open the printed link, then start Claude Code in the same folder.
 
 For all projects, put the script in `~/.claude/hooks/` and the same entry in
 `~/.claude/settings.json`, with `"command": "node ~/.claude/hooks/vibe-atlas-hook.mjs"`.

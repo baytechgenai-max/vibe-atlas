@@ -42,8 +42,8 @@ session.
    `~/.claude/settings.json` with `"command": "node ~/.claude/hooks/vibe-atlas-hook.mjs"`.
    Only want tool names on writes? Use the matcher `Edit|Write|MultiEdit|NotebookEdit`.
 
-3. Run `npx vibe-atlas open` in the project (or the MCP server with `--live`), open the printed
-   link, and start Claude Code.
+3. Run `node <clone>/backend/dist/index.js open .` in the project (or `npx -y vibe-atlas open .` once
+   0.1.0 is on npm; or the MCP server with `--live`), open the printed link, and start Claude Code.
 
 ## How it finds the map
 
