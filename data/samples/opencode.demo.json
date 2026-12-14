@@ -5,7 +5,8 @@
     "commit": "859106eb17d5b840475f5e4b78e64c9622f8750e",
     "branch": "dev",
     "committed": "2026-09-10",
-    "license": "MIT"
+    "license": "MIT",
+    "copyright": "Copyright (c) 2025 opencode"
   },
   "scannedAt": 1797261853233,
   "churnDays": 365,

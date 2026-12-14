@@ -7,7 +7,11 @@
  *
  *   bun run build
  *   node infra/scripts/build-web-demo.mjs [--out infra/web-demo/dist] [--name opencode] \
- *     [--repo-url https://github.com/<org>/vibe-atlas]
+ *     [--repo-url https://github.com/<org>/vibe-atlas] [--npm-published]
+ *
+ * `--npm-published` shows the `npx -y vibe-atlas open .` line with a Copy button. Leave it off until
+ * the package is on npm under our account: a page telling visitors to run an unregistered package
+ * name with `-y` runs whatever a stranger publishes under that name first.
  *
  * Output: `index.html` (everything inline) and `_headers` (CSP for Cloudflare Pages). The build
  * fails if the output holds an absolute local path, loads anything from the network, or the
@@ -33,6 +37,9 @@ const files = {
   icon: path.join(ROOT, "docs", "assets", "icon.svg"),
 };
 const repoUrl = args.get("--repo-url") ?? "";
+// A flag with no value: the argument loop above pairs it with the next word, so check argv itself
+// (and pass it last).
+const npmPublished = process.argv.includes("--npm-published");
 
 function fail(message) {
   console.error(`build-web-demo: ${message}`);
@@ -78,10 +85,12 @@ const scriptJson = (value) =>
 const source = demo.source;
 const shortCommit = source.commit.slice(0, 7);
 const title = "Vibe Atlas — watch your AI agent work on a live map of your codebase";
-const description =
-  "Live demo: a scripted agent session replayed on a map of the sst/opencode repository. Map your own project with one command: npx -y vibe-atlas open .";
-const icon = `data:image/svg+xml,${encodeURIComponent(fs.readFileSync(files.icon, "utf8").trim())}`;
 const command = "npx -y vibe-atlas open .";
+const description = npmPublished
+  ? `Live demo: a scripted agent session replayed on a map of the sst/opencode repository. Map your own project with one command: ${command}`
+  : "Live demo: a scripted agent session replayed on a map of the sst/opencode repository. Vibe Atlas 0.1.0 is not on npm yet.";
+const ownRepo = npmPublished ? `Map and preview your own project:  ${command}` : "Vibe Atlas is not on npm yet; install it from source when it launches.";
+const icon = `data:image/svg+xml,${encodeURIComponent(fs.readFileSync(files.icon, "utf8").trim())}`;
 
 const data = {
   snapshot,
@@ -176,7 +185,7 @@ ${replaySource}
         lines: [
           "// The web demo carries the map of " + ${JSON.stringify(source.repo)} + ", not its source.",
           "// Previews are included only for the files the replay touches.",
-          "// Map and preview your own project:  " + ${JSON.stringify(command)},
+          "// " + ${JSON.stringify(ownRepo)},
         ],
         truncated: false,
         binary: false,
@@ -190,7 +199,7 @@ ${replaySource}
     var copy = document.getElementById("demo-copy");
     if (copy) copy.addEventListener("click", function () {
       var done = function () { copy.textContent = "Copied"; setTimeout(function () { copy.textContent = "Copy"; }, 1500); };
-      if (navigator.clipboard) navigator.clipboard.writeText(${JSON.stringify(command)}).then(done, function () {});
+      if (navigator.clipboard) navigator.clipboard.writeText(${JSON.stringify(npmPublished ? command : "")}).then(done, function () {});
     });
     var close = document.getElementById("demo-close");
     if (close) close.addEventListener("click", function () { document.getElementById("demo-pill").hidden = true; });
@@ -208,10 +217,12 @@ const pill = `
       <button type="button" class="demo-close" id="demo-close" aria-label="Hide this box">×</button>
     </div>
     <div class="demo-row">
-      <span>Your own repo:</span><code class="demo-cmd">${escapeHtml(command)}</code>
-      <button type="button" id="demo-copy">Copy</button>
+      ${npmPublished
+        ? `<span>Your own repo:</span><code class="demo-cmd">${escapeHtml(command)}</code>
+      <button type="button" id="demo-copy">Copy</button>`
+        : `<span>Your own repo: not on npm yet, install from source at launch.</span>`}
       <span class="demo-src">· Scripted session on <a href="${escapeHtml(source.url)}" rel="noopener">${escapeHtml(source.repo)}</a>
-        @${escapeHtml(shortCommit)} (${escapeHtml(source.license)})${repoUrl ? ` · <a href="${escapeHtml(repoUrl)}" rel="noopener">Vibe Atlas on GitHub</a>` : ""}</span>
+        @${escapeHtml(shortCommit)} (${escapeHtml(source.license)}${source.copyright ? `, ${escapeHtml(source.copyright)}` : ""})${repoUrl ? ` · <a href="${escapeHtml(repoUrl)}" rel="noopener">Vibe Atlas on GitHub</a>` : ""}</span>
     </div>
   </div>
 `;

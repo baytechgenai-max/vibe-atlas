@@ -2,7 +2,7 @@
  * Makes the web demo's snapshot from a public repository, reproducibly and without local state.
  *
  *   node infra/scripts/make-demo-snapshot.mjs --repo <path to a clone of sst/opencode> \
- *     [--source sst/opencode] [--name opencode] [--commit <sha>] [--churn-days 365] [--max-files 10000] [--license MIT] [--out data/samples]
+ *     [--source sst/opencode] [--name opencode] [--commit <sha>] [--churn-days 365] [--max-files 10000] [--license MIT] [--copyright "Copyright (c) 2025 opencode"] [--out data/samples]
  *
  * It clones the repository into a scratch directory (so uncommitted or untracked files in the
  * given checkout never reach the demo), checks out the commit (default: the checkout's HEAD,
@@ -88,7 +88,7 @@ try {
     };
   }
   const demo = {
-    source: { repo: source, url: `https://github.com/${source}`, commit, branch, committed, license: args.get("--license") ?? "MIT" },
+    source: { repo: source, url: `https://github.com/${source}`, commit, branch, committed, license: args.get("--license") ?? "MIT", ...(args.get("--copyright") ? { copyright: args.get("--copyright") } : {}) },
     scannedAt: snapshot.scannedAt,
     churnDays: Number(churnDays),
     previews,

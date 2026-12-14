@@ -151,6 +151,14 @@ describe.skipIf(!fs.existsSync(UI))("built page (needs `bun run build`)", () => 
     expect(data.session.steps.length).toBe(session.steps.length);
   });
 
+  test("does not tell visitors to npx a package that is not published (unless --npm-published)", () => {
+    const html = fs.readFileSync(path.join(out, "index.html"), "utf8");
+    expect(html).not.toContain("npx -y vibe-atlas");
+    const published = build(path.join(scratch, "published"), ["--npm-published"]);
+    expect(published.status, published.stderr).toBe(0);
+    expect(fs.readFileSync(path.join(scratch, "published", "index.html"), "utf8")).toContain("npx -y vibe-atlas open .");
+  });
+
   test("refuses to publish a planted local path (snapshot root or preview text)", () => {
     const badSnapshot = path.join(scratch, "bad.snapshot.json");
     fs.writeFileSync(badSnapshot, JSON.stringify({ ...snapshot, root: "/Users/someone/opencode" }));
