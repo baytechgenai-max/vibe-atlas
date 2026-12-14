@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Vibe Atlas: see your codebase the way your agent does. An MCP App + DeepSeek Harness plugin.",
+  "description": "Vibe Atlas: watch your AI agent work on a live map of your codebase. Works with any coding agent.",
   "license": "MIT",
   "workspaces": ["backend", "frontend"],
   "scripts": {

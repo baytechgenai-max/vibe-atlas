@@ -1,7 +1,10 @@
 # vibe-atlas
 
-An MCP server that draws a live, git-aware map of a codebase: files as tiles sized by lines of
-code, colored by language, churn, or age, with uncommitted changes and agent highlights marked.
+Watch your AI agent work on a live map of your codebase. Files are tiles sized by lines of code,
+colored by language, churn, or age; the files your agent reads and edits light up as it works. It
+works with any coding agent (Claude Code, Cursor, Codex, `dsh`): run `npx -y vibe-atlas open .`
+beside it, or add it as an MCP server so the agent can draw on the map itself.
+Live demo: https://vibe-atlas.pages.dev/
 
 ```sh
 npx -y vibe-atlas --stdio --root /path/to/project   # MCP server over stdio
