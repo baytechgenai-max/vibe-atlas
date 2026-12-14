@@ -1,0 +1,51 @@
+# infra
+
+- `docker/Dockerfile`: a two-stage image. Build from the project root:
+  `docker build -f infra/docker/Dockerfile -t vibe-atlas .` Then run it as a stdio MCP server over a
+  read-only mount: `docker run -i --rm -v "$PWD:/workspace:ro" vibe-atlas`.
+- `github/workflows/ci.yml`: copy to `.github/workflows/ci.yml` when this becomes its own
+  repository. Typechecks, builds, runs the full test suite and the offline release rehearsal on
+  Linux and macOS, on Node 20 and 24; a non-blocking Windows job reports how far it gets.
+- `github/workflows/release.yml`: copy to `.github/workflows/release.yml` with `ci.yml`. On a
+  `v<version>` tag it runs every gate and publishes both packages with `npm publish --provenance`.
+  It refuses to run while the packages still name the `GITHUB-ORG-TBD` placeholder. Not run yet;
+  its header lists the npm-side setup (trusted publisher, 2FA).
+- `scripts/make-fixture.mjs`: regenerates `data/fixtures/mini-repo`.
+- `scripts/release.sh`: installs, typechecks, builds, tests, runs the release rehearsal, and packs
+  both npm packages. It never publishes. It exits non-zero while the `GITHUB-ORG-TBD` placeholder
+  remains, and otherwise points at the release workflow.
+- `scripts/pack-check.mjs`: the release rehearsal, offline. Packs both packages into a scratch
+  directory, checks their contents, installs the server tarball with `npm install --offline`, talks
+  MCP over stdio to the installed bin, and loads the dsh plugin against a stand-in MCP manager, then
+  starts the exact command it registers. Run after `bun run build`.
+- `scripts/record-demo.mjs`: records the README demo. Start the server with `--http`, start headless
+  Chrome with `--remote-debugging-port=9336`, then run it with the browser-view URL and the MCP URL.
+  It drives hover, highlight calls over MCP, the churn switch, and a zoom, and writes JPEG frames;
+  assemble them with the `ffmpeg` command in the script's header.
+- `scripts/ui-check.mjs`: drives the map in headless Chrome over the DevTools protocol. Start the
+  page with `vibe-atlas open <dir>`, launch Chrome with `--remote-debugging-port=9333`, then run
+  `node infra/scripts/ui-check.mjs "<the printed link>"`. It hovers, clicks, filters, zooms, and
+  exits non-zero on a failed step or any console error.
+- `scripts/ui-check-views.mjs`: the pluggable-UI pass. Same setup; switches treemap ↔ list, opens a
+  list row, flips density, labels and theme in the settings popover, and checks
+  `?ui=list&theme=dark&density=compact`. Also exits non-zero on failure. Run both after any
+  `frontend/src` change.
+- `scripts/host-check.mjs`: drives the minimal MCP Apps host with a real `AppBridge` handshake and
+  asserts delivery, initialization, size reporting and zero console errors. Follow
+  `host-check/README.md` to start the HTTP server and static host, launch Chrome with
+  `--remote-debugging-port=9335`, then run it with the host URL; add `&strip_meta=1` to exercise the
+  hosts that drop `_meta`. The single-view checks read `window.__atlas` and the host log.
+  `&mode=parallel` runs two calls with different presets at once, one view each with its own
+  `toolInfo.id`, and reads each sandboxed view's DOM through its own CDP session (Chrome puts
+  sandboxed iframes in their own process) to prove each view applied only its own hint.
+  `&mode=parallel&echo_id=1` also stamps the id on each result's `_meta`, like hosts that echo ids.
+  `&mode=cadence` times the view's polls at the bridge (about 70 s): easing, snap-backs, the chip
+  inside the iframe, and "not modified" replies, including the first poll after a pushed result.
+- `scripts/ui-check-interaction.mjs`: hover dwell, micro tiles, canvas keyboard, live health and
+  conditional polls, and a 390×844 touch phone. Needs the 720-file fixture from
+  `scripts/ui-check-fixture.mjs <dir> 600`.
+- `scripts/ui-check-states.mjs [cdp-port] [companion-port]`: first-run states in both views (empty
+  folder, unreadable folder and files, a file cap, a missing path, no git, no commits). It builds
+  its own scratch workspace and starts its own server; only Chrome must be running.
+- `scripts/poll-bytes.mjs <dir>`: bytes per idle poll over MCP and HTTP, with 0, 20 and 200
+  highlights.

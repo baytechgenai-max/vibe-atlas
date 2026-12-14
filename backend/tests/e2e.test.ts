@@ -1,0 +1,655 @@
+/**
+ * End-to-end tests: a real MCP client drives the built server over stdio, and the
+ * companion page is exercised over HTTP. Requires `bun run build` first.
+ */
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
+import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { startCompanion, type Companion } from "../src/companion.ts";
+import { RESOURCE_URI } from "../src/server.ts";
+import { AtlasStore } from "../src/store.ts";
+import type { AtlasSnapshot, Highlight } from "../src/types.ts";
+
+const ENTRY = path.join(import.meta.dir, "..", "dist", "index.js");
+
+let tmp: string;
+let repo: string;
+
+interface ToolResult {
+  isError?: boolean;
+  content?: { type: string; text?: string }[];
+  structuredContent?: Record<string, unknown>;
+  _meta?: Record<string, unknown>;
+}
+
+const textOf = (result: ToolResult): string => (result.content ?? []).map((c) => c.text ?? "").join("\n");
+
+function write(rel: string, content: string): void {
+  const full = path.join(repo, rel);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, content);
+}
+
+function git(...args: string[]): void {
+  execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], {
+    cwd: repo,
+    stdio: "ignore",
+  });
+}
+
+beforeAll(() => {
+  if (!fs.existsSync(ENTRY)) throw new Error(`Built server not found at ${ENTRY}. Run \`bun run build\` first.`);
+  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-e2e-")));
+  repo = path.join(tmp, "project");
+  fs.mkdirSync(repo);
+  fs.writeFileSync(path.join(tmp, "secret.txt"), "outside the workspace\n");
+  git("init", "-q", "-b", "main");
+  write("src/server.ts", "export const port = 1;\n".repeat(200));
+  write("src/routes/users.ts", "export const users = [];\n".repeat(40));
+  write("README.md", "# Project\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "init");
+  fs.appendFileSync(path.join(repo, "src/server.ts"), "export const more = 2;\n");
+  git("commit", "-q", "-am", "more");
+});
+
+afterAll(() => {
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+describe("MCP server over stdio", () => {
+  let client: Client;
+
+  const call = async (name: string, args: Record<string, unknown> = {}): Promise<ToolResult> =>
+    (await client.callTool({ name, arguments: args })) as ToolResult;
+
+  beforeAll(async () => {
+    client = new Client({ name: "vibe-atlas-e2e", version: "0.0.0" });
+    await client.connect(
+      new StdioClientTransport({ command: "node", args: [ENTRY, "--stdio", "--root", repo, "--no-companion"], stderr: "ignore" }),
+    );
+  });
+
+  afterAll(async () => {
+    await client.close();
+  });
+
+  test("lists tools with MCP Apps metadata", async () => {
+    const { tools } = await client.listTools();
+    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+    expect([...byName.keys()].sort()).toEqual(["atlas_data", "file_preview", "get_hotspots", "highlight_files", "show_atlas"]);
+
+    const ui = (name: string) => (byName.get(name)?._meta as { ui?: { resourceUri?: string; visibility?: string[] } } | undefined)?.ui;
+    expect(ui("show_atlas")?.resourceUri).toBe(RESOURCE_URI);
+    expect(ui("highlight_files")?.resourceUri).toBe(RESOURCE_URI);
+    expect(ui("atlas_data")?.visibility).toEqual(["app"]);
+    expect(ui("file_preview")?.visibility).toEqual(["app"]);
+    expect(ui("get_hotspots")).toBeUndefined();
+    expect(byName.get("show_atlas")?.annotations?.readOnlyHint).toBe(true);
+  });
+
+  test("serves the UI as an MCP App resource", async () => {
+    const { contents } = await client.readResource({ uri: RESOURCE_URI });
+    const first = contents[0] as { uri: string; mimeType?: string; text?: string };
+    expect(first.uri).toBe(RESOURCE_URI);
+    expect(first.mimeType).toBe(RESOURCE_MIME_TYPE);
+    expect(first.text).toContain("<title>Vibe Atlas</title>");
+    expect(first.text).toContain('id="map"');
+    // Single-file bundle: nothing may be fetched from the network.
+    expect(first.text).not.toMatch(/<script[^>]+src=/);
+    expect(first.text).not.toMatch(/<link[^>]+href=/);
+  });
+
+  test("show_atlas returns a text summary, a compact structure and the full map", async () => {
+    const result = await call("show_atlas", { color_by: "churn", focus: "src" });
+    expect(result.isError).toBeFalsy();
+    expect(textOf(result)).toContain("Vibe Atlas for project (main)");
+    expect(textOf(result)).toContain("src/server.ts");
+
+    const summary = result.structuredContent as { totals: { files: number }; view: { colorBy: string; focus: string }; files?: unknown };
+    expect(summary.totals.files).toBe(3);
+    expect(summary.view).toEqual({ colorBy: "churn", focus: "src" });
+    expect(summary.files).toBeUndefined(); // the file list stays out of the model's context
+
+    const snapshot = result._meta?.atlas as AtlasSnapshot;
+    expect(snapshot.files.map((f) => f[0])).toEqual(["README.md", "src/routes/users.ts", "src/server.ts"]);
+    expect(snapshot.files.find((f) => f[0] === "src/server.ts")?.[4]).toBe(2);
+  });
+
+  test("show_atlas maps a subdirectory", async () => {
+    const result = await call("show_atlas", { path: "src" });
+    const snapshot = result._meta?.atlas as AtlasSnapshot;
+    expect(snapshot.name).toBe("src");
+    expect(snapshot.files.map((f) => f[0])).toEqual(["routes/users.ts", "server.ts"]);
+  });
+
+  test("highlights persist and reach the view through atlas_data", async () => {
+    const result = await call("highlight_files", {
+      files: [
+        { path: "src/server.ts", kind: "editing", note: "adding rate limiting" },
+        { path: "README.md", kind: "planned" },
+      ],
+    });
+    expect(result.isError).toBeFalsy();
+    expect(textOf(result)).toContain("[editing] src/server.ts — adding rate limiting");
+    // A highlight must not steer the view: no forced focus or color change.
+    expect(result.structuredContent?.view).toEqual({});
+
+    const polled = await call("atlas_data", { highlights_only: true });
+    const highlights = polled.structuredContent?.highlights as Highlight[];
+    expect(highlights.map((h) => [h.path, h.kind])).toEqual([
+      ["src/server.ts", "editing"],
+      ["README.md", "planned"],
+    ]);
+
+    const full = await call("atlas_data", {});
+    expect((full.structuredContent?.snapshot as AtlasSnapshot).highlights.length).toBe(2);
+
+    await call("highlight_files", { files: [], replace: true });
+    const cleared = await call("atlas_data", { highlights_only: true });
+    expect(cleared.structuredContent?.highlights).toEqual([]);
+  });
+
+  test("get_hotspots ranks by churn and size", async () => {
+    const result = await call("get_hotspots", { limit: 2 });
+    const hotspots = result.structuredContent?.hotspots as { path: string; churn: number }[];
+    expect(hotspots[0]).toMatchObject({ path: "src/server.ts", churn: 2 });
+    expect(hotspots.length).toBeLessThanOrEqual(2);
+    expect(textOf(result)).toContain("1. src/server.ts");
+  });
+
+  test("file_preview returns leading lines", async () => {
+    const result = await call("file_preview", { file: "README.md" });
+    expect(result.structuredContent).toMatchObject({ file: "README.md", binary: false, lines: ["# Project", ""] });
+  });
+
+  test("requests that leave the workspace root are refused", async () => {
+    for (const attempt of [
+      call("show_atlas", { path: ".." }),
+      call("show_atlas", { path: tmp }),
+      call("atlas_data", { path: "/" }),
+      call("file_preview", { file: "../secret.txt" }),
+      call("file_preview", { file: path.join(tmp, "secret.txt") }),
+      call("highlight_files", { files: [{ path: "../secret.txt" }] }),
+    ]) {
+      const result = await attempt;
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toContain("outside");
+      expect(textOf(result)).not.toContain("outside the workspace\n"); // file contents never leak
+    }
+  });
+
+  test("invalid input is reported as an error, not a crash", async () => {
+    const missing = await call("show_atlas", { path: "does-not-exist" });
+    expect(missing.isError).toBe(true);
+    expect(textOf(missing)).toContain("Directory not found");
+    // The server is still responsive afterwards.
+    expect((await call("get_hotspots")).isError).toBeFalsy();
+  });
+});
+
+describe("MCP server over Streamable HTTP", () => {
+  let child: ChildProcess;
+  let url: string;
+
+  beforeAll(async () => {
+    child = spawn(process.execPath, [ENTRY, "--http", "--port", "0", "--root", repo, "--no-companion"], {
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let stderr = "";
+    url = await new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`server did not start:\n${stderr}`)), 15_000);
+      child.stderr!.setEncoding("utf8");
+      child.stderr!.on("data", (chunk: string) => {
+        stderr += chunk;
+        const match = /listening on (http:\/\/127\.0\.0\.1:\d+\/mcp)/.exec(stderr);
+        if (match?.[1]) {
+          clearTimeout(timer);
+          resolve(match[1]);
+        }
+      });
+      child.once("exit", (code) => {
+        clearTimeout(timer);
+        reject(new Error(`server exited with ${code}:\n${stderr}`));
+      });
+    });
+  });
+
+  afterAll(() => {
+    child.kill("SIGTERM");
+  });
+
+  test("serves tools and results over HTTP", async () => {
+    const client = new Client({ name: "vibe-atlas-e2e-http", version: "0.0.0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+    try {
+      const { tools } = await client.listTools();
+      expect(tools.map((tool) => tool.name).sort()).toEqual([
+        "atlas_data", "file_preview", "get_hotspots", "highlight_files", "show_atlas",
+      ]);
+      const result = (await client.callTool({ name: "show_atlas", arguments: { color_by: "age" } })) as ToolResult;
+      expect(result.isError).toBeFalsy();
+      expect((result._meta?.atlas as AtlasSnapshot).totals.files).toBe(3);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("answers CORS preflight so browser-based hosts can connect", async () => {
+    const response = await fetch(url, {
+      method: "OPTIONS",
+      headers: {
+        Origin: "http://127.0.0.1:9999",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type",
+      },
+    });
+    expect(response.status).toBe(204);
+    expect(response.headers.get("access-control-allow-origin")).toBe("*");
+  });
+});
+
+describe("CLI", () => {
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, [ENTRY, ...args], { encoding: "utf8", timeout: 20_000 });
+
+  test("scan prints a summary and exits 0", () => {
+    const result = run("scan", repo);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("Vibe Atlas for project (main)");
+    expect(result.stdout).toContain("src/server.ts");
+  });
+
+  test("scan --json prints the full snapshot and nothing else", () => {
+    const result = run("scan", repo, "--json", "--max-files", "2");
+    expect(result.status).toBe(0);
+    const snapshot = JSON.parse(result.stdout) as AtlasSnapshot;
+    expect(snapshot.files.length).toBe(2);
+    expect(snapshot.root).toBe(repo);
+  });
+
+  test("--help exits 0 and --bogus exits 2", () => {
+    const help = run("--help");
+    expect(help.status).toBe(0);
+    expect(help.stdout).toContain("Usage:");
+    const bad = run("--bogus");
+    expect(bad.status).toBe(2);
+    expect(bad.stderr).toContain("unknown option --bogus");
+    const missing = run("scan", path.join(tmp, "nope"));
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain("no such file");
+  });
+});
+
+describe("companion browser view", () => {
+  let companion: Companion;
+  let store: AtlasStore;
+
+  function request(url: string, options: { method?: string; host?: string } = {}): Promise<{ status: number; body: string; headers: http.IncomingHttpHeaders }> {
+    return new Promise((resolve, reject) => {
+      const target = new URL(url);
+      const req = http.request(
+        {
+          hostname: target.hostname,
+          port: target.port,
+          path: target.pathname + target.search,
+          method: options.method ?? "GET",
+          headers: options.host ? { host: options.host } : {},
+        },
+        (res) => {
+          let body = "";
+          res.setEncoding("utf8");
+          res.on("data", (chunk: string) => (body += chunk));
+          res.on("end", () => resolve({ status: res.statusCode ?? 0, body, headers: res.headers }));
+        },
+      );
+      req.on("error", reject);
+      req.end();
+    });
+  }
+
+  /** The companion URL with a different path and extra query parameters. */
+  function api(pathname: string, extra: Record<string, string> = {}): string {
+    const url = new URL(companion.url());
+    url.pathname = pathname;
+    for (const [key, value] of Object.entries(extra)) url.searchParams.set(key, value);
+    return url.toString();
+  }
+
+  beforeAll(async () => {
+    store = await AtlasStore.create(repo);
+    companion = await startCompanion({ store, loadUi: async () => "<!DOCTYPE html><title>ui</title>", port: 0 });
+  });
+
+  afterAll(async () => {
+    await companion.close();
+  });
+
+  test("serves the page and data to a request carrying the token", async () => {
+    const page = await request(companion.url());
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("<title>ui</title>");
+    expect(page.headers["content-security-policy"]).toContain("default-src 'none'");
+    expect(page.headers["cache-control"]).toBe("no-store");
+
+    const atlas = await request(api("/api/atlas"));
+    expect(atlas.status).toBe(200);
+    expect((JSON.parse(atlas.body) as { snapshot: AtlasSnapshot }).snapshot.totals.files).toBe(3);
+
+    store.setHighlights(repo, [{ path: "README.md", kind: "done" }]);
+    const highlights = JSON.parse((await request(api("/api/highlights"))).body) as { highlights: Highlight[] };
+    expect(highlights.highlights.map((h) => h.path)).toEqual(["README.md"]);
+
+    const preview = JSON.parse((await request(api("/api/preview", { file: "README.md" }))).body) as { lines: string[] };
+    expect(preview.lines[0]).toBe("# Project");
+  });
+
+  test("maps a subdirectory through the path parameter and honors rescan", async () => {
+    const sub = JSON.parse((await request(api("/api/atlas", { path: path.join(repo, "src") }))).body) as { snapshot: AtlasSnapshot };
+    expect(sub.snapshot.name).toBe("src");
+    expect(sub.snapshot.files.map((f) => f[0])).toEqual(["routes/users.ts", "server.ts"]);
+
+    const first = JSON.parse((await request(api("/api/atlas"))).body) as { snapshot: AtlasSnapshot };
+    const rescanned = JSON.parse((await request(api("/api/atlas", { rescan: "1" }))).body) as { snapshot: AtlasSnapshot };
+    expect(rescanned.snapshot.files.length).toBe(first.snapshot.files.length);
+  });
+
+  test("falls back to an ephemeral port when the preferred one is taken", async () => {
+    const blocker = http.createServer(() => {});
+    await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", resolve));
+    const taken = (blocker.address() as { port: number }).port;
+    const second = await startCompanion({ store, loadUi: async () => "<!DOCTYPE html><title>ui</title>", port: taken });
+    try {
+      expect(second.port).not.toBe(taken);
+      expect((await request(second.url())).status).toBe(200);
+    } finally {
+      await second.close();
+      await new Promise<void>((resolve) => blocker.close(() => resolve()));
+    }
+  });
+
+  test("rejects requests without the token", async () => {
+    const base = `http://127.0.0.1:${companion.port}`;
+    expect((await request(`${base}/`)).status).toBe(403);
+    expect((await request(`${base}/api/atlas`)).status).toBe(403);
+    expect((await request(`${base}/api/atlas?t=wrong`)).status).toBe(403);
+    expect((await request(`${base}/api/preview?file=README.md&t=`)).status).toBe(403);
+  });
+
+  test("rejects a foreign Host header even with a valid token (DNS rebinding)", async () => {
+    const rebound = await request(api("/api/atlas"), { host: `attacker.example:${companion.port}` });
+    expect(rebound.status).toBe(403);
+    expect(rebound.body).not.toContain("snapshot");
+  });
+
+  test("rejects other methods and paths outside the workspace", async () => {
+    expect((await request(companion.url(), { method: "POST" })).status).toBe(405);
+    expect((await request(api("/nope"))).status).toBe(404);
+
+    const escaped = await request(api("/api/preview", { file: "../secret.txt" }));
+    expect(escaped.status).toBe(400);
+    expect(escaped.body).toContain("outside");
+    expect(escaped.body).not.toContain("outside the workspace\\n");
+
+    const elsewhere = await request(api("/api/atlas", { path: tmp }));
+    expect(elsewhere.status).toBe(400);
+    expect(elsewhere.body).toContain("outside the workspace root");
+  });
+
+  test("url() carries the directory only when it differs from the root", () => {
+    expect(new URL(companion.url()).searchParams.has("path")).toBe(false);
+    expect(new URL(companion.url(repo)).searchParams.has("path")).toBe(false);
+    expect(new URL(companion.url(path.join(repo, "src"))).searchParams.get("path")).toBe(path.join(repo, "src"));
+  });
+});
+
+describe("shutdown with a client still connected", () => {
+  // The bin runs on Node (`#!/usr/bin/env node`), and Bun's `server.close()` drops these
+  // connections on its own, so under Bun alone the bug below never shows.
+  const SHIPPED_RUNTIME = Bun.which("node") ?? process.execPath;
+
+  /**
+   * Starts the built CLI and waits for `pattern` on stdout or stderr. Then it leaves two
+   * connections open, as a browser tab does: a keep-alive connection after one finished request,
+   * and a socket that has sent only part of a request (a preconnected or slow socket). It sends
+   * SIGTERM and resolves to how long the process took to exit, or `null` after 6 s.
+   */
+  async function exitAfterSigterm(args: string[], pattern: RegExp, requestPath: (url: URL) => string): Promise<number | null> {
+    const child = spawn(SHIPPED_RUNTIME, [ENTRY, ...args], { stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    let partial: net.Socket | undefined;
+    try {
+      const printed = await new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`did not start:\n${output}`)), 15_000);
+        const onData = (chunk: Buffer) => {
+          output += chunk.toString("utf8");
+          const match = pattern.exec(output);
+          if (match?.[1]) {
+            clearTimeout(timer);
+            resolve(match[1]);
+          }
+        };
+        child.stdout!.on("data", onData);
+        child.stderr!.on("data", onData);
+      });
+      const url = new URL(printed);
+      const status = await new Promise<number>((resolve, reject) => {
+        http
+          .get({ host: "127.0.0.1", port: url.port, path: requestPath(url), agent }, (res) => {
+            res.resume();
+            res.on("end", () => resolve(res.statusCode ?? 0));
+          })
+          .on("error", reject);
+      });
+      expect(status).toBeLessThan(500);
+      partial = net.connect(Number(url.port), "127.0.0.1");
+      partial.on("error", () => {});
+      await new Promise((resolve) => partial!.once("connect", resolve));
+      partial.write(`GET ${requestPath(url)} HTTP/1.1\r\nHost: 127.0.0.1:${url.port}\r\n`); // headers unfinished
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const started = Date.now();
+      child.kill("SIGTERM");
+      return await Promise.race([exited.then(() => Date.now() - started), new Promise<null>((r) => setTimeout(() => r(null), 6000))]);
+    } finally {
+      agent.destroy();
+      partial?.destroy();
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      await exited;
+    }
+  }
+
+  test("`open` exits on SIGTERM while a tab still holds connections to the companion", async () => {
+    const took = await exitAfterSigterm(
+      ["open", repo, "--companion-port", "0"],
+      /(http:\/\/127\.0\.0\.1:\d+\/\?t=[\w-]+)/,
+      (url) => `/api/highlights${url.search}`,
+    );
+    // It used to wait for those connections, so it outlived Ctrl+C while a tab was open, and a
+    // restarted companion's tab could be answered by the old process (a 403 for the new token).
+    expect(took).not.toBeNull();
+    expect(took!).toBeLessThan(5000);
+  }, 30_000);
+
+  test("`--stdio` exits when the host closes stdin while a tab still holds companion connections", async () => {
+    const child = spawn(SHIPPED_RUNTIME, [ENTRY, "--stdio", "--root", repo, "--companion-port", "0"], {
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    let partial: net.Socket | undefined;
+    try {
+      let out = "";
+      const reply = new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`no show_atlas reply:\n${out}`)), 15_000);
+        child.stdout!.on("data", (chunk: Buffer) => {
+          out += chunk.toString("utf8");
+          if (out.includes('"id":2')) {
+            clearTimeout(timer);
+            resolve();
+          }
+        });
+      });
+      const send = (message: object) => child.stdin!.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+      send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "0" } } });
+      send({ method: "notifications/initialized" });
+      send({ id: 2, method: "tools/call", params: { name: "show_atlas", arguments: {} } });
+      await reply;
+      const port = Number(/http:\/\/127\.0\.0\.1:(\d+)\/\?t=/.exec(out)?.[1]);
+      expect(port).toBeGreaterThan(0);
+      // An open tab: a socket the companion has accepted and not finished with.
+      partial = net.connect(port, "127.0.0.1");
+      partial.on("error", () => {});
+      await new Promise((resolve) => partial!.once("connect", resolve));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const started = Date.now();
+      child.stdin!.end();
+      const took = await Promise.race([exited.then(() => Date.now() - started), new Promise<null>((r) => setTimeout(() => r(null), 6000))]);
+      // It used to stay alive, holding the companion's port, for as long as the tab was open.
+      expect(took).not.toBeNull();
+      expect(took!).toBeLessThan(5000);
+    } finally {
+      partial?.destroy();
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      await exited;
+    }
+  }, 30_000);
+
+  test("`--http` exits on SIGTERM while a client still holds connections", async () => {
+    const took = await exitAfterSigterm(
+      ["--http", "--port", "0", "--root", repo, "--no-companion"],
+      /listening on (http:\/\/127\.0\.0\.1:\d+\/mcp)/,
+      () => "/mcp",
+    );
+    expect(took).not.toBeNull();
+    expect(took!).toBeLessThan(5000);
+  }, 30_000);
+});
+
+describe("shutdown during a scan", () => {
+  // Found by review on 2026-12-13: a stop during a scan either waited for git (`open`, stdin
+  // closed) or exited and left git running with no one to read it (`--http`, SIGTERM to a stdio
+  // server). A `git` early on PATH stands in for a slow `git log` on a large repository.
+  const SHIPPED_RUNTIME = Bun.which("node") ?? process.execPath;
+  let slowBin: string;
+  let pidFile: string;
+
+  beforeAll(() => {
+    slowBin = path.join(tmp, "slow-git-bin");
+    pidFile = path.join(tmp, "slow-git.pid");
+    fs.mkdirSync(slowBin, { recursive: true });
+    const realGit = Bun.which("git")!;
+    fs.writeFileSync(
+      path.join(slowBin, "git"),
+      `#!/bin/sh\ncase " $* " in *" log "*) echo $$ > '${pidFile}'; exec sleep 30;; esac\nexec '${realGit}' "$@"\n`,
+      { mode: 0o755 },
+    );
+  });
+
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  /**
+   * Starts the CLI with the slow git, makes it scan (`trigger`), waits until `git log` runs, then
+   * stops it with `stop`. Resolves to how long the server took to exit (null after 6 s) and
+   * whether that git was still running 500 ms after the server had gone.
+   */
+  async function stopDuringScan(
+    args: string[],
+    trigger: (child: ChildProcess, output: () => string) => Promise<void>,
+    stop: (child: ChildProcess) => void,
+  ): Promise<{ took: number | null; gitLeft: boolean }> {
+    fs.rmSync(pidFile, { force: true });
+    const child = spawn(SHIPPED_RUNTIME, [ENTRY, ...args], {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, PATH: `${slowBin}${path.delimiter}${process.env.PATH}` },
+    });
+    let output = "";
+    child.stdout!.on("data", (chunk: Buffer) => (output += chunk.toString("utf8")));
+    child.stderr!.on("data", (chunk: Buffer) => (output += chunk.toString("utf8")));
+    const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    let gitPid = 0;
+    try {
+      await trigger(child, () => output);
+      const deadline = Date.now() + 15_000;
+      while (!fs.existsSync(pidFile) || !fs.readFileSync(pidFile, "utf8").trim()) {
+        if (Date.now() > deadline) throw new Error(`git log never ran:\n${output}`);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      gitPid = Number(fs.readFileSync(pidFile, "utf8").trim());
+      const started = Date.now();
+      stop(child);
+      const took = await Promise.race([exited.then(() => Date.now() - started), new Promise<null>((r) => setTimeout(() => r(null), 6000))]);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return { took, gitLeft: alive(gitPid) };
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      if (gitPid && alive(gitPid)) process.kill(gitPid, "SIGKILL");
+      await exited;
+    }
+  }
+
+  /** Waits for the companion URL in the output and asks it for a fresh scan. */
+  async function scanThroughCompanion(output: () => string): Promise<void> {
+    const deadline = Date.now() + 15_000;
+    let match: RegExpExecArray | null = null;
+    while (!(match = /(http:\/\/127\.0\.0\.1:\d+\/\?t=[\w-]+)/.exec(output()))) {
+      if (Date.now() > deadline) throw new Error(`no companion URL:\n${output()}`);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const url = new URL(match[1]!);
+    http.get({ host: "127.0.0.1", port: url.port, path: `/api/atlas${url.search}&rescan=1` }, (res) => res.resume()).on("error", () => {});
+  }
+
+  /** Initializes an MCP session over stdin and calls show_atlas. */
+  async function scanOverStdio(child: ChildProcess): Promise<void> {
+    const send = (message: object) => child.stdin!.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+    send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "0" } } });
+    send({ method: "notifications/initialized" });
+    send({ id: 2, method: "tools/call", params: { name: "show_atlas", arguments: {} } });
+  }
+
+  test("`open` stops its git and exits on SIGTERM", async () => {
+    const { took, gitLeft } = await stopDuringScan(
+      ["open", repo, "--companion-port", "0"],
+      (_, output) => scanThroughCompanion(output),
+      (child) => child.kill("SIGTERM"),
+    );
+    expect(took).not.toBeNull();
+    expect(took!).toBeLessThan(5000);
+    expect(gitLeft).toBe(false);
+  }, 40_000);
+
+  test("`--http` stops its git when it exits on SIGTERM", async () => {
+    const { took, gitLeft } = await stopDuringScan(
+      ["--http", "--port", "0", "--root", repo, "--companion-port", "0"],
+      (_, output) => scanThroughCompanion(output),
+      (child) => child.kill("SIGTERM"),
+    );
+    expect(took).not.toBeNull();
+    expect(gitLeft).toBe(false);
+  }, 40_000);
+
+  test("`--stdio` stops its git on SIGTERM and when the host closes stdin", async () => {
+    for (const stop of [(child: ChildProcess) => child.kill("SIGTERM"), (child: ChildProcess) => child.stdin!.end()]) {
+      const { took, gitLeft } = await stopDuringScan(["--stdio", "--root", repo, "--no-companion"], scanOverStdio, stop);
+      expect(took).not.toBeNull();
+      expect(took!).toBeLessThan(5000);
+      expect(gitLeft).toBe(false);
+    }
+  }, 60_000);
+});

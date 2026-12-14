@@ -1,0 +1,21 @@
+{
+  "name": "vibe-atlas-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Vibe Atlas: see your codebase the way your agent does. An MCP App + DeepSeek Harness plugin.",
+  "license": "MIT",
+  "workspaces": ["backend", "frontend"],
+  "scripts": {
+    "build": "bun run build:frontend && bun run build:backend",
+    "build:frontend": "bun run --cwd frontend build",
+    "build:backend": "bun run --cwd backend build",
+    "test": "bun run --cwd backend test",
+    "typecheck": "bun run --cwd backend typecheck && bun run --cwd frontend typecheck",
+    "start": "bun run build && node backend/dist/index.js",
+    "start:stdio": "node backend/dist/index.js --stdio"
+  },
+  "devDependencies": {
+    "axe-core": "^4.14.1"
+  }
+}

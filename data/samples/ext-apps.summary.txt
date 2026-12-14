@@ -1,0 +1,21 @@
+Vibe Atlas for ext-apps (main): 512 files, 98,211 lines.
+Languages: TypeScript 56%, JSON 19%, Markdown 12%, CSS 6%, Python 2%, JavaScript 2%.
+Note: shallow clone, so churn only counts the 44 fetched commits.
+Structure (share of lines):
+  examples       █████····· 50%
+  src            ██········ 24%
+  (root)         █········· 12%
+  specification  █········· 5%
+  docs           █········· 3%
+  tests          █········· 3%
+Hotspots (large files that change often):
+- src/app.ts — 2,347 lines, 9 recent commits
+- examples/pdf-server/src/mcp-app.ts — 6,140 lines, 3 recent commits
+- src/app-bridge.ts — 2,080 lines, 5 recent commits
+- src/app-bridge.test.ts — 3,132 lines, 3 recent commits
+- examples/pdf-server/server.ts — 3,020 lines, 3 recent commits
+- specification/draft/apps.mdx — 2,713 lines, 3 recent commits
+- package.json — 142 lines, 12 recent commits
+- examples/pdf-server/package.json — 62 lines, 12 recent commits
+- examples/basic-server-solid/package.json — 61 lines, 12 recent commits
+- examples/pdf-server/server.test.ts — 1,943 lines, 2 recent commits

@@ -1,0 +1,184 @@
+/**
+ * Vibe Atlas entry point.
+ *
+ *   vibe-atlas                 MCP server over stdio (what MCP clients launch)
+ *   vibe-atlas --http          MCP server over Streamable HTTP on --port (default 3001)
+ *   vibe-atlas scan [dir]      print a text summary and exit (add --json for the full snapshot)
+ *   vibe-atlas open [dir]      serve the map to a browser tab and print its URL
+ */
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { HELP, parseArgs, UsageError } from "./cli.ts";
+import { startCompanion, type Companion } from "./companion.ts";
+import { summarize, summaryText } from "./insights.ts";
+import { createServer, VERSION } from "./server.ts";
+import { stopGit } from "./scanner.ts";
+import { AtlasStore } from "./store.ts";
+
+/** Finds the bundled UI: next to the built server, or in the frontend build when run from source. */
+function uiLoader(): () => Promise<string> {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.join(here, "ui", "atlas.html"),
+    path.join(here, "..", "dist", "ui", "atlas.html"),
+    path.join(here, "..", "..", "frontend", "dist", "index.html"),
+  ];
+  let cached: string | undefined;
+  return async () => {
+    if (cached !== undefined && process.env.NODE_ENV !== "development") return cached;
+    for (const candidate of candidates) {
+      try {
+        cached = await fs.readFile(candidate, "utf8");
+        return cached;
+      } catch {
+        // not at this location: try the next candidate
+      }
+    }
+    throw new Error("The Vibe Atlas UI bundle is missing. Run `bun run build` in the project root.");
+  };
+}
+
+async function main(): Promise<void> {
+  let args;
+  try {
+    args = parseArgs(process.argv.slice(2), process.env);
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    process.stderr.write(`vibe-atlas: ${error.message}\nRun vibe-atlas --help for usage.\n`);
+    process.exitCode = 2;
+    return;
+  }
+  if (args.help) {
+    process.stdout.write(HELP);
+    return;
+  }
+  if (args.version) {
+    process.stdout.write(`${VERSION}\n`);
+    return;
+  }
+  const scan = { maxFiles: args.maxFiles, churnDays: args.churnDays };
+  for (const key of Object.keys(scan) as (keyof typeof scan)[]) if (scan[key] === undefined) delete scan[key];
+
+  // `scan` and `open` take the directory itself as the workspace root.
+  const base = args.command === "serve" ? args.root : path.resolve(args.dir ?? args.root);
+  const store = await AtlasStore.create(base, { allowAnyPath: args.allowAnyPath, scan });
+  // A scan's git processes must not outlive the server (nothing would read them, and the 30 s
+  // timeout dies with it): every exit path stops them, and so does each mode's shutdown below.
+  process.once("exit", () => void stopGit());
+  const loadUi = uiLoader();
+
+  if (args.command === "scan") {
+    const snapshot = await store.snapshot(store.base, true);
+    process.stdout.write(args.json ? `${JSON.stringify(snapshot)}\n` : `${summaryText(summarize(snapshot, 10))}\n`);
+    return;
+  }
+
+  if (args.command === "open") {
+    await loadUi();
+    const companion = await startCompanion({ store, loadUi, port: args.companionPort });
+    process.stdout.write(`Vibe Atlas for ${store.base}\n  ${companion.url()}\nPress Ctrl+C to stop.\n`);
+    await new Promise<void>((resolve) => {
+      const keepAlive = setInterval(() => {}, 1 << 30);
+      const stop = () => { clearInterval(keepAlive); resolve(); };
+      process.once("SIGINT", stop);
+      process.once("SIGTERM", stop);
+    });
+    // A scan in progress would otherwise hold the exit until its git calls finished.
+    stopGit();
+    await companion.close();
+    return;
+  }
+
+  let companion: Companion | undefined;
+  if (args.companion) {
+    try {
+      companion = await startCompanion({ store, loadUi, port: args.companionPort });
+    } catch (error) {
+      process.stderr.write(`vibe-atlas: local browser view unavailable (${(error as Error).message}); continuing without it.\n`);
+    }
+  }
+  const deps = {
+    store,
+    loadUi,
+    browserUrl: companion ? (root: string) => companion!.url(root) : undefined,
+    snapshotInResult: args.snapshotInResult,
+  };
+
+  if (!args.http) {
+    const { StdioServerTransport } = await import("@modelcontextprotocol/server/stdio");
+    await createServer(deps).connect(new StdioServerTransport());
+    // The host closing stdin ends the session. The companion's listener is unref'd, but an open
+    // browser tab's connections are not: a polling tab kept the process alive (and its port
+    // taken) after the host had quit. Closing the companion drops them, so the process exits.
+    // A scan still running would hold it too, until its git calls finished.
+    process.stdin.once("end", () => {
+      stopGit();
+      void companion?.close();
+    });
+    // A host that stops the server with a signal: stop git first, then end as the signal would.
+    for (const signal of ["SIGINT", "SIGTERM"] as const) {
+      process.once(signal, () => {
+        stopGit();
+        process.kill(process.pid, signal);
+      });
+    }
+    process.stderr.write(`vibe-atlas ${VERSION} ready on stdio (root: ${store.base})\n`);
+    return;
+  }
+
+  const { createMcpExpressApp } = await import("@modelcontextprotocol/express");
+  const { NodeStreamableHTTPServerTransport } = await import("@modelcontextprotocol/node");
+  const { default: cors } = await import("cors");
+  const app = createMcpExpressApp({ host: "127.0.0.1" });
+  // Browser-based hosts connect from their own origin, so the MCP endpoint must allow CORS.
+  app.use(cors());
+  app.all("/mcp", async (req, res) => {
+    const server = createServer(deps);
+    const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    res.on("close", () => {
+      transport.close().catch(() => {});
+      server.close().catch(() => {});
+    });
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req, res, req.body);
+    } catch (error) {
+      process.stderr.write(`vibe-atlas: MCP request failed: ${(error as Error).message}\n`);
+      if (!res.headersSent) {
+        res.status(500).json({ jsonrpc: "2.0", error: { code: -32603, message: "Internal server error" }, id: null });
+      }
+    }
+  });
+  let boundPort = args.port;
+  const httpServer = app.listen(args.port, "127.0.0.1", () => {
+    const address = httpServer.address();
+    if (typeof address === "object" && address) boundPort = address.port; // --port 0: report the real port
+    process.stderr.write(
+      `vibe-atlas ${VERSION} listening on http://127.0.0.1:${boundPort}/mcp (root: ${store.base})\n` +
+        (companion ? `  browser view: ${companion.url()}\n` : ""),
+    );
+  });
+  httpServer.on("error", (error: NodeJS.ErrnoException) => {
+    process.stderr.write(
+      error.code === "EADDRINUSE"
+        ? `vibe-atlas: port ${args.port} is already in use. Pass --port with a free port.\n`
+        : `vibe-atlas: could not start the HTTP server: ${error.message}\n`,
+    );
+    process.exit(1);
+  });
+  const shutdown = () => {
+    stopGit();
+    httpServer.close(() => process.exit(0));
+    // A host's keep-alive connection or open stream would otherwise hold `close()` (and the
+    // process) open after Ctrl+C or SIGTERM.
+    httpServer.closeAllConnections();
+  };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+}
+
+main().catch((error: unknown) => {
+  process.stderr.write(`vibe-atlas: ${error instanceof Error ? error.message : String(error)}\n`);
+  process.exit(1);
+});

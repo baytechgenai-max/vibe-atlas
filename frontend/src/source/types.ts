@@ -1,0 +1,52 @@
+/**
+ * The data-source contract the app talks to. Transport-free: each implementation lives in its
+ * own module (`mcp.ts` for an MCP Apps host, `http.ts` for the local companion page), and
+ * features read `capabilities` instead of asking which one they got.
+ */
+import type { AtlasSnapshot, Highlight } from "../../../backend/src/types.ts";
+import type { SourceCapabilities } from "../core/capabilities.ts";
+
+export interface FilePreview {
+  file: string;
+  lines: string[];
+  truncated: boolean;
+  binary: boolean;
+  bytes: number;
+}
+
+export interface ViewHint {
+  colorBy?: string;
+  focus?: string;
+  /** Preset name from `show_atlas` (`overview`, `review`, `onboarding`) or `?view=`. */
+  view?: string;
+}
+
+export type SnapshotListener = (snapshot: AtlasSnapshot, view: ViewHint) => void;
+export type ErrorListener = (message: string) => void;
+
+/** Where the map gets its data: the MCP host it is embedded in, or the local companion page. */
+export interface Source {
+  /** Transport name, for logs and diagnostics only; features read `capabilities`. */
+  readonly kind: "mcp" | "http";
+  /** What this source can do; derived from the methods it implements. */
+  readonly capabilities: SourceCapabilities;
+  /** Starts the source; `onSnapshot` fires for the first map and for every later one the host pushes. */
+  start(onSnapshot: SnapshotListener, onError: ErrorListener): Promise<void>;
+  reload(root: string): Promise<AtlasSnapshot>;
+  highlights(root: string): Promise<Highlight[]>;
+  preview(root: string, file: string): Promise<FilePreview>;
+  /** Sends a message into the conversation on the user's behalf. Only hosts can do this. */
+  ask?(text: string): Promise<boolean>;
+  /** Offers an image to the user as a download. Returns false when the host or browser declines. */
+  saveImage?(name: string, base64: string): Promise<boolean>;
+  /** Tells the model what the user is looking at, without sending a message. */
+  noteSelection?(text: string): void;
+  /** The theme the host currently asks for, when it has an opinion. `auto` follows it. */
+  hostTheme?(): "light" | "dark" | null;
+  toggleFullscreen?(): Promise<boolean>;
+}
+
+/** True for anything shaped like a snapshot; tool results and pushes are checked with it. */
+export function isSnapshot(value: unknown): value is AtlasSnapshot {
+  return typeof value === "object" && value !== null && Array.isArray((value as AtlasSnapshot).files);
+}

@@ -1,0 +1,56 @@
+{
+  "name": "vibe-atlas",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Vibe Atlas MCP App server: an interactive, git-aware map of your codebase that renders inline in MCP Apps hosts.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GITHUB-ORG-TBD/vibe-atlas.git",
+    "directory": "backend"
+  },
+  "homepage": "https://github.com/GITHUB-ORG-TBD/vibe-atlas#readme",
+  "bugs": {
+    "url": "https://github.com/GITHUB-ORG-TBD/vibe-atlas/issues"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-apps",
+    "mcp-server",
+    "deepseek-harness",
+    "codebase",
+    "visualization",
+    "treemap",
+    "git"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "vibe-atlas": "dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "bun build src/index.ts --outfile dist/index.js --target node --banner '#!/usr/bin/env node' && bun scripts/copy-ui.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "dev": "bun --watch src/index.ts"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.0.0",
+    "@modelcontextprotocol/express": "^2.0.0",
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/node": "^2.0.0",
+    "@modelcontextprotocol/server": "^2.0.0",
+    "@types/bun": "^1.2.0",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.10.0",
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "typescript": "^5.9.3",
+    "zod": "^4.2.0"
+  }
+}

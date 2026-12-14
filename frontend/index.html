@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Vibe Atlas</title>
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="bar">
+      <div class="title">
+        <h1 class="sr-only">Vibe Atlas</h1>
+        <span class="logo" aria-hidden="true"></span>
+        <nav class="crumbs" id="crumbs" aria-label="Location"></nav>
+        <span class="stats" id="stats"></span>
+      </div>
+      <div class="controls">
+        <div class="segmented" role="group" aria-label="View">
+          <button type="button" data-view="treemap" aria-pressed="true">Map</button>
+          <button type="button" data-view="list" aria-pressed="false">List</button>
+        </div>
+        <div class="segmented" role="group" aria-label="Color files by">
+          <button type="button" data-color="language" aria-pressed="true">Language</button>
+          <button type="button" data-color="churn" aria-pressed="false">Churn</button>
+          <button type="button" data-color="age" aria-pressed="false">Age</button>
+        </div>
+        <input id="search" type="search" placeholder="Filter files" aria-label="Filter files by path" autocomplete="off" spellcheck="false">
+        <span class="live-status" id="live-status"><span class="live-dot" aria-hidden="true"></span><span class="live-label">Connecting…</span></span>
+        <button type="button" class="chip live-retry" id="live-retry" aria-label="Retry live updates" hidden>Live updates paused — Retry</button>
+        <button type="button" class="icon" id="rescan" title="Rescan" aria-label="Rescan the directory">&#8635;</button>
+        <button type="button" class="icon" id="save" title="Save the map as an image" aria-label="Save the map as an image" hidden>&#8681;</button>
+        <button type="button" class="icon" id="fullscreen" title="Toggle fullscreen" aria-label="Toggle fullscreen" hidden>&#x26F6;</button>
+        <button type="button" class="icon" id="settings" title="View settings" aria-label="View settings" aria-haspopup="dialog" aria-expanded="false">&#9881;</button>
+      </div>
+    </header>
+
+    <div class="notice" id="notice" role="note" aria-label="About this map" hidden></div>
+
+    <div class="popover" id="settings-popover" role="dialog" aria-label="View settings" hidden>
+      <label class="field">Theme
+        <select id="set-theme">
+          <option value="auto">Auto</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+      <label class="field">Density
+        <select id="set-density">
+          <option value="comfortable">Comfortable</option>
+          <option value="compact">Compact</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="set-labels"> Show file labels</label>
+      <label class="check"><input type="checkbox" id="set-legend"> Show legend</label>
+      <label class="check"><input type="checkbox" id="set-animate"> Animate highlights</label>
+      <button type="button" class="reset" id="set-reset">Reset to defaults</button>
+    </div>
+
+    <main class="stage" id="stage" tabindex="-1">
+      <div class="view" id="view"></div>
+      <div class="message" id="message" role="status">Mapping the codebase…</div>
+      <div class="tooltip" id="tooltip" hidden aria-hidden="true"></div>
+
+      <div class="panel" id="panel" hidden aria-label="File details" role="dialog"></div>
+    </main>
+
+    <footer class="legend" id="legend"></footer>
+    <div class="sr-only" id="live" role="status" aria-live="polite"></div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

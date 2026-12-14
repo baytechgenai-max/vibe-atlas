@@ -1,0 +1,212 @@
+import { FLAG_BINARY, type FileTuple } from "../../backend/src/types.ts";
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface TreeNode extends Rect {
+  /** Display name; a collapsed chain of single-child directories reads `a/b/c`. */
+  name: string;
+  /** Path relative to the scanned root; empty for the root itself. */
+  path: string;
+  weight: number;
+  depth: number;
+  parent?: TreeNode;
+  /** Present on directories. */
+  children?: TreeNode[];
+  /** Present on files. */
+  file?: FileTuple;
+  /** Height of the label strip drawn above a directory's children; 0 when hidden. */
+  header: number;
+}
+
+/** Area a file takes on the map: its line count, with a small floor so empty and binary files stay visible. */
+export function weightOf(file: FileTuple): number {
+  if (file[6] & FLAG_BINARY) return Math.max(3, Math.min(60, file[2] / 2000));
+  return Math.max(3, file[1]);
+}
+
+/** Builds the directory tree from flat file tuples, collapsing single-child directory chains. */
+export function buildTree(files: FileTuple[]): TreeNode {
+  const blank = (name: string, path: string): TreeNode => ({ name, path, weight: 0, depth: 0, header: 0, x: 0, y: 0, w: 0, h: 0 });
+  const root = blank("", "");
+  root.children = [];
+  const dirs = new Map<string, TreeNode>([["", root]]);
+
+  const dirFor = (dirPath: string): TreeNode => {
+    const known = dirs.get(dirPath);
+    if (known) return known;
+    const cut = dirPath.lastIndexOf("/");
+    const parent = dirFor(cut < 0 ? "" : dirPath.slice(0, cut));
+    const node = blank(dirPath.slice(cut + 1), dirPath);
+    node.children = [];
+    node.parent = parent;
+    parent.children!.push(node);
+    dirs.set(dirPath, node);
+    return node;
+  };
+
+  for (const file of files) {
+    const cut = file[0].lastIndexOf("/");
+    const parent = dirFor(cut < 0 ? "" : file[0].slice(0, cut));
+    const node = blank(file[0].slice(cut + 1), file[0]);
+    node.file = file;
+    node.weight = weightOf(file);
+    node.parent = parent;
+    parent.children!.push(node);
+  }
+
+  const finish = (node: TreeNode, depth: number): void => {
+    node.depth = depth;
+    let children = node.children;
+    if (!children) return;
+    // Collapse `a` -> `b` -> `c` into one `a/b/c` node when each has a single directory child.
+    while (node !== root && children.length === 1 && children[0]!.children) {
+      const only: TreeNode = children[0]!;
+      node.name = `${node.name}/${only.name}`;
+      node.path = only.path;
+      children = only.children!;
+      node.children = children;
+      for (const child of children) child.parent = node;
+    }
+    let total = 0;
+    for (const child of children) {
+      finish(child, depth + 1);
+      total += child.weight;
+    }
+    node.weight = total;
+    children.sort((a, b) => b.weight - a.weight || (a.name < b.name ? -1 : 1));
+  };
+  finish(root, 0);
+  return root;
+}
+
+/** Finds the node for `path`, or the deepest directory that contains it. */
+export function findNode(root: TreeNode, path: string): TreeNode {
+  if (!path) return root;
+  let node = root;
+  for (;;) {
+    const next = node.children?.find((c) => c.path === path || path.startsWith(`${c.path}/`));
+    if (!next) return node;
+    if (next.path === path) return next;
+    node = next;
+  }
+}
+
+/**
+ * Squarified treemap (Bruls, Huizing, van Wijk): splits a rectangle into one tile per
+ * weight, keeping tiles close to square. `weights` must be positive and sorted descending.
+ */
+export function squarify(weights: number[], x: number, y: number, w: number, h: number): Rect[] {
+  const n = weights.length;
+  const rects: Rect[] = new Array(n);
+  let total = 0;
+  for (const weight of weights) total += weight;
+  if (n === 0) return rects;
+  if (total <= 0 || w <= 0 || h <= 0) {
+    for (let i = 0; i < n; i++) rects[i] = { x, y, w: 0, h: 0 };
+    return rects;
+  }
+  const scale = (w * h) / total;
+  let rx = x;
+  let ry = y;
+  let rw = w;
+  let rh = h;
+  let i = 0;
+  while (i < n) {
+    const short = Math.min(rw, rh);
+    const shortSq = short * short;
+    let rowSum = 0;
+    let rowMax = 0;
+    let rowMin = Infinity;
+    let best = Infinity;
+    let j = i;
+    while (j < n) {
+      const area = weights[j]! * scale;
+      const sum = rowSum + area;
+      const max = Math.max(rowMax, area);
+      const min = Math.min(rowMin, area);
+      const worst = Math.max((shortSq * max) / (sum * sum), (sum * sum) / (shortSq * min));
+      if (j > i && worst > best) break;
+      best = worst;
+      rowSum = sum;
+      rowMax = max;
+      rowMin = min;
+      j++;
+    }
+    const thickness = short > 0 ? rowSum / short : 0;
+    let offset = 0;
+    for (let k = i; k < j; k++) {
+      const length = thickness > 0 ? (weights[k]! * scale) / thickness : 0;
+      rects[k] = rw >= rh ? { x: rx, y: ry + offset, w: thickness, h: length } : { x: rx + offset, y: ry, w: length, h: thickness };
+      offset += length;
+    }
+    if (rw >= rh) {
+      rx += thickness;
+      rw -= thickness;
+    } else {
+      ry += thickness;
+      rh -= thickness;
+    }
+    i = j;
+  }
+  return rects;
+}
+
+export interface LayoutOptions {
+  /** Height of a directory label strip. */
+  header: number;
+  /** Gap between a directory's border and its children. */
+  pad: number;
+}
+
+/** Lays out `node` and everything below it inside the given rectangle. */
+export function layoutTree(node: TreeNode, x: number, y: number, w: number, h: number, options: LayoutOptions, isRoot = true): void {
+  node.x = x;
+  node.y = y;
+  node.w = w;
+  node.h = h;
+  node.header = 0;
+  if (!node.children || node.children.length === 0) return;
+
+  let ix = x;
+  let iy = y;
+  let iw = w;
+  let ih = h;
+  if (!isRoot) {
+    const roomy = w > 46 && h > options.header + 16;
+    node.header = roomy ? options.header : 0;
+    const pad = w > 12 && h > 12 ? options.pad : 0;
+    ix += pad;
+    iy += pad + node.header;
+    iw -= pad * 2;
+    ih -= pad * 2 + node.header;
+  }
+  if (iw <= 0 || ih <= 0) {
+    for (const child of node.children) layoutTree(child, ix, iy, 0, 0, options, false);
+    return;
+  }
+  const rects = squarify(node.children.map((c) => c.weight), ix, iy, iw, ih);
+  node.children.forEach((child, index) => {
+    const r = rects[index]!;
+    layoutTree(child, r.x, r.y, r.w, r.h, options, false);
+  });
+}
+
+/** Collects the file nodes under `node` in drawing order. */
+export function leaves(node: TreeNode, out: TreeNode[] = []): TreeNode[] {
+  if (node.file) out.push(node);
+  else if (node.children) for (const child of node.children) leaves(child, out);
+  return out;
+}
+
+/** Collects the directory nodes strictly below `node`. */
+export function directories(node: TreeNode, out: TreeNode[] = [], isRoot = true): TreeNode[] {
+  if (!node.children) return out;
+  if (!isRoot) out.push(node);
+  for (const child of node.children) directories(child, out, false);
+  return out;
+}

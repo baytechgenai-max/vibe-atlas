@@ -1,0 +1,15 @@
+# Vibe Atlas bundle layer.
+#
+# Mounts the Vibe Atlas plugin, which registers the Vibe Atlas MCP server with the DSH MCP
+# manager. Profiles that mount the manager (web, desktop, sdk) pick this up as is; the
+# plugin waits for the manager, so it stays inactive in a profile without one.
+#
+# To change how the server runs, override this row by id in your profile's cordis.patch.yml.
+# A patch replaces the whole config, so list every key you want to differ from the defaults:
+#
+#   - id: vibe-atlas
+#     config:
+#       root: /path/to/project
+- insert:
+    - id: vibe-atlas
+      name: dsh-vibe-atlas

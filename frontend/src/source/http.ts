@@ -1,0 +1,108 @@
+/**
+ * The local companion page: a normal browser tab served by `vibe-atlas open` on 127.0.0.1. Every
+ * call is a token-guarded GET against the companion's JSON endpoints.
+ */
+import type { AtlasSnapshot, Highlight } from "../../../backend/src/types.ts";
+import { splitMapRevision } from "../../../backend/src/revision-format.ts";
+import { describeCapabilities } from "../core/capabilities.ts";
+import type { ErrorListener, FilePreview, SnapshotListener, Source, ViewHint } from "./types.ts";
+
+export class HttpSource implements Source {
+  readonly kind = "http" as const;
+  readonly capabilities = describeCapabilities(this, { pollCost: "request", layout: "standalone" });
+  private readonly token: string;
+  private readonly dir: string | null;
+  /** Initial view from the link: `&color=churn&focus=src/api` opens that view directly. */
+  private readonly view: ViewHint;
+  /**
+   * The last body per endpoint with its ETag. Polls send `If-None-Match`, and a 304 (nothing
+   * changed) reuses the body, so an idle highlight poll costs headers only.
+   */
+  private readonly revised = new Map<string, { etag: string; body: unknown }>();
+
+  constructor(search: string) {
+    const params = new URLSearchParams(search);
+    this.token = params.get("t") ?? "";
+    this.dir = params.get("path");
+    this.view = {
+      colorBy: params.get("color") ?? undefined,
+      focus: params.get("focus") ?? undefined,
+      view: params.get("view") ?? undefined,
+    };
+    // `&theme=dark` or `&theme=light` overrides the system setting.
+    const theme = params.get("theme");
+    if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
+  }
+
+  private async get<T>(endpoint: string, extra: Record<string, string> = {}): Promise<T> {
+    const query = new URLSearchParams({ t: this.token, ...extra });
+    if (this.dir && !("path" in extra)) query.set("path", this.dir);
+    // Previews carry no ETag; the map and highlights do, whatever the rescan flag says.
+    const last = this.revised.get(endpoint);
+    let response: Response;
+    try {
+      response = await fetch(`${endpoint}?${query.toString()}`, {
+        cache: "no-store",
+        headers: last ? { "If-None-Match": last.etag } : {},
+      });
+    } catch {
+      throw new Error("Vibe Atlas is no longer running. Start it again and reopen the link it prints.");
+    }
+    if (response.status === 304 && last) return last.body as T;
+    if (response.status === 403) throw new Error("This link has expired. Reopen the link printed by vibe-atlas.");
+    const body = (await response.json()) as T & { error?: string };
+    if (!response.ok) throw new Error(body.error ?? `Request failed (${response.status}).`);
+    const etag = response.headers.get("ETag");
+    if (etag) {
+      this.revised.set(endpoint, { etag, body });
+      if (endpoint === "/api/atlas") this.rememberHighlights(etag, body as { snapshot?: AtlasSnapshot });
+    }
+    return body;
+  }
+
+  /**
+   * The map's ETag is `"<files>.<highlights>"`, and the highlights half is the highlight
+   * endpoint's own ETag, so after a map read the next highlight poll can already be a 304.
+   */
+  private rememberHighlights(etag: string, body: { snapshot?: AtlasSnapshot }): void {
+    const { highlights } = splitMapRevision(etag.replace(/^W\//, "").replace(/"/g, ""));
+    if (!highlights || !body.snapshot) return;
+    this.revised.set("/api/highlights", { etag: `"${highlights}"`, body: { root: body.snapshot.root, highlights: body.snapshot.highlights } });
+  }
+
+  async start(onSnapshot: SnapshotListener, onError: ErrorListener): Promise<void> {
+    try {
+      const { snapshot } = await this.get<{ snapshot: AtlasSnapshot }>("/api/atlas");
+      onSnapshot(snapshot, this.view);
+    } catch (error) {
+      onError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async reload(): Promise<AtlasSnapshot> {
+    return (await this.get<{ snapshot: AtlasSnapshot }>("/api/atlas", { rescan: "1" })).snapshot;
+  }
+
+  async highlights(): Promise<Highlight[]> {
+    return (await this.get<{ highlights: Highlight[] }>("/api/highlights")).highlights;
+  }
+
+  async preview(_root: string, file: string): Promise<FilePreview> {
+    return this.get<FilePreview>("/api/preview", { file });
+  }
+
+  async saveImage(name: string, base64: string): Promise<boolean> {
+    // Blob URLs download reliably; Chrome refuses top-frame navigation to data: URLs.
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.rel = "noopener";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    return true;
+  }
+}

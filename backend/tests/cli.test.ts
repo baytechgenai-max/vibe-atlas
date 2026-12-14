@@ -1,0 +1,84 @@
+import { describe, expect, test } from "bun:test";
+import { HELP, parseArgs, UsageError } from "../src/cli.ts";
+
+const cwd = process.cwd();
+
+describe("parseArgs", () => {
+  test("defaults to a stdio server on the working directory", () => {
+    const options = parseArgs([], {});
+    expect(options).toMatchObject({
+      command: "serve", http: false, json: false, port: 3001, root: cwd,
+      allowAnyPath: false, companion: true, snapshotInResult: false, help: false, version: false,
+    });
+    expect(options.companionPort).toBeUndefined();
+    expect(options.maxFiles).toBeUndefined();
+  });
+
+  test("reads defaults from the environment", () => {
+    const options = parseArgs([], {
+      PORT: "4100",
+      VIBE_ATLAS_ROOT: "/tmp/project",
+      VIBE_ATLAS_ALLOW_ANY_PATH: "1",
+      VIBE_ATLAS_NO_COMPANION: "1",
+      VIBE_ATLAS_SNAPSHOT_IN_RESULT: "1",
+    });
+    expect(options.port).toBe(4100);
+    expect(options.root).toBe("/tmp/project");
+    expect(options.allowAnyPath).toBe(true);
+    expect(options.companion).toBe(false);
+    expect(options.snapshotInResult).toBe(true);
+  });
+
+  test("--snapshot-in-result is opt-in", () => {
+    expect(parseArgs([], {}).snapshotInResult).toBe(false);
+    expect(parseArgs([], { VIBE_ATLAS_SNAPSHOT_IN_RESULT: "0" }).snapshotInResult).toBe(false);
+    expect(parseArgs(["--stdio", "--snapshot-in-result"], {}).snapshotInResult).toBe(true);
+  });
+
+  test("parses the scan command and its flags in any order", () => {
+    const options = parseArgs(["scan", "some/dir", "--json", "--max-files", "500", "--churn-days", "30"], {});
+    expect(options).toMatchObject({ command: "scan", dir: "some/dir", json: true, maxFiles: 500, churnDays: 30 });
+  });
+
+  test("parses the open command and the http mode", () => {
+    expect(parseArgs(["open", "app"], {})).toMatchObject({ command: "open", dir: "app" });
+    expect(parseArgs(["--http", "--port", "0", "--no-companion"], {})).toMatchObject({ http: true, port: 0, companion: false });
+  });
+
+  test("--stdio wins over an earlier --http", () => {
+    expect(parseArgs(["--http", "--stdio"], {}).http).toBe(false);
+  });
+
+  test("help and version short-circuit parsing", () => {
+    expect(parseArgs(["--help"], {})).toMatchObject({ help: true, command: "serve" });
+    expect(parseArgs(["-h"], {}).help).toBe(true);
+    expect(parseArgs(["--version"], {}).version).toBe(true);
+    expect(parseArgs(["-v"], {}).version).toBe(true);
+    // Help wins over anything after it; an unknown option before it is still an error.
+    expect(parseArgs(["--help", "--bogus"], {}).help).toBe(true);
+    expect(() => parseArgs(["--bogus", "--help"], {})).toThrow(UsageError);
+  });
+
+  test("rejects usage errors with a throw", () => {
+    const cases: [string[], RegExp][] = [
+      [["--bogus"], /unknown option --bogus/],
+      [["deploy"], /unknown command deploy/],
+      [["scan", "a", "b"], /unexpected argument b/],
+      [["--root"], /--root needs a directory/],
+      [["--port"], /--port needs a non-negative whole number/],
+      [["--port", "abc"], /--port needs a non-negative whole number/],
+      [["--max-files", "-3"], /--max-files needs a non-negative whole number/],
+      [["--churn-days", "1.5"], /--churn-days needs a non-negative whole number/],
+    ];
+    for (const [argv, pattern] of cases) {
+      expect(() => parseArgs(argv, {})).toThrow(UsageError);
+      expect(() => parseArgs(argv, {})).toThrow(pattern);
+    }
+  });
+
+  test("the help text documents every flag", () => {
+    for (const flag of ["--root", "--allow-any-path", "--no-companion", "--snapshot-in-result", "--companion-port", "--max-files", "--churn-days", "--help", "--version", "--http", "--stdio", "scan", "open"]) {
+      expect(HELP).toContain(flag);
+    }
+  });
+});

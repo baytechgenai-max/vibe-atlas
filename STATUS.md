@@ -1,0 +1,464 @@
+# Vibe Atlas — status
+
+Updated: 2026-12-13 (review of the optimize rounds). This is the single status page for the product, updated in place: what works,
+what is verified, what is open, and what the owner needs to decide. Design rationale lives in
+`key_decisions/`, review findings in `reviews/`, and dated engineering logs in `logs/`. The previous
+page is archived at `logs/2026-12-05-progress-archive.md`.
+
+## What it is
+
+An MCP App and DeepSeek Harness plugin that draws a codebase as a live map: files sized by lines of
+code, colored by language, git churn or age, with uncommitted changes marked and agent highlights
+pulsing while it works. The model gets a few hundred tokens of summary; the full map travels out of
+band, so a 5,000-file repository costs no more context than a 50-file one. It runs inline in MCP Apps
+hosts, as a `dsh` plugin (text summary and browser link), and as a loopback browser view.
+
+## Status at a glance
+
+| Area | State |
+|---|---|
+| Build | `bun run build` green; UI bundle 309.11 KB (87.24 KB gzip; was 313.60 / 88.71 before round 3), single `ui://` resource |
+| Release | 0.1.0, publish from CI with `--provenance` (owner, 2026-12-11); the GitHub org is still a placeholder. Local rehearsal **20/20** (`pack-check.mjs`): both tarballs clean, server installs offline with no dependencies, MCP over stdio from the installed bin, the dsh plugin's registered command starts it; bin runs on Node 20, 22, 24. Not published |
+| Types | `bun run typecheck` clean in backend and frontend |
+| Unit / e2e | **430 pass, 0 fail** across 31 files (real MCP client over stdio and HTTP; real sources against the real server) |
+| Browser | Map **15/15**; views/settings **45/45** with axe at **0 violations** on both views (0 of any impact since 2026-12-12); interaction + phone **34/34** (also on the 840-file fixture since 2026-12-13); first-run states **30/30** (both views, axe 0 including the error state, phone) |
+| Inline host | Single view **6/6**, `_meta` stripped **6/6**, parallel keyed-hint runs **4 × 11/11**, poll cadence in the iframe **16/16** (**17/17** stripped), every App method the view uses through the bridge **13/13** (`mode=bridge`, also stripped) |
+| Scan speed | First scan, warm, node: 20k files (`mastra`) **319 ms** (was 526), 25k files with 5,000 commits in the window **624 ms** (was 776), 63k files **1,075 ms** (was 1,320); peak RSS 220 → 138 MB. **Rescans** (same HEAD, churn and unchanged files' counts reused, output identical): `mastra` 254 → 116 ms, `deepseek-harness` 556 → 154 ms, `openclaw` 884 → 321 ms; an agent's `highlight_files` after the 4 s scan cache expires 601 → 169 ms end to end. Cold (dropped page cache, 25k files): 1,160 ms first scan. Synthetic 100k files (loop 2, not rerun): 1,146 ms cold, 383 ms warm |
+| Poll cost | Idle polls are conditional: 20 highlights went from 7.4 KB to 473 B per poll over MCP, and from 7.3 KB to a 158 B 304 over HTTP. A pushed or read map now carries the highlight revision, so the poll after each agent update is "not modified" too (it was one full list: 7.4 KB at 20 highlights, 70.6 KB at 200) |
+| Model tokens | Tool replies held to a budget: 200 highlights went from ~21.5k to ~714 tokens (tested) |
+| Views | Treemap and list behind one `View` contract, switchable in the toolbar and `?ui=` |
+| Live updates | Health chip: Connecting / Live / Reconnecting, then Paused with Retry after 3 failures; adaptive cadence (local 2 → 8 s, host 4 → 12 s when idle, snaps back on activity) |
+| Interaction | Hover dwell, micro-tile rule, canvas arrow keys, small files reachable by keyboard, touch long-press peek, phone layout at ≤520 px |
+| First-run states | Empty folder, unreadable root (an error, not an empty map), unreadable subfolders/files (counted), file cap (`--max-files` named), missing path, no git, no commits: each says what to do, in the stage message, a dismissible note bar, the stats line, the legend and the model's summary |
+| Settings | Nine-key versioned settings, presets, URL → storage → embed precedence, popover |
+| Security | Workspace-root confinement, git-listed symlinks not followed, UNC paths refused, loopback + token + Host check, strict CSP, view-only tools hidden |
+| dsh | Plugin installs and runs; no `dsh` release renders MCP App views (see Open issues). Option C accepted; `--snapshot-in-result` lets `dsh-mcp-apps` render the map without app tool calls (unverified there) |
+
+## Architecture (frontend)
+
+```
+main.ts               bootstrap: source, registry, settings, createApp
+app/                  app, store, selectors, controller, chrome + chrome-plan, stage, hover, toolbar,
+                      panel-host, live, poll + poll-policy, environment, describe, keyboard, dom
+core/                 view contract, registry, capabilities, live-health, hints, dwell, long-press,
+                      colors, format, theme
+views/treemap/        view, layout, paint, overlay, input, spatial, micro (one layout feeds all)
+views/list/           accessible DOM rows, roving tabindex, focus/scroll preservation
+components/           breadcrumb, stats, notice, legend, live-status, panel, popover, view-switch, tooltip, message
+settings/             schema, store, adapters, bootstrap; only bootstrap reads URL/storage
+treemap.ts            squarified layout geometry
+source.ts             createSource() facade; re-exports the contract
+source/               types (transport-free contract), mcp (App Bridge), http (companion fetch):
+                      the only transport code, each module isolated and under 250 lines
+```
+
+Backend: `scanner.ts` (git-aware scan, tracked files first; pure parsing in `scan-parse.ts`; churn reused per HEAD in
+`churn-cache.ts`, keyed also on the git config (absent system files included), replace refs, grafts and the shallow file it reads, never for a shallow clone; line counts per file stamp in `count-cache.ts`) →
+`store.ts` (root confinement, cache of the 8 most recent scans, previews, revisions from
+`revision.ts`) → `server.ts` (MCP tools + `ui://` resource) → `companion.ts` (loopback browser view with ETags). `revision-format.ts` (the map revision's shape)
+and `scan-notes.ts` (what a scan left out, in words) are pure and shared with the view. The dsh
+plugin bundle is under `code/dsh-plugin/`. The inline-host harness is `infra/host-check/`; the
+release rehearsal is `infra/scripts/pack-check.mjs`.
+
+## Verified surfaces
+
+Verified on macOS (Apple Silicon) against the built artifacts; details in `logs/`.
+
+- MCP over stdio and Streamable HTTP with a real client; path escapes, outward symlinks and
+  `/etc/passwd` previews refused; companion returns 403 for no token, a wrong token or a foreign Host.
+- Inline rendering in our own minimal MCP Apps host (sandboxed iframe, AppBridge): single view,
+  stripped `_meta` (cached read, no rescan), and two parallel calls with per-view `toolInfo.id`,
+  results delivered in reverse order, with and without ids echoed on results. Poll cadence timed at
+  the bridge: 4 s, eased to 8 s, snapped back by pointer input inside the iframe and by a pushed
+  result, with the chip read inside the iframe and idle polls answered "not modified".
+- Browser view in headless Chrome: hover, click, preview, filter, legend filter, zoom, breadcrumb,
+  keyboard shortcuts, PNG export, view switch, settings, reduced motion, axe on both views, live
+  health, dwell, micro tiles, canvas keyboard, and a 390×844 phone with touch (DPR 3).
+- DeepSeek Harness `0.2.2-rc.5` and `0.2.3-alpha.3`: plugin installs, profile composes the row,
+  server starts, tools register.
+- Large repos: `facebook/react` (7,284 files) in ~0.5 s; synthetic 20k and 100k-file trees (table
+  above), with 80k untracked vendor files no longer pushing tracked files off the map. Cold runs on
+  a re-attached disk image, so the page cache is really dropped.
+- Git edge cases: no commits yet, detached HEAD, an ignored directory, an empty repo, a submodule,
+  an unmerged path, a subdirectory scan, a scan that never takes `index.lock`, and file names git
+  would quote (newline, tab, quote, backslash, non-ASCII).
+- Docker image builds; scan and in-container MCP client work on a read-only mount (not rebuilt
+  since loop 2).
+- Packaging, offline: `npm pack` of both packages, an offline install of the server tarball, MCP
+  over stdio from the installed bin, and the plugin's registered `npx` command starting it (stand-in
+  MCP manager and Schemastery). Checklist: `reviews/2026-12-11-release-readiness.md`.
+- First-run states in headless Chrome, both views, including a 390 px phone.
+
+**Not verified:** Windows (static review and fixes only; a non-blocking `windows-latest` CI job is
+added but has not run), real commercial MCP Apps hosts (Claude, ChatGPT, VS Code; every inline check
+runs against our own harness), `dsh-mcp-apps` (read statically, never run), real phones (the
+phone checks are Chrome emulation), npm name availability, and `dsh plugin add` of the packed
+tarball (no `dsh` on this machine).
+
+## Open issues and risks
+
+1. **No `dsh` renders MCP App views.** Every release up to `0.2.3-alpha.4` (2026-12-05) has no
+   ext-apps dependency and 0 grep hits for `ui://`/`resourceUri`; `dsh-mcp-client` drops `_meta`.
+   The only community host plugin, `dsh-mcp-apps` 0.3.1, strips `_meta` by default and denies app
+   tool calls (`allowAppToolCalls: 'deny'`), so the map does not load in a default install. The
+   workaround is documented, unverified, in `code/dsh-plugin/README.md`.
+2. **Windows is untested on a real runner.** The symlink tests now probe and skip on EPERM (strict
+   on POSIX CI), but the `windows-latest` job has not run yet.
+3. Directory header bands are not 44 px touch targets (deferred past 0.1 by the owner). Tiles under 0.6 px
+   are drawn by nobody and reachable only from the list view.
+4. Cold scans are I/O-bound (git's untracked walk, untracked `lstat`s, file reads); measured on a
+   disk image, a cold first scan of 25k files is 1.16 s. On repos with thousands of commits in the
+   window, `git log --name-only` is still the longest step of a first scan or a scan after HEAD
+   moves (rescans at the same HEAD skip it). Rename tracking is kept (`--no-renames` was 15%
+   faster but changed churn; decided for the owner, pending review). On a warm rescan the floor is
+   now git's untracked walk (`ls-files --others`, ~100 ms on 25k files).
+5. `--no-optional-locks` keeps the scan from holding `index.lock` against the user's own git, but
+   after a mass `touch` each scan re-hashes until the user's next git command (~1.0 s vs ~0.62 s on
+   100k files).
+6. Submodule contents are not drawn in 0.1 (owner decision); the gitlink is skipped and the
+   README says how to map a submodule on its own.
+7. With no highlights at all, an MCP poll is a 42 B larger round trip than before the revisions.
+   (The full highlight list after each pushed result is fixed in loop 4.)
+8. Highlight case-mapping only helps for files already in the scan.
+9. Unreadable-path counts have blind spots. Outside git, the walk stops at the 60,000-candidate
+   ceiling, so files past it are not counted as left out. Inside git, an unreadable folder with
+   only untracked files is skipped by git itself, and nothing counts it.
+10. Not yet published: the release needs the GitHub organization name (the packages hold the
+    `GITHUB-ORG-TBD` placeholder) and the npm-side setup listed in
+    `infra/github/workflows/release.yml`.
+
+## Owner decisions (2026-12-11)
+
+Recorded in [`key_decisions/2026-12-11-interaction-extras.md`](key_decisions/2026-12-11-interaction-extras.md)
+and [`key_decisions/2026-12-11-host-layer-bet.md`](key_decisions/2026-12-11-host-layer-bet.md), both
+**Accepted (2026-12-11, owner)**.
+
+- **Enter/Space on a canvas file** opens its details, as shipped. Accepted.
+- **Canvas role:** `role="application"` with `aria-roledescription="code map"`; the list view is
+  the screen-reader peer. Accepted.
+- **44 px gutter-only header targets for touch:** deferred, not in 0.1.
+- **Host layer: option C.** No `dsh` renderer of our own; MCP Apps polish plus bounded
+  `dsh-mcp-apps` compatibility.
+- **Issue to `dsh-mcp-apps`** asking it to forward `_meta`: approved. The owner posts it personally;
+  the draft is [`reviews/2026-12-11-dsh-mcp-apps-issue-draft.md`](reviews/2026-12-11-dsh-mcp-apps-issue-draft.md).
+- **Opt-in `structuredContent` snapshot:** accepted in principle, off by default. It was small, so
+  it shipped: `--snapshot-in-result` / `VIBE_ATLAS_SNAPSHOT_IN_RESULT=1` (tested and documented).
+- **Plugin range:** keep `vibe-atlas@^0.1.0`.
+- **Submodules:** not drawn in 0.1. The README documents it: a submodule is skipped in the
+  superproject's map and mapped on its own when opened directly.
+- **Release:** version 0.1.0, published from CI with `--provenance`, with 2FA on the npm account.
+  The repository goes under a GitHub organization. `repository`/`homepage`/`bugs` hold the marked
+  placeholder `GITHUB-ORG-TBD` until it is named, and `release.sh` and the release workflow refuse
+  to publish while it is there.
+- **Copyright holder:** "Vibe Atlas contributors". Confirmed in `LICENSE` and both package copies
+  (now pinned by a packaging test).
+
+Still pending:
+
+- The GitHub organization name (and with it the repository URL for both packages).
+- Review of three optimize-loop calls made by Claude for the owner
+  ([`key_decisions/2026-12-12-optimize-calls.md`](key_decisions/2026-12-12-optimize-calls.md)):
+  keep rename tracking in churn; reuse churn while HEAD is unchanged; reuse line counts of files
+  whose `lstat` stamp is unchanged (git's own rule).
+- The owner posts the `dsh-mcp-apps` issue.
+
+## Iteration log
+
+Newest first, one entry per day. Details are in `logs/`; entries up to 2026-12-05 are in
+`logs/2026-12-05-progress-archive.md`.
+
+**2026-12-13, review of the 2026-12-12 optimize rounds.** An independent read of the code. Every
+fix below followed a failing test.
+- **Bug:** a full clone made shallow by `git fetch --depth` at the same HEAD kept serving
+  full-history churn from the cache (and reported `shallow: true` beside it). Shallow repos are
+  now never served from the cache, and `.git/shallow` is watched.
+- **Bug:** a stop during a scan either orphaned git (`--http`, SIGTERM to a stdio server) or waited
+  for it (`open` signalled alone, stdin closed). `stopGit()` now ends a scan's git processes on
+  every shutdown path; 3 e2e tests use a slow stand-in git.
+- **Test wrong, not the product:** interaction (p) failed on the 840-file fixture because its
+  snake walk cycles. A model of the real layout shows every target reachable, and a cluster 8–13
+  arrows away. The check is now a depth-first search of the arrow graph: 42 presses on 840 files,
+  25 on 720.
+- **Gap closed:** a system gitconfig created where none existed. Each place a git on `PATH` keeps
+  one is stamped, absent included. That costs no process, only about 20 `stat`s.
+- **Side-effect-free client:** a bundle comparison shows only an unused module dropped. The host
+  checks covered none of seven App methods the view uses, so the new `mode=bridge` exercises all
+  of them. A mutation check catches a dropped call.
+- Discarded after probing:
+  - `count-cache` racy and mtime-preserving edits (ctime catches them);
+  - `--since` across midnight and zones (36 cases exact);
+  - a rebase to the same HEAD;
+  - a repo replaced at the same path.
+
+Verified:
+- typecheck clean; **430 pass / 0 fail** (31 files);
+- build 309.11 KB / 87.24 KB gzip;
+- map 15/15, views 45/45 (axe 0);
+- interaction + phone 34/34 on 720 files (twice) and on 840 (was 31/32);
+- states 30/30;
+- host 6/6, 6/6, 4 × 11/11, cadence 16/16 and 17/17, bridge 13/13 and 13/13;
+- pack-check 20/20.
+
+Remaining:
+- a system config under a non-standard `sysconfdir`;
+- FAT has no change time;
+- older tests use bun's 5 s timeout and fail under heavy load.
+
+Log: `logs/2026-12-13-review.md`.
+
+**2026-12-12, optimize round 3 — churn cache sees config and replace refs; smaller bundle.**
+- The churn cache (round 2) now also notices what changes `git log` at the same HEAD: git config
+  (`diff.renames` and the rest, in the repository, global, system and included files), replace
+  refs (loose, packed or reftable), grafts and `GIT_*` variables. A hit requires the same `stat`
+  stamps of about a dozen files and the same environment, so no git call is added to a hit. The
+  file list comes from `git config -l --show-origin`, run beside the log on a miss only. Tests at
+  the same HEAD: `diff.renames` set and unset, a replace ref added and removed, a setting in an
+  included file, and `GIT_NO_REPLACE_OBJECTS`; each must miss, equal an uncached scan, and hit
+  again afterwards. Mutation checks: with the fingerprint ignored, 5 tests fail.
+- Cost, alternating, identical snapshots (0 mismatches): rescans `mastra` 136 → 141 ms,
+  `deepseek-harness` 134 → 136 ms, `openclaw` 203 → 201 ms (noise); misses unchanged. Round 2's
+  identity check, rerun: every cutoff the cache accepts gives a byte-identical log (30/30), and
+  every later cutoff it refuses really differs (16/16).
+- UI bundle 313.60 → **309.11 KB** raw (−1.4%), 88.71 → **87.24 KB** gzip (−1.7%): the MCP
+  client is declared side-effect free (drops an unused Cloudflare Worker shim) and Vite's
+  module-preload polyfill is off (one inline script, no dynamic imports). No duplicate packages.
+
+Verified:
+- typecheck clean; **424 pass / 0 fail** (31 files), three more runs in a row;
+- build (bundle 309.11 KB / 87.24 KB gzip);
+- map 15/15, views 45/45 (axe 0), interaction + phone 34/34, states 30/30;
+- host 6/6, 6/6, 4 × 11/11, cadence 16/16 and 17/17;
+- pack-check 20/20.
+
+Log: the Round 3 section of `logs/2026-12-12-optimize.md`.
+
+**2026-12-12, optimize round 2 — rescans skip `git log` and unchanged files.**
+- Churn is reused while HEAD is the same commit and no commit the log kept has left the window.
+  A `rev-list` of the same walk gives that bound. On `mastra`, `deepseek-harness`, `openclaw`
+  and a subfolder, the old `git log` call was run again at later clocks: every cutoff the cache
+  accepted was byte-identical (34/34), and every one it refused really differed (14/14).
+  Rename tracking is kept, as decided for the owner.
+- A file whose `lstat` stamp (inode, size, modification and change time) is unchanged is not
+  read again, using git's rule and its racy-entry guard (only files settled 3 s before the read).
+- Rescans, warm, alternating, identical snapshots: `mastra` 254 → 116 ms, `deepseek-harness`
+  556 → 154 ms, `openclaw` 884 → 321 ms, the 4k non-git fixture 63 → 31 ms. CPU including git:
+  ten `deepseek-harness` scans 14.3 → 7.7 s. `highlight_files` end to end over stdio after the
+  4 s scan cache expired: 601 → 169 ms (`deepseek-harness`), 927 → 357 ms (`openclaw`).
+- A scan after HEAD moves, and a first scan, cost the same as before. The caches hold 8
+  directories each, about 8 MB more heap on `openclaw`.
+- Cold scans are now measurable without sudo (a sparse disk image, remounted before each run):
+  25k files 1,218 → 1,160 ms (noise), and the rescan right after 600 → 160 ms.
+- First paint at 20,000 tiles (`--max-files 20000`): 61 ms at 1× CPU, 183 ms at 4×, one paint;
+  hover 0.1 ms per move. Not a bottleneck.
+- Tests: +14 (`churn-cache.test.ts`, `count-cache.test.ts`); each cache's key checks were
+  mutation-checked. The suite passed three times in a row in about 5.4 s.
+
+Verified:
+- typecheck clean; **417 pass / 0 fail** (31 files);
+- build (bundle 313.60 KB / 88.71 KB gzip, unchanged);
+- map 15/15, views 45/45 (axe 0), interaction + phone 34/34, states 30/30;
+- host 6/6, 6/6, 4 × 11/11, cadence 16/16 and 17/17;
+- pack-check 20/20.
+
+Log: the Round 2 section of `logs/2026-12-12-optimize.md`.
+
+**2026-12-12, optimize loop — scan CPU, overlapped git history, shutdown, test reliability.**
+- Scan, measured warm in alternating runs on Node, with identical output checked on every run:
+  - `mastra` (20k files) 526 → 319 ms;
+  - `deepseek-harness` (25k files, 5,000 commits) 776 → 624 ms;
+  - `openclaw` (63k files) 1,320 → 1,075 ms;
+  - a 20k-file folder outside git 292 → 211 ms;
+  - peak RSS 220 → 138 MB.
+- How:
+  - line counting four bytes at a time instead of a byte loop (it was the top CPU cost, 649 ms of
+    self time per two scans);
+  - a native `indexOf` for the binary check;
+  - reused read buffers (the garbage collector was the third-largest cost);
+  - the file reads now run while `git log` is still walking history;
+  - the plain-folder walk reads 16 folders at once instead of one.
+- Bug: `vibe-atlas open` and `--http` did not exit on Ctrl+C or SIGTERM while a browser tab or
+  client was connected, because `server.close()` waits for those connections. The old process
+  then answered a restarted companion's tab with a 403. In `--stdio` mode, the process also
+  outlived the host closing stdin for as long as a tab was open. Fixed with
+  `closeAllConnections()`, and by closing the companion when stdin ends. It now exits in 5–17 ms.
+  Three e2e tests run on Node and fail on the old build.
+- The scan cache keeps the 8 most recently used directories instead of every one (2.7 MB per
+  4,000-file map). Mapping 31 folders retained 21.0 → 9.3 MB.
+- Accessibility: error text and list badges failed contrast on the light theme (2.6:1 and
+  1.8-3.2:1) and now reach at least 4.9:1. The page gained a visually hidden `<h1>`, and the
+  details panel is a `<div role="dialog">` (was an `aside`). axe at every impact level finds 0
+  violations, light and dark, with the popover and the panel open. The states suite runs axe on the error state too (30
+  checks).
+- Test reliability:
+  - the interaction suite waits for the page and the CDP port (closes the startup race);
+  - the map and views suites close their tabs;
+  - pure scanner helpers moved to `scan-parse.ts`.
+
+Verified:
+- typecheck clean; **403 pass / 0 fail** (29 files);
+- build (bundle 313.60 KB / 88.71 KB gzip);
+- map 15/15, views 45/45 (axe 0), interaction + phone 34/34, states 30/30;
+- host 6/6, 6/6, 4 × 11/11, cadence 16/16 and 17/17;
+- pack-check 20/20.
+
+Log: `logs/2026-12-12-optimize.md`.
+
+**2026-12-11, owner decisions applied.** The owner accepted the interaction extras (Enter/Space
+opens details, `role="application"` canvas), deferred 44 px header targets past 0.1, and accepted
+host-layer option C. Follow-ups:
+- `--snapshot-in-result` (or `VIBE_ATLAS_SNAPSHOT_IN_RESULT=1`), off by default, also puts the map
+  and its revision in `structuredContent` of `show_atlas` and `highlight_files`. The view (one-line
+  change) records the revision from there, so a stripped host renders with no app tool call. Tests
+  pin it on and off; the default token budgets are unchanged.
+- Draft issue for `dsh-mcp-apps` (forward `_meta`), for the owner to post:
+  `reviews/2026-12-11-dsh-mcp-apps-issue-draft.md`. A re-read of 0.3.1 corrected one point: the
+  view loads (the resource URI comes from the tool definition), but the result's `_meta` is
+  dropped and no `toolInfo` is set.
+- Release: `repository`/`homepage`/`bugs` added with the marked placeholder `GITHUB-ORG-TBD`.
+  `release.sh` now exits non-zero while it is present, and a new `infra/github/workflows/release.yml`
+  (not run) publishes with `--provenance` on a tag. Packaging tests pin the repository fields and
+  the "Vibe Atlas contributors" license in all three copies.
+- README: submodule behaviour and the stripped-host flag.
+- The token-budget fixture's `beforeAll` got a 60 s timeout: under a load average of ~230 it passed
+  bun's 5 s hook default and failed once.
+
+Verified: typecheck clean; **396 pass / 0 fail** (29 files); build (bundle 313.11 KB / 88.61 KB
+gzip); pack-check 20/20; the built bin with and without the flag over stdio. Browser suites and host
+checks were not rerun (one-line view change).
+
+**2026-12-11, loop 4 — shared highlight revision, release rehearsal, first-run states, docs.**
+- **Stripped hosts.** A map revision's second half is the highlight revision. The view records it
+  from every map it gets: `_meta.atlasRev` on pushed results (new), or a map read. The poll after
+  each agent update is then "not modified" instead of the full list (7.4 KB at 20 highlights,
+  70.6 KB at 200). This also covers the first poll after load and the browser's ETags. Old clients
+  ignore the new field.
+- **Release rehearsal.** `pack-check.mjs` passes 20/20, and it now runs in `release.sh` and CI.
+  Four packaging bugs were fixed:
+  - `main` pointed at a missing `dist/server.js`;
+  - the eight bundled libraries were runtime `dependencies`, so `npx` downloaded them and an
+    offline install failed with `ENOTCACHED`;
+  - the server carried the `dsh-plugin` keyword;
+  - the npm README had a wrong docs link.
+- **First-run states.** An unreadable root used to map as "0 files". It is now a "Permission
+  denied" error that names the folder. Unreadable subfolders and files are counted in
+  `totals.unreadable`. Paths past the candidate ceiling count as left out. Each state gets wording
+  from `scan-notes.ts` that says what to do:
+  - the empty state;
+  - a dismissible note bar for the file cap and permissions;
+  - the stats line ("3 not drawn", "2 unreadable", "1 file · 1 line");
+  - the legend for no git and for no commits in the window;
+  - "Directory not found" now says where it looked.
+- **Docs.** README, architecture, CONTRIBUTING, plugin and infra READMEs brought in line with the
+  code. The README states the `dsh-mcp-apps` route.
+
+Verified:
+- **390 pass / 0 fail** (29 files);
+- map 15/15, views 45/45 (axe 0), interaction + phone 34/34, states 28/28;
+- host 6/6, 6/6, 4 × 11/11, cadence 16/16 and 17/17;
+- pack-check 20/20;
+- bundle 313.10 KB / 88.60 KB gzip.
+
+Log: `logs/2026-12-11-loop4.md`.
+
+**2026-12-11, loop 3 — conditional polls, cadence inside the host, raw churn paths.** Server-side
+change detection: every `atlas_data` reply carries a revision (scan hash + highlight counter in
+`revision.ts`). A poll that sends it back as `since` gets `{ notModified: true }`, and the companion
+answers `If-None-Match` with a bodiless 304. A map read with unchanged files gets only moved
+highlights. Old clients get the full reply plus `rev`. Both frontend sources use it without a
+contract change. Idle poll bytes (720-file fixture):
+- 20 highlights: MCP 7,403 → 473 B, HTTP 7,265 → 158 B;
+- 200 highlights: MCP 70,621 → 473 B;
+- stripped-host map read: 36,355 → 516 B;
+- with no highlights, MCP is +22 B.
+
+The host harness gained `mode=cadence`. It times the view's polls at the bridge and proves the
+4 s → 8 s easing, the snap back on pointer input inside the iframe and on a pushed result, the chip
+staying Live, and "not modified" idle replies. Churn is read with `git log -z`, so names holding a
+newline, tab, quote or backslash keep their churn. Verified: **368 pass / 0 fail** (27 files), map
+15/15, views 45/45 (axe 0), interaction + phone 34/34, host 6/6, 6/6, 4 × 11/11, cadence 16/16 and
+17/17, bundle 309.96 KB / 87.63 KB gzip. Log: `logs/2026-12-11-loop3.md`.
+
+**2026-12-11, loop 2 — source split, adaptive cadence, cold scan, token budget.**
+- UI:
+  - `source.ts` was split into `source/{types,mcp,http}.ts`, enforced by boundary tests.
+  - Adaptive poll cadence cut idle traffic by 75% locally and 67% in a host.
+  - Small files under headerless folders are reachable by keyboard as one "small files" target.
+  - One paint per load instead of two: the last paint went from ~84 to ~48 ms at 4× CPU.
+- Engine:
+  - 100k-file scans went from 1,360 to 1,146 ms cold and 640 to 383 ms warm (node), with all git
+    calls run in parallel and no second untracked walk.
+  - `--no-optional-locks` on every git call.
+  - Tool replies are held to a token budget: 200 highlights went from ~21.5k to ~714 tokens.
+  - Fixes for repos with no commits, a detached HEAD and ignored directories.
+  - A Windows symlink probe replaces OS sniffing.
+
+Verified: 352 pass (25 files), map 15/15, views 45/45, interaction + phone 33/33, host 6/6, 6/6 and
+4 × 11/11, bundle 309.19 KB / 87.32 KB gzip. Logs: the Loop 2 sections of
+`logs/2026-12-11-ui-stream.md` and `logs/2026-12-11-engine-stream.md`.
+
+**2026-12-11, loop 1 — capabilities, interaction extras, keyed hints end to end, hardening.** Two parallel
+streams. UI: `SourceCapabilities` replaced branching on `source.kind`; a visible live-health state;
+`app.ts` 260 → 195 and `chrome.ts` 257 → 231 via `app/live.ts`, `app/environment.ts` and a pure,
+tested `chrome-plan.ts`; micro-tile rule, hover dwell, canvas arrow keys, touch long-press and a
+phone layout (the new phone phase caught clipped toolbar buttons). Engine: a parallel-call host
+harness and an OOPIF-aware driver found that ext-apps 2.0.4 strips ids from tool input, so hosts
+that echo ids only on results lost every preset hint (9/11); fixed by taking the id from the host
+context and falling back on a keyed miss (11/11). Scanner now lists tracked files before untracked
+ones, stops following git-listed symlinks, refuses UNC paths, and parses CRLF; first Windows CI job
+added. Ecosystem re-check produced the host-layer proposal. Verified: typecheck clean, **311 pass /
+0 fail** in 22 files, map 15/15, views 45/45 (axe 0), interaction 26/26, host 6/6, 6/6 and 4 × 11/11,
+bundle 306.87 KB / 86.33 KB gzip. Logs: `logs/2026-12-11-ui-stream.md`,
+`logs/2026-12-11-engine-stream.md`.
+
+**2026-12-05 — poll policy, host automation, a11y and module split.** See the archive.
+
+**2026-12-04 — pluggable UI layer.** See `logs/2026-12-04-ui-layer-refactor.md`.
+
+**2026-12-03 — first working product.** See the archive.
+
+## Commands
+
+```sh
+bun run typecheck                  # backend + frontend
+bun test                           # backend unit + e2e (real MCP clients)
+bun run build                      # frontend bundle, then server bundle with UI copied in
+
+# Browser checks: start the page, Chrome with CDP, then run each suite.
+node backend/dist/index.js open data/fixtures/mini-repo --companion-port 4321
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+  --headless=new --remote-debugging-port=9333 --user-data-dir=/tmp/vibe-atlas-cdp about:blank
+node infra/scripts/ui-check.mjs "<printed URL>" 9333
+node infra/scripts/ui-check-views.mjs "<printed URL>" 9333
+
+# Interaction + phone suite: needs the generated fixture (mini-repo has no micro tiles).
+node infra/scripts/ui-check-fixture.mjs /tmp/vibe-atlas-ui-fixture 600
+node backend/dist/index.js open /tmp/vibe-atlas-ui-fixture --companion-port 4411
+node infra/scripts/ui-check-interaction.mjs "<printed URL>" 9333
+
+# Inline-in-chat host (real AppBridge): see infra/host-check/README.md for the two servers.
+node infra/scripts/host-check.mjs "<host URL>&strip_meta=1" 9335
+node infra/scripts/host-check.mjs "<host URL>&mode=parallel&echo_id=1" 9335
+node infra/scripts/host-check.mjs "<host URL>&mode=cadence" 9335          # about 70 s
+node infra/scripts/host-check.mjs "<host URL>&mode=bridge" 9335           # every App method the view uses
+
+# First-run states in both views (starts its own server; only Chrome must be running).
+node infra/scripts/ui-check-states.mjs 9333 4463
+
+# Bytes per idle poll over MCP and HTTP (starts its own server on ports 4455/4456).
+node infra/scripts/poll-bytes.mjs /tmp/vibe-atlas-ui-fixture
+
+# Release rehearsal, offline: pack, install, MCP over stdio, the dsh plugin's command. Publishes nothing.
+node infra/scripts/pack-check.mjs
+```
+
+## Roadmap, in priority order
+
+1. Option C follow-ups: run the `dsh-mcp-apps` setup once so the doc moves from unverified to
+   verified (with and without `--snapshot-in-result`), and measure what it sends to the model.
+   The owner posts the upstream issue.
+2. Verify inline rendering in at least one real commercial MCP Apps host.
+3. Windows: let the CI job run and fix what it finds.
+4. Touch: a check on a real phone. Gutter-only 44 px header targets are deferred past 0.1.
+5. Release 0.1.0: name the GitHub org (replace `GITHUB-ORG-TBD`), set up npm trusted publishing
+   and 2FA, copy the workflows into `.github/`, then the blocked checks in the readiness review
+   (npm names, a real `dsh plugin add` of the tarball, a Docker rebuild once the disk has room).

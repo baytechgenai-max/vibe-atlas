@@ -1,0 +1,37 @@
+{
+  "name": "dsh-vibe-atlas",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Vibe Atlas for DeepSeek Harness: a live, git-aware map of your codebase that your agent can draw on and highlight as it works.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GITHUB-ORG-TBD/vibe-atlas.git",
+    "directory": "code/dsh-plugin"
+  },
+  "homepage": "https://github.com/GITHUB-ORG-TBD/vibe-atlas#readme",
+  "bugs": {
+    "url": "https://github.com/GITHUB-ORG-TBD/vibe-atlas/issues"
+  },
+  "keywords": ["dsh-plugin", "deepseek-harness", "mcp", "mcp-apps", "codebase", "visualization"],
+  "icon": "./icon.svg",
+  "main": "index.js",
+  "files": ["index.js", "cordis.patch.yml", "icon.svg", "locale", "README.md"],
+  "exports": {
+    ".": "./index.js",
+    "./locale/en.json": "./locale/en.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "dsh": ">=0.2.0 <0.3.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": "*"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

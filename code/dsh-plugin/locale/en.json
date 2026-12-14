@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Vibe Atlas",
+    "description": "A live, git-aware map of your codebase. Your agent draws it, highlights the files it is working on, and points you at hotspots."
+  }
+}

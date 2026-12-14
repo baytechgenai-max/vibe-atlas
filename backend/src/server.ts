@@ -1,0 +1,261 @@
+import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
+import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { rankHotspots, summarize, summaryText } from "./insights.ts";
+import { mapRevision, splitMapRevision } from "./revision.ts";
+import type { AtlasStore } from "./store.ts";
+
+export const VERSION = "0.1.0";
+export const RESOURCE_URI = "ui://vibe-atlas/atlas.html";
+
+export interface ServerDeps {
+  store: AtlasStore;
+  /** Returns the bundled single-file UI. */
+  loadUi: () => Promise<string>;
+  /** Returns a local browser URL for `root`, when the companion page is running. */
+  browserUrl?: (root: string) => string | undefined;
+  /**
+   * Opt-in, off by default: also put the full map (and its revision) in `structuredContent` of
+   * `show_atlas` and `highlight_files`. Only for hosts that strip `_meta` and deny the view's own
+   * tool calls. A host that shows `structuredContent` to the model pays for the whole file list.
+   */
+  snapshotInResult?: boolean;
+}
+
+const COLOR_BY = z.enum(["language", "churn", "age"]);
+const VIEW_PRESET = z.enum(["overview", "review", "onboarding"]);
+const KIND = z.enum(["reading", "editing", "planned", "done", "issue"]);
+
+const PATH_DESCRIPTION =
+  "Directory to map, relative to the workspace root or absolute. Defaults to the workspace root.";
+
+function failure(error: unknown): CallToolResult {
+  const message = error instanceof Error ? error.message : String(error);
+  return { isError: true, content: [{ type: "text", text: `Vibe Atlas: ${message}` }] };
+}
+
+/** The reply to a poll whose `since` still holds: the revision, and nothing the caller has. */
+function notModified(fields: { root: string; rev: string } & Record<string, unknown>): CallToolResult {
+  return { content: [{ type: "text", text: "not modified" }], structuredContent: { ...fields, notModified: true } };
+}
+
+/**
+ * Creates the Vibe Atlas MCP server.
+ *
+ * Model-facing tools: `show_atlas`, `highlight_files`, `get_hotspots`.
+ * App-only tools (called by the UI, hidden from the model): `atlas_data`, `file_preview`.
+ */
+export function createServer(deps: ServerDeps): McpServer {
+  const { store } = deps;
+  const server = new McpServer({ name: "vibe-atlas", title: "Vibe Atlas", version: VERSION });
+
+  /** Builds the result shared by the tools that render the map. */
+  async function atlasResult(
+    dir: string | undefined,
+    view: { colorBy?: string; focus?: string; preset?: string },
+    force = false,
+  ): Promise<CallToolResult> {
+    const root = await store.resolveDir(dir);
+    const { snapshot, filesRev, highlightsRev } = await store.revisedSnapshot(root, force);
+    const summary = summarize(snapshot, 8, deps.browserUrl?.(root));
+    const atlasRev = mapRevision(filesRev, highlightsRev);
+    const structured: Record<string, unknown> = { ...summary, view };
+    // `--snapshot-in-result`: the view renders from structuredContent when a host drops `_meta`.
+    if (deps.snapshotInResult) Object.assign(structured, { snapshot, atlasRev });
+    return {
+      content: [{ type: "text", text: summaryText(summary) }],
+      // The model reads the compact summary; the full file list rides in `_meta` for the UI,
+      // with its revision so the view's next poll can be "not modified" (old views ignore it).
+      structuredContent: structured,
+      _meta: { atlas: snapshot, atlasRev },
+    };
+  }
+
+  registerAppTool(
+    server,
+    "show_atlas",
+    {
+      title: "Show codebase atlas",
+      description:
+        "Render an interactive map of a codebase: every file drawn as a tile sized by lines of code, " +
+        "colored by language, git churn, or age, with uncommitted changes and agent highlights marked. " +
+        "Use it to orient in an unfamiliar repo, to show the user where work is happening, or before a " +
+        "refactor. Returns a text summary (size, languages, hotspots) alongside the interactive view.",
+      inputSchema: z.object({
+        path: z.string().optional().describe(PATH_DESCRIPTION),
+        color_by: COLOR_BY.optional().describe(
+          "Initial coloring: language (default), churn (recent commit count), or age (time since last commit).",
+        ),
+        view: VIEW_PRESET.optional().describe(
+          "Initial preset: overview (orient), review (churn heat while the agent works), or onboarding (no highlight animation).",
+        ),
+        focus: z.string().optional().describe("A file or directory path to zoom into when the map opens."),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      _meta: { ui: { resourceUri: RESOURCE_URI } },
+    },
+    async ({ path, color_by, view, focus }): Promise<CallToolResult> => {
+      try {
+        return await atlasResult(path, { colorBy: color_by, focus, preset: view }, true);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  registerAppTool(
+    server,
+    "highlight_files",
+    {
+      title: "Highlight files on the atlas",
+      description:
+        "Mark files on the codebase map so the user can see what you are reading, editing, planning to " +
+        "change, have finished, or found a problem in. Call it as you work to keep the map current. " +
+        "Highlights persist until replaced or cleared.",
+      inputSchema: z.object({
+        files: z
+          .array(
+            z.object({
+              path: z.string().describe("File path relative to the mapped directory."),
+              kind: KIND.optional().describe("reading, editing (default), planned, done, or issue."),
+              note: z.string().optional().describe("One short line shown next to the file."),
+            }),
+          )
+          .max(100)
+          .describe("Files to highlight. Pass an empty list with replace=true to clear all highlights."),
+        replace: z.boolean().optional().describe("Replace existing highlights instead of adding to them."),
+        path: z.string().optional().describe(PATH_DESCRIPTION),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      _meta: { ui: { resourceUri: RESOURCE_URI } },
+    },
+    async ({ files, replace, path }): Promise<CallToolResult> => {
+      try {
+        const root = await store.resolveDir(path);
+        // The (usually cached) scan lets `SRC/App.ts` land on `src/App.ts` on case-insensitive disks.
+        const known = (await store.snapshot(root)).files.map((file) => file[0]);
+        store.setHighlights(root, files, replace ?? false, known);
+        // No view hint: a highlight must never zoom the user away from where they are or reset
+        // their color mode. Only `show_atlas` chooses the initial view.
+        return await atlasResult(path, {});
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_hotspots",
+    {
+      title: "Get codebase hotspots",
+      description:
+        "List the files most likely to need care: large files that changed often in recent git history. " +
+        "Text-only; use show_atlas for the interactive map.",
+      inputSchema: z.object({
+        path: z.string().optional().describe(PATH_DESCRIPTION),
+        limit: z.number().int().min(1).max(50).optional().describe("How many files to return (default 10)."),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ path, limit }): Promise<CallToolResult> => {
+      try {
+        const root = await store.resolveDir(path);
+        const snapshot = await store.snapshot(root);
+        const hotspots = rankHotspots(snapshot, limit ?? 10);
+        const text =
+          hotspots.length === 0
+            ? `No hotspots found in ${snapshot.name}.`
+            : [
+                `Hotspots in ${snapshot.name}` +
+                  (snapshot.git.isRepo ? ` (last ${snapshot.git.churnDays} days of git history):` : " (no git history; ranked by size):"),
+                ...hotspots.map(
+                  (h, i) => `${i + 1}. ${h.path} — ${h.lines.toLocaleString("en-US")} lines, ${h.churn} commits, ${h.language}`,
+                ),
+              ].join("\n");
+        return { content: [{ type: "text", text }], structuredContent: { root, hotspots } };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  registerAppTool(
+    server,
+    "atlas_data",
+    {
+      title: "Atlas data",
+      description: "Internal: returns map data for the Vibe Atlas view.",
+      inputSchema: z.object({
+        path: z.string().optional(),
+        highlights_only: z.boolean().optional(),
+        rescan: z.boolean().optional(),
+        // The `rev` of the caller's last reply. While nothing changed, the reply is
+        // `{ notModified: true, rev }` instead of the same data again (see revision.ts).
+        since: z.string().max(200).optional(),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      _meta: { ui: { resourceUri: RESOURCE_URI, visibility: ["app"] } },
+    },
+    async ({ path, highlights_only, rescan, since }): Promise<CallToolResult> => {
+      try {
+        const root = await store.resolveDir(path);
+        if (highlights_only) {
+          const { highlights, rev } = store.revisedHighlights(root);
+          if (since === rev) return notModified({ root, rev });
+          return { content: [{ type: "text", text: `${highlights.length} highlights` }], structuredContent: { root, highlights, rev } };
+        }
+        const { snapshot, filesRev, highlightsRev } = await store.revisedSnapshot(root, rescan ?? false);
+        const rev = mapRevision(filesRev, highlightsRev);
+        const known = splitMapRevision(since);
+        if (known.files === filesRev) {
+          // Same files: send only what moved. Highlights ride along when they changed, so a
+          // host that strips `_meta` (and reads the map after every result) stays small too.
+          const moved = known.highlights === highlightsRev ? {} : { highlights: snapshot.highlights };
+          return notModified({ root, rev, scannedAt: snapshot.scannedAt, ...moved });
+        }
+        return {
+          content: [{ type: "text", text: `${snapshot.totals.files} files` }],
+          structuredContent: { snapshot, rev } as Record<string, unknown>,
+        };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  registerAppTool(
+    server,
+    "file_preview",
+    {
+      title: "File preview",
+      description: "Internal: returns the first lines of a file for the Vibe Atlas detail panel.",
+      inputSchema: z.object({ path: z.string().optional(), file: z.string() }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      _meta: { ui: { resourceUri: RESOURCE_URI, visibility: ["app"] } },
+    },
+    async ({ path, file }): Promise<CallToolResult> => {
+      try {
+        const root = await store.resolveDir(path);
+        const preview = await store.preview(root, file);
+        return {
+          content: [{ type: "text", text: preview.binary ? "(binary file)" : preview.lines.join("\n") }],
+          structuredContent: { ...preview },
+        };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  registerAppResource(
+    server,
+    "Vibe Atlas",
+    RESOURCE_URI,
+    { mimeType: RESOURCE_MIME_TYPE, description: "Interactive codebase map" },
+    async () => ({
+      contents: [{ uri: RESOURCE_URI, mimeType: RESOURCE_MIME_TYPE, text: await deps.loadUi() }],
+    }),
+  );
+
+  return server;
+}

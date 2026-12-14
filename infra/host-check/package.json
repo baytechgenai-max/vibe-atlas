@@ -1,0 +1,12 @@
+{
+  "name": "atlas-host-check",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "vite build" },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": { "vite": "6.3.6", "vite-plugin-singlefile": "2.3.0" }
+}

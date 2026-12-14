@@ -1,0 +1,185 @@
+import { describe, expect, test } from "bun:test";
+import { createPoller } from "../../frontend/src/app/poll.ts";
+import type { Store } from "../../frontend/src/app/store.ts";
+import type { Source } from "../../frontend/src/source.ts";
+import type { LiveHealth } from "../../frontend/src/core/live-health.ts";
+import type { Highlight } from "../src/types.ts";
+
+/** A virtual clock whose timers run in order, flushing promise callbacks after each one. */
+function clock() {
+  let now = 0;
+  let nextId = 1;
+  const queue = new Map<number, { at: number; callback: () => void }>();
+  const flush = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+  return {
+    now: () => now,
+    timers: {
+      set(callback: () => void, ms: number) {
+        const id = nextId++;
+        queue.set(id, { at: now + ms, callback });
+        return id;
+      },
+      clear(id: number) {
+        queue.delete(id);
+      },
+    },
+    async advance(ms: number) {
+      const end = now + ms;
+      for (;;) {
+        let due: [number, { at: number; callback: () => void }] | null = null;
+        for (const entry of queue) if (entry[1].at <= end && (!due || entry[1].at < due[1].at)) due = entry;
+        if (!due) break;
+        queue.delete(due[0]);
+        now = due[1].at;
+        due[1].callback();
+        await flush();
+      }
+      now = end;
+    },
+  };
+}
+
+function harness(options: { pollCost?: "request" | "tool-call" } = {}) {
+  const time = clock();
+  let list: Highlight[] = [{ path: "a.ts", kind: "editing", at: 1 }];
+  let failing = false;
+  let hidden = false;
+  const polls: number[] = [];
+  const health: LiveHealth[] = [];
+  const cadence: number[] = [];
+  const source = {
+    kind: "http",
+    capabilities: { pollCost: options.pollCost ?? "request" },
+    highlights: async () => {
+      polls.push(time.now());
+      if (failing) throw new Error("offline");
+      return list;
+    },
+  } as unknown as Source;
+  const store = { get: () => ({ snapshot: { root: "/repo" } }) } as unknown as Store;
+  const poller = createPoller({
+    source,
+    store,
+    onHighlights: () => {},
+    onHealth: (state) => health.push(state),
+    onCadence: (ms) => cadence.push(ms),
+    timers: time.timers,
+    now: time.now,
+    hidden: () => hidden,
+  });
+  return {
+    poller,
+    time,
+    polls,
+    health,
+    cadence,
+    gaps: () => polls.slice(1).map((at, i) => at - polls[i]!),
+    touch(at: number) {
+      list = [{ path: "a.ts", kind: "editing", at }];
+    },
+    fail(value: boolean) {
+      failing = value;
+    },
+    hide(value: boolean) {
+      hidden = value;
+    },
+  };
+}
+
+describe("poller cadence", () => {
+  test("quiet polls ease 2 s → 4 s → 8 s and stay there", async () => {
+    const h = harness();
+    h.poller.start();
+    await h.time.advance(90_000);
+    const gaps = h.gaps();
+    expect(gaps.slice(0, 4)).toEqual([2000, 2000, 2000, 2000]);
+    expect(gaps.slice(4, 8)).toEqual([4000, 4000, 4000, 4000]);
+    expect(new Set(gaps.slice(8))).toEqual(new Set([8000]));
+    for (let i = 1; i < gaps.length; i++) expect(gaps[i]!).toBeGreaterThanOrEqual(gaps[i - 1]!);
+    expect(h.cadence).toEqual([4000, 8000]);
+  });
+
+  test("eased tool-call polls stop at 12 s", async () => {
+    const h = harness({ pollCost: "tool-call" });
+    h.poller.start();
+    await h.time.advance(200_000);
+    expect(Math.max(...h.gaps())).toBe(12_000);
+    expect(h.cadence).toEqual([8000, 12000]);
+  });
+
+  test("a changed highlight snaps the cadence back to the base interval", async () => {
+    const h = harness();
+    h.poller.start();
+    await h.time.advance(60_000);
+    expect(h.gaps().at(-1)).toBe(8000);
+    h.touch(2);
+    const before = h.polls.length;
+    await h.time.advance(h.polls.at(-1)! + 8000 - h.time.now()); // the eased poll that sees it
+    await h.time.advance(2000);
+    expect(h.polls.length).toBe(before + 2);
+    expect(h.gaps().at(-1)).toBe(2000);
+    expect(h.cadence.at(-1)).toBe(2000);
+  });
+
+  test("activity pulls an eased poll in to one base interval after the last poll", async () => {
+    const h = harness();
+    h.poller.start();
+    await h.time.advance(60_000);
+    const last = h.polls.at(-1)!;
+    // Advance to 500 ms after the last poll, then the user moves the pointer.
+    await h.time.advance(last + 500 - h.time.now());
+    h.poller.nudge();
+    expect(h.cadence.at(-1)).toBe(2000);
+    await h.time.advance(1600);
+    expect(h.polls.at(-1)).toBe(last + 2000);
+  });
+
+  test("activity on a brisk poller changes nothing", async () => {
+    const h = harness();
+    h.poller.start();
+    await h.time.advance(5000);
+    const cadence = [...h.cadence];
+    for (let i = 0; i < 50; i++) h.poller.nudge();
+    await h.time.advance(5000);
+    expect(h.gaps().every((gap) => gap === 2000)).toBe(true);
+    expect(h.cadence).toEqual(cadence);
+  });
+
+  test("an eased poller still reads as Live, never Reconnecting", async () => {
+    const h = harness();
+    h.poller.start();
+    await h.time.advance(90_000);
+    expect(h.health).toEqual(["connecting", "live"]);
+  });
+
+  test("failures back off and report Reconnecting without touching the cadence", async () => {
+    const h = harness();
+    h.poller.start();
+    await h.time.advance(60_000);
+    const cadence = [...h.cadence];
+    h.fail(true);
+    await h.time.advance(8000 + 4000 + 8000 + 100);
+    expect(h.health.slice(-2)).toEqual(["retrying", "paused"]);
+    expect(h.cadence).toEqual(cadence);
+    expect(h.poller.paused()).toBe(true);
+    h.fail(false);
+    h.poller.restart();
+    await h.time.advance(1);
+    // Recovery must earn Live again: Connecting first, then Live once the poll answers.
+    expect(h.health.slice(-3)).toEqual(["paused", "connecting", "live"]);
+    expect(h.cadence.at(-1)).toBe(2000);
+  });
+
+  test("a hidden tab does not poll, and showing it resumes the loop", async () => {
+    const h = harness();
+    h.hide(true);
+    h.poller.start();
+    await h.time.advance(30_000);
+    expect(h.polls).toEqual([]);
+    h.hide(false);
+    await h.time.advance(2000);
+    expect(h.polls.length).toBe(1);
+  });
+});

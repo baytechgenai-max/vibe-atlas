@@ -1,0 +1,165 @@
+/**
+ * Highlight polling. Inside a host each poll is a tool call, so the cadence is slower there and
+ * three consecutive failures pause it instead of failing silently forever. Failed polls back
+ * off up to a cap; quiet polls ease the cadence, and activity snaps it back (rules in
+ * `poll-policy.ts`). Every change in health is reported, so the toolbar can show whether the
+ * map is live.
+ */
+import type { Highlight } from "../../../backend/src/types.ts";
+import type { Source } from "../source.ts";
+import { activityKey, nextDelay, nextIdlePolls, pollPlan, shouldPause, snapDelay, type PollPlan } from "./poll-policy.ts";
+import { liveHealth, type LiveHealth } from "../core/live-health.ts";
+import type { Store } from "./store.ts";
+import { windowTimers, type Timers } from "../core/dwell.ts";
+
+export interface PollerDeps {
+  source: Source;
+  store: Store;
+  onHighlights(list: Highlight[]): void;
+  onHealth(health: LiveHealth): void;
+  /** The gap the poller is waiting out changed (idle easing or a snap back), in ms. */
+  onCadence?(ms: number): void;
+  /** Clock and visibility, injectable so the loop can be tested without a browser. */
+  timers?: Timers;
+  now?(): number;
+  hidden?(): boolean;
+}
+
+export interface Poller {
+  readonly plan: PollPlan;
+  start(): void;
+  /** Clears failures, idleness and a pause, then polls right away. */
+  restart(): void;
+  /** Polls on the next tick instead of waiting a full interval (first snapshot, rescan). */
+  pollSoon(): void;
+  /** Activity (the user, a pushed snapshot): drop back to the base cadence now. */
+  nudge(): void;
+  stop(): void;
+  paused(): boolean;
+}
+
+export function createPoller(deps: PollerDeps): Poller {
+  const { source, store, onHighlights } = deps;
+  const plan = pollPlan(source.capabilities.pollCost);
+  const timers = deps.timers ?? windowTimers;
+  const now = deps.now ?? (() => performance.now());
+  const hidden = deps.hidden ?? (() => document.hidden);
+  let timer = 0;
+  let dueAt = 0;
+  let cadence = plan.intervalMs;
+  let polling = false;
+  let failures = 0;
+  let idlePolls = 0;
+  let lastKey: string | null = null;
+  let lastPollAt = 0;
+  let answered = false;
+  let isPaused = false;
+  let reported: LiveHealth | null = null;
+  // Bumped by start() and stop(), so a response from a superseded poll cannot re-arm the loop.
+  let generation = 0;
+
+  function report(): void {
+    const health = liveHealth({ failures, paused: isPaused, answered });
+    if (health === reported) return;
+    reported = health;
+    deps.onHealth(health);
+  }
+
+  function schedule(delayMs: number, from: number): void {
+    timers.clear(timer);
+    dueAt = now() + delayMs;
+    timer = timers.set(() => {
+      timer = 0;
+      if (from !== generation) return;
+      poll(from);
+    }, delayMs);
+  }
+
+  /** Tracks the healthy cadence; failure backoff shows as Reconnecting, not as a cadence. */
+  function setCadence(ms: number): void {
+    if (ms === cadence) return;
+    cadence = ms;
+    deps.onCadence?.(ms);
+  }
+
+  function scheduleNext(from: number): void {
+    const delay = nextDelay(plan, failures, idlePolls);
+    if (failures === 0) setCadence(delay);
+    schedule(delay, from);
+  }
+
+  function poll(from: number): void {
+    const state = store.get();
+    if (!state.snapshot || hidden() || polling || isPaused) {
+      // A paused poller stays quiet until `restart`; otherwise keep the timer alive so polling
+      // resumes by itself once the tab is visible or the snapshot arrives.
+      if (!isPaused) scheduleNext(from);
+      return;
+    }
+    polling = true;
+    lastPollAt = now();
+    source
+      .highlights(state.snapshot.root)
+      .then((list) => {
+        failures = 0;
+        answered = true;
+        const key = activityKey(list);
+        idlePolls = nextIdlePolls(idlePolls, lastKey, key);
+        lastKey = key;
+        onHighlights(list);
+      })
+      .catch(() => {
+        failures += 1;
+        idlePolls = 0;
+        if (shouldPause(plan, failures)) isPaused = true;
+      })
+      .finally(() => {
+        polling = false;
+        report();
+        // Successes reset the failure streak; quiet answers ease the cadence instead.
+        if (from === generation && !isPaused) scheduleNext(from);
+      });
+  }
+
+  function start(delayMs = nextDelay(plan, 0)): void {
+    generation += 1;
+    timers.clear(timer);
+    report();
+    schedule(delayMs, generation);
+  }
+
+  return {
+    plan,
+    start: () => start(),
+    restart() {
+      // Recovering from failures must earn "live" again; a routine rescan keeps it.
+      if (isPaused || failures > 0) answered = false;
+      failures = 0;
+      idlePolls = 0;
+      isPaused = false;
+      setCadence(plan.intervalMs);
+      start(0);
+    },
+    pollSoon() {
+      idlePolls = 0;
+      setCadence(plan.intervalMs);
+      if (!isPaused && !polling) schedule(0, generation);
+    },
+    nudge() {
+      if (idlePolls === 0 || failures > 0) return; // already brisk, or the retry backoff rules
+      idlePolls = 0;
+      setCadence(plan.intervalMs);
+      if (isPaused || polling || !timer) return; // the next scheduleNext picks up the reset
+      const at = now();
+      const remaining = Math.max(0, dueAt - at);
+      const delay = snapDelay(plan, at - lastPollAt, remaining);
+      if (delay < remaining) schedule(delay, generation);
+    },
+    stop() {
+      generation += 1;
+      timers.clear(timer);
+      timer = 0;
+    },
+    paused: () => isPaused,
+  };
+}
