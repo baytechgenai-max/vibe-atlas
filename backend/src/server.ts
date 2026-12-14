@@ -1,9 +1,10 @@
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { rankHotspots, summarize, summaryText } from "./insights.ts";
+import { highlightReply, highlightReplyText, rankHotspots, summarize, summaryText } from "./insights.ts";
 import { mapRevision, splitMapRevision } from "./revision.ts";
 import type { AtlasStore } from "./store.ts";
+import type { AtlasSnapshot } from "./types.ts";
 
 export const VERSION = "0.1.0";
 export const RESOURCE_URI = "ui://vibe-atlas/atlas.html";
@@ -49,27 +50,36 @@ export function createServer(deps: ServerDeps): McpServer {
   const { store } = deps;
   const server = new McpServer({ name: "vibe-atlas", title: "Vibe Atlas", version: VERSION });
 
-  /** Builds the result shared by the tools that render the map. */
+  /**
+   * Builds the result shared by the tools that render the map: `reply` makes the model-facing
+   * text and fields (the summary for `show_atlas`, a short note for `highlight_files`).
+   */
   async function atlasResult(
-    dir: string | undefined,
+    root: string,
     view: { colorBy?: string; focus?: string; preset?: string },
+    reply: (snapshot: AtlasSnapshot, browserUrl: string | undefined) => { text: string; fields: object },
     force = false,
   ): Promise<CallToolResult> {
-    const root = await store.resolveDir(dir);
     const { snapshot, filesRev, highlightsRev } = await store.revisedSnapshot(root, force);
-    const summary = summarize(snapshot, 8, deps.browserUrl?.(root));
+    const { text, fields } = reply(snapshot, deps.browserUrl?.(root));
     const atlasRev = mapRevision(filesRev, highlightsRev);
-    const structured: Record<string, unknown> = { ...summary, view };
+    // The view needs `root` (to read the map when a host strips `_meta`) and `view`.
+    const structured: Record<string, unknown> = { ...fields, root: snapshot.root, view };
     // `--snapshot-in-result`: the view renders from structuredContent when a host drops `_meta`.
     if (deps.snapshotInResult) Object.assign(structured, { snapshot, atlasRev });
     return {
-      content: [{ type: "text", text: summaryText(summary) }],
-      // The model reads the compact summary; the full file list rides in `_meta` for the UI,
+      content: [{ type: "text", text }],
+      // The model reads the compact reply; the full file list rides in `_meta` for the UI,
       // with its revision so the view's next poll can be "not modified" (old views ignore it).
       structuredContent: structured,
       _meta: { atlas: snapshot, atlasRev },
     };
   }
+
+  const summaryReply = (snapshot: AtlasSnapshot, browserUrl: string | undefined) => {
+    const summary = summarize(snapshot, 8, browserUrl);
+    return { text: summaryText(summary), fields: summary };
+  };
 
   registerAppTool(
     server,
@@ -96,7 +106,7 @@ export function createServer(deps: ServerDeps): McpServer {
     },
     async ({ path, color_by, view, focus }): Promise<CallToolResult> => {
       try {
-        return await atlasResult(path, { colorBy: color_by, focus, preset: view }, true);
+        return await atlasResult(await store.resolveDir(path), { colorBy: color_by, focus, preset: view }, summaryReply, true);
       } catch (error) {
         return failure(error);
       }
@@ -134,10 +144,16 @@ export function createServer(deps: ServerDeps): McpServer {
         const root = await store.resolveDir(path);
         // The (usually cached) scan lets `SRC/App.ts` land on `src/App.ts` on case-insensitive disks.
         const known = (await store.snapshot(root)).files.map((file) => file[0]);
-        store.setHighlights(root, files, replace ?? false, known);
+        const all = store.setHighlights(root, files, replace ?? false, known);
+        // This call's highlights are the newest ones: one per distinct path it named.
+        const added = files.length === 0 ? [] : all.slice(-new Set(files.map((f) => f.path)).size);
         // No view hint: a highlight must never zoom the user away from where they are or reset
-        // their color mode. Only `show_atlas` chooses the initial view.
-        return await atlasResult(path, {});
+        // their color mode. Only `show_atlas` chooses the initial view. The reply says what was
+        // marked, not the whole summary again (see `highlightReply`).
+        return await atlasResult(root, {}, (snapshot, browserUrl) => {
+          const reply = highlightReply({ snapshot, added, total: all.length, replaced: replace ?? false, browserUrl });
+          return { text: highlightReplyText(reply), fields: reply };
+        });
       } catch (error) {
         return failure(error);
       }

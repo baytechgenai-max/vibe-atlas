@@ -1,5 +1,5 @@
 import { scanNotes } from "./scan-notes.ts";
-import { FLAG_BINARY, type AtlasSnapshot, type AtlasSummary, type Hotspot } from "./types.ts";
+import { FLAG_BINARY, type AtlasSnapshot, type AtlasSummary, type Highlight, type Hotspot } from "./types.ts";
 
 /** Lockfiles are large and change often, but they are never where the work is. */
 const LOCKFILE = /(^|\/)(bun\.lockb?|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|poetry\.lock|uv\.lock|go\.sum|composer\.lock|Gemfile\.lock)$/;
@@ -163,5 +163,64 @@ export function summaryText(summary: AtlasSummary): string {
     if (more > 0) lines.push(`- …and ${plural(more, "older highlight")} (all are shown on the map).`);
   }
   if (summary.browserUrl) lines.push(`Open the interactive map in a browser: ${summary.browserUrl}`);
+  return lines.join("\n");
+}
+
+/** What a `highlight_files` call tells the model: what it marked, and where the map is. */
+export interface HighlightReply {
+  name: string;
+  root: string;
+  /** This call's highlights as stored (canonical paths), newest first, notes shortened; at most {@link SUMMARY_HIGHLIGHTS}. */
+  highlighted: Highlight[];
+  /** How many files this call marked. */
+  highlightedCount: number;
+  /** How many highlights the map holds now, this call's included. */
+  highlightCount: number;
+  /** The call cleared the map first (`replace`). */
+  replaced: boolean;
+  browserUrl?: string;
+}
+
+/**
+ * The short reply to `highlight_files`. It used to repeat the whole `show_atlas` summary (size,
+ * languages, structure, hotspots: ~400 tokens on a typical repository) on every call, and an
+ * agent calls it often. The model asked for a summary once; this says what changed on the map.
+ */
+export function highlightReply(input: {
+  snapshot: Pick<AtlasSnapshot, "name" | "root">;
+  /** This call's highlights, oldest first (as the store appends them). */
+  added: readonly Highlight[];
+  total: number;
+  replaced: boolean;
+  browserUrl?: string;
+}): HighlightReply {
+  return {
+    name: input.snapshot.name,
+    root: input.snapshot.root,
+    highlighted: input.added
+      .slice(-SUMMARY_HIGHLIGHTS)
+      .reverse()
+      .map((h) => (h.note ? { ...h, note: clip(h.note, SUMMARY_NOTE_CHARS) } : h)),
+    highlightedCount: input.added.length,
+    highlightCount: input.total,
+    replaced: input.replaced,
+    browserUrl: input.browserUrl,
+  };
+}
+
+export function highlightReplyText(reply: HighlightReply): string {
+  const plural = (count: number, word: string): string => `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
+  const lines: string[] = [];
+  if (reply.highlightedCount === 0) {
+    lines.push(reply.replaced ? `Cleared the highlights on the map of ${reply.name}.` : `Nothing new highlighted on the map of ${reply.name}.`);
+  } else {
+    lines.push(`Highlighted ${plural(reply.highlightedCount, "file")} on the map of ${reply.name}:`);
+    for (const h of reply.highlighted) lines.push(`- [${h.kind}] ${h.path}${h.note ? ` — ${h.note}` : ""}`);
+    const more = reply.highlightedCount - reply.highlighted.length;
+    if (more > 0) lines.push(`- …and ${more.toLocaleString("en-US")} more (all are shown on the map).`);
+  }
+  if (reply.highlightCount > reply.highlightedCount) lines.push(`${plural(reply.highlightCount, "highlight")} on the map in all.`);
+  if (reply.browserUrl) lines.push(`Open the interactive map in a browser: ${reply.browserUrl}`);
+  lines.push("For the codebase summary (size, languages, hotspots), call show_atlas.");
   return lines.join("\n");
 }

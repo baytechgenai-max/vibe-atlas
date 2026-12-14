@@ -9,7 +9,8 @@
  * (real tokenizers average closer to 4 bytes per token on this content). This fixture's ~80-char
  * paths are longer than most; budgets sit ~20% above what it measures. Measured on the 100k-file
  * synthetic repo on 2026-12-11: show_atlas text 365, highlight_files with 200 full highlights 714
- * (it was 21,555 before the summary capped its highlight list).
+ * (it was 21,555 before the summary capped its highlight list). Since 2026-12-15 `highlight_files`
+ * no longer repeats the summary: it says what it marked (a one-file call 188 here, was ~1,000).
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
@@ -99,7 +100,8 @@ afterAll(async () => {
   await client?.close();
   await server?.close();
   removeTempDir(tmp);
-});
+  // Removing the 1,200 files took 3.7 s at a load average of ~52 (bun's hook default is 5 s).
+}, 30_000);
 
 describe("model-facing response budget", () => {
   test("show_atlas stays within a few hundred tokens", async () => {
@@ -154,21 +156,20 @@ describe("model-facing response budget", () => {
 
   test("highlights cannot grow the summary: 200 highlights with full notes cost what a few do", async () => {
     const note = "n".repeat(280); // the longest note the store keeps
-    const few = await measure("highlight_files", {
+    await measure("highlight_files", {
       files: filePaths.slice(0, SUMMARY_HIGHLIGHTS).map((p) => ({ path: p, kind: "editing", note })),
       replace: true,
     });
+    const few = await measure("show_atlas", {});
     await measure("highlight_files", { files: filePaths.slice(0, 100).map((p) => ({ path: p, note })), replace: true });
-    const full = await measure("highlight_files", { files: filePaths.slice(100, 200).map((p) => ({ path: p, kind: "issue", note })) });
+    await measure("highlight_files", { files: filePaths.slice(100, 200).map((p) => ({ path: p, kind: "issue", note })) });
+    const full = await measure("show_atlas", {});
     expect(full.isError).toBe(false);
     expect(full.text).toBeLessThanOrEqual(1300); // measured 1,082
     expect(full.structured).toBeLessThanOrEqual(1800); // measured 1,480
     // Only the "…and N older highlights" line separates the two.
     expect(full.text - few.text).toBeLessThanOrEqual(20);
     expect(full.structured - few.structured).toBeLessThanOrEqual(20);
-
-    const shown = await measure("show_atlas", {});
-    expect(shown.text).toBe(full.text);
   });
 
   test("the summary lists the newest highlights and says how many more the map shows", async () => {
@@ -189,5 +190,36 @@ describe("model-facing response budget", () => {
     };
     expect(data.structuredContent.highlights.length).toBe(200);
     expect(data.structuredContent.highlights[0]!.note!.length).toBe(280);
+  });
+  test("highlight_files replies with what it marked, not the whole summary again", async () => {
+    // It used to repeat the show_atlas summary on every call: 1,082 text / 1,480 structured
+    // tokens here for any call, a single file included.
+    const note = "n".repeat(280);
+    await measure("highlight_files", { files: filePaths.slice(0, 100).map((p) => ({ path: p, note })), replace: true });
+    const shown = await measure("show_atlas", {});
+    const one = await measure("highlight_files", { files: [{ path: filePaths[150]!, kind: "reading", note: "checking the request handler" }] });
+    expect(one.isError).toBe(false);
+    expect(one.text).toBeLessThanOrEqual(230); // measured 188 (the long browser link here is 50 of it)
+    expect(one.structured).toBeLessThanOrEqual(270); // measured 225
+    expect(one.text * 4).toBeLessThan(shown.text);
+    // The most a call can ask for (100 files, the longest notes): still a fraction of the summary.
+    const most = await measure("highlight_files", { files: filePaths.slice(100, 200).map((p) => ({ path: p, kind: "issue", note })) });
+    expect(most.text).toBeLessThanOrEqual(770); // measured 641 (was 1,082)
+    expect(most.structured).toBeLessThanOrEqual(900); // measured 756 (was 1,480)
+    expect(most.text).toBeLessThan(shown.text);
+
+    const result = (await client.callTool({ name: "highlight_files", arguments: { files: [{ path: filePaths[3]!, kind: "done" }] } })) as unknown as {
+      content: { text: string }[];
+      structuredContent: { root: string; view: object; highlightedCount: number; highlightCount: number };
+      _meta: { atlas: { highlights: unknown[] } };
+    };
+    const text = result.content[0]!.text;
+    expect(text).toStartWith(`Highlighted 1 file on the map of ${path.basename(repo)}:\n- [done] ${filePaths[3]}`);
+    expect(text).toContain("call show_atlas");
+    expect(text).not.toContain("Hotspots");
+    expect(text).not.toContain("Languages:");
+    expect(result.structuredContent).toMatchObject({ root: repo, view: {}, highlightedCount: 1, highlightCount: 200 });
+    // The view still gets the whole map with every highlight.
+    expect(result._meta.atlas.highlights.length).toBe(200);
   });
 });

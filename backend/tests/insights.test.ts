@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { rankHotspots, summarize, summaryText, topDirectories } from "../src/insights.ts";
+import { highlightReply, highlightReplyText, rankHotspots, SUMMARY_HIGHLIGHTS, summarize, summaryText, topDirectories } from "../src/insights.ts";
 import { LANGUAGES } from "../src/languages.ts";
-import type { AtlasSnapshot, FileTuple } from "../src/types.ts";
+import type { AtlasSnapshot, FileTuple, Highlight } from "../src/types.ts";
 
 function snapshotOf(files: FileTuple[], isRepo: boolean, git: Partial<AtlasSnapshot["git"]> = {}): AtlasSnapshot {
   return {
@@ -95,4 +95,33 @@ test("a shallow clone is disclosed in the summary", () => {
   const text = summaryText(summarize(snapshot));
   expect(text).toContain("shallow clone");
   expect(text).toContain("1 fetched commit");
+});
+
+test("highlight_files reply: what this call marked, newest first, then the link and a pointer to show_atlas", () => {
+  const added: Highlight[] = [
+    { path: "src/a.ts", kind: "reading", at: 1 },
+    { path: "src/b.ts", kind: "editing", note: "x".repeat(200), at: 1 },
+  ];
+  const text = highlightReplyText(highlightReply({ snapshot: { name: "demo", root: "/demo" }, added, total: 5, replaced: false, browserUrl: "http://127.0.0.1:1/?t=x" }));
+  expect(text.split("\n")).toEqual([
+    "Highlighted 2 files on the map of demo:",
+    `- [editing] src/b.ts — ${"x".repeat(79)}…`,
+    "- [reading] src/a.ts",
+    "5 highlights on the map in all.",
+    "Open the interactive map in a browser: http://127.0.0.1:1/?t=x",
+    "For the codebase summary (size, languages, hotspots), call show_atlas.",
+  ]);
+});
+
+test("highlight_files reply: a big call lists the newest few and counts the rest; a clear says so", () => {
+  const added: Highlight[] = Array.from({ length: 30 }, (_, i) => ({ path: `f${i}.ts`, kind: "planned", at: 1 }));
+  const reply = highlightReply({ snapshot: { name: "demo", root: "/demo" }, added, total: 30, replaced: true });
+  expect(reply.highlighted.length).toBe(SUMMARY_HIGHLIGHTS);
+  expect(reply.highlighted[0]!.path).toBe("f29.ts");
+  const text = highlightReplyText(reply);
+  expect(text).toContain(`- …and ${30 - SUMMARY_HIGHLIGHTS} more (all are shown on the map).`);
+  expect(text).not.toContain("on the map in all");
+  expect(highlightReplyText(highlightReply({ snapshot: { name: "demo", root: "/demo" }, added: [], total: 0, replaced: true }))).toBe(
+    "Cleared the highlights on the map of demo.\nFor the codebase summary (size, languages, hotspots), call show_atlas.",
+  );
 });
