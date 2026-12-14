@@ -48,6 +48,8 @@ table: `reviews/2026-12-15-new-user-pass.md`.
   Inline host (`host-check.mjs`) not rerun: the MCP source path is unchanged except the health
   callback's extra argument.
 - `node infra/scripts/quickstart-check.mjs`: 3 README commands and 2 checks passed.
+- CI run 49398825110 on PR #10 (`cd787a8`): Ubuntu Node 20 and 24 **603 pass, 1 skip**, Windows
+  **592 pass, 12 skip**, quickstart pass; all green (run 49396744114 on `61ad1e6` green too).
 - Manual: missing path, `help`, two `open`s on one folder (second prints the port note), Ctrl+C
   prints "Stopped.", non-git legend shows "TypeScript" only, hono "+2 more languages".
 
