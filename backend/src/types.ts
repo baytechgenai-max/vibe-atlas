@@ -28,6 +28,12 @@ export interface Highlight {
   kind: "reading" | "editing" | "planned" | "done" | "issue" | "changed";
   /** Unix milliseconds. */
   at: number;
+  /**
+   * Set on a read the optional Claude Code hook reported (`Read`, `Grep`, `Glob`, `LS`; the tool
+   * is the note). Like `changed`, it is view-only and short-lived: the view fades it out, the
+   * server drops it, and the model never sees it.
+   */
+  live?: true;
 }
 
 export interface Hotspot {

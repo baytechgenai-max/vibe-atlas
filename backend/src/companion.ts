@@ -4,7 +4,7 @@ import http from "node:http";
 import path from "node:path";
 import { removeHookState, writeHookState } from "./live-hook.ts";
 import { etagMatches, etagOf, mapRevision } from "./revision.ts";
-import { isInside, type AtlasStore } from "./store.ts";
+import { isInside, MAX_READ_PULSES, READ_TOOLS, type AtlasStore } from "./store.ts";
 
 export interface Companion {
   port: number;
@@ -112,8 +112,9 @@ export async function startCompanion(deps: CompanionDeps): Promise<Companion> {
   const server = http.createServer((req, res) => {
     void (async () => {
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
-      // One POST: the Claude Code hook naming the tool behind a change. Token and Host are checked
-      // like every GET, so a website in the user's browser cannot post here either.
+      // One POST: the Claude Code hook naming the tool behind a change, or the files a read or
+      // search tool touched. Token and Host are checked like every GET, so a website in the
+      // user's browser cannot post here either.
       const post = req.method === "POST" && url.pathname === "/api/tool";
       if (req.method !== "GET" && !post) return send(res, 405, "text/plain", "Method not allowed");
       if (!authorized(req, url)) return send(res, 403, "text/plain", "Forbidden: open the link printed by vibe-atlas.");
@@ -152,11 +153,17 @@ export async function startCompanion(deps: CompanionDeps): Promise<Companion> {
           return sendRevised(req, res, rev, () => JSON.stringify({ root, highlights }), held);
         }
         if (post) {
-          const file = url.searchParams.get("file") ?? "";
+          // A write tool names one file; a read or search tool (`READ_TOOLS`) may name several
+          // files or folders. Paths outside the workspace root are ignored.
+          const files = url.searchParams.getAll("file").slice(0, MAX_READ_PULSES);
           const tool = url.searchParams.get("tool") ?? "";
-          if (!path.isAbsolute(file)) return send(res, 400, "application/json", JSON.stringify({ error: "file must be an absolute path" }));
-          const real = realish(file);
-          if (isInside(deps.store.base, real)) deps.store.noteTool(real, tool);
+          if (files.length === 0 || !files.every((f) => path.isAbsolute(f))) {
+            return send(res, 400, "application/json", JSON.stringify({ error: "file must be an absolute path" }));
+          }
+          const inside = files.map(realish).filter((real) => isInside(deps.store.base, real));
+          // A search of the whole root names the root: nothing to light, so it takes no read slot.
+          if (READ_TOOLS.has(tool)) deps.store.noteRead(inside.filter((real) => real !== deps.store.base), tool);
+          else for (const real of inside) deps.store.noteTool(real, tool);
           return send(res, 204, "text/plain", "");
         }
         if (url.pathname === "/api/preview") {

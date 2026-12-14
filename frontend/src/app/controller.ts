@@ -38,10 +38,15 @@ export interface Controller {
   firstMatch(): string | null;
 }
 
+/** A live pulse (`changed`) or a read the Claude Code hook reported (`live`): it fades out on its own. */
+export function fades(h: Highlight): boolean {
+  return h.kind === "changed" || h.live === true;
+}
+
 function highlightSignature(list: Highlight[]): string {
   // A live pulse is new each time its file changes again: its time is part of what it says.
   return list
-    .map((h) => `${h.path}|${h.kind}|${h.note ?? ""}${h.kind === "changed" ? `|${h.at}` : ""}`)
+    .map((h) => `${h.path}|${h.kind}|${h.note ?? ""}${fades(h) ? `|${h.at}` : ""}`)
     .join("\n");
 }
 
@@ -53,8 +58,8 @@ export const LIVE_REFRESH_GAP_MS = 10_000;
 /**
  * Live pulses fade on the view's clock, from when the view first saw them, not from the server's
  * `at`: a host's polls can arrive seconds late, and the two clocks need not agree. Returns the
- * list with each `changed` highlight's `at` replaced by that local time, and whether any of them
- * is new.
+ * list with each fading highlight's (`changed`, or a hook read) `at` replaced by that local time,
+ * and whether a new change (not a read) is among them.
  */
 export function localizePulses(
   list: Highlight[],
@@ -64,13 +69,14 @@ export function localizePulses(
   let fresh = false;
   const live = new Set<string>();
   const out = list.map((h) => {
-    if (h.kind !== "changed") return h;
+    if (!fades(h)) return h;
     live.add(h.path);
     let entry = seen.get(h.path);
     if (!entry || entry.serverAt !== h.at) {
       entry = { serverAt: h.at, localAt: now };
       seen.set(h.path, entry);
-      fresh = true;
+      // A read changed nothing on disk: only a new change asks for a map refresh.
+      if (h.kind === "changed") fresh = true;
     }
     return { ...h, at: entry.localAt };
   });
@@ -251,7 +257,8 @@ export function createController(deps: ControllerDeps): Controller {
     const local = localizePulses(list, seenPulses, Date.now());
     const highlights = new Map(local.list.map((highlight) => [highlight.path, highlight]));
     store.set({ highlights, highlightSignature: signature });
-    const unknown = list.some((highlight) => findNode(state.tree!, highlight.path).path !== highlight.path);
+    // A read of a file the map leaves out (ignored, past the cap) is not a reason to reload.
+    const unknown = list.some((highlight) => !highlight.live && findNode(state.tree!, highlight.path).path !== highlight.path);
     if (unknown && Date.now() - lastReload > 10_000) {
       reload();
     } else if (local.fresh || unknown) {

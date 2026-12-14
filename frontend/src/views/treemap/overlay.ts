@@ -70,8 +70,9 @@ export function drawOverlay(
     const age = wallNow - highlight.at;
     let strength = 1;
     let beat = 1;
-    if (highlight.kind === "changed") {
+    if (highlight.kind === "changed" || highlight.live) {
       // Live mode: arrives white-hot with a ripple, then fades out; one sine beat while it lasts.
+      // A read the Claude Code hook reported does the same in the reading color.
       strength = pulseFade(age, pulsing);
       if (strength <= 0) continue;
       if (pulsing) fading = true;

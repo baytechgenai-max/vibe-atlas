@@ -13,7 +13,8 @@
  * - the overlay draws the pulse, then fades it to nothing (the frame loop stops);
  * - gitignored files, node_modules and .git stay quiet;
  * - a new file gets its own tile (list view row with a "Changed" badge) without a rescan click;
- * - the optional Claude Code hook names the tool behind a change;
+ * - the optional Claude Code hook names the tool behind a change; its Read and Grep light their
+ *   files in the reading color, which fade out and leave the legend on their own;
  * - axe finds no serious or critical violations with a "Changed" badge, light and dark;
  * - with --no-live, a write lights nothing up;
  * - a pulsed micro tile (about 2 px) is unmistakable in every color mode, light and dark: the
@@ -175,6 +176,15 @@ async function openTab(targetUrl, { reducedMotion = false } = {}) {
 
 const legend = "document.getElementById('legend').textContent";
 const chipFor = (name) => `[...document.querySelectorAll('#legend .chip')].find((c) => c.textContent === ${JSON.stringify(`Changed: ${name}`)})`;
+const readChipFor = (name) => `[...document.querySelectorAll('#legend .chip')].find((c) => c.textContent === ${JSON.stringify(`Reading: ${name}`)})`;
+/** Overlay pixels in the reading blue (#5b8cff), told apart from the write cyan (#22d3ee) by green. */
+const readingInk = `(() => {
+  const c = document.getElementById('overlay');
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 40 && d[i + 2] > 200 && d[i + 1] > 100 && d[i + 1] < 175 && d[i] < 140) n++;
+  return n;
+})()`;
 /** Non-transparent pixels on the overlay canvas (pulses, rings). */
 const overlayInk = `(() => {
   const c = document.getElementById('overlay');
@@ -285,6 +295,33 @@ try {
     },
   );
   check("the Claude Code hook names the tool behind the change", true, await tab.evaluate(`${chipFor("h.ts")}.title`));
+
+  // The hook's reads: what Claude reads and searches lights up in the reading color, then fades.
+  await tab.until(`${overlayInk} === 0`, "earlier pulses to fade", 12_000);
+  const readHook = (tool, toolInput, toolResponse) =>
+    spawnSync(process.execPath, [hookScript], {
+      input: JSON.stringify({ hook_event_name: "PostToolUse", tool_name: tool, cwd: repo, tool_input: toolInput, ...(toolResponse ? { tool_response: toolResponse } : {}) }),
+      env: { ...process.env, VIBE_ATLAS_STATE_DIR: stateDir },
+    }).status;
+  const readAt = Date.now();
+  const statuses = [
+    readHook("Read", { file_path: "src/b.ts" }),
+    readHook("Grep", { pattern: "export" }, { mode: "files_with_matches", filenames: ["src/c.ts", "src/d.ts"], numFiles: 2 }),
+  ];
+  await tab.until(`${readChipFor("d.ts")}?.title.includes("Grep")`, "the hook's reads in the legend", 10_000);
+  const readMs = Date.now() - readAt;
+  const readTitles = await tab.evaluate(`[${["b.ts", "c.ts", "d.ts"].map((f) => `${readChipFor(f)}?.title`).join(",")}]`);
+  check(
+    "the hook's Read and Grep light their files as Reading, named after the tool",
+    statuses.every((s) => s === 0) && readTitles[0]?.endsWith("— Read") && readTitles[2]?.endsWith("— Grep"),
+    `${readTitles.join(" | ")}; ${readMs} ms from the first hook run`,
+  );
+  const blue = await tab.evaluate(readingInk);
+  check("the overlay draws them in the reading color (not the write cyan)", blue > 0, `${blue} px`);
+  await tab.until(`${overlayInk} === 0`, "the reads to fade out", 12_000);
+  check("reads fade to nothing on their own", true, `${Date.now() - readAt} ms after the reads`);
+  await tab.until(`!${readChipFor("b.ts")}`, "the reads to leave the legend", 20_000);
+  check("the server drops the reads (they leave the legend)", true);
   check("treemap tab: no console errors", tab.problems.length === 0, tab.problems);
 
   // --- list view, new file ---------------------------------------------------------------------
