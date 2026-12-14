@@ -110,7 +110,7 @@ const changed = (list: Highlight[]) => list.filter((h) => h.kind === "changed").
 
 beforeAll(() => {
   if (!fs.existsSync(ENTRY)) throw new Error(`Built server not found at ${ENTRY}. Run \`bun run build\` first.`);
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-live-e2e-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-live-e2e-")));
   stateDir = path.join(tmp, "state");
 });
 

@@ -192,31 +192,40 @@ describe("held polls (the companion answers when something changes)", () => {
     let failing = false;
     let list: Highlight[] = [];
     let wake: (() => void) | null = null;
+    let release: (() => void) | null = null;
     const polls: number[] = [];
+    const asked: boolean[] = [];
     const cadence: number[] = [];
+    const health: LiveHealth[] = [];
     const source = {
       kind: "http",
       capabilities: { pollCost: "request" },
       holdsPolls: () => holds,
-      highlights: () => {
+      highlights: (_root: string, options: { hold?: boolean } = {}) => {
         polls.push(time.now());
+        asked.push(options.hold === true);
         if (failing) return Promise.reject(new Error("offline"));
-        if (!holds) return Promise.resolve(list);
-        return new Promise<Highlight[]>((resolve) => {
+        if (!holds || !options.hold) return Promise.resolve(list);
+        return new Promise<Highlight[]>((resolve, reject) => {
           const id = time.timers.set(() => resolve(list), 25_000);
           wake = () => {
             time.timers.clear(id);
             resolve(list);
           };
+          release = () => {
+            time.timers.clear(id);
+            reject(new Error("given up"));
+          };
         });
       },
+      release: () => release?.(),
     } as unknown as Source;
     const store = { get: () => ({ snapshot: { root: "/repo" } }) } as unknown as Store;
     const poller = createPoller({
       source,
       store,
       onHighlights: () => {},
-      onHealth: () => {},
+      onHealth: (state) => health.push(state),
       onCadence: (ms) => cadence.push(ms),
       timers: time.timers,
       now: time.now,
@@ -226,6 +235,8 @@ describe("held polls (the companion answers when something changes)", () => {
       poller,
       time,
       polls,
+      asked,
+      health,
       cadence,
       gaps: () => polls.slice(1).map((at, i) => at - polls[i]!),
       /** A change on the server: the held poll answers (its callbacks run before this resolves). */
@@ -247,10 +258,31 @@ describe("held polls (the companion answers when something changes)", () => {
     const h = heldHarness();
     h.poller.start();
     await h.time.advance(300_000);
-    // First poll after the base interval, then one held poll after another.
+    // The first poll answers at once (not held), then one held poll after another.
     const gaps = h.gaps();
-    expect(new Set(gaps)).toEqual(new Set([25_000 + HELD_GAP_MS]));
+    expect(gaps[0]).toBe(HELD_GAP_MS);
+    expect(new Set(gaps.slice(1))).toEqual(new Set([25_000 + HELD_GAP_MS]));
+    expect(h.asked.slice(0, 3)).toEqual([false, true, true]);
     expect(h.cadence).toEqual([HELD_CADENCE]);
+  });
+
+  // Found by the interaction suite (k), 2026-12-15: after Retry the chip sat on Connecting for a
+  // whole 25 s hold, because the first poll after the restart was held while nothing changed.
+  test("after Retry the first poll is not held, so the chip is Live again at once", async () => {
+    const h = heldHarness();
+    h.poller.start();
+    await h.time.advance(30_000);
+    h.fail(true);
+    await h.change(9); // the held poll answers; the following ones fail until the pause
+    await h.time.advance(60_000);
+    expect(h.poller.paused()).toBe(true);
+    h.fail(false);
+    const from = h.asked.length;
+    h.poller.restart();
+    await h.time.advance(0);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(h.asked[from]).toBe(false);
+    expect(h.health.at(-1)).toBe("live");
   });
 
   test("a change answers the held poll at once, and the following poll is already waiting", async () => {
@@ -262,6 +294,19 @@ describe("held polls (the companion answers when something changes)", () => {
     await h.time.advance(HELD_GAP_MS);
     expect(h.polls.length).toBe(before + 1);
     expect(h.polls.at(-1)).toBe(5_000 + HELD_GAP_MS);
+  });
+
+  test("a rescan or Retry gives up the held poll and asks again at once; that is no failure", async () => {
+    const h = heldHarness();
+    h.poller.start();
+    await h.time.advance(10_000); // a held poll is in flight
+    const from = h.polls.length;
+    h.poller.restart();
+    await h.time.advance(0);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(h.polls.length).toBe(from + 1);
+    expect(h.polls.at(-1)).toBe(10_000);
+    expect(h.health).not.toContain("retrying");
   });
 
   test("failures still back off (no tight loop against a dead server)", async () => {

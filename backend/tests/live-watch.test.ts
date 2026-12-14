@@ -62,7 +62,7 @@ async function watch(root: string, extra: Partial<LiveWatchOptions> = {}) {
 }
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-live-watch-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-live-watch-")));
 });
 
 afterEach(() => {

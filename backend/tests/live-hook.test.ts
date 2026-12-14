@@ -13,7 +13,7 @@ import * as hook from "../../code/claude-hook/vibe-atlas-hook.mjs";
 let tmp: string;
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-live-hook-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-live-hook-")));
 });
 
 afterAll(() => {

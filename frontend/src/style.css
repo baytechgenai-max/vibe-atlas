@@ -185,6 +185,7 @@ button:focus-visible, input:focus-visible, .preview:focus-visible { outline: 2px
 .list-badge[data-kind="planned"] { color: #b98cff; border-color: #b98cff66; }
 .list-badge[data-kind="done"] { color: #2dd4a7; border-color: #2dd4a766; }
 .list-badge[data-kind="issue"] { color: #ff5d5d; border-color: #ff5d5d66; }
+.list-badge[data-kind="changed"] { color: #22d3ee; border-color: #22d3ee66; }
 /* On white the kind colors above are 1.8-3.2:1 (axe: color-contrast); these shades are at least
    4.9:1 on the light row and hover backgrounds. Borders keep the map's kind colors. */
 :root[data-theme="light"] .list-badge[data-kind="reading"] { color: #2357d6; }
@@ -192,6 +193,7 @@ button:focus-visible, input:focus-visible, .preview:focus-visible { outline: 2px
 :root[data-theme="light"] .list-badge[data-kind="planned"] { color: #7c3aed; }
 :root[data-theme="light"] .list-badge[data-kind="done"] { color: #047857; }
 :root[data-theme="light"] .list-badge[data-kind="issue"] { color: #c81e1e; }
+:root[data-theme="light"] .list-badge[data-kind="changed"] { color: #0e7490; }
 .list-row.is-dirty .list-name::after { content: " ●"; color: #ffb020; font-size: 9px; vertical-align: super; }
 .list-empty { padding: 24px; text-align: center; color: var(--muted); }
 

@@ -21,6 +21,8 @@ export class HttpSource implements Source {
   private readonly revised = new Map<string, { etag: string; body: unknown }>();
   /** The companion said it holds highlight polls (`X-Atlas-Hold`); older ones answer at once. */
   private hold = 0;
+  /** Aborts the held highlight poll in flight, if any. */
+  private held: AbortController | null = null;
 
   constructor(search: string) {
     const params = new URLSearchParams(search);
@@ -42,13 +44,19 @@ export class HttpSource implements Source {
     // Previews carry no ETag; the map and highlights do, whatever the rescan flag says.
     const last = this.revised.get(endpoint);
     let response: Response;
+    const abort = "wait" in extra ? new AbortController() : null;
+    if (abort) this.held = abort;
     try {
       response = await fetch(`${endpoint}?${query.toString()}`, {
         cache: "no-store",
         headers: last ? { "If-None-Match": last.etag } : {},
+        signal: abort?.signal,
       });
     } catch {
+      if (abort?.signal.aborted) throw new Error("Poll given up.");
       throw new Error("Vibe Atlas is no longer running. Start it again and reopen the link it prints.");
+    } finally {
+      if (abort && this.held === abort) this.held = null;
     }
     if (endpoint === "/api/highlights") this.hold = Number(response.headers.get("X-Atlas-Hold")) || 0;
     if (response.status === 304 && last) return last.body as T;
@@ -86,14 +94,19 @@ export class HttpSource implements Source {
     return (await this.get<{ snapshot: AtlasSnapshot }>("/api/atlas", { rescan: "1" })).snapshot;
   }
 
-  async highlights(): Promise<Highlight[]> {
+  async highlights(_root?: string, options: { hold?: boolean } = {}): Promise<Highlight[]> {
     // Held polls: the server answers when the highlights change, or after `hold` ms with a 304.
-    const extra: Record<string, string> = this.hold > 0 ? { wait: String(this.hold) } : {};
+    // Never the first poll after a (re)start: that one must answer now, to show the map is live.
+    const extra: Record<string, string> = this.hold > 0 && options.hold ? { wait: String(this.hold) } : {};
     return (await this.get<{ highlights: Highlight[] }>("/api/highlights", extra)).highlights;
   }
 
   holdsPolls(): boolean {
     return this.hold > 0;
+  }
+
+  release(): void {
+    this.held?.abort();
   }
 
   async preview(_root: string, file: string): Promise<FilePreview> {

@@ -239,7 +239,7 @@ describe("HttpSource", () => {
       store.setHighlights(repo, [{ path: "README.md" }], true);
       await source.highlights(); // learns that the server holds polls
       expect(source.holdsPolls()).toBe(true);
-      const held = source.highlights();
+      const held = source.highlights(repo, { hold: true });
       // Change the list once the request is waiting on the store.
       const waiting = () => (store as unknown as { waiters: Map<string, Set<unknown>> }).waiters.get(repo)?.size ?? 0;
       while (waiting() === 0) await new Promise((resolve) => setImmediate(resolve));
@@ -254,6 +254,28 @@ describe("HttpSource", () => {
       }) as typeof fetch;
       await holding.close();
     }
+  });
+
+  test("a poll is held only when the caller asks (never the first after a start or Retry)", async () => {
+    const source = new HttpSource(new URL(companion.url()).search);
+    store.setHighlights(repo, [{ path: "README.md" }], true);
+    await source.highlights(repo);
+    // Nothing changes. Unheld: an immediate 304. Held: the server waits out its 300 ms hold.
+    const sent: string[] = [];
+    const counting = globalThis.fetch;
+    globalThis.fetch = ((input: string, init?: RequestInit) => {
+      sent.push(String(input));
+      return counting(input, init);
+    }) as typeof fetch;
+    try {
+      await source.highlights(repo);
+      await source.highlights(repo, { hold: true });
+    } finally {
+      globalThis.fetch = counting;
+    }
+    expect(sent[0]).not.toContain("wait=");
+    expect(sent[1]).toContain("wait=300");
+    expect(statuses.slice(-2)).toEqual([304, 304]);
   });
 
   test("a held poll gives up quietly when the tab goes away", async () => {

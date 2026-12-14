@@ -33,12 +33,18 @@ export interface Source {
   /** Starts the source; `onSnapshot` fires for the first map and for every later one the host pushes. */
   start(onSnapshot: SnapshotListener, onError: ErrorListener): Promise<void>;
   reload(root: string): Promise<AtlasSnapshot>;
-  highlights(root: string): Promise<Highlight[]>;
+  /**
+   * The current highlights. `hold`: the caller already shows a recent list, so a source whose
+   * server can hold the poll until something changes may do so (see `holdsPolls`).
+   */
+  highlights(root: string, options?: { hold?: boolean }): Promise<Highlight[]>;
   /**
    * True once the server holds highlight polls open until something changes (the companion does,
    * with `wait`). The poller then asks again right after each answer instead of waiting a gap.
    */
   holdsPolls?(): boolean;
+  /** Gives up a held poll in flight (it rejects). The poller calls it when it restarts. */
+  release?(): void;
   preview(root: string, file: string): Promise<FilePreview>;
   /** Sends a message into the conversation on the user's behalf. Only hosts can do this. */
   ask?(text: string): Promise<boolean>;

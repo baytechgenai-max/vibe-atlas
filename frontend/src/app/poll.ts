@@ -56,7 +56,9 @@ export function createPoller(deps: PollerDeps): Poller {
   let timer = 0;
   let dueAt = 0;
   let cadence = plan.intervalMs;
-  let polling = false;
+  /** The generation whose poll is in flight, or -1. A restart does not wait for an older one. */
+  let pollingGen = -1;
+  const polling = () => pollingGen === generation;
   let failures = 0;
   let idlePolls = 0;
   let lastKey: string | null = null;
@@ -109,17 +111,20 @@ export function createPoller(deps: PollerDeps): Poller {
 
   function poll(from: number): void {
     const state = store.get();
-    if (!state.snapshot || hidden() || polling || isPaused) {
+    if (!state.snapshot || hidden() || polling() || isPaused) {
       // A paused poller stays quiet until `restart`; otherwise keep the timer alive so polling
       // resumes by itself once the tab is visible or the snapshot arrives.
       if (!isPaused) scheduleNext(from);
       return;
     }
-    polling = true;
+    pollingGen = from;
     lastPollAt = now();
     source
-      .highlights(state.snapshot.root)
+      // Held only once a poll has answered since the last (re)start: the chip must not sit on
+      // Connecting (after load or Retry) for a whole hold while nothing changes.
+      .highlights(state.snapshot.root, { hold: answered && failures === 0 })
       .then((list) => {
+        if (from !== generation) return onHighlights(list); // superseded, but still news
         failures = 0;
         answered = true;
         const key = activityKey(list);
@@ -129,13 +134,15 @@ export function createPoller(deps: PollerDeps): Poller {
         onHighlights(list);
       })
       .catch(() => {
+        // A superseded poll (a held one given up by `restart`) says nothing about health.
+        if (from !== generation) return;
         heldAnswer = false;
         failures += 1;
         idlePolls = 0;
         if (shouldPause(plan, failures)) isPaused = true;
       })
       .finally(() => {
-        polling = false;
+        if (pollingGen === from) pollingGen = -1;
         report();
         // Successes reset the failure streak; quiet answers ease the cadence instead.
         if (from === generation && !isPaused) scheduleNext(from);
@@ -159,18 +166,21 @@ export function createPoller(deps: PollerDeps): Poller {
       idlePolls = 0;
       isPaused = false;
       setCadence(plan.intervalMs);
+      // A held poll in flight would otherwise answer only when something changes: give it up,
+      // so the restarted loop asks (and shows its health) right away.
+      source.release?.();
       start(0);
     },
     pollSoon() {
       idlePolls = 0;
       setCadence(plan.intervalMs);
-      if (!isPaused && !polling) schedule(0, generation);
+      if (!isPaused && !polling()) schedule(0, generation);
     },
     nudge() {
       if (idlePolls === 0 || failures > 0) return; // already brisk, or the retry backoff rules
       idlePolls = 0;
       setCadence(plan.intervalMs);
-      if (isPaused || polling || !timer) return; // the next scheduleNext picks up the reset
+      if (isPaused || polling() || !timer) return; // the next scheduleNext picks up the reset
       const at = now();
       const remaining = Math.max(0, dueAt - at);
       const delay = snapDelay(plan, at - lastPollAt, remaining);

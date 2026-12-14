@@ -13,7 +13,7 @@ let tmp: string;
 let repo: string;
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-live-store-")));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-live-store-")));
   repo = path.join(tmp, "project");
   fs.mkdirSync(path.join(repo, "src", "api"), { recursive: true });
   fs.mkdirSync(path.join(repo, "web"), { recursive: true });

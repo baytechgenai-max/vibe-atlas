@@ -17,16 +17,17 @@
  *   p) small files by keyboard: a snake walk with the arrows lands on a "small files" cluster
  *      (a folder too small for a header), it is announced, Enter opens that folder, and its
  *      files are then ordinary arrow targets;
- *   q) adaptive cadence: with no input the highlight poll eases from 2 s to 4 s and the chip's
- *      tooltip says so (still Live); one pointer move snaps the next poll in and the tooltip
- *      back to 2 s;
+ *   q) held polls: the companion holds each highlight poll until something changes, so a quiet
+ *      map keeps one poll open (with `wait` and If-None-Match) instead of polling every 2 s,
+ *      the chip stays Live and says changes show as they happen (the eased cadence of host
+ *      tool-call polls is checked by host-check's mode=cadence);
  *   o) phone: 390x844 with touch, no horizontal overflow, controls inside the viewport and at
  *      least 24 px, DPR-capped canvas, tap selects, long-press peeks without selecting, the list
  *      view works by tap.
  *
  * Needs a fixture with nested folders, tiny files and tiny packages (the generator above). Exits
- * 1 on any failed check, console error or exception. Phase (q) waits out about 20 s of idle
- * polling on purpose.
+ * 1 on any failed check, console error or exception. Phase (q) waits out about 5 s of idle
+ * on purpose.
  */
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -239,6 +240,9 @@ try {
     window.fetch = (input, init) => String(input).includes('/api/highlights')
       ? Promise.reject(new TypeError('offline (test)'))
       : window.__realFetch(input, init);
+    // The companion holds each highlight poll until something changes (live mode), so the poll
+    // in flight would not see the stub for up to 25 s. A rescan gives it up and polls again.
+    document.getElementById('rescan').click();
   })()`);
   await until("document.getElementById('live-status').dataset.health === 'retrying'", "Reconnecting", 6000);
   check("(k) a failed poll shows Reconnecting", await evaluate("document.getElementById('live-status').textContent.includes('Reconnecting')"));
@@ -399,15 +403,17 @@ try {
     check("(p) inside the folder its small files are ordinary arrow targets", inside.path.startsWith(`${folder}/`) && !inside.path.endsWith("/"), inside.path);
   }
 
-  // (q) Adaptive cadence. Log highlight polls in-page; send no input while waiting.
+  // (q) Held polls. The companion holds each highlight poll until something changes (live mode
+  // and agent highlights arrive at once), so a quiet map has one poll open instead of one every
+  // 2 s. The eased cadence of host tool-call polls is checked by host-check's `mode=cadence`.
   await evaluate(`(() => {
     window.__polls = [];
     window.__pollReplies = [];
     const real = window.fetch;
     window.fetch = (input, init) => {
       if (!String(input).includes('/api/highlights')) return real(input, init);
-      window.__polls.push(performance.now());
       const sent = new Headers(init?.headers ?? {}).get('If-None-Match');
+      window.__polls.push({ at: performance.now(), url: String(input), sent });
       return real(input, init).then((response) => {
         response.clone().text().then((body) => window.__pollReplies.push({ status: response.status, sent, bytes: body.length }));
         return response;
@@ -415,25 +421,18 @@ try {
     };
   })()`);
   const title = "document.getElementById('live-status').title";
-  await until(`${title}.includes('Quiet')`, "the cadence to ease", 30000);
-  // The tooltip changes when the longer gap is scheduled; measure it once that poll has run.
-  const easedFrom = await evaluate("window.__polls.length");
-  await until(`window.__polls.length > ${easedFrom}`, "the first eased poll", 10000);
-  const eased = await evaluate("(() => { const p = window.__polls; return p.length > 1 ? p[p.length - 1] - p[p.length - 2] : 0; })()");
-  check("(q) a quiet map eases the poll, and the chip stays Live", eased >= 3500 && (await evaluate("document.getElementById('live-status').dataset.health")) === "live", `last gap ${Math.round(eased)} ms, "${await evaluate(title)}"`);
-  // Wait until the next eased poll is at least 3 s away, so a snap is distinguishable from it.
-  await until("performance.now() - window.__polls[window.__polls.length - 1] < 600", "a fresh eased poll", 10000);
-  const before = await evaluate("window.__polls.length");
-  const nudgedAt = await evaluate("performance.now()");
+  check("(q) the chip says changes show as they happen", (await evaluate(title)) === "Changes show as they happen.", await evaluate(title));
+  // A pointer move restarts nothing: at most the poll already open, then the next held one.
   await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 300, y: 300 });
-  await until(`window.__polls.length > ${before}`, "the snapped-back poll", 6000);
-  const snapped = (await evaluate("window.__polls[window.__polls.length - 1]")) - nudgedAt;
-  check("(q) activity snaps the next poll in to the base interval", snapped <= 2300, `next poll ${Math.round(snapped)} ms after the pointer moved`);
-  // Idle polls revalidate: the page sends the last ETag and the companion answers 304, no body.
+  await until("window.__polls.length >= 1", "a held poll", 30000);
+  const heldAt = await evaluate("performance.now()");
+  await until(`performance.now() - ${heldAt} > 5000`, "five quiet seconds", 8000);
+  const polls = await evaluate("window.__polls");
   const replies = await evaluate("window.__pollReplies");
-  const revalidated = replies.slice(1).filter((r) => r.sent && r.status === 304 && r.bytes === 0).length;
-  check("(q) idle polls send If-None-Match and get a bodiless 304", replies.length > 2 && revalidated === replies.length - 1, JSON.stringify(replies.slice(0, 3)));
-  check("(q) the chip's tooltip is back to the base cadence", (await evaluate(title)).includes("every 2 s") && !(await evaluate(title)).includes("Quiet"), await evaluate(title));
+  const last = polls[polls.length - 1];
+  check("(q) a quiet map keeps one poll open, not one every 2 s", polls.length <= 2 && replies.length <= 1, `${polls.length} polls, ${replies.length} answered in ~5 s`);
+  check("(q) the open poll asks the server to hold it and names the list it has", /[?&]wait=\d+/.test(last.url) && !!last.sent, `${last.url.replace(/t=[^&]+/, "t=…")} If-None-Match ${last.sent}`);
+  check("(q) the chip stays Live while a poll is held", (await evaluate("document.getElementById('live-status').dataset.health")) === "live");
 
   // (o) Phone viewport with touch.
   phone = await openSession("phone");
