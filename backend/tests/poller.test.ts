@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createPoller, HELD_CADENCE, HELD_GAP_MS } from "../../frontend/src/app/poll.ts";
+import { pausedNote } from "../../frontend/src/app/live.ts";
 import type { Store } from "../../frontend/src/app/store.ts";
 import type { Source } from "../../frontend/src/source.ts";
 import type { LiveHealth } from "../../frontend/src/core/live-health.ts";
@@ -44,17 +45,18 @@ function clock() {
 function harness(options: { pollCost?: "request" | "tool-call" } = {}) {
   const time = clock();
   let list: Highlight[] = [{ path: "a.ts", kind: "editing", at: 1 }];
-  let failing = false;
+  let failing: false | true | string = false;
   let hidden = false;
   const polls: number[] = [];
   const health: LiveHealth[] = [];
+  const reasons: (string | undefined)[] = [];
   const cadence: number[] = [];
   const source = {
     kind: "http",
     capabilities: { pollCost: options.pollCost ?? "request" },
     highlights: async () => {
       polls.push(time.now());
-      if (failing) throw new Error("offline");
+      if (failing) throw new Error(failing === true ? "offline" : failing);
       return list;
     },
   } as unknown as Source;
@@ -63,7 +65,10 @@ function harness(options: { pollCost?: "request" | "tool-call" } = {}) {
     source,
     store,
     onHighlights: () => {},
-    onHealth: (state) => health.push(state),
+    onHealth: (state, reason) => {
+      health.push(state);
+      reasons.push(reason);
+    },
     onCadence: (ms) => cadence.push(ms),
     timers: time.timers,
     now: time.now,
@@ -74,12 +79,13 @@ function harness(options: { pollCost?: "request" | "tool-call" } = {}) {
     time,
     polls,
     health,
+    reasons,
     cadence,
     gaps: () => polls.slice(1).map((at, i) => at - polls[i]!),
     touch(at: number) {
       list = [{ path: "a.ts", kind: "editing", at }];
     },
-    fail(value: boolean) {
+    fail(value: boolean | string) {
       failing = value;
     },
     hide(value: boolean) {
@@ -170,6 +176,27 @@ describe("poller cadence", () => {
     // Recovery must earn Live again: Connecting first, then Live once the poll answers.
     expect(h.health.slice(-3)).toEqual(["paused", "connecting", "live"]);
     expect(h.cadence.at(-1)).toBe(2000);
+  });
+
+  test("a pause carries the last poll's error; other health changes carry none", async () => {
+    const h = harness();
+    h.poller.start();
+    await h.time.advance(10_000);
+    // A restarted `vibe-atlas open` has a new token: every poll from the old tab is a 403.
+    h.fail("This link has expired. Reopen the link printed by vibe-atlas.");
+    await h.time.advance(8000 + 4000 + 8000 + 100);
+    expect(h.health.at(-1)).toBe("paused");
+    expect(h.reasons.at(-1)).toBe("This link has expired. Reopen the link printed by vibe-atlas.");
+    expect(h.reasons.slice(0, -1).every((reason) => reason === undefined)).toBe(true);
+    h.fail(false);
+    h.poller.restart();
+    await h.time.advance(1);
+    expect(h.health.slice(-2)).toEqual(["connecting", "live"]);
+    expect(h.reasons.slice(-2)).toEqual([undefined, undefined]);
+    // The note bar gets the reason while paused, and nothing otherwise.
+    expect(pausedNote("paused", "This link has expired.")).toBe("Live updates paused. This link has expired.");
+    expect(pausedNote("paused", undefined)).toBe("");
+    expect(pausedNote("live", "x")).toBe("");
   });
 
   test("a hidden tab does not poll, and showing it resumes the loop", async () => {

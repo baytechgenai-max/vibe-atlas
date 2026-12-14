@@ -16,7 +16,11 @@ export interface PollerDeps {
   source: Source;
   store: Store;
   onHighlights(list: Highlight[]): void;
-  onHealth(health: LiveHealth): void;
+  /**
+   * Health changed. A pause comes with the last poll's error, so the view can say why (an
+   * expired link after a restart: Retry can never fix that, opening the new link does).
+   */
+  onHealth(health: LiveHealth, reason?: string): void;
   /** The gap the poller is waiting out changed (idle easing or a snap back), in ms. */
   onCadence?(ms: number): void;
   /** Clock and visibility, injectable so the loop can be tested without a browser. */
@@ -67,6 +71,8 @@ export function createPoller(deps: PollerDeps): Poller {
   /** The last poll was answered by a server that holds polls: ask again right away. */
   let heldAnswer = false;
   let isPaused = false;
+  /** The message of the last failed poll; cleared by an answer. */
+  let lastError = "";
   let reported: LiveHealth | null = null;
   // Bumped by start() and stop(), so a response from a superseded poll cannot re-arm the loop.
   let generation = 0;
@@ -75,7 +81,7 @@ export function createPoller(deps: PollerDeps): Poller {
     const health = liveHealth({ failures, paused: isPaused, answered });
     if (health === reported) return;
     reported = health;
-    deps.onHealth(health);
+    deps.onHealth(health, health === "paused" && lastError ? lastError : undefined);
   }
 
   function schedule(delayMs: number, from: number): void {
@@ -126,6 +132,7 @@ export function createPoller(deps: PollerDeps): Poller {
       .then((list) => {
         if (from !== generation) return onHighlights(list); // superseded, but still news
         failures = 0;
+        lastError = "";
         answered = true;
         const key = activityKey(list);
         idlePolls = nextIdlePolls(idlePolls, lastKey, key);
@@ -133,9 +140,10 @@ export function createPoller(deps: PollerDeps): Poller {
         heldAnswer = source.holdsPolls?.() === true;
         onHighlights(list);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         // A superseded poll (a held one given up by `restart`) says nothing about health.
         if (from !== generation) return;
+        lastError = error instanceof Error ? error.message : String(error);
         heldAnswer = false;
         failures += 1;
         idlePolls = 0;

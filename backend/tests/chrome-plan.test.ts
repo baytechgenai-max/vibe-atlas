@@ -56,6 +56,7 @@ const NOTHING = {
   message: "hide",
   resetHover: false,
   liveStatus: false,
+  notice: false,
   sync: false,
   stats: false,
   breadcrumb: false,
@@ -65,6 +66,17 @@ const NOTHING = {
 };
 
 describe("planChrome", () => {
+  test("a pause reason redraws the note bar, also without a snapshot; clearing it does too", () => {
+    const base = state();
+    const paused = { ...base, liveHealth: "paused" as const, liveIssue: "Live updates paused. This link has expired." };
+    expect(planChrome(paused, base).notice).toBe(true);
+    expect(planChrome(base, paused).notice).toBe(true);
+    const bare = state({ snapshot: null });
+    expect(planChrome({ ...bare, liveIssue: "x" }, bare).notice).toBe(true);
+    // A zoom re-renders the scan notes with the stats.
+    expect(planChrome({ ...base, currentPath: "src" }, base).notice).toBe(true);
+  });
+
   test("an identical state redraws nothing (the message stays hidden)", () => {
     const base = state();
     expect(planChrome(base, base)).toEqual(NOTHING as ReturnType<typeof planChrome>);

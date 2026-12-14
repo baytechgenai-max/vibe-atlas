@@ -30,6 +30,8 @@ export interface AppState {
   liveHealth: LiveHealth;
   /** The poll gap being waited out while healthy, in ms; 0 until the poller reports one. */
   liveCadenceMs: number;
+  /** Why live updates paused, shown in the note bar; "" (or absent) when there is nothing to say. */
+  liveIssue?: string;
 }
 
 export interface Store {

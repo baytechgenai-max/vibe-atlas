@@ -31,6 +31,14 @@ export interface Live {
   afterSnapshot(): void;
 }
 
+/**
+ * The note-bar line for a pause, or "" (no note). The Retry chip alone read as "try again", but
+ * an expired link (the server was restarted, so the token changed) never comes back that way.
+ */
+export function pausedNote(health: string, reason: string | undefined): string {
+  return health === "paused" && reason ? `Live updates paused. ${reason}` : "";
+}
+
 export function createLive(deps: LiveDeps): Live {
   const { store, announce } = deps;
   let seenSnapshot = false;
@@ -39,9 +47,10 @@ export function createLive(deps: LiveDeps): Live {
     source: deps.source,
     store,
     onHighlights: deps.onHighlights,
-    onHealth(health) {
-      store.set({ liveHealth: health });
-      if (health === "paused") announce("Live updates paused. Retry or rescan.");
+    onHealth(health, reason) {
+      const note = pausedNote(health, reason);
+      store.set({ liveHealth: health, liveIssue: note });
+      if (health === "paused") announce(note || "Live updates paused. Retry or rescan.");
     },
     onCadence(ms) {
       store.set({ liveCadenceMs: ms });

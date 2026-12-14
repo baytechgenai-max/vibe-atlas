@@ -13,6 +13,8 @@ export interface ChromePlan {
   resetHover: boolean;
   /** The live-updates health chip changed: its state, or the cadence its tooltip names. */
   liveStatus: boolean;
+  /** The note bar: scan notes (with the stats) or the reason live updates paused. */
+  notice: boolean;
   /** Toolbar pressed/busy states and the settings popover. */
   sync: boolean;
   /** The remaining flags need a snapshot and are false without one. */
@@ -38,6 +40,7 @@ export function planChrome(next: AppState, prev: AppState): ChromePlan {
     // A view switch removes the canvas without firing pointerleave; the old card would float.
     resetHover: (next.hover === null && prev.hover !== null) || moved,
     liveStatus: next.liveHealth !== prev.liveHealth || next.liveCadenceMs !== prev.liveCadenceMs,
+    notice: (next.liveIssue ?? "") !== (prev.liveIssue ?? ""),
     stats: false,
     breadcrumb: false,
     legend: false,
@@ -51,6 +54,7 @@ export function planChrome(next: AppState, prev: AppState): ChromePlan {
   const snapshotChanged = next.snapshot !== prev.snapshot;
   const placeChanged = snapshotChanged || next.currentPath !== prev.currentPath;
   plan.stats = placeChanged || next.settings.filters !== prev.settings.filters;
+  plan.notice ||= plan.stats;
   plan.breadcrumb = placeChanged;
   plan.legend =
     placeChanged ||

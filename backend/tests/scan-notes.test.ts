@@ -107,6 +107,9 @@ describe("scan notes", () => {
     expect(statsText({ ...base, truncated: 0, unreadable: 2 })).toBe("10 files · 100 lines · 2 unreadable");
     expect(statsText({ ...base, truncated: 0, unreadable: 0 })).toBe("10 files · 100 lines");
     expect(statsText({ ...base, files: 1, lines: 1, truncated: 0, unreadable: 0 })).toBe("1 file · 1 line");
+    // Outside git the header said nothing about it; Churn and Age then looked broken.
+    expect(statsText({ ...base, truncated: 0, unreadable: 0, notGit: true })).toBe("10 files · 100 lines · not a git repo");
+    expect(statsText({ ...base, truncated: 0, unreadable: 0, branch: "main", notGit: false })).toBe("10 files · 100 lines · main");
   });
 
   test("notes come most important first and read as sentences", () => {

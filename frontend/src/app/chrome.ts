@@ -139,8 +139,11 @@ export function createChrome(deps: ChromeDeps): Chrome {
     if (plan.liveStatus) liveStatus.render(next.liveHealth, healthText(next.liveHealth, deps.pollPlan.intervalMs, next.liveCadenceMs));
     if (plan.stats) {
       renderStats(next);
+    }
+    if (plan.notice) {
       // An empty map already says why in the stage message; a drawn one gets the slim note.
-      notice.render(next.snapshot!.files.length > 0 ? scanNotes(next.snapshot!.totals) : []);
+      const notes = next.snapshot && next.snapshot.files.length > 0 ? scanNotes(next.snapshot.totals) : [];
+      notice.render(next.liveIssue ? [...notes, next.liveIssue] : notes);
     }
     if (plan.breadcrumb) {
       withPreservedFocus(crumbsRoot, stage, () =>
@@ -174,6 +177,7 @@ export function createChrome(deps: ChromeDeps): Chrome {
       dirty: next.snapshot!.totals.dirty,
       truncated: next.snapshot!.totals.truncated,
       unreadable: next.snapshot!.totals.unreadable ?? 0,
+      notGit: !next.snapshot!.git.isRepo,
     });
   }
 
