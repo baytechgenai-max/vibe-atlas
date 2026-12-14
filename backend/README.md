@@ -1,7 +1,8 @@
 # vibe-atlas
 
 Watch your AI agent work on a live map of your codebase. Files are tiles sized by lines of code,
-colored by language, churn, or age; the files your agent reads and edits light up as it works. It
+colored by language, churn, or age; the files your agent edits light up as it works (and, with
+the Claude Code hook or the MCP highlight tool, what it reads). It
 works with any coding agent (Claude Code, Cursor, Codex, `dsh`): run `vibe-atlas open .` beside
 it, or add it as an MCP server so the agent can draw on the map itself.
 Live demo: https://vibe-atlas.pages.dev/

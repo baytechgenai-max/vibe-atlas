@@ -18,13 +18,13 @@ summary and browser link), and as a loopback browser view.
 
 | Area | State |
 |---|---|
-| Build | `bun run build` green; UI bundle 315.87 kB, 89.81 kB gzip (Vite's report on `docs/claims-fix` after merging `main`, 2026-12-15; +4.7 KB / +1.7 KB gzip for the visible pulse and stable layout), single `ui://` resource |
-| Release | 0.1.0, publish from CI with `--provenance` (owner, 2026-12-11); the GitHub org is still a placeholder. Local rehearsal **20/20** (`pack-check.mjs`): both tarballs clean, server installs offline with no dependencies, MCP over stdio from the installed bin, the dsh plugin's registered command starts it; bin runs on Node 20, 22, 24. Not published |
+| Build | `bun run build` green; UI bundle 315.87 kB, 89.81 kB gzip (Vite's report in CI run 49380909734 on `main` at `29d7ec5`, 2026-12-15; +4.7 KB / +1.7 KB gzip for the visible pulse and stable layout), single `ui://` resource |
+| Release | 0.1.0, publish from CI with `--provenance` (owner, 2026-12-11); the GitHub org is still a placeholder. Local rehearsal **21/21** (`pack-check.mjs`, branch `docs/recheck-fix`; 20/20 on `main`): both tarballs clean, server installs offline with no dependencies, MCP over stdio from the installed bin, the packed dsh plugin refuses the npx default while `vibeAtlas.serverOnNpm` is false, and with it set (as the release workflow does after publishing the server) its registered command starts the server; bin runs on Node 20, 22, 24. Not published |
 | Types | `bun run typecheck` clean in backend and frontend |
-| Unit / e2e | **591 pass, 1 skip, 0 fail** across 40 files on macOS (branch `docs/claims-fix` merged with `main`; 578 before it: +13 `--http` access tests) (real MCP client over stdio and HTTP; real sources against the real server; live mode through the built CLI with real file writes, in both watcher modes). CI run 49379366361 on PR #8 (`659ccb9`): Ubuntu Node 20 and 24 **591 pass, 1 skip** (the Linux watcher's real-inotify tests included), pack-check 20/20; Windows **580 pass, 12 skip**; quickstart pass; all green. On `main` before it (run 49372319811, `64e5ad8`): Ubuntu 558 / 1, Windows 547 / 12 |
+| Unit / e2e | **598 pass, 1 skip, 0 fail** across 41 files on macOS (branch `docs/recheck-fix`, 2026-12-15: +7 dsh plugin launch tests; 591 / 1 across 40 files on `main`) (real MCP client over stdio and HTTP; real sources against the real server; live mode through the built CLI with real file writes, in both watcher modes). CI run 49380909734 on `main` (`29d7ec5`): Ubuntu Node 20 and 24 **591 pass, 1 skip** (the Linux watcher's real-inotify tests included), pack-check 20/20; Windows **580 pass, 12 skip**; quickstart pass; all green. Earlier on `main` (run 49372319811, `64e5ad8`): Ubuntu 558 / 1, Windows 547 / 12 |
 | Browser | Map **15/15**; views/settings **45/45** with axe at **0 violations** on both views; interaction + phone **34/34** (phases k and q updated for held polls, 2026-12-15); first-run states **30/30**; **live mode 36/36** (`ui-check-live.mjs`: write on disk → pulse on screen, median 189–197 ms; fade-out; ignored paths quiet; new file gets a tile; hook names the tool; hook Read/Grep light their files in reading blue, fade, leave the legend; axe 0 with a Changed badge, light and dark; `--no-live`; a pulsed ~2 px tile sampled on the canvas in language, churn and age, light and dark: white core, dark halo, ≥250 px changed, folder outlined) |
 | Inline host | Single view **6/6**, `_meta` stripped **6/6**, parallel keyed-hint runs **4 × 11/11**, poll cadence in the iframe **16/16** (**17/17** stripped), every App method the view uses through the bridge **13/13** (`mode=bridge`, also stripped). Re-run 2026-12-15 against `--http --allow-origin` with the bearer token: 6/6, 6/6 stripped, 11/11 parallel, 13/13 bridge (and stripped), 16/16 cadence |
-| Windows | CI `windows-latest` (Node 24) **580 pass, 12 skip, 0 fail** (run 49379366361, PR #8; 547 / 12 on `main` at `64e5ad8`, run 49372319811), blocking since 2026-12-15 (was 36 fail on the first run). Skipped: 12 cases, among them the SIGTERM shutdown cases (Windows has no SIGTERM; closing stdin is tested and passes). Test suite only: no release rehearsal, browser or inline-host suite on Windows, no real desktop. `logs/2026-12-15-windows.md` |
+| Windows | CI `windows-latest` (Node 24) **580 pass, 12 skip, 0 fail** (run 49380909734 on `main` at `29d7ec5`; 547 / 12 at `64e5ad8`, run 49372319811), blocking since 2026-12-15 (was 36 fail on the first run). Skipped: 12 cases, among them the SIGTERM shutdown cases (Windows has no SIGTERM; closing stdin is tested and passes). Test suite only: no release rehearsal, browser or inline-host suite on Windows, no real desktop. `logs/2026-12-15-windows.md` |
 | Scan speed | First scan, warm, node: 20k files (`mastra`) **319 ms** (was 526), 25k files with 5,000 commits in the window **624 ms** (was 776), 63k files **1,075 ms** (was 1,320); peak RSS 220 → 138 MB. **Rescans** (same HEAD, churn and unchanged files' counts reused, output identical): `mastra` 254 → 116 ms, `deepseek-harness` 556 → 154 ms, `openclaw` 884 → 321 ms; an agent's `highlight_files` after the 4 s scan cache expires 601 → 169 ms end to end. Cold (dropped page cache, 25k files): 1,160 ms first scan. Synthetic 100k files (loop 2, not rerun): 1,146 ms cold, 383 ms warm |
 | Poll cost | Idle polls are conditional: 20 highlights went from 7.4 KB to 473 B per poll over MCP, and from 7.3 KB to a 158 B 304 over HTTP. A pushed or read map now carries the highlight revision, so the poll after each agent update is "not modified" too (it was one full list: 7.4 KB at 20 highlights, 70.6 KB at 200) |
 | Model tokens | Tool replies held to a budget: 200 highlights went from ~21.5k to ~714 tokens (tested) |
@@ -99,14 +99,16 @@ Verified on macOS (Apple Silicon) against the built artifacts; details in `logs/
 - Docker image builds; scan and in-container MCP client work on a read-only mount (not rebuilt
   since loop 2).
 - Packaging, offline: `npm pack` of both packages, an offline install of the server tarball, MCP
-  over stdio from the installed bin, and the plugin's registered `npx` command starting it (stand-in
-  MCP manager and Schemastery). Checklist: `reviews/2026-12-11-release-readiness.md`.
+  over stdio from the installed bin, the packed plugin refusing its `npx` default while
+  `vibeAtlas.serverOnNpm` is false, and, with the flag set, its registered `npx` command starting
+  the server (stand-in MCP manager and Schemastery). Checklist: `reviews/2026-12-11-release-readiness.md`.
+- npm names: `vibe-atlas` and `dsh-vibe-atlas` both answer 404 on the registry (2026-12-15).
 - First-run states in headless Chrome, both views, including a 390 px phone.
 
 **Not verified:** Linux live mode beyond CI runners (no real Linux desktop, WSL2, container or remote box), Windows beyond the CI test suite (no real desktop, no release rehearsal, browser
 or inline-host checks there), real commercial MCP Apps hosts (Claude, ChatGPT, VS Code; every inline check
 runs against our own harness), `dsh-mcp-apps` (read statically, never run), real phones (the
-phone checks are Chrome emulation), npm name availability, and `dsh plugin add` of the packed
+phone checks are Chrome emulation), and `dsh plugin add` of the packed
 tarball (no `dsh` on this machine).
 
 ## Open issues and risks
@@ -194,6 +196,17 @@ Still pending:
 
 Newest first, one entry per day. Details are in `logs/`; entries up to 2026-12-05 are in
 `logs/2026-12-05-progress-archive.md`.
+
+**2026-12-15, second claims check** (branch `docs/recheck-fix`).
+- The dsh plugin no longer runs `npx vibe-atlas` before the server is on npm: from a clone it runs
+  the clone's built server, elsewhere it refuses until the release workflow sets
+  `vibeAtlas.serverOnNpm` (`code/dsh-plugin/launch.js`). Warning in the plugin README.
+- Launch shared facts moved to `main`'s CI run 49380909734; server README no longer says reads
+  light up without the hook or the highlight tool; owner notes on first-person lines in the HN and
+  Reddit drafts; `docs/live-mode.md` pointer fixed.
+
+Verified: typecheck clean; **598 pass, 1 skip** (+7; they fail on the old code); pack-check 21/21.
+Log: `logs/2026-12-15-recheck-fix.md`. Decision: `key_decisions/2026-12-15-dsh-plugin-default.md`.
 
 **2026-12-15, `--http` locked down; claims-audit fixes** (branch `docs/claims-fix`, draft PR #8).
 - `--http` sent `Access-Control-Allow-Origin: *` and had no token, so a page on any localhost port

@@ -13,8 +13,8 @@ draft to edit in your own voice.
 | [reddit.md](reddit.md) | Posts for r/ClaudeAI, r/cursor and r/LocalLLaMA |
 | [demo-clip.md](demo-clip.md) | Shot list and script for the ≤15 s clip from a real session (D4 item 2) |
 
-Shared facts every post may use (verified 2026-12-15 against `main` at `64e5ad8`, CI run
-49372319811; source in brackets):
+Shared facts every post may use (verified 2026-12-15 against `main` at `29d7ec5`, CI run
+49380909734; source in brackets):
 
 - Live demo, no install: https://vibe-atlas.pages.dev/ (deployed 2026-12-15; the real view
   replaying a scripted session on `sst/opencode`; nothing leaves the page).
@@ -26,13 +26,14 @@ Shared facts every post may use (verified 2026-12-15 against `main` at `64e5ad8`
 - MCP: `show_atlas`, `highlight_files`, `get_hotspots`. Replies stay small: 200 highlights cost
   about 714 tokens instead of about 21.5k (estimated as bytes ÷ 3, not a tokenizer;
   `backend/tests/token-budget.test.ts`).
-- Speed: a 20,000-file repository scans in about 0.3 s warm; `facebook/react` (7,284 files) in
-  about 0.5 s (STATUS.md).
-- The UI is one file of about 310 KB (about 90 KB gzip; `bun run build`: 315.80 kB, gzip
-  89.76 kB) with nothing loaded from the network. The browser view binds to 127.0.0.1 and needs a
+- Speed: a 20,000-file repository scans in about 0.3 s warm; `facebook/react` (7,284 files, an
+  earlier clone) in about 0.5 s (STATUS.md). The fresh clone used for the demo clip on
+  2026-12-15 (`7e9ed6e`) has 7,324 files (`logs/2026-12-15-visible-pulse.md`).
+- The UI is one file of about 310 KB (about 90 KB gzip; `bun run build` in CI run 49380909734:
+  315.87 kB, gzip 89.81 kB) with nothing loaded from the network. The browser view binds to 127.0.0.1 and needs a
   per-process token.
-- Tests: CI run 49372319811 (`main`, `64e5ad8`): Ubuntu Node 20 and 24 558 pass / 1 skip;
-  Windows (Node 24) 547 pass / 12 skip; the quick start followed on a fresh Ubuntu runner. Browser
+- Tests: CI run 49380909734 (`main`, `29d7ec5`): Ubuntu Node 20 and 24 591 pass / 1 skip
+  (40 files); Windows (Node 24) 580 pass / 12 skip; the quick start followed on a fresh Ubuntu runner. Browser
   and inline-host checks run on macOS only.
 - Windows: the full unit and end-to-end suite passes in CI on `windows-latest`; the browser checks,
   the inline-host checks, the release rehearsal and a real Windows desktop have not been run.

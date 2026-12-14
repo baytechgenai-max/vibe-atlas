@@ -16,7 +16,7 @@
   "keywords": ["dsh-plugin", "deepseek-harness", "mcp", "mcp-apps", "codebase", "visualization"],
   "icon": "./icon.svg",
   "main": "index.js",
-  "files": ["index.js", "cordis.patch.yml", "icon.svg", "locale", "README.md"],
+  "files": ["index.js", "launch.js", "cordis.patch.yml", "icon.svg", "locale", "README.md"],
   "exports": {
     ".": "./index.js",
     "./locale/en.json": "./locale/en.json",
@@ -33,5 +33,8 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
+  },
+  "vibeAtlas": {
+    "serverOnNpm": false
   }
 }

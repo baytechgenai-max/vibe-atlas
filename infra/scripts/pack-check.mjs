@@ -12,7 +12,9 @@
  *    resource, `show_atlas`, `highlight_files` and the view's `atlas_data` polls.
  * 4. Load the dsh plugin from its tarball against a stand-in MCP manager (and a minimal stand-in
  *    for its `@deepseek-ai/schemastery` peer, which is not installed here), check the profile row,
- *    then start the server exactly as the plugin registers it (`npx -y vibe-atlas@^x.y.z --stdio`)
+ *    check that as packed (`vibeAtlas.serverOnNpm: false`) it refuses the npx default, then mark
+ *    the server as on npm the way the release workflow does and start the server exactly as the
+ *    plugin registers it (`npx -y vibe-atlas@^x.y.z --stdio`)
  *    from the scratch project, offline, and list its tools.
  *
  * Exits non-zero when any check fails. The scratch directory is removed unless `KEEP=1`.
@@ -99,7 +101,7 @@ try {
   const forbidden = (files) => files.filter((f) => /(^|\/)(src|tests?|fixtures|node_modules|scripts)\//.test(f) || /\.(test|spec)\.|\.tsbuildinfo$|^\.env/.test(f));
   check(forbidden(server.files).length === 0 && forbidden(plugin.files).length === 0, "tarballs hold no sources, tests, fixtures or scripts", [...forbidden(server.files), ...forbidden(plugin.files)]);
   check(["LICENSE", "README.md", "package.json", "dist/index.js", "dist/ui/atlas.html"].every((f) => server.files.includes(f)), `${server.name}: LICENSE, README, bin and the ui:// bundle are packed`, server.files);
-  check(["LICENSE", "README.md", "package.json", "index.js", "cordis.patch.yml", "icon.svg", "locale/en.json"].every((f) => plugin.files.includes(f)), `${plugin.name}: LICENSE, README, entry, profile layer, icon and locale are packed`, plugin.files);
+  check(["LICENSE", "README.md", "package.json", "index.js", "launch.js", "cordis.patch.yml", "icon.svg", "locale/en.json"].every((f) => plugin.files.includes(f)), `${plugin.name}: LICENSE, README, entry, launcher, profile layer, icon and locale are packed`, plugin.files);
   console.log(`      ${server.name}@${server.version} ${(server.size / 1024).toFixed(0)} KB packed, ${server.files.length} files; ${plugin.name}@${plugin.version} ${(plugin.size / 1024).toFixed(1)} KB, ${plugin.files.length} files`);
 
   // 2. Offline install into an empty project.
@@ -184,7 +186,19 @@ export default Schema;\n`,
   const mod = await import(pathToFileURL(path.join(pkgDir, manifest.main)).href);
   check(mod.name === rowId && mod.inject?.includes("mcpManager"), "plugin: its name matches the profile row id and it waits for mcpManager", { name: mod.name, inject: mod.inject });
   const registered = [];
-  mod.apply({ mcpManager: { register: (name, spec) => registered.push({ name, spec }) } }, mod.Config({ root: dir }));
+  const ctx = { mcpManager: { register: (name, spec) => registered.push({ name, spec }) } };
+  // As packed, the plugin is marked "server not on npm yet" and must refuse the npx default.
+  let refusal = "";
+  try {
+    mod.apply(ctx, mod.Config({ root: dir }));
+  } catch (error) {
+    refusal = String(error.message);
+  }
+  check(registered.length === 0 && /not published on npm yet/.test(refusal), "plugin: as packed (server not on npm yet) it refuses to run npx", refusal || registered);
+  // The release workflow sets vibeAtlas.serverOnNpm after publishing the server; check that form.
+  const pluginManifest = path.join(pkgDir, "package.json");
+  fs.writeFileSync(pluginManifest, JSON.stringify({ ...manifest, vibeAtlas: { ...manifest.vibeAtlas, serverOnNpm: true } }, null, 2));
+  mod.apply(ctx, mod.Config({ root: dir }));
   const spec = registered[0]?.spec;
   const pinned = spec?.args?.find((a) => a.startsWith("vibe-atlas@"))?.slice("vibe-atlas@".length) ?? "";
   const caret = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(pinned);

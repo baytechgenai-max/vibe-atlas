@@ -6,18 +6,23 @@
  * and disabling or uninstalling it stops the server and withdraws them.
  */
 import Schema from '@deepseek-ai/schemastery'
+import { inspect, resolveLaunch } from './launch.js'
 
 export const name = 'vibe-atlas'
 export const inject = ['mcpManager']
 
+const DEFAULT_LAUNCH = { command: 'npx', args: ['-y', 'vibe-atlas@^0.1.0', '--stdio'] }
+
 /**
  * Plugin options, set under `config` on the `vibe-atlas` row of a profile's cordis.patch.yml.
+ * With the default command and args, the plugin runs the server built in a clone when it is loaded
+ * from one, and refuses to use npx until the server is on npm (see launch.js).
  */
 export const Config = Schema.object({
   serverName: Schema.string().default('vibe-atlas').description('MCP server name; it prefixes the tool names the agent sees.'),
-  command: Schema.string().default('npx').description('Executable that starts the Vibe Atlas MCP server.'),
+  command: Schema.string().default(DEFAULT_LAUNCH.command).description('Executable that starts the Vibe Atlas MCP server.'),
   args: Schema.array(Schema.string())
-    .default(['-y', 'vibe-atlas@^0.1.0', '--stdio'])
+    .default([...DEFAULT_LAUNCH.args])
     .description('Arguments for the command.'),
   root: Schema.string().description('Project directory to map. Defaults to the directory the harness was started in.'),
   startupTimeoutMs: Schema.number()
@@ -30,11 +35,13 @@ export const Config = Schema.object({
  * @param config - validated options with defaults filled in.
  */
 export function apply(ctx, config) {
-  const args = config.root ? [...config.args, '--root', config.root] : config.args
+  // Throws with a clear message instead of running npx for a package that is not published yet.
+  const launch = resolveLaunch(config, DEFAULT_LAUNCH, inspect())
+  const args = config.root ? [...launch.args, '--root', config.root] : launch.args
   // The registration lasts for this plugin's lifetime; the manager removes it on unload.
   ctx.mcpManager.register(config.serverName, {
     transport: 'stdio',
-    command: config.command,
+    command: launch.command,
     args,
     startupTimeoutMs: config.startupTimeoutMs,
   })

@@ -20,9 +20,18 @@ The agent gets a text summary in its context; the full map is delivered out of b
 ## Install
 
 **Not on npm yet.** `dsh-vibe-atlas` and the `vibe-atlas` server it starts are published with
-0.1.0; until then the names are not registered on npm, so do not run the npm form below. From a
-clone of the repository (after `bun install && bun run build`), add the plugin folder and point it
-at the built server (the `command` / `args` patch under [Configure](#configure)):
+0.1.0; until then the names are not registered on npm, so do not run the npm form below.
+
+> **Warning: do not point the plugin at `npx vibe-atlas` before the 0.1.0 release.** Nobody here
+> owns that npm name yet, so npx would download whatever someone publishes under it. The plugin
+> guards against this: with the default `command` / `args` it runs the server built in your clone
+> (`node backend/dist/index.js --stdio`), stops with "not built yet" if you have not built it, and
+> refuses the npx default with a "not published on npm yet" error when it is not loaded from a
+> clone. Do not set `command: npx` with `vibe-atlas` in `args` yourself until the release.
+
+From a clone of the repository, build first (`bun install && bun run build`), then add the plugin
+folder. It finds the built server beside it; to use a different build, set `command` / `args`
+under [Configure](#configure):
 
 ```sh
 dsh plugin --profile web add ./code/dsh-plugin
@@ -54,7 +63,7 @@ config, so list every key you want:
 | Key | Default | Meaning |
 |---|---|---|
 | `root` | the directory `dsh` was started in | Project to map; the server refuses paths outside it |
-| `command` | `npx` | Executable that starts the server |
+| `command` | `npx` | Executable that starts the server. Left at the default together with `args`, the plugin runs the clone's built server instead when loaded from a clone, and refuses npx until the server is on npm |
 | `args` | `['-y', 'vibe-atlas@^0.1.0', '--stdio']` | Arguments for the command |
 | `serverName` | `vibe-atlas` | MCP server name, which prefixes the tools the agent sees |
 | `startupTimeoutMs` | `60000` | How long the server may take to start (the first `npx` run downloads it) |
@@ -65,8 +74,12 @@ the largest 4,000 and its summary says how many it left out; to draw more:
 ```yaml
 - id: vibe-atlas
   config:
-    args: ['-y', 'vibe-atlas@^0.1.0', '--stdio', '--max-files', '10000']
+    command: node
+    args: ['/path/to/vibe-atlas/backend/dist/index.js', '--stdio', '--max-files', '10000']
 ```
+
+(After the 0.1.0 npm release the same works with `command: npx` and
+`args: ['-y', 'vibe-atlas@^0.1.0', '--stdio', '--max-files', '10000']`.)
 
 `--churn-days <n>` widens the git history window (90 days by default), and `--no-companion` stops
 the browser view.

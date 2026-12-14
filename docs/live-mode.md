@@ -4,9 +4,10 @@ Live mode makes the map light up while any coding agent works. It watches the fi
 the agent does not have to call a tool: Claude Code, Codex, Cursor, Aider or a person in an editor
 all light it up the same way.
 
-## README section
+## Short version
 
-This is the text for the "Live mode" section of the top-level README.
+A short summary of this page. The top-level README has its own "Live mode" section, which may
+word things differently.
 
 > ## Live mode
 >

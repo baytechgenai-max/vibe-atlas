@@ -22,6 +22,10 @@ Recommendation: 1. It names the thing, says what you see, and doesn't bet on one
 
 ## First comment
 
+[OWNER: confirm or reword the first two sentences before posting. They are written in your voice
+("I built", "I kept losing track"); keep them only if they describe what actually happened to you.
+This note is not part of the comment.]
+
 > Hi HN, I built Vibe Atlas because I kept losing track of what my coding agent was doing during
 > long runs. The transcript tells you one file at a time; I wanted the whole repo on screen with
 > the agent's activity on top of it.

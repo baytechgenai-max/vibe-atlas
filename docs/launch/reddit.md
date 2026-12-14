@@ -25,6 +25,10 @@ Rules as remembered, to re-check on the day (not verified tonight):
 
 **Flair:** the showcase / "Built with Claude" flair, whichever exists.
 
+[OWNER: confirm or reword the first-person lines before posting: the opening ("I let Claude Code
+run for long stretches...") and "How Claude helped... with me reviewing". Keep them only if they
+describe what actually happened. This note is not part of the post.]
+
 > I let Claude Code run for long stretches and kept losing the plot: which files has it read, what
 > did it change, how far did the change spread? So I built Vibe Atlas.
 >

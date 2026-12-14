@@ -29,6 +29,9 @@ cat <<'EOF'
 Packed tarballs:
   backend/vibe-atlas-<version>.tgz
   code/dsh-plugin/dsh-vibe-atlas-<version>.tgz
+
+The dsh-vibe-atlas tarball here has vibeAtlas.serverOnNpm false, so its default npx command
+refuses to run. The release workflow sets it to true after it publishes the server.
 EOF
 
 # The packages name a placeholder GitHub organization until the owner names the real one. npm
