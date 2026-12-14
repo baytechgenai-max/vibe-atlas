@@ -39,7 +39,43 @@ export interface Controller {
 }
 
 function highlightSignature(list: Highlight[]): string {
-  return list.map((highlight) => `${highlight.path}|${highlight.kind}|${highlight.note ?? ""}`).join("\n");
+  // A live pulse is new each time its file changes again: its time is part of what it says.
+  return list
+    .map((h) => `${h.path}|${h.kind}|${h.note ?? ""}${h.kind === "changed" ? `|${h.at}` : ""}`)
+    .join("\n");
+}
+
+/** After a live change, the map itself (new files, line counts, uncommitted marks) is refreshed this long later. */
+export const LIVE_REFRESH_MS = 1500;
+/** ...and at most this often while changes keep coming. */
+export const LIVE_REFRESH_GAP_MS = 10_000;
+
+/**
+ * Live pulses fade on the view's clock, from when the view first saw them, not from the server's
+ * `at`: a host's polls can arrive seconds late, and the two clocks need not agree. Returns the
+ * list with each `changed` highlight's `at` replaced by that local time, and whether any of them
+ * is new.
+ */
+export function localizePulses(
+  list: Highlight[],
+  seen: Map<string, { serverAt: number; localAt: number }>,
+  now: number,
+): { list: Highlight[]; fresh: boolean } {
+  let fresh = false;
+  const live = new Set<string>();
+  const out = list.map((h) => {
+    if (h.kind !== "changed") return h;
+    live.add(h.path);
+    let entry = seen.get(h.path);
+    if (!entry || entry.serverAt !== h.at) {
+      entry = { serverAt: h.at, localAt: now };
+      seen.set(h.path, entry);
+      fresh = true;
+    }
+    return { ...h, at: entry.localAt };
+  });
+  for (const path of seen.keys()) if (!live.has(path)) seen.delete(path);
+  return { list: out, fresh };
 }
 
 function validColorBy(value: unknown): value is ViewSettings["colorBy"] {
@@ -51,6 +87,27 @@ export function createController(deps: ControllerDeps): Controller {
 
   let previewTicket = 0;
   let lastReload = 0;
+  const seenPulses = new Map<string, { serverAt: number; localAt: number }>();
+  let liveRefresh: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * A live change arrived: refresh the map a little later (so a burst of edits costs one read),
+   * at most every {@link LIVE_REFRESH_GAP_MS}, without the rescan button's busy state.
+   */
+  function scheduleLiveRefresh(): void {
+    if (liveRefresh !== undefined) return;
+    const wait = Math.max(LIVE_REFRESH_MS, lastReload + LIVE_REFRESH_GAP_MS - Date.now());
+    liveRefresh = setTimeout(() => {
+      liveRefresh = undefined;
+      const state = store.get();
+      if (!state.snapshot || state.rescanning) return;
+      lastReload = Date.now();
+      source.reload(state.snapshot.root).then(
+        (next) => setSnapshot(next, {}),
+        (error: unknown) => console.warn("[vibe-atlas] live refresh failed", error),
+      );
+    }, wait);
+  }
 
   function zoom(path: string): void {
     const state = store.get();
@@ -127,7 +184,8 @@ export function createController(deps: ControllerDeps): Controller {
   function setSnapshot(next: AtlasSnapshot, hint: ViewHint): void {
     const state = store.get();
     const tree = buildTree(next.files);
-    const highlights = new Map(next.highlights.map((highlight) => [highlight.path, highlight]));
+    const local = localizePulses(next.highlights, seenPulses, Date.now()).list;
+    const highlights = new Map(local.map((highlight) => [highlight.path, highlight]));
     const signature = highlightSignature(next.highlights);
     let currentPath = state.currentPath;
     let selectedPath = state.selectedPath;
@@ -189,11 +247,15 @@ export function createController(deps: ControllerDeps): Controller {
     const state = store.get();
     const signature = highlightSignature(list);
     if (signature === state.highlightSignature || !state.tree) return;
-    const highlights = new Map(list.map((highlight) => [highlight.path, highlight]));
+    const local = localizePulses(list, seenPulses, Date.now());
+    const highlights = new Map(local.list.map((highlight) => [highlight.path, highlight]));
     store.set({ highlights, highlightSignature: signature });
     const unknown = list.some((highlight) => findNode(state.tree!, highlight.path).path !== highlight.path);
     if (unknown && Date.now() - lastReload > 10_000) {
       reload();
+    } else if (local.fresh || unknown) {
+      // A new file inside the 10 s window still gets its tile, a little later.
+      scheduleLiveRefresh();
     }
   }
 

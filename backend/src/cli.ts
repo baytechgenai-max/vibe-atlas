@@ -13,13 +13,19 @@ export interface CliOptions {
   companion: boolean;
   companionPort?: number;
   snapshotInResult: boolean;
+  /**
+   * Live mode: pulse files as they change on disk. Resolved per command: on for `open`, off for
+   * the MCP server unless asked for (`--live`, `$VIBE_ATLAS_LIVE=1`); `--no-live` turns it off
+   * everywhere. The last flag given wins.
+   */
+  live: boolean;
   maxFiles?: number;
   churnDays?: number;
   help: boolean;
   version: boolean;
 }
 
-export const HELP = `Vibe Atlas — see your codebase the way your agent does.
+export const HELP = `Vibe Atlas — watch your AI agent work on a live map of your codebase.
 
 Usage:
   vibe-atlas [--stdio]            run as an MCP server over stdio (default)
@@ -36,6 +42,10 @@ Options:
   --snapshot-in-result   also send the full map in structuredContent, for hosts that strip _meta
                          (off by default: hosts that show structuredContent to the model pay for
                          the whole file list; or $VIBE_ATLAS_SNAPSHOT_IN_RESULT=1)
+  --live                 live mode for the MCP server too: files pulse on the map as they change
+                         on disk, whichever agent changes them (on by default for open;
+                         or $VIBE_ATLAS_LIVE=1)
+  --no-live              turn live mode off, for open too (or $VIBE_ATLAS_LIVE=0)
   --max-files <n>        largest number of files drawn (default 4000)
   --churn-days <n>       days of git history counted as churn (default 90)
   -h, --help             show this help
@@ -63,6 +73,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     allowAnyPath: env.VIBE_ATLAS_ALLOW_ANY_PATH === "1",
     companion: env.VIBE_ATLAS_NO_COMPANION !== "1",
     snapshotInResult: env.VIBE_ATLAS_SNAPSHOT_IN_RESULT === "1",
+    live: false,
     help: false,
     version: false,
   };
@@ -74,6 +85,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     return parsed;
   };
   const positional: string[] = [];
+  let live: boolean | undefined = env.VIBE_ATLAS_LIVE === "1" ? true : env.VIBE_ATLAS_LIVE === "0" ? false : undefined;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -100,6 +112,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--allow-any-path": options.allowAnyPath = true; break;
       case "--no-companion": options.companion = false; break;
       case "--snapshot-in-result": options.snapshotInResult = true; break;
+      case "--live": live = true; break;
+      case "--no-live": live = false; break;
       case "--root": {
         const value = argv[++i];
         if (!value) throw new UsageError("--root needs a directory.");
@@ -120,5 +134,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   } else if (command !== undefined) {
     throw new UsageError(`unknown command ${command}.`);
   }
+  // `open` is the browser view a person starts to watch an agent work: live by default.
+  // `scan` exits at once, so there is nothing to watch.
+  options.live = options.command === "scan" ? false : (live ?? options.command === "open");
   return options;
 }

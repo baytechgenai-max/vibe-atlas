@@ -63,13 +63,14 @@ const state = (colorBy: TileColorState["colorBy"], data: AtlasSnapshot | null, m
 });
 
 test("KIND_COLOR has a six-digit hex color for every highlight kind", () => {
-  expect(Object.keys(KIND_COLOR).sort()).toEqual(["done", "editing", "issue", "planned", "reading"]);
+  expect(Object.keys(KIND_COLOR).sort()).toEqual(["changed", "done", "editing", "issue", "planned", "reading"]);
   for (const color of Object.values(KIND_COLOR)) expect(color).toMatch(/^#[0-9a-f]{6}$/i);
   expect(KIND_COLOR.reading).toBe("#5b8cff");
   expect(KIND_COLOR.editing).toBe("#ffb020");
   expect(KIND_COLOR.planned).toBe("#b98cff");
   expect(KIND_COLOR.done).toBe("#2dd4a7");
   expect(KIND_COLOR.issue).toBe("#ff5d5d");
+  expect(KIND_COLOR.changed).toBe("#22d3ee");
 });
 
 test("KIND_LABEL names every highlight kind", () => {
@@ -79,6 +80,7 @@ test("KIND_LABEL names every highlight kind", () => {
     planned: "Planned",
     done: "Done",
     issue: "Issue",
+    changed: "Changed",
   });
 });
 

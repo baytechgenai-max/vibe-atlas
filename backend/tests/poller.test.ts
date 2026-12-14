@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createPoller } from "../../frontend/src/app/poll.ts";
+import { createPoller, HELD_CADENCE, HELD_GAP_MS } from "../../frontend/src/app/poll.ts";
 import type { Store } from "../../frontend/src/app/store.ts";
 import type { Source } from "../../frontend/src/source.ts";
 import type { LiveHealth } from "../../frontend/src/core/live-health.ts";
@@ -181,5 +181,110 @@ describe("poller cadence", () => {
     h.hide(false);
     await h.time.advance(2000);
     expect(h.polls.length).toBe(1);
+  });
+});
+
+describe("held polls (the companion answers when something changes)", () => {
+  /** A source whose server holds each poll `holdMs`, unless the list changes first. */
+  function heldHarness() {
+    const time = clock();
+    let holds = true;
+    let failing = false;
+    let list: Highlight[] = [];
+    let wake: (() => void) | null = null;
+    const polls: number[] = [];
+    const cadence: number[] = [];
+    const source = {
+      kind: "http",
+      capabilities: { pollCost: "request" },
+      holdsPolls: () => holds,
+      highlights: () => {
+        polls.push(time.now());
+        if (failing) return Promise.reject(new Error("offline"));
+        if (!holds) return Promise.resolve(list);
+        return new Promise<Highlight[]>((resolve) => {
+          const id = time.timers.set(() => resolve(list), 25_000);
+          wake = () => {
+            time.timers.clear(id);
+            resolve(list);
+          };
+        });
+      },
+    } as unknown as Source;
+    const store = { get: () => ({ snapshot: { root: "/repo" } }) } as unknown as Store;
+    const poller = createPoller({
+      source,
+      store,
+      onHighlights: () => {},
+      onHealth: () => {},
+      onCadence: (ms) => cadence.push(ms),
+      timers: time.timers,
+      now: time.now,
+      hidden: () => false,
+    });
+    return {
+      poller,
+      time,
+      polls,
+      cadence,
+      gaps: () => polls.slice(1).map((at, i) => at - polls[i]!),
+      /** A change on the server: the held poll answers (its callbacks run before this resolves). */
+      async change(at: number) {
+        list = [{ path: "a.ts", kind: "changed", at }];
+        wake?.();
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+      },
+      setHolds(value: boolean) {
+        holds = value;
+      },
+      fail(value: boolean) {
+        failing = value;
+      },
+    };
+  }
+
+  test("the next poll starts right after each answer, with no idle easing", async () => {
+    const h = heldHarness();
+    h.poller.start();
+    await h.time.advance(300_000);
+    // First poll after the base interval, then one held poll after another.
+    const gaps = h.gaps();
+    expect(new Set(gaps)).toEqual(new Set([25_000 + HELD_GAP_MS]));
+    expect(h.cadence).toEqual([HELD_CADENCE]);
+  });
+
+  test("a change answers the held poll at once, and the following poll is already waiting", async () => {
+    const h = heldHarness();
+    h.poller.start();
+    await h.time.advance(5_000); // first poll at 2 s, held now
+    const before = h.polls.length;
+    await h.change(1);
+    await h.time.advance(HELD_GAP_MS);
+    expect(h.polls.length).toBe(before + 1);
+    expect(h.polls.at(-1)).toBe(5_000 + HELD_GAP_MS);
+  });
+
+  test("failures still back off (no tight loop against a dead server)", async () => {
+    const h = heldHarness();
+    h.poller.start();
+    await h.time.advance(30_000);
+    h.fail(true);
+    await h.change(2); // answers the held poll; the next ones fail
+    const from = h.polls.length;
+    await h.time.advance(20_000);
+    const failedGaps = h.gaps().slice(from);
+    expect(failedGaps.every((gap) => gap >= 4000)).toBe(true);
+  });
+
+  test("a server that stops holding (an older one after a restart) gets the normal cadence back", async () => {
+    const h = heldHarness();
+    h.poller.start();
+    await h.time.advance(30_000);
+    h.setHolds(false);
+    await h.change(3);
+    await h.time.advance(60_000);
+    const gaps = h.gaps().slice(-3);
+    expect(gaps.every((gap) => gap >= 2000)).toBe(true);
+    expect(h.cadence.at(-1)).toBeGreaterThan(0);
   });
 });

@@ -14,6 +14,8 @@ export const KIND_COLOR: Record<Highlight["kind"], string> = {
   planned: "#b98cff",
   done: "#2dd4a7",
   issue: "#ff5d5d",
+  // Live mode: a file that changed on disk (no agent call). Cyan, apart from the agent's kinds.
+  changed: "#22d3ee",
 };
 
 /** Human-readable name per highlight kind. */
@@ -23,6 +25,7 @@ export const KIND_LABEL: Record<Highlight["kind"], string> = {
   planned: "Planned",
   done: "Done",
   issue: "Issue",
+  changed: "Changed",
 };
 
 /** Quiet to hot stops for the churn coloring mode. */

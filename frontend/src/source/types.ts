@@ -34,6 +34,11 @@ export interface Source {
   start(onSnapshot: SnapshotListener, onError: ErrorListener): Promise<void>;
   reload(root: string): Promise<AtlasSnapshot>;
   highlights(root: string): Promise<Highlight[]>;
+  /**
+   * True once the server holds highlight polls open until something changes (the companion does,
+   * with `wait`). The poller then asks again right after each answer instead of waiting a gap.
+   */
+  holdsPolls?(): boolean;
   preview(root: string, file: string): Promise<FilePreview>;
   /** Sends a message into the conversation on the user's behalf. Only hosts can do this. */
   ask?(text: string): Promise<boolean>;

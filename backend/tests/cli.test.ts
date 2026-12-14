@@ -76,8 +76,22 @@ describe("parseArgs", () => {
     }
   });
 
+  test("live mode: on for open, off for the MCP server and scan, flags and env override", () => {
+    expect(parseArgs(["open"], {}).live).toBe(true);
+    expect(parseArgs([], {}).live).toBe(false);
+    expect(parseArgs(["--http"], {}).live).toBe(false);
+    expect(parseArgs(["scan"], {}).live).toBe(false);
+    expect(parseArgs(["scan", "--live"], {}).live).toBe(false); // nothing to watch: it exits
+    expect(parseArgs(["open", "--no-live"], {}).live).toBe(false);
+    expect(parseArgs(["--live"], {}).live).toBe(true);
+    expect(parseArgs(["--stdio", "--live", "--no-live"], {}).live).toBe(false); // last flag wins
+    expect(parseArgs(["open"], { VIBE_ATLAS_LIVE: "0" }).live).toBe(false);
+    expect(parseArgs([], { VIBE_ATLAS_LIVE: "1" }).live).toBe(true);
+    expect(parseArgs(["open", "--live"], { VIBE_ATLAS_LIVE: "0" }).live).toBe(true); // a flag beats the env
+  });
+
   test("the help text documents every flag", () => {
-    for (const flag of ["--root", "--allow-any-path", "--no-companion", "--snapshot-in-result", "--companion-port", "--max-files", "--churn-days", "--help", "--version", "--http", "--stdio", "scan", "open"]) {
+    for (const flag of ["--live", "--no-live", "--root", "--allow-any-path", "--no-companion", "--snapshot-in-result", "--companion-port", "--max-files", "--churn-days", "--help", "--version", "--http", "--stdio", "scan", "open"]) {
       expect(HELP).toContain(flag);
     }
   });

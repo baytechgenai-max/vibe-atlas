@@ -21,8 +21,11 @@ export interface LanguageInfo {
 export interface Highlight {
   path: string;
   note?: string;
-  /** What the agent is doing with the file. */
-  kind: "reading" | "editing" | "planned" | "done" | "issue";
+  /**
+   * What the agent is doing with the file. `changed` is never set by the agent: live mode adds it
+   * when the file changes on disk (`live-watch.ts`), and only the view sees it.
+   */
+  kind: "reading" | "editing" | "planned" | "done" | "issue" | "changed";
   /** Unix milliseconds. */
   at: number;
 }

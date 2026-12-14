@@ -20,6 +20,20 @@ function outline(ctx: CanvasRenderingContext2D, node: Rect, color: string, lineW
   ctx.strokeRect(node.x + 1, node.y + 1, node.w - 2, node.h - 2);
 }
 
+/** A live pulse (`changed`) fades out over this long after the view first saw it, in ms. */
+export const PULSE_FADE_MS = 6000;
+
+/**
+ * Strength of a live pulse `age` ms after it arrived: full at first, easing to nothing at
+ * {@link PULSE_FADE_MS}. Without motion it stays drawn, static, until the server drops it.
+ */
+export function pulseFade(age: number, motion: boolean): number {
+  if (!motion) return 1;
+  if (age >= PULSE_FADE_MS) return 0;
+  const t = Math.max(0, age) / PULSE_FADE_MS;
+  return 1 - t * t; // ease-in: stays bright, then goes quickly
+}
+
 /** Keyboard focus: a 2 px accent ring with a 1 px halo in the gap color, so it reads on any tile. */
 export interface FocusRing {
   rect: Rect;
@@ -35,14 +49,30 @@ export function drawOverlay(
   now: number,
   textColor: string,
   focus: FocusRing | null = null,
+  wallNow = Date.now(),
 ): boolean {
   ctx.clearRect(0, 0, layout.width, layout.height);
   let live = false;
+  let fading = false;
   let activeCount = 0;
   const pulsing = props.animateHighlights && !props.reducedMotion;
   for (const highlight of props.highlights.values()) {
     const node = layout.index.get(highlight.path);
     if (!node) continue;
+    if (highlight.kind === "changed") {
+      // Live mode: a bright flash that fades out, one sine beat over it while it lasts.
+      const fade = pulseFade(wallNow - highlight.at, pulsing);
+      if (fade <= 0) continue;
+      if (pulsing) fading = true;
+      const beat = pulsing ? 0.75 + 0.25 * Math.sin(now / 160) : 1;
+      const color = KIND_COLOR.changed;
+      ctx.globalAlpha = 0.32 * fade * beat;
+      ctx.fillStyle = color;
+      ctx.fillRect(node.x, node.y, node.w, node.h);
+      ctx.globalAlpha = fade;
+      outline(ctx, node, color, 2.5);
+      continue;
+    }
     const active = highlight.kind === "reading" || highlight.kind === "editing";
     if (active) activeCount++;
     const pulse = active && pulsing ? 0.6 + 0.4 * Math.sin(now / 320) : 1;
@@ -64,5 +94,6 @@ export function drawOverlay(
     outline(ctx, focus.rect, focus.accent, 2);
   }
   // Above eight active highlights, pulse nothing: one static frame stays legible and cheap.
-  return live && activeCount <= 8 && !document.hidden;
+  // Live pulses always finish fading (the server sends at most a couple of dozen).
+  return ((live && activeCount <= 8) || fading) && !document.hidden;
 }

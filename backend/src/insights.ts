@@ -92,6 +92,9 @@ export function summarize(snapshot: AtlasSnapshot, hotspotLimit = 8, browserUrl?
     .sort((a, b) => b.lines - a.lines || b.files - a.files)
     .slice(0, 6);
 
+  // Live-mode pulses (`changed`) are for the view only: the model already knows what it edited,
+  // and a busy working tree must not grow its tool replies (see `live-watch.ts`).
+  const agentHighlights = snapshot.highlights.filter((h) => h.kind !== "changed");
   return {
     name: snapshot.name,
     root: snapshot.root,
@@ -107,11 +110,11 @@ export function summarize(snapshot: AtlasSnapshot, hotspotLimit = 8, browserUrl?
     directories: topDirectories(snapshot),
     hotspots: rankHotspots(snapshot, hotspotLimit),
     // The store appends, so the newest highlights are last; the summary lists them newest first.
-    highlights: snapshot.highlights
+    highlights: agentHighlights
       .slice(-SUMMARY_HIGHLIGHTS)
       .reverse()
       .map((h) => (h.note ? { ...h, note: clip(h.note, SUMMARY_NOTE_CHARS) } : h)),
-    highlightCount: snapshot.highlights.length,
+    highlightCount: agentHighlights.length,
     browserUrl,
   };
 }

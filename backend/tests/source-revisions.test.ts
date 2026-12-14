@@ -200,7 +200,8 @@ describe("HttpSource", () => {
   const statuses: number[] = [];
 
   beforeAll(async () => {
-    companion = await startCompanion({ store, loadUi: async () => "<!DOCTYPE html>", port: 0 });
+    // Polls are held until something changes; a short hold keeps the idle cases quick.
+    companion = await startCompanion({ store, loadUi: async () => "<!DOCTYPE html>", port: 0, holdMs: 300 });
     const base = `http://127.0.0.1:${companion.port}`;
     globalThis.fetch = (async (input: string, init?: RequestInit) => {
       const response = await realFetch(new URL(input, base), init);
@@ -226,6 +227,50 @@ describe("HttpSource", () => {
     const moved = await source.highlights();
     expect(statuses.at(-1)).toBe(200);
     expect(moved.map((h) => h.path)).toEqual(["README.md", "src/a.ts"]);
+  });
+
+  test("a held poll answers as soon as the highlights change, not at the end of the hold", async () => {
+    // The default 25 s hold: if the change did not wake the poll, this test would time out.
+    const holding = await startCompanion({ store, loadUi: async () => "<!DOCTYPE html>", port: 0 });
+    const base = `http://127.0.0.1:${holding.port}`;
+    const source = new HttpSource(new URL(holding.url()).search);
+    globalThis.fetch = (async (input: string, init?: RequestInit) => realFetch(new URL(input, base), init)) as typeof fetch;
+    try {
+      store.setHighlights(repo, [{ path: "README.md" }], true);
+      await source.highlights(); // learns that the server holds polls
+      expect(source.holdsPolls()).toBe(true);
+      const held = source.highlights();
+      // Change the list once the request is waiting on the store.
+      const waiting = () => (store as unknown as { waiters: Map<string, Set<unknown>> }).waiters.get(repo)?.size ?? 0;
+      while (waiting() === 0) await new Promise((resolve) => setImmediate(resolve));
+      store.setHighlights(repo, [{ path: "src/a.ts" }]);
+      const moved = await held;
+      expect(moved.map((h) => h.path)).toEqual(["README.md", "src/a.ts"]);
+    } finally {
+      globalThis.fetch = (async (input: string, init?: RequestInit) => {
+        const response = await realFetch(new URL(input, `http://127.0.0.1:${companion.port}`), init);
+        statuses.push(response.status);
+        return response;
+      }) as typeof fetch;
+      await holding.close();
+    }
+  });
+
+  test("a held poll gives up quietly when the tab goes away", async () => {
+    store.setHighlights(repo, [{ path: "README.md" }], true);
+    const { rev } = store.revisedHighlights(repo);
+    const gone = new AbortController();
+    const url = new URL(companion.url());
+    url.pathname = "/api/highlights";
+    url.searchParams.set("wait", "300");
+    const request = realFetch(url, { headers: { "If-None-Match": `"${rev}"` }, signal: gone.signal }).catch(() => "aborted");
+    const waiting = () => (store as unknown as { waiters: Map<string, Set<unknown>> }).waiters.get(repo)?.size ?? 0;
+    while (waiting() === 0) await new Promise((resolve) => setImmediate(resolve));
+    gone.abort();
+    expect(await request).toBe("aborted");
+    // The server dropped its waiter with the connection, so nothing is left to wake.
+    while (waiting() !== 0) await new Promise((resolve) => setImmediate(resolve));
+    expect(waiting()).toBe(0);
   });
 
   test("a rescan that finds the same tree is a 304 and returns the map it had", async () => {

@@ -1,7 +1,10 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
+import { removeHookState, writeHookState } from "./live-hook.ts";
 import { etagMatches, etagOf, mapRevision } from "./revision.ts";
-import type { AtlasStore } from "./store.ts";
+import { isInside, type AtlasStore } from "./store.ts";
 
 export interface Companion {
   port: number;
@@ -15,9 +18,32 @@ export interface CompanionDeps {
   loadUi: () => Promise<string>;
   /** Preferred port; an ephemeral port is used when it is taken. */
   port?: number;
+  /**
+   * Live mode is on: leave the address for the optional Claude Code hook (`live-hook.ts`), so it
+   * can name the tool call behind a change. Removed again on `close`.
+   */
+  hookState?: boolean;
+  /** Longest hold of a highlight poll, in ms (default {@link MAX_HOLD_MS}; tests use less). */
+  holdMs?: number;
 }
 
+/** Longest a highlight poll is held open waiting for a change, in ms. */
+export const MAX_HOLD_MS = 25_000;
+
 const DEFAULT_PORT = 4319;
+
+/** The real path of `file`, or of its folder plus its name when the file is gone. */
+function realish(file: string): string {
+  try {
+    return fs.realpathSync(file);
+  } catch {
+    try {
+      return path.join(fs.realpathSync(path.dirname(file)), path.basename(file));
+    } catch {
+      return path.resolve(file);
+    }
+  }
+}
 
 function send(res: http.ServerResponse, status: number, type: string, body: string, extra: Record<string, string> = {}): void {
   res.writeHead(status, {
@@ -34,14 +60,20 @@ function send(res: http.ServerResponse, status: number, type: string, body: stri
  * A JSON reply with an ETag, or a bodiless 304 when the request's `If-None-Match` already names
  * it. A view polling for highlights then pays a few hundred header bytes while nothing changes.
  */
-function sendRevised(req: http.IncomingMessage, res: http.ServerResponse, rev: string, body: () => string): void {
+function sendRevised(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  rev: string,
+  body: () => string,
+  extra: Record<string, string> = {},
+): void {
   const etag = etagOf(rev);
   if (etagMatches(req.headers["if-none-match"], rev)) {
-    res.writeHead(304, { ETag: etag, "Cache-Control": "no-store" });
+    res.writeHead(304, { ETag: etag, "Cache-Control": "no-store", ...extra });
     res.end();
     return;
   }
-  send(res, 200, "application/json", body(), { ETag: etag });
+  send(res, 200, "application/json", body(), { ETag: etag, ...extra });
 }
 
 function listen(server: http.Server, port: number): Promise<number> {
@@ -68,6 +100,7 @@ export async function startCompanion(deps: CompanionDeps): Promise<Companion> {
   const token = randomBytes(18).toString("base64url");
   const tokenBytes = Buffer.from(token);
   let port = 0;
+  const holdMs = Math.max(0, Math.min(deps.holdMs ?? MAX_HOLD_MS, MAX_HOLD_MS));
 
   const authorized = (req: http.IncomingMessage, url: URL): boolean => {
     const host = req.headers.host ?? "";
@@ -79,7 +112,10 @@ export async function startCompanion(deps: CompanionDeps): Promise<Companion> {
   const server = http.createServer((req, res) => {
     void (async () => {
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
-      if (req.method !== "GET") return send(res, 405, "text/plain", "Method not allowed");
+      // One POST: the Claude Code hook naming the tool behind a change. Token and Host are checked
+      // like every GET, so a website in the user's browser cannot post here either.
+      const post = req.method === "POST" && url.pathname === "/api/tool";
+      if (req.method !== "GET" && !post) return send(res, 405, "text/plain", "Method not allowed");
       if (!authorized(req, url)) return send(res, 403, "text/plain", "Forbidden: open the link printed by vibe-atlas.");
 
       const dir = url.searchParams.get("path") ?? undefined;
@@ -98,8 +134,30 @@ export async function startCompanion(deps: CompanionDeps): Promise<Companion> {
         }
         if (url.pathname === "/api/highlights") {
           const root = await deps.store.resolveDir(dir);
+          // `wait`: a poll that already has the current list is held open until it changes (or
+          // MAX_HOLD_MS), so an agent's highlight or a live change reaches the tab at once instead
+          // of at the next poll. `X-Atlas-Hold` tells the view the server holds polls.
+          const wait = Math.min(Number(url.searchParams.get("wait")) || 0, holdMs);
+          const held = { "X-Atlas-Hold": String(holdMs) };
+          if (wait > 0) {
+            const known = deps.store.revisedHighlights(root).rev;
+            if (etagMatches(req.headers["if-none-match"], known)) {
+              const gone = new AbortController();
+              res.once("close", () => gone.abort());
+              await deps.store.waitForHighlights(root, known, wait, gone.signal);
+              if (gone.signal.aborted) return;
+            }
+          }
           const { highlights, rev } = deps.store.revisedHighlights(root);
-          return sendRevised(req, res, rev, () => JSON.stringify({ root, highlights }));
+          return sendRevised(req, res, rev, () => JSON.stringify({ root, highlights }), held);
+        }
+        if (post) {
+          const file = url.searchParams.get("file") ?? "";
+          const tool = url.searchParams.get("tool") ?? "";
+          if (!path.isAbsolute(file)) return send(res, 400, "application/json", JSON.stringify({ error: "file must be an absolute path" }));
+          const real = realish(file);
+          if (isInside(deps.store.base, real)) deps.store.noteTool(real, tool);
+          return send(res, 204, "text/plain", "");
         }
         if (url.pathname === "/api/preview") {
           const root = await deps.store.resolveDir(dir);
@@ -121,6 +179,9 @@ export async function startCompanion(deps: CompanionDeps): Promise<Companion> {
     port = await listen(server, 0); // preferred port is taken: let the OS pick one
   }
   server.unref(); // the companion never keeps the MCP process alive on its own
+  const stateFile = deps.hookState
+    ? writeHookState({ port, token, root: deps.store.base, pid: process.pid })
+    : null;
 
   return {
     port,
@@ -131,6 +192,7 @@ export async function startCompanion(deps: CompanionDeps): Promise<Companion> {
     },
     close: () =>
       new Promise((resolve) => {
+        if (stateFile) removeHookState(stateFile);
         server.close(() => resolve());
         // An open tab polls every few seconds on a keep-alive connection, so that connection is
         // never idle for long: `close()` alone waited for it forever. The process then outlived

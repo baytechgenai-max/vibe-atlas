@@ -28,6 +28,6 @@ export function describeHit(state: Pick<AppState, "snapshot" | "tree" | "highlig
     else parts.push(`${hit.path || state.snapshot.name}/`, "folder", count);
   }
   const highlight = state.highlights.get(hit.path);
-  if (highlight) parts.push(`agent ${KIND_LABEL[highlight.kind].toLowerCase()}`);
+  if (highlight) parts.push(highlight.kind === "changed" ? "changed on disk" : `agent ${KIND_LABEL[highlight.kind].toLowerCase()}`);
   return parts.join(", ");
 }

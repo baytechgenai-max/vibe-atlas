@@ -38,6 +38,14 @@ export interface FilePreview {
 }
 
 const MAX_HIGHLIGHTS = 200;
+/** Live-mode pulses kept at once, across the workspace; the oldest go first. */
+export const MAX_LIVE_PULSES = 24;
+/** A live pulse is dropped from the list this long after its file last changed, in ms. */
+export const LIVE_TTL_MS = 20_000;
+/** A tool name from the Claude Code hook applies to a change this close to it, in ms. */
+const TOOL_NOTE_MS = 5_000;
+/** Tool names the hook may report; anything else is shown as a plain change. */
+const TOOL_NAMES = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 const PREVIEW_BYTES = 64 * 1024;
 /**
  * Directories whose scans stay cached. A scan of a 4,000-file map holds about 2.7 MB, and an
@@ -92,6 +100,14 @@ export class AtlasStore {
   private readonly epoch = randomBytes(4).toString("hex");
   private highlightCounter = 0;
   private readonly highlightRevs = new Map<string, number>();
+  /** Live-mode pulses by absolute path, oldest first: when the file changed and which tool did it. */
+  private readonly live = new Map<string, { at: number; note?: string }>();
+  /** Tool names the hook reported for files that have not pulsed yet, by absolute path. */
+  private readonly toolNotes = new Map<string, { tool: string; at: number }>();
+  /** Every directory a revision was handed out for; a live change bumps the ones it lies in. */
+  private readonly roots = new Set<string>();
+  /** Long polls waiting for a directory's highlights to change. */
+  private readonly waiters = new Map<string, Set<() => void>>();
 
   private constructor(
     /** Real path of the workspace root. */
@@ -170,8 +186,133 @@ export class AtlasStore {
   }
 
   /** The highlights of `root` and their revision, which changes whenever they do. */
-  revisedHighlights(root: string): { highlights: Highlight[]; rev: string } {
-    return { highlights: this.getHighlights(root), rev: `${this.epoch}-${this.highlightRevs.get(root) ?? 0}` };
+  revisedHighlights(root: string, now = Date.now()): { highlights: Highlight[]; rev: string } {
+    this.roots.add(root);
+    this.pruneLive(now);
+    const agent = this.getHighlights(root);
+    const pulses = this.livePulses(root);
+    let highlights = agent;
+    if (pulses.length > 0) {
+      // One entry per path, the newer one winning, ordered oldest first like the agent's list.
+      const byPath = new Map<string, Highlight>();
+      for (const h of [...agent, ...pulses].sort((a, b) => a.at - b.at)) {
+        byPath.delete(h.path);
+        byPath.set(h.path, h);
+      }
+      highlights = [...byPath.values()];
+    }
+    return { highlights, rev: `${this.epoch}-${this.highlightRevs.get(root) ?? 0}` };
+  }
+
+  /** The live pulses under `root`, as view highlights relative to it. */
+  private livePulses(root: string): Highlight[] {
+    const out: Highlight[] = [];
+    for (const [abs, pulse] of this.live) {
+      if (!isInside(root, abs) || abs === root) continue;
+      const rel = path.relative(root, abs).split(path.sep).join("/");
+      out.push({ path: rel, kind: "changed", note: pulse.note, at: pulse.at });
+    }
+    return out;
+  }
+
+  /** Bumps the highlight revision of every known directory holding one of `paths`, and wakes its long polls. */
+  private touchRoots(paths: Iterable<string>): void {
+    const list = [...paths];
+    for (const root of this.roots) {
+      if (!list.some((abs) => isInside(root, abs) && abs !== root)) continue;
+      this.highlightRevs.set(root, ++this.highlightCounter);
+      this.wake(root);
+    }
+  }
+
+  private wake(root: string): void {
+    const waiting = this.waiters.get(root);
+    if (!waiting) return;
+    this.waiters.delete(root);
+    for (const resolve of waiting) resolve();
+  }
+
+  /** Drops live pulses older than {@link LIVE_TTL_MS}; their directories get a new revision. */
+  private pruneLive(now: number): void {
+    const expired: string[] = [];
+    for (const [abs, pulse] of this.live) if (now - pulse.at >= LIVE_TTL_MS) expired.push(abs);
+    for (const [abs, note] of this.toolNotes) if (now - note.at >= TOOL_NOTE_MS) this.toolNotes.delete(abs);
+    if (expired.length === 0) return;
+    for (const abs of expired) this.live.delete(abs);
+    this.touchRoots(expired);
+  }
+
+  /**
+   * Live mode: files changed on disk (absolute paths). Each pulses on the map for a while; at
+   * most {@link MAX_LIVE_PULSES} at once, the newest kept. Cached scans of the directories they
+   * lie in are marked stale, so the next map read sees new files and line counts.
+   */
+  addLiveChanges(paths: readonly string[], now = Date.now()): void {
+    if (paths.length === 0) return;
+    for (const abs of paths) {
+      const tool = this.toolNotes.get(abs);
+      const note = tool && now - tool.at < TOOL_NOTE_MS ? tool.tool : undefined;
+      this.toolNotes.delete(abs);
+      this.live.delete(abs); // re-insert: the newest pulse sorts last
+      this.live.set(abs, { at: now, note });
+    }
+    for (const abs of this.live.keys()) {
+      if (this.live.size <= MAX_LIVE_PULSES) break;
+      this.live.delete(abs);
+    }
+    for (const [root, entry] of this.cache) {
+      if (paths.some((abs) => isInside(root, abs))) entry.at = 0;
+    }
+    this.touchRoots(paths);
+  }
+
+  /** Marks every cached scan stale (live mode saw a change it could not name file by file). */
+  invalidate(): void {
+    for (const entry of this.cache.values()) entry.at = 0;
+  }
+
+  /**
+   * The Claude Code hook named the tool call that wrote `file` (absolute). The hook may run before
+   * or after the watcher sees the change, so the name is attached to a pulse that already exists,
+   * or kept briefly for the pulse to come.
+   */
+  noteTool(file: string, tool: string, now = Date.now()): void {
+    if (!TOOL_NAMES.has(tool)) return;
+    const pulse = this.live.get(file);
+    if (pulse && now - pulse.at < TOOL_NOTE_MS) {
+      if (pulse.note === tool) return;
+      pulse.note = tool;
+      this.touchRoots([file]);
+      return;
+    }
+    this.toolNotes.delete(file);
+    this.toolNotes.set(file, { tool, at: now });
+    for (const key of this.toolNotes.keys()) {
+      if (this.toolNotes.size <= MAX_LIVE_PULSES * 4) break;
+      this.toolNotes.delete(key);
+    }
+  }
+
+  /**
+   * Resolves once the highlights of `root` no longer have revision `rev`, or after `ms`, or when
+   * `signal` aborts: the companion holds a poll open with it, so a change reaches the tab at once.
+   */
+  waitForHighlights(root: string, rev: string, ms: number, signal?: AbortSignal): Promise<void> {
+    if (this.revisedHighlights(root).rev !== rev || ms <= 0 || signal?.aborted) return Promise.resolve();
+    return new Promise((resolve) => {
+      let waiting = this.waiters.get(root);
+      if (!waiting) this.waiters.set(root, (waiting = new Set()));
+      const done = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", done);
+        this.waiters.get(root)?.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      timer.unref?.();
+      signal?.addEventListener("abort", done, { once: true });
+      waiting.add(done);
+    });
   }
 
   getHighlights(root: string): Highlight[] {
@@ -199,13 +340,17 @@ export class AtlasStore {
     }
     const next = [...byPath.values()].slice(-MAX_HIGHLIGHTS);
     this.highlights.set(root, next);
+    this.roots.add(root);
     this.highlightRevs.set(root, ++this.highlightCounter);
+    this.wake(root);
     return next;
   }
 
   clearHighlights(root: string): void {
     this.highlights.delete(root);
+    this.roots.add(root);
     this.highlightRevs.set(root, ++this.highlightCounter);
+    this.wake(root);
   }
 
   /** Reads the first lines of a file inside `root` for the UI's detail panel. */

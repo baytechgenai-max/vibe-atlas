@@ -19,6 +19,8 @@ export class HttpSource implements Source {
    * changed) reuses the body, so an idle highlight poll costs headers only.
    */
   private readonly revised = new Map<string, { etag: string; body: unknown }>();
+  /** The companion said it holds highlight polls (`X-Atlas-Hold`); older ones answer at once. */
+  private hold = 0;
 
   constructor(search: string) {
     const params = new URLSearchParams(search);
@@ -48,6 +50,7 @@ export class HttpSource implements Source {
     } catch {
       throw new Error("Vibe Atlas is no longer running. Start it again and reopen the link it prints.");
     }
+    if (endpoint === "/api/highlights") this.hold = Number(response.headers.get("X-Atlas-Hold")) || 0;
     if (response.status === 304 && last) return last.body as T;
     if (response.status === 403) throw new Error("This link has expired. Reopen the link printed by vibe-atlas.");
     const body = (await response.json()) as T & { error?: string };
@@ -84,7 +87,13 @@ export class HttpSource implements Source {
   }
 
   async highlights(): Promise<Highlight[]> {
-    return (await this.get<{ highlights: Highlight[] }>("/api/highlights")).highlights;
+    // Held polls: the server answers when the highlights change, or after `hold` ms with a 304.
+    const extra: Record<string, string> = this.hold > 0 ? { wait: String(this.hold) } : {};
+    return (await this.get<{ highlights: Highlight[] }>("/api/highlights", extra)).highlights;
+  }
+
+  holdsPolls(): boolean {
+    return this.hold > 0;
   }
 
   async preview(_root: string, file: string): Promise<FilePreview> {

@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { HELP, parseArgs, UsageError } from "./cli.ts";
 import { startCompanion, type Companion } from "./companion.ts";
 import { summarize, summaryText } from "./insights.ts";
+import { liveOff, startLiveWatch, type LiveWatch } from "./live-watch.ts";
 import { createServer, VERSION } from "./server.ts";
 import { stopGit } from "./scanner.ts";
 import { AtlasStore } from "./store.ts";
@@ -37,6 +38,28 @@ function uiLoader(): () => Promise<string> {
     }
     throw new Error("The Vibe Atlas UI bundle is missing. Run `bun run build` in the project root.");
   };
+}
+
+/**
+ * Live mode: files pulse on the map as they change on disk (`live-watch.ts`). The store keeps the
+ * pulses; the view reads them with the agent's highlights. `VIBE_ATLAS_LIVE_MODE=poll` forces
+ * the polling watcher (for tests and file systems where events are unreliable).
+ */
+async function startLive(store: AtlasStore): Promise<LiveWatch> {
+  const forced = process.env.VIBE_ATLAS_LIVE_MODE;
+  return startLiveWatch({
+    root: store.base,
+    mode: forced === "poll" || forced === "events" ? forced : "auto",
+    onChanges: (paths) => store.addLiveChanges(paths),
+    onStale: () => store.invalidate(),
+    log: (text) => process.stderr.write(`vibe-atlas: ${text}\n`),
+  }).catch((error: unknown) => liveOff((error as Error).message));
+}
+
+function liveLine(live: LiveWatch | null): string {
+  if (!live) return "";
+  if (live.mode === "off") return `Live mode is off: ${live.reason ?? "no watcher available"}.\n`;
+  return `Live mode: files pulse as they change (${live.mode === "events" ? "file events" : "polling git status"}; --no-live turns it off).\n`;
 }
 
 async function main(): Promise<void> {
@@ -74,10 +97,16 @@ async function main(): Promise<void> {
     return;
   }
 
+  // Started beside the server, not before it: the watcher's first `git status` must not delay
+  // an MCP host's handshake. Its timers and watcher never keep the process alive on their own.
+  const liveReady = args.live ? startLive(store) : null;
+  const stopLive = () => void liveReady?.then((watch) => watch.stop());
+
   if (args.command === "open") {
     await loadUi();
-    const companion = await startCompanion({ store, loadUi, port: args.companionPort });
-    process.stdout.write(`Vibe Atlas for ${store.base}\n  ${companion.url()}\nPress Ctrl+C to stop.\n`);
+    const live = await liveReady;
+    const companion = await startCompanion({ store, loadUi, port: args.companionPort, hookState: live !== null && live.mode !== "off" });
+    process.stdout.write(`Vibe Atlas for ${store.base}\n  ${companion.url()}\n${liveLine(live)}Press Ctrl+C to stop.\n`);
     await new Promise<void>((resolve) => {
       const keepAlive = setInterval(() => {}, 1 << 30);
       const stop = () => { clearInterval(keepAlive); resolve(); };
@@ -85,6 +114,7 @@ async function main(): Promise<void> {
       process.once("SIGTERM", stop);
     });
     // A scan in progress would otherwise hold the exit until its git calls finished.
+    stopLive();
     stopGit();
     await companion.close();
     return;
@@ -93,7 +123,7 @@ async function main(): Promise<void> {
   let companion: Companion | undefined;
   if (args.companion) {
     try {
-      companion = await startCompanion({ store, loadUi, port: args.companionPort });
+      companion = await startCompanion({ store, loadUi, port: args.companionPort, hookState: args.live });
     } catch (error) {
       process.stderr.write(`vibe-atlas: local browser view unavailable (${(error as Error).message}); continuing without it.\n`);
     }
@@ -113,17 +143,20 @@ async function main(): Promise<void> {
     // taken) after the host had quit. Closing the companion drops them, so the process exits.
     // A scan still running would hold it too, until its git calls finished.
     process.stdin.once("end", () => {
+      stopLive();
       stopGit();
       void companion?.close();
     });
     // A host that stops the server with a signal: stop git first, then end as the signal would.
     for (const signal of ["SIGINT", "SIGTERM"] as const) {
       process.once(signal, () => {
+        stopLive();
         stopGit();
         process.kill(process.pid, signal);
       });
     }
     process.stderr.write(`vibe-atlas ${VERSION} ready on stdio (root: ${store.base})\n`);
+    void liveReady?.then((watch) => process.stderr.write(liveLine(watch)));
     return;
   }
 
@@ -167,7 +200,9 @@ async function main(): Promise<void> {
     );
     process.exit(1);
   });
+  void liveReady?.then((watch) => process.stderr.write(liveLine(watch)));
   const shutdown = () => {
+    stopLive();
     stopGit();
     httpServer.close(() => process.exit(0));
     // A host's keep-alive connection or open stream would otherwise hold `close()` (and the

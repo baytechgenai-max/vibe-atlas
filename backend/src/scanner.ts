@@ -62,7 +62,7 @@ const SKIP_DIRS = new Set([
  * pass the same flag. The cost: when the index's stat data is stale, each scan re-checks those
  * files until the user's next git command refreshes the index.
  */
-function git(cwd: string, args: string[]): Promise<string | null> {
+export function git(cwd: string, args: string[]): Promise<string | null> {
   return new Promise((resolve) => {
     const child = execFile(
       "git",

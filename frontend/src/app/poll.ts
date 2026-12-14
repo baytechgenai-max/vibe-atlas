@@ -38,6 +38,15 @@ export interface Poller {
   paused(): boolean;
 }
 
+/**
+ * Gap after an answered poll when the server holds polls open: the next one starts almost at
+ * once, so a change is shown as it happens. Never zero, so a server that stops holding (an older
+ * one after a restart) costs at most a few requests before `holdsPolls()` turns false.
+ */
+export const HELD_GAP_MS = 50;
+/** `liveCadenceMs` while polls are held: changes arrive as they happen (see `healthText`). */
+export const HELD_CADENCE = -1;
+
 export function createPoller(deps: PollerDeps): Poller {
   const { source, store, onHighlights } = deps;
   const plan = pollPlan(source.capabilities.pollCost);
@@ -53,6 +62,8 @@ export function createPoller(deps: PollerDeps): Poller {
   let lastKey: string | null = null;
   let lastPollAt = 0;
   let answered = false;
+  /** The last poll was answered by a server that holds polls: ask again right away. */
+  let heldAnswer = false;
   let isPaused = false;
   let reported: LiveHealth | null = null;
   // Bumped by start() and stop(), so a response from a superseded poll cannot re-arm the loop.
@@ -83,6 +94,14 @@ export function createPoller(deps: PollerDeps): Poller {
   }
 
   function scheduleNext(from: number): void {
+    if (heldAnswer && failures === 0) {
+      // The server waited for a change already: no gap, and no idle easing on top of it.
+      heldAnswer = false;
+      idlePolls = 0;
+      setCadence(HELD_CADENCE);
+      schedule(HELD_GAP_MS, from);
+      return;
+    }
     const delay = nextDelay(plan, failures, idlePolls);
     if (failures === 0) setCadence(delay);
     schedule(delay, from);
@@ -106,9 +125,11 @@ export function createPoller(deps: PollerDeps): Poller {
         const key = activityKey(list);
         idlePolls = nextIdlePolls(idlePolls, lastKey, key);
         lastKey = key;
+        heldAnswer = source.holdsPolls?.() === true;
         onHighlights(list);
       })
       .catch(() => {
+        heldAnswer = false;
         failures += 1;
         idlePolls = 0;
         if (shouldPause(plan, failures)) isPaused = true;
