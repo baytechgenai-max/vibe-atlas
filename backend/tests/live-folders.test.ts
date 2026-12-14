@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { remoteFileSystem, watchDirNative, type WatchDir } from "../src/live-folders.ts";
+import { gitCheckIgnore, remoteFileSystem, watchDirNative, type WatchDir } from "../src/live-folders.ts";
 import { startLiveWatch, type LiveWatch, type LiveWatchOptions } from "../src/live-watch.ts";
 import { removeTempDir } from "./support/tmp.ts";
 
@@ -169,6 +169,21 @@ describe("which folders get a watch", () => {
     const watched = rel(repo, r.folders);
     expect(watched).toContain("vendor");
     expect(watched.filter((f) => f.startsWith("vendor/"))).toEqual([]);
+  });
+
+  test("git's ignore check: a folder holding tracked files is not ignored, odd names are safe", async () => {
+    const repo = path.join(tmp, `repo-${counter++}`);
+    fs.mkdirSync(repo);
+    git(repo, "init", "-q", "-b", "main");
+    write(repo, ".gitignore", "build/\n-dash\n");
+    write(repo, "deep/build/sub/kept.txt");
+    git(repo, "add", "-A");
+    git(repo, "add", "-f", "deep/build/sub/kept.txt");
+    git(repo, "commit", "-q", "-m", "init");
+    for (const dir of ["build/x", "-dash", "src", "deep/build/sub", "other/build"]) fs.mkdirSync(path.join(repo, dir), { recursive: true });
+    const ignored = await gitCheckIgnore(repo, ["build", "-dash", "src", "deep/build", "deep/build/sub", "other/build"]);
+    expect([...ignored].sort()).toEqual(["-dash", "build", "other/build"]);
+    expect(await gitCheckIgnore(repo, [])).toEqual(new Set());
   });
 
   test("outside git: the scanner's build and dependency folders are skipped", async () => {

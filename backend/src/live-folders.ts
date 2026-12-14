@@ -128,27 +128,49 @@ export const watchDirNative: WatchDir = (abs, listener, onError) => {
   return watcher;
 };
 
-/**
- * The folders among `rels` (relative to `cwd`) that git ignores. One `git check-ignore` reading
- * the names from stdin, so a level with thousands of folders is still one call. A folder holding
- * tracked files is not reported (git checks the index), so it stays watched.
- */
-export function gitCheckIgnore(cwd: string, rels: string[]): Promise<Set<string>> {
-  if (rels.length === 0) return Promise.resolve(new Set());
+/** Runs git with `input` on stdin; resolves stdout, or null on any exit but 0 and `okCodes`. */
+function gitInput(cwd: string, args: string[], input: string, okCodes: number[] = []): Promise<string | null> {
   return new Promise((resolve) => {
     const child = execFile(
       "git",
-      ["--no-optional-locks", "-c", "core.quotepath=off", "check-ignore", "-z", "--stdin"],
+      ["--no-optional-locks", "-c", "core.quotepath=off", ...args],
       { cwd, maxBuffer: 64 * 1024 * 1024, timeout: 30_000, windowsHide: true },
       (error, stdout) => {
-        // Exit 1 = none ignored; any other failure: treat as none ignored (watch more, not less).
-        if (error && (error as { code?: unknown }).code !== 1) return resolve(new Set());
-        resolve(new Set(String(stdout).split("\0").filter(Boolean)));
+        const code = (error as { code?: unknown } | null)?.code;
+        resolve(!error || (typeof code === "number" && okCodes.includes(code)) ? String(stdout) : null);
       },
     );
     child.stdin?.on("error", () => {});
-    child.stdin?.end(rels.join("\0") + "\0");
+    child.stdin?.end(input);
   });
+}
+
+/**
+ * The folders among `rels` (relative to `cwd`) that git ignores, as `git status` would treat them:
+ * a folder that matches an ignore rule but holds tracked files is not ignored (it stays watched).
+ *
+ * Two calls, not one: `git check-ignore` with the index answers the tracked-files question itself,
+ * but it took 1.2 s for 3,500 folders in a repository of 30,000 tracked files (it is slow per
+ * path with a big index). With `--no-index` it takes 25 ms; the few folders it reports are then
+ * checked for tracked files with `git ls-files` (one call per 200 of them).
+ */
+export async function gitCheckIgnore(cwd: string, rels: string[]): Promise<Set<string>> {
+  if (rels.length === 0) return new Set();
+  // Names come from stdin, NUL-separated, so a folder named `-x` or holding a newline is safe.
+  // Exit 1 = none ignored; any other failure: treat as none ignored (watch more, not less).
+  const out = await gitInput(cwd, ["check-ignore", "--no-index", "-z", "--stdin"], rels.join("\0") + "\0", [1]);
+  const ignored = new Set((out ?? "").split("\0").filter(Boolean));
+  if (ignored.size === 0) return ignored;
+  const names = [...ignored];
+  for (let i = 0; i < names.length; i += 200) {
+    const tracked = await gitInput(cwd, ["--literal-pathspecs", "ls-files", "-z", "--", ...names.slice(i, i + 200)], "");
+    if (tracked === null) return new Set(); // cannot tell: watch them all
+    for (const file of tracked.split("\0")) {
+      if (!file) continue;
+      for (let at = file.indexOf("/"); at > 0; at = file.indexOf("/", at + 1)) ignored.delete(file.slice(0, at));
+    }
+  }
+  return ignored;
 }
 
 /**
