@@ -23,6 +23,7 @@ hosts, as a `dsh` plugin (text summary and browser link), and as a loopback brow
 | Unit / e2e | **430 pass, 0 fail** across 31 files (real MCP client over stdio and HTTP; real sources against the real server) |
 | Browser | Map **15/15**; views/settings **45/45** with axe at **0 violations** on both views (0 of any impact since 2026-12-12); interaction + phone **34/34** (also on the 840-file fixture since 2026-12-13); first-run states **30/30** (both views, axe 0 including the error state, phone) |
 | Inline host | Single view **6/6**, `_meta` stripped **6/6**, parallel keyed-hint runs **4 × 11/11**, poll cadence in the iframe **16/16** (**17/17** stripped), every App method the view uses through the bridge **13/13** (`mode=bridge`, also stripped) |
+| Windows | CI `windows-latest` (Node 24) **442 pass, 2 skip, 0 fail**, blocking since 2026-12-15 (was 36 fail on the first run). Skipped: the SIGTERM shutdown cases (Windows has no SIGTERM; closing stdin is tested and passes). Test suite only: no release rehearsal, browser or inline-host suite on Windows. `logs/2026-12-15-windows.md` |
 | Scan speed | First scan, warm, node: 20k files (`mastra`) **319 ms** (was 526), 25k files with 5,000 commits in the window **624 ms** (was 776), 63k files **1,075 ms** (was 1,320); peak RSS 220 → 138 MB. **Rescans** (same HEAD, churn and unchanged files' counts reused, output identical): `mastra` 254 → 116 ms, `deepseek-harness` 556 → 154 ms, `openclaw` 884 → 321 ms; an agent's `highlight_files` after the 4 s scan cache expires 601 → 169 ms end to end. Cold (dropped page cache, 25k files): 1,160 ms first scan. Synthetic 100k files (loop 2, not rerun): 1,146 ms cold, 383 ms warm |
 | Poll cost | Idle polls are conditional: 20 highlights went from 7.4 KB to 473 B per poll over MCP, and from 7.3 KB to a 158 B 304 over HTTP. A pushed or read map now carries the highlight revision, so the poll after each agent update is "not modified" too (it was one full list: 7.4 KB at 20 highlights, 70.6 KB at 200) |
 | Model tokens | Tool replies held to a budget: 200 highlights went from ~21.5k to ~714 tokens (tested) |
@@ -92,8 +93,8 @@ Verified on macOS (Apple Silicon) against the built artifacts; details in `logs/
   MCP manager and Schemastery). Checklist: `reviews/2026-12-11-release-readiness.md`.
 - First-run states in headless Chrome, both views, including a 390 px phone.
 
-**Not verified:** Windows (static review and fixes only; a non-blocking `windows-latest` CI job is
-added but has not run), real commercial MCP Apps hosts (Claude, ChatGPT, VS Code; every inline check
+**Not verified:** Windows beyond the CI test suite (no real desktop, no release rehearsal, browser
+or inline-host checks there), real commercial MCP Apps hosts (Claude, ChatGPT, VS Code; every inline check
 runs against our own harness), `dsh-mcp-apps` (read statically, never run), real phones (the
 phone checks are Chrome emulation), npm name availability, and `dsh plugin add` of the packed
 tarball (no `dsh` on this machine).
@@ -105,8 +106,10 @@ tarball (no `dsh` on this machine).
    The only community host plugin, `dsh-mcp-apps` 0.3.1, strips `_meta` by default and denies app
    tool calls (`allowAppToolCalls: 'deny'`), so the map does not load in a default install. The
    workaround is documented, unverified, in `code/dsh-plugin/README.md`.
-2. **Windows is untested on a real runner.** The symlink tests now probe and skip on EPERM (strict
-   on POSIX CI), but the `windows-latest` job has not run yet.
+2. **Windows is covered by the CI test suite only.** On Windows a stopped server cannot stop a
+   running `git` when it is killed (no SIGTERM there); closing stdin works. Git for Windows'
+   `cmd\git.exe` launcher starts the real git as a child, and whether that child ends with the
+   launcher was not checked.
 3. Directory header bands are not 44 px touch targets (deferred past 0.1 by the owner). Tiles under 0.6 px
    are drawn by nobody and reachable only from the list view.
 4. Cold scans are I/O-bound (git's untracked walk, untracked `lstat`s, file reads); measured on a
@@ -495,7 +498,7 @@ node infra/scripts/web-demo-check.mjs --url https://vibe-atlas.pages.dev/
    verified (with and without `--snapshot-in-result`), and measure what it sends to the model.
    The owner posts the upstream issue.
 2. Verify inline rendering in at least one real commercial MCP Apps host.
-3. Windows: let the CI job run and fix what it finds.
+3. Windows: run the release rehearsal (`pack-check.mjs`) in the Windows job too.
 4. Touch: a check on a real phone. Gutter-only 44 px header targets are deferred past 0.1.
 5. Release 0.1.0: name the GitHub org (replace `GITHUB-ORG-TBD`), set up npm trusted publishing
    and 2FA, copy the workflows into `.github/`, then the blocked checks in the readiness review

@@ -38,12 +38,11 @@ jobs:
       # installed bin, and the dsh plugin's registered command. Publishes nothing.
       - run: node infra/scripts/pack-check.mjs
 
-  # Windows is not a supported platform yet (see logs/2026-12-11-engine-stream.md). This job
-  # reports how far it gets without blocking merges; make it blocking once it is green.
-  # Symlink tests skip here when the runner refuses symlinks (EPERM without Developer Mode).
+  # Windows, blocking since 2026-12-15 (logs/2026-12-15-windows.md). Symlink tests skip here
+  # when the runner refuses symlinks (EPERM without Developer Mode); the SIGTERM shutdown tests
+  # skip because Windows has no signal to deliver (closing stdin is tested instead).
   windows:
     runs-on: windows-latest
-    continue-on-error: true
     steps:
       - run: git config --global core.symlinks true
       - uses: actions/checkout@v4

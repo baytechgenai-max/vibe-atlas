@@ -5,7 +5,8 @@
   read-only mount: `docker run -i --rm -v "$PWD:/workspace:ro" vibe-atlas`.
 - `github/workflows/ci.yml`: copy to `.github/workflows/ci.yml` when this becomes its own
   repository. Typechecks, builds, runs the full test suite and the offline release rehearsal on
-  Linux and macOS, on Node 20 and 24; a non-blocking Windows job reports how far it gets.
+  Linux and macOS, on Node 20 and 24, and runs the test suite on Windows (Node 24); every job is
+  blocking.
 - `github/workflows/release.yml`: copy to `.github/workflows/release.yml` with `ci.yml`. On a
   `v<version>` tag it runs every gate and publishes both packages with `npm publish --provenance`.
   It refuses to run while the packages still name the `GITHUB-ORG-TBD` placeholder. Not run yet;
