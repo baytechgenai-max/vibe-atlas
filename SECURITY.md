@@ -17,14 +17,27 @@ Vibe Atlas reads source code, so its boundaries matter.
 - Binds to `127.0.0.1` only.
 - Every request needs the per-process random token from the printed link, compared in constant time.
 - Requests with a non-loopback `Host` header are refused, which blocks DNS rebinding.
-- `GET` only, strict `Content-Security-Policy`, `X-Content-Type-Options: nosniff`.
+- `GET`, plus one `POST /api/tool` that the optional Claude Code hook uses to name the tool behind a
+  change; it is checked for the same token and `Host` header as every `GET`. Strict
+  `Content-Security-Policy`, `X-Content-Type-Options: nosniff`.
 - The page is served from the server itself, so no third-party script or style ever loads.
 
 ## MCP transport
 
-- stdio by default. `--http` binds to `127.0.0.1`; CORS is open because browser-based hosts connect
-  from their own origins, and the endpoint has no credentials to protect beyond what the local
-  machine can already read.
+- stdio by default: no network listener for MCP.
+- `--http` binds to `127.0.0.1` only (there is no option to bind elsewhere) and keeps the MCP SDK's
+  `Host` header check, which blocks DNS rebinding.
+- **No browser origin may call it by default.** A request that carries an `Origin` header (only
+  browsers send one) is refused with 403 unless that exact origin (scheme, host and port) was given
+  with `--allow-origin` (repeatable, or `VIBE_ATLAS_ALLOW_ORIGIN`, comma-separated). This stops a web
+  page you happen to have open, including one served from another port on localhost, from calling
+  the server and reading file previews. CORS headers are sent only to allowed origins, never `*`.
+  `*`, `null` and origins with a path are refused at start-up.
+- **Token.** `--token` (or `VIBE_ATLAS_TOKEN`, at least 16 characters) makes every request to
+  `/mcp` need `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token
+  gets 401. As soon as any origin is allowed, a token is required: if none was given, a random one
+  is generated and printed on the `token:` line at start-up. A token you chose is not printed.
+- MCP clients that are not browsers (they send no `Origin`) connect as before when no token is set.
 
 ## Reporting
 

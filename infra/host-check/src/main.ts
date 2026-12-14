@@ -3,6 +3,8 @@
  *
  *  Query parameters:
  *    server=<url>      MCP endpoint (default http://127.0.0.1:3191/mcp)
+ *    token=<token>     bearer token the server printed; required, since the server must be
+ *                      started with --allow-origin for this page, which turns its token on
  *    strip_meta=1      drop `_meta` from results, like hosts that strip it (and dsh-mcp-apps does)
  *    mode=parallel     two tool calls in flight at once, one view each, each view told its own
  *                      tool-call id through `McpUiHostContext.toolInfo.id` (ext-apps 2.x);
@@ -205,7 +207,10 @@ async function bridgeMode(client: Client, tool: Tool, html: string) {
 (async () => {
   const serverUrl = new URL(params.get("server") ?? "http://127.0.0.1:3191/mcp");
   const client = new Client({ name: "atlas-host-check", version: "0.0.0" });
-  await client.connect(new StreamableHTTPClientTransport(serverUrl));
+  const token = params.get("token");
+  await client.connect(
+    new StreamableHTTPClientTransport(serverUrl, token ? { requestInit: { headers: { Authorization: `Bearer ${token}` } } } : undefined),
+  );
   log("connected to server");
 
   const { tools } = await client.listTools();

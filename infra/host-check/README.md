@@ -10,14 +10,19 @@ cd infra/host-check
 bun install
 bun run build
 
-# 1. Server with a directory to map (CORS is on, so a browser host on another origin can connect).
-node ../../backend/dist/index.js --http --root /path/to/project --no-companion --port 3191
+# 1. Server with a directory to map. The harness page runs on another origin, so name it:
+#    the server refuses every browser origin it was not given, and allowing one turns on a
+#    bearer token, printed on the "token:" line.
+node ../../backend/dist/index.js --http --root /path/to/project --no-companion --port 3191 \
+  --allow-origin http://127.0.0.1:4320
 
 # 2. Serve this harness (any static server on 127.0.0.1 works).
 python3 -m http.server 4320 --bind 127.0.0.1 --directory dist
 
-# 3. Open http://127.0.0.1:4320/?server=http%3A%2F%2F127.0.0.1%3A3191%2Fmcp
+# 3. Open http://127.0.0.1:4320/?server=http%3A%2F%2F127.0.0.1%3A3191%2Fmcp&token=<printed token>
 ```
+
+`<harness URL>` below means the URL from step 3, with the token.
 
 Modes, as query parameters on the harness URL:
 

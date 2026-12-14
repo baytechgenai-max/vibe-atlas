@@ -2,7 +2,8 @@
  * Vibe Atlas entry point.
  *
  *   vibe-atlas                 MCP server over stdio (what MCP clients launch)
- *   vibe-atlas --http          MCP server over Streamable HTTP on --port (default 3001)
+ *   vibe-atlas --http          MCP server over Streamable HTTP on 127.0.0.1:--port (default 3001);
+ *                              no browser origin may call it unless --allow-origin names it
  *   vibe-atlas scan [dir]      print a text summary and exit (add --json for the full snapshot)
  *   vibe-atlas open [dir]      serve the map to a browser tab and print its URL
  */
@@ -13,6 +14,7 @@ import { HELP, parseArgs, UsageError } from "./cli.ts";
 import { startCompanion, type Companion } from "./companion.ts";
 import { summarize, summaryText } from "./insights.ts";
 import { liveOff, startLiveWatch, type LiveWatch } from "./live-watch.ts";
+import { installHttpAccess, resolveToken } from "./http-access.ts";
 import { createServer, VERSION } from "./server.ts";
 import { stopGit } from "./scanner.ts";
 import { AtlasStore } from "./store.ts";
@@ -172,9 +174,16 @@ async function main(): Promise<void> {
   const { createMcpExpressApp } = await import("@modelcontextprotocol/express");
   const { NodeStreamableHTTPServerTransport } = await import("@modelcontextprotocol/node");
   const { default: cors } = await import("cors");
-  const app = createMcpExpressApp({ host: "127.0.0.1" });
-  // Browser-based hosts connect from their own origin, so the MCP endpoint must allow CORS.
-  app.use(cors());
+  // The SDK's app checks the Host header (DNS rebinding) and, given `allowedOrigins`, rejects any
+  // Origin whose host is not listed: an empty list rejects every browser page. `installHttpAccess`
+  // then matches the exact origin (scheme and port too), sends CORS only for those, and checks the
+  // token. Browser-based hosts must be named with --allow-origin; that also turns the token on.
+  const access = resolveToken(args);
+  const app = createMcpExpressApp({
+    host: "127.0.0.1",
+    allowedOrigins: args.allowOrigins.map((origin) => new URL(origin).hostname),
+  });
+  installHttpAccess(app, { allowOrigins: args.allowOrigins, token: access.token }, cors as never);
   app.all("/mcp", async (req, res) => {
     const server = createServer(deps);
     const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
@@ -198,6 +207,14 @@ async function main(): Promise<void> {
     if (typeof address === "object" && address) boundPort = address.port; // --port 0: report the real port
     process.stderr.write(
       `vibe-atlas ${VERSION} listening on http://127.0.0.1:${boundPort}/mcp (root: ${store.base})\n` +
+        // A generated token is printed so the person can paste it into their host; one they chose
+        // is not echoed (hosts often keep a server's stderr in their logs).
+        (access.generated
+          ? `  token: ${access.token}  (send "Authorization: Bearer <token>")\n`
+          : access.token
+            ? `  token: required (the one from --token or $VIBE_ATLAS_TOKEN)\n`
+            : "") +
+        `  browser origins: ${args.allowOrigins.length ? args.allowOrigins.join(", ") : "none (--allow-origin to allow one)"}\n` +
         (companion ? `  browser view: ${companion.url()}\n` : ""),
     );
   });

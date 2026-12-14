@@ -244,17 +244,183 @@ describe("MCP server over Streamable HTTP", () => {
     }
   });
 
-  test("answers CORS preflight so browser-based hosts can connect", async () => {
+  test("refuses a cross-origin preflight and request by default (no --allow-origin)", async () => {
+    // A web page the user has open, even one served from another port on localhost, must not be
+    // able to call the server and read file previews.
+    for (const origin of ["http://127.0.0.1:9999", "http://localhost:5173", "https://evil.example"]) {
+      const preflight = await fetch(url, {
+        method: "OPTIONS",
+        headers: { Origin: origin, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type" },
+      });
+      expect(preflight.status).toBe(403);
+      expect(preflight.headers.get("access-control-allow-origin")).toBeNull();
+      const post = await fetch(url, {
+        method: "POST",
+        headers: { Origin: origin, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+        body: JSON.stringify(INITIALIZE),
+      });
+      expect(post.status).toBe(403);
+      expect(post.headers.get("access-control-allow-origin")).toBeNull();
+    }
+  });
+
+  test("keeps the SDK's Host-header check (DNS rebinding)", async () => {
+    const target = new URL(url);
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = http.request(
+        { host: "127.0.0.1", port: target.port, path: "/mcp", method: "POST", headers: { Host: "attacker.example", "Content-Type": "application/json" } },
+        (res) => { res.resume(); resolve(res.statusCode ?? 0); },
+      );
+      req.on("error", reject);
+      req.end(JSON.stringify(INITIALIZE));
+    });
+    expect(status).toBe(403);
+  });
+});
+
+const INITIALIZE = {
+  jsonrpc: "2.0",
+  id: 1,
+  method: "initialize",
+  params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "raw", version: "0" } },
+};
+
+/** Starts `--http` with extra flags; resolves with the MCP URL and everything printed so far. */
+function startHttp(extra: string[], env: Record<string, string> = {}): Promise<{ child: ChildProcess; url: string; stderr: string }> {
+  const child = spawn(process.execPath, [ENTRY, "--http", "--port", "0", "--root", repo, "--no-companion", ...extra], {
+    stdio: ["ignore", "ignore", "pipe"],
+    env: { ...process.env, ...env },
+  });
+  let stderr = "";
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`server did not start:\n${stderr}`)), 15_000);
+    child.stderr!.setEncoding("utf8");
+    child.stderr!.on("data", (chunk: string) => {
+      stderr += chunk;
+      const match = /listening on (http:\/\/127\.0\.0\.1:\d+\/mcp)[^\n]*\n(?:.*\n)*?  browser origins: .*\n/.exec(stderr);
+      if (match?.[1]) {
+        clearTimeout(timer);
+        resolve({ child, url: match[1], stderr });
+      }
+    });
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      reject(new Error(`server exited with ${code}:\n${stderr}`));
+    });
+  });
+}
+
+describe("MCP over HTTP with an allowed origin (token generated)", () => {
+  const ALLOWED = "http://127.0.0.1:9999";
+  let child: ChildProcess;
+  let url: string;
+  let token: string;
+
+  beforeAll(async () => {
+    const started = await startHttp(["--allow-origin", ALLOWED]);
+    child = started.child;
+    url = started.url;
+    token = /  token: (\S+)/.exec(started.stderr)?.[1] ?? "";
+    expect(started.stderr).toContain(`browser origins: ${ALLOWED}`);
+  });
+
+  afterAll(() => {
+    child.kill("SIGTERM");
+  });
+
+  test("prints a generated token in the ready lines", () => {
+    expect(token).toMatch(/^[\w-]{32}$/);
+  });
+
+  test("answers the allowed origin's preflight with that origin, never *", async () => {
     const response = await fetch(url, {
       method: "OPTIONS",
-      headers: {
-        Origin: "http://127.0.0.1:9999",
-        "Access-Control-Request-Method": "POST",
-        "Access-Control-Request-Headers": "content-type",
-      },
+      headers: { Origin: ALLOWED, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization, content-type" },
     });
     expect(response.status).toBe(204);
-    expect(response.headers.get("access-control-allow-origin")).toBe("*");
+    expect(response.headers.get("access-control-allow-origin")).toBe(ALLOWED);
+    expect(response.headers.get("access-control-allow-headers")?.toLowerCase()).toContain("authorization");
+  });
+
+  test("refuses another origin, also on the same host with another port", async () => {
+    for (const origin of ["http://127.0.0.1:9998", "http://localhost:9999", "https://127.0.0.1:9999"]) {
+      const response = await fetch(url, {
+        method: "OPTIONS",
+        headers: { Origin: origin, "Access-Control-Request-Method": "POST" },
+      });
+      expect(response.status).toBe(403);
+      expect(response.headers.get("access-control-allow-origin")).toBeNull();
+    }
+  });
+
+  test("401 without the token or with a wrong one, from a client or from the allowed origin", async () => {
+    for (const headers of [
+      {},
+      { Authorization: "Bearer wrong-token-of-some-length" },
+      { Authorization: `Bearer ${token}x` },
+      { Authorization: token },
+      { Origin: ALLOWED },
+    ] as Record<string, string>[]) {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...headers },
+        body: JSON.stringify(INITIALIZE),
+      });
+      expect(response.status).toBe(401);
+      expect(response.headers.get("www-authenticate")).toContain("Bearer");
+    }
+  });
+
+  test("the allowed origin with the token gets a reply it can read", async () => {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        Origin: ALLOWED,
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify(INITIALIZE),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("access-control-allow-origin")).toBe(ALLOWED);
+    await response.text();
+  });
+
+  test("a real MCP client with the token lists and calls tools", async () => {
+    const client = new Client({ name: "vibe-atlas-e2e-http-token", version: "0.0.0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
+    try {
+      expect((await client.listTools()).tools.length).toBe(5);
+      const result = (await client.callTool({ name: "file_preview", arguments: { file: "README.md" } })) as ToolResult;
+      expect(result.isError).toBeFalsy();
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+describe("MCP over HTTP with --token and no origin", () => {
+  test("requires the token, does not echo it, and still refuses every browser origin", async () => {
+    const secret = "a-token-the-user-chose-1234";
+    const { child, url, stderr } = await startHttp([], { VIBE_ATLAS_TOKEN: secret });
+    try {
+      expect(stderr).toContain("token: required");
+      expect(stderr).not.toContain(secret);
+      const post = (headers: Record<string, string>) =>
+        fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...headers },
+          body: JSON.stringify(INITIALIZE),
+        });
+      expect((await post({})).status).toBe(401);
+      const ok = await post({ Authorization: `Bearer ${secret}` });
+      expect(ok.status).toBe(200);
+      await ok.text();
+      expect((await post({ Authorization: `Bearer ${secret}`, Origin: "http://127.0.0.1:9999" })).status).toBe(403);
+    } finally {
+      child.kill("SIGTERM");
+    }
   });
 });
 

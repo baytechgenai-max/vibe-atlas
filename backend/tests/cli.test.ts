@@ -90,8 +90,59 @@ describe("parseArgs", () => {
     expect(parseArgs(["open", "--live"], { VIBE_ATLAS_LIVE: "0" }).live).toBe(true); // a flag beats the env
   });
 
+  test("--http: no browser origin and no token by default", () => {
+    const options = parseArgs(["--http"], {});
+    expect(options.allowOrigins).toEqual([]);
+    expect(options.token).toBeUndefined();
+  });
+
+  test("--allow-origin is repeatable, normalized to an exact origin, and deduplicated", () => {
+    const options = parseArgs(
+      ["--http", "--allow-origin", "http://127.0.0.1:4320/", "--allow-origin", "https://Host.example", "--allow-origin", "http://127.0.0.1:4320"],
+      {},
+    );
+    expect(options.allowOrigins).toEqual(["http://127.0.0.1:4320", "https://host.example"]);
+  });
+
+  test("--allow-origin and --token come from the environment when no flag is given", () => {
+    const env = { VIBE_ATLAS_ALLOW_ORIGIN: "http://localhost:5173, https://a.example", VIBE_ATLAS_TOKEN: "x".repeat(20) };
+    expect(parseArgs(["--http"], env)).toMatchObject({
+      allowOrigins: ["http://localhost:5173", "https://a.example"],
+      token: "x".repeat(20),
+    });
+    // A flag replaces the environment's list and token.
+    expect(parseArgs(["--http", "--allow-origin", "http://localhost:1", "--token", "y".repeat(16)], env)).toMatchObject({
+      allowOrigins: ["http://localhost:1"],
+      token: "y".repeat(16),
+    });
+  });
+
+  test("refuses wildcard, null, non-http and path origins, and short tokens", () => {
+    const cases: [string[], RegExp][] = [
+      [["--http", "--allow-origin", "*"], /wildcards and null are not allowed/],
+      [["--http", "--allow-origin", "null"], /wildcards and null are not allowed/],
+      [["--http", "--allow-origin", "file:///tmp"], /only http and https/],
+      [["--http", "--allow-origin", "http://a.example/app"], /no path/],
+      [["--http", "--allow-origin", "not a url"], /not a URL/],
+      [["--http", "--allow-origin"], /--allow-origin needs an origin/],
+      [["--http", "--token", "short"], /at least 16 characters/],
+      [["--http", "--token"], /--token needs a value/],
+    ];
+    for (const [argv, pattern] of cases) expect(() => parseArgs(argv, {})).toThrow(pattern);
+    expect(() => parseArgs(["--http"], { VIBE_ATLAS_ALLOW_ORIGIN: "*" })).toThrow(/wildcards/);
+  });
+
+  test("stdio is unaffected: the flags are refused there and the environment is ignored", () => {
+    expect(() => parseArgs(["--allow-origin", "http://localhost:1"], {})).toThrow(/apply only to --http/);
+    expect(() => parseArgs(["--stdio", "--token", "z".repeat(16)], {})).toThrow(/apply only to --http/);
+    const options = parseArgs([], { VIBE_ATLAS_ALLOW_ORIGIN: "http://localhost:1", VIBE_ATLAS_TOKEN: "z".repeat(16) });
+    expect(options.http).toBe(false);
+    expect(options.allowOrigins).toEqual([]);
+    expect(options.token).toBeUndefined();
+  });
+
   test("the help text documents every flag", () => {
-    for (const flag of ["--live", "--no-live", "--root", "--allow-any-path", "--no-companion", "--snapshot-in-result", "--companion-port", "--max-files", "--churn-days", "--help", "--version", "--http", "--stdio", "scan", "open"]) {
+    for (const flag of ["--live", "--no-live", "--root", "--allow-any-path", "--no-companion", "--snapshot-in-result", "--companion-port", "--max-files", "--churn-days", "--help", "--version", "--http", "--stdio", "--allow-origin", "--token", "scan", "open"]) {
       expect(HELP).toContain(flag);
     }
   });

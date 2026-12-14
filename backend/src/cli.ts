@@ -8,6 +8,13 @@ export interface CliOptions {
   http: boolean;
   json: boolean;
   port: number;
+  /**
+   * `--http` only: browser origins allowed to call `/mcp` cross-origin (exact `scheme://host:port`).
+   * Empty by default: no web page can read the server's replies.
+   */
+  allowOrigins: string[];
+  /** `--http` only: bearer token required on `/mcp`. One is generated when an origin is allowed. */
+  token?: string;
   root: string;
   allowAnyPath: boolean;
   companion: boolean;
@@ -29,7 +36,7 @@ export const HELP = `Vibe Atlas — watch your AI agent work on a live map of yo
 
 Usage:
   vibe-atlas [--stdio]            run as an MCP server over stdio (default)
-  vibe-atlas --http [--port N]    run as an MCP server over Streamable HTTP
+  vibe-atlas --http [--port N]    run as an MCP server over Streamable HTTP on 127.0.0.1
   vibe-atlas scan [dir] [--json]  print a summary of a directory and exit
   vibe-atlas open [dir]           serve the interactive map to your browser
 
@@ -46,6 +53,13 @@ Options:
                          on disk, whichever agent changes them (on by default for open;
                          or $VIBE_ATLAS_LIVE=1)
   --no-live              turn live mode off, for open too (or $VIBE_ATLAS_LIVE=0)
+  --allow-origin <url>   --http only: let a browser page on this origin (e.g. http://127.0.0.1:4320)
+                         call the server; repeat for more (or $VIBE_ATLAS_ALLOW_ORIGIN, comma-
+                         separated). Default: no origin, so no web page can read the replies.
+                         Allowing one turns the token on
+  --token <secret>       --http only: require "Authorization: Bearer <secret>" on /mcp (or
+                         $VIBE_ATLAS_TOKEN; at least 16 characters). Generated and printed when
+                         an origin is allowed and none is given
   --max-files <n>        largest number of files drawn (default 4000)
   --churn-days <n>       days of git history counted as churn (default 90)
   -h, --help             show this help
@@ -54,6 +68,30 @@ Options:
 
 /** Thrown for invalid usage; the entry point prints it and exits with status 2. */
 export class UsageError extends Error {}
+
+/** Shortest `--token` accepted: a guessable token on a local port is no protection. */
+export const MIN_TOKEN_LENGTH = 16;
+
+/**
+ * Normalizes one `--allow-origin` value to `scheme://host[:port]`. Only exact http(s) origins:
+ * `*` and `null` would open the server to any page (or any sandboxed frame), so they are refused.
+ */
+export function normalizeOrigin(value: string): string {
+  const fail = (why: string) =>
+    new UsageError(`--allow-origin ${JSON.stringify(value)}: ${why} Give an exact origin such as http://127.0.0.1:4320.`);
+  if (value === "*" || value.toLowerCase() === "null") throw fail("wildcards and null are not allowed.");
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw fail("not a URL.");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw fail("only http and https origins are allowed.");
+  if (url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) {
+    throw fail("an origin has no path, query or credentials.");
+  }
+  return url.origin;
+}
 
 const COUNT_FLAGS = new Set(["--port", "--companion-port", "--max-files", "--churn-days"]);
 
@@ -69,6 +107,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     http: false,
     json: false,
     port: Number(env.PORT) > 0 ? Number(env.PORT) : 3001,
+    allowOrigins: [],
     root: env.VIBE_ATLAS_ROOT || process.cwd(),
     allowAnyPath: env.VIBE_ATLAS_ALLOW_ANY_PATH === "1",
     companion: env.VIBE_ATLAS_NO_COMPANION !== "1",
@@ -85,6 +124,9 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     return parsed;
   };
   const positional: string[] = [];
+  // Flags win over the environment; the environment is read only when no flag is given.
+  const flagOrigins: string[] = [];
+  let flagToken: string | undefined;
   let live: boolean | undefined = env.VIBE_ATLAS_LIVE === "1" ? true : env.VIBE_ATLAS_LIVE === "0" ? false : undefined;
 
   for (let i = 0; i < argv.length; i++) {
@@ -114,6 +156,18 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--snapshot-in-result": options.snapshotInResult = true; break;
       case "--live": live = true; break;
       case "--no-live": live = false; break;
+      case "--allow-origin": {
+        const value = argv[++i];
+        if (!value) throw new UsageError("--allow-origin needs an origin, such as http://127.0.0.1:4320.");
+        flagOrigins.push(normalizeOrigin(value));
+        break;
+      }
+      case "--token": {
+        const value = argv[++i];
+        if (value === undefined || value.startsWith("--")) throw new UsageError("--token needs a value.");
+        flagToken = value;
+        break;
+      }
       case "--root": {
         const value = argv[++i];
         if (!value) throw new UsageError("--root needs a directory.");
@@ -134,6 +188,22 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   } else if (command !== undefined) {
     throw new UsageError(`unknown command ${command}.`);
   }
+  if (options.http && options.command === "serve") {
+    const envOrigins = (env.VIBE_ATLAS_ALLOW_ORIGIN ?? "").split(",").map((v) => v.trim()).filter(Boolean);
+    const origins = flagOrigins.length > 0 ? flagOrigins : envOrigins.map(normalizeOrigin);
+    options.allowOrigins = [...new Set(origins)];
+    const token = flagToken ?? (env.VIBE_ATLAS_TOKEN || undefined);
+    if (token !== undefined) {
+      if (token.length < MIN_TOKEN_LENGTH || /\s/.test(token)) {
+        throw new UsageError(`--token needs at least ${MIN_TOKEN_LENGTH} characters and no spaces.`);
+      }
+      options.token = token;
+    }
+  } else if (flagOrigins.length > 0 || flagToken !== undefined) {
+    // stdio has no origins or headers to check; a flag there is a mistake, not a setting.
+    throw new UsageError("--allow-origin and --token apply only to --http.");
+  }
+
   // `open` is the browser view a person starts to watch an agent work: live by default.
   // `scan` exits at once, so there is nothing to watch.
   options.live = options.command === "scan" ? false : (live ?? options.command === "open");
