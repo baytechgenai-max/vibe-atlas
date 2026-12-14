@@ -28,16 +28,26 @@ The [web demo](https://vibe-atlas.pages.dev/) replays a scripted session with th
 highlights (reading, editing, a failing test, done):
 [GIF](docs/assets/web-demo.gif).
 
-> **Pre-release.** `vibe-atlas` is not on npm yet. Until 0.1.0 is published, run the commands
-> below from a clone: run `bun install && bun run build` in it, then replace `npx -y vibe-atlas`
-> with `node <clone>/backend/dist/index.js` (see [Development](#development)).
-> <!-- TODO(lead): delete this note when the npm package is published. -->
-
 ## Quick start
 
 Requires Node 20+ and `git` (without git, the map still works and ranks files by size).
 
-In your project, next to your agent:
+**Pre-release.** `vibe-atlas` is not on npm yet. Until 0.1.0 is published, run it from a clone
+of this repository. Building needs [bun](https://bun.sh) 1.3 or newer:
+
+<!-- quickstart -->
+```sh
+bun install
+bun run build
+node backend/dist/index.js open .
+```
+
+The last line maps the clone itself; give it your project's path instead of `.`. Everywhere below,
+replace `npx -y vibe-atlas` with `node <clone>/backend/dist/index.js` (see [Development](#development)).
+CI follows these lines on a fresh machine (`infra/scripts/quickstart-check.mjs`).
+<!-- TODO(lead): when the npm package is published, delete this note and move the quickstart marker to the npx block. -->
+
+Once it is on npm, in your project, next to your agent:
 
 ```sh
 npx -y vibe-atlas open .
