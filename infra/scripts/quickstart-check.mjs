@@ -201,7 +201,7 @@ async function main() {
   }
   // What each command left for CHECKS: a server's ready match, another command's stdout.
   const results = {};
-  // For a local run on a machine that is already set up: QUICKSTART_SKIP="^bun install$" skips matches.
+  // For a local run on a machine that is already set up: QUICKSTART_SKIP="^npm install$" skips matches.
   const skip = process.env.QUICKSTART_SKIP ? new RegExp(process.env.QUICKSTART_SKIP) : null;
   for (const command of commands) {
     console.log(`\n$ ${command}`);

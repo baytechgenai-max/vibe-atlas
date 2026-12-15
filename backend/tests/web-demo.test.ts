@@ -151,12 +151,30 @@ describe.skipIf(!fs.existsSync(UI))("built page (needs `bun run build`)", () => 
     expect(data.session.steps.length).toBe(session.steps.length);
   });
 
+  test("opens with an intro that says what the page is and how to get the tool, before the view", () => {
+    const html = fs.readFileSync(path.join(out, "index.html"), "utf8");
+    const intro = html.indexOf('id="demo-intro"');
+    expect(intro).toBeGreaterThan(html.indexOf("<body>"));
+    expect(intro).toBeLessThan(html.indexOf('id="app"'));
+    expect(html).toContain("Watch your AI agent work on a live map of your codebase.");
+    expect(html).toContain("This is a scripted agent session on");
+    expect(html).toMatch(/Get it:<\/strong> not on npm yet/);
+    expect(html).toContain('id="demo-intro-close"');
+    const linked = build(path.join(scratch, "linked"), ["--repo-url", "https://github.com/example/vibe-atlas"]);
+    expect(linked.status, linked.stderr).toBe(0);
+    const linkedHtml = fs.readFileSync(path.join(scratch, "linked", "index.html"), "utf8");
+    expect(linkedHtml).toMatch(/Run it from source \(Node 20\+\):\s*<a href="https:\/\/github\.com\/example\/vibe-atlas"/);
+    expect(linkedHtml).not.toContain("npx -y vibe-atlas");
+  });
+
   test("does not tell visitors to npx a package that is not published (unless --npm-published)", () => {
     const html = fs.readFileSync(path.join(out, "index.html"), "utf8");
     expect(html).not.toContain("npx -y vibe-atlas");
     const published = build(path.join(scratch, "published"), ["--npm-published"]);
     expect(published.status, published.stderr).toBe(0);
-    expect(fs.readFileSync(path.join(scratch, "published", "index.html"), "utf8")).toContain("npx -y vibe-atlas open .");
+    const publishedHtml = fs.readFileSync(path.join(scratch, "published", "index.html"), "utf8");
+    expect(publishedHtml).toContain("npx -y vibe-atlas open .");
+    expect(publishedHtml).toMatch(/Get it:<\/strong> in your project, run <code>npx -y vibe-atlas open \.<\/code>/);
   });
 
   test("refuses to publish a planted local path (snapshot root or preview text)", () => {

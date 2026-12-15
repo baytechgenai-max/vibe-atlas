@@ -124,6 +124,30 @@ const head = `
     .demo-pill button, .demo-pill a { font: inherit; color: #9db8ff; background: none; border: 0; padding: 0;
       cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
     .demo-pill .demo-close { flex: none; margin-left: auto; text-decoration: none; color: #aab3c2; font-size: 16px; line-height: 1; }
+    /* The intro strip sits above the map and takes its height from the view: the page becomes a
+       column (strip, then the view filling the rest), so hiding the strip gives the map the room. */
+    html > body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+    body > #app { flex: 1 1 auto; height: auto; min-height: 0; }
+    .demo-intro { flex: none; display: flex; align-items: flex-start; gap: 12px; padding: 10px 12px 10px 16px;
+      background: var(--surface); color: var(--text); border-bottom: 1px solid var(--border);
+      border-left: 4px solid #ffb020; font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .demo-intro[hidden] { display: none; }
+    .demo-intro-text { flex: 1; min-width: 0; }
+    .demo-intro p { margin: 0; }
+    .demo-intro p + p { margin-top: 2px; }
+    .demo-intro-hook { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+    .demo-intro-what { color: var(--text); }
+    .demo-intro-get { color: var(--muted); font-size: 12.5px; }
+    .demo-intro-get strong { color: var(--text); font-weight: 600; }
+    .demo-intro a, .demo-intro button.demo-link { font: inherit; color: inherit; background: none; border: 0; padding: 0;
+      cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+    .demo-intro code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px;
+      color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; }
+    .demo-intro-close { flex: none; width: 32px; height: 32px; margin: -4px -4px 0 0; border: 0; border-radius: 8px;
+      background: none; color: var(--muted); font: 20px/1 ui-sans-serif, system-ui, sans-serif; cursor: pointer; }
+    .demo-intro-close:hover, .demo-intro-close:focus-visible { color: var(--text); background: var(--bg); }
+    @media (max-width: 520px) { .demo-intro { padding: 8px 6px 8px 12px; gap: 6px; font-size: 12.5px; }
+      .demo-intro-hook { font-size: 14px; } .demo-intro-get { font-size: 12px; } .demo-intro-tip { display: none; } }
     /* Phones: one row, above the legend (which wraps to two rows there). */
     @media (max-width: 520px) { .demo-pill { bottom: 76px; padding: 8px 10px; } .demo-row + .demo-row { display: none; } }
   </style>
@@ -201,12 +225,47 @@ ${replaySource}
       var done = function () { copy.textContent = "Copied"; setTimeout(function () { copy.textContent = "Copy"; }, 1500); };
       if (navigator.clipboard) navigator.clipboard.writeText(${JSON.stringify(npmPublished ? command : "")}).then(done, function () {});
     });
+    var introCopy = document.getElementById("demo-intro-copy");
+    if (introCopy) introCopy.addEventListener("click", function () {
+      var done = function () { introCopy.textContent = "Copied"; setTimeout(function () { introCopy.textContent = "Copy"; }, 1500); };
+      if (navigator.clipboard) navigator.clipboard.writeText(${JSON.stringify(npmPublished ? command : "")}).then(done, function () {});
+    });
+    // The intro stays hidden once a visitor closes it (best effort: storage may be off).
+    var intro = document.getElementById("demo-intro");
+    try { if (intro && localStorage.getItem("atlas-demo-intro") === "hidden") intro.hidden = true; } catch (e) {}
+    var introClose = document.getElementById("demo-intro-close");
+    if (introClose) introClose.addEventListener("click", function () {
+      intro.hidden = true;
+      try { localStorage.setItem("atlas-demo-intro", "hidden"); } catch (e) {}
+    });
     var close = document.getElementById("demo-close");
     if (close) close.addEventListener("click", function () { document.getElementById("demo-pill").hidden = true; });
     show(state().caption);
   });
 })();
   </script>
+`;
+
+// First thing a visitor reads: what the product is, what the page is showing, how to get it.
+const hook = "Watch your AI agent work on a live map of your codebase.";
+const getIt = npmPublished
+  ? `<strong>Get it:</strong> in your project, run <code>${escapeHtml(command)}</code>
+        <button type="button" class="demo-link" id="demo-intro-copy">Copy</button>, then start your agent as usual.`
+  : repoUrl
+    ? `<strong>Get it:</strong> not on npm yet. Run it from source (Node 20+):
+        <a href="${escapeHtml(repoUrl)}" rel="noopener">Vibe Atlas on GitHub</a>.`
+    : `<strong>Get it:</strong> not on npm yet. It runs from source today; the public repository is coming soon.`;
+const intro = `
+  <section class="demo-intro" id="demo-intro" aria-label="About Vibe Atlas">
+    <div class="demo-intro-text">
+      <p class="demo-intro-hook" id="demo-intro-hook">${escapeHtml(hook)}</p>
+      <p class="demo-intro-what">This is a scripted agent session on
+        <a href="${escapeHtml(source.url)}" rel="noopener">${escapeHtml(source.repo)}</a>: files light up as the agent
+        reads and edits them.<span class="demo-intro-tip"> Hover, click and zoom the map.</span></p>
+      <p class="demo-intro-get">${getIt}</p>
+    </div>
+    <button type="button" class="demo-intro-close" id="demo-intro-close" aria-label="Hide this introduction">×</button>
+  </section>
 `;
 
 const pill = `
@@ -220,7 +279,7 @@ const pill = `
       ${npmPublished
         ? `<span>Your own repo:</span><code class="demo-cmd">${escapeHtml(command)}</code>
       <button type="button" id="demo-copy">Copy</button>`
-        : `<span>Your own repo: not on npm yet, install from source at launch.</span>`}
+        : `<span>Your own repo: not on npm yet; it runs from source.</span>`}
       <span class="demo-src">· Scripted session on <a href="${escapeHtml(source.url)}" rel="noopener">${escapeHtml(source.repo)}</a>
         @${escapeHtml(shortCommit)} (${escapeHtml(source.license)}${source.copyright ? `, ${escapeHtml(source.copyright)}` : ""})${repoUrl ? ` · <a href="${escapeHtml(repoUrl)}" rel="noopener">Vibe Atlas on GitHub</a>` : ""}</span>
     </div>
@@ -230,6 +289,8 @@ const pill = `
 let html = ui;
 if (!/<title>Vibe Atlas<\/title>/.test(html)) fail("the UI bundle has no <title>Vibe Atlas</title> to replace");
 html = html.replace(/<title>Vibe Atlas<\/title>/, () => `<title>${escapeHtml(title)}</title>${head}`);
+if ((html.match(/<body>/g) ?? []).length !== 1) fail("expected the UI bundle to have one <body>");
+html = html.replace("<body>", () => `<body>${intro}`);
 if (!html.includes("</body>")) fail("the UI bundle has no </body>");
 html = html.replace(/<\/body>(?![\s\S]*<\/body>)/, () => `${pill}</body>`);
 

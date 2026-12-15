@@ -25,6 +25,7 @@
         "@types/express": "^5.0.0",
         "@types/node": "^22.10.0",
         "cors": "^2.8.5",
+        "esbuild": "^0.25.12",
         "express": "^5.1.0",
         "typescript": "^5.9.3",
         "zod": "^4.2.0",

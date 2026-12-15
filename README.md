@@ -33,13 +33,13 @@ highlights (reading, editing, a failing test, done):
 Requires Node 20+ and `git` (without git, the map still works and ranks files by size).
 
 **Pre-release.** `vibe-atlas` is not on npm yet. Until 0.1.0 is published, run it from a clone
-of this repository. Building needs [bun](https://bun.sh) 1.3 or newer. Clone the repository, then
-run these from its root:
+of this repository. Node and npm are all it needs (bun is only for working on Vibe Atlas itself,
+see [Development](#development)). Clone the repository, then run these from its root:
 
 <!-- quickstart -->
 ```sh
-bun install
-bun run build
+npm install
+npm run build:node
 node backend/dist/index.js open .
 ```
 
@@ -364,6 +364,9 @@ bun run start       # build, then the stdio MCP server
 ```
 
 End-to-end tests drive the built server; run `bun run build` before `bun run test`.
+`npm run build:node` (after `npm install`) makes the same single-file server bundle with esbuild
+instead of bun, for running from a clone without bun; releases, the test suite and CI's main jobs
+use the bun build.
 
 The browser and host checks live in `infra/scripts/` and drive headless Chrome over the DevTools
 protocol, failing on any console error: `ui-check.mjs` (the map), `ui-check-views.mjs` (views,

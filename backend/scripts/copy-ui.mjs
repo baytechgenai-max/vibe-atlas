@@ -8,7 +8,7 @@ const source = path.join(here, "..", "..", "frontend", "dist", "index.html");
 const target = path.join(here, "..", "dist", "ui", "atlas.html");
 
 if (!fs.existsSync(source)) {
-  console.error(`UI bundle not found at ${source}. Build the frontend first: bun run build:frontend`);
+  console.error(`UI bundle not found at ${source}. Build the frontend first: npm run build --workspace frontend (or bun run build:frontend)`);
   process.exit(1);
 }
 fs.mkdirSync(path.dirname(target), { recursive: true });

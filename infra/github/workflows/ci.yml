@@ -76,15 +76,13 @@ jobs:
   # The README quick start, followed literally on a fresh runner, as a new user would from a clone
   # (D4 launch gate). infra/scripts/quickstart-check.mjs runs the README code blocks marked
   # <!-- quickstart --> in order, then checks that the printed link serves the map and that the
-  # MCP server answers initialize and tools/list over stdio. Latest bun, oldest supported Node.
+  # MCP server answers initialize and tools/list over stdio. Oldest supported Node and its npm,
+  # no bun: the quick start builds with `npm run build:node`.
   quickstart:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
       - uses: actions/setup-node@v4
         with:
           node-version: 20

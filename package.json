@@ -10,6 +10,7 @@
     "build": "bun run build:frontend && bun run build:backend",
     "build:frontend": "bun run --cwd frontend build",
     "build:backend": "bun run --cwd backend build",
+    "build:node": "npm run build --workspace frontend && npm run build:node --workspace backend",
     "test": "bun run --cwd backend test",
     "typecheck": "bun run --cwd backend typecheck && bun run --cwd frontend typecheck",
     "start": "bun run build && node backend/dist/index.js",

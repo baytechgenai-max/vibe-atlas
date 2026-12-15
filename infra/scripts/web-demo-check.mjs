@@ -195,6 +195,26 @@ try {
     check("recorded frames", frame > 20, `${frame} frames at ${fps} fps in ${record}`);
     console.log(`ffmpeg -y -framerate ${fps} -i ${record}/frame-%04d.jpg -vf "scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer" docs/assets/web-demo.gif`);
   }
+  // A first-time visitor must be told what the page is: the hook is on screen, inside the viewport,
+  // not covered by anything (the element at its centre is the hook itself).
+  const HOOK = "Watch your AI agent work on a live map of your codebase.";
+  const hookOnScreen = await evaluate(`(() => {
+    const el = document.getElementById("demo-intro-hook");
+    if (!el || el.closest("[hidden]") || el.textContent.trim() !== ${JSON.stringify(HOOK)}) return "";
+    const r = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    if (r.width < 50 || r.height < 10 || r.top < 0 || r.left < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight) return "";
+    if (style.visibility !== "visible" || Number(style.opacity) < 0.9) return "";
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const line = range.getClientRects()[0];
+    const hit = document.elementFromPoint(line.left + Math.min(20, line.width / 2), line.top + line.height / 2);
+    if (hit !== el) return "";
+    return Math.round(r.top) + "px from the top, " + Math.round(r.width) + "x" + Math.round(r.height);
+  })()`);
+  check("hook text is visible on screen", hookOnScreen !== "", hookOnScreen || HOOK);
+  check("intro says how to get it", /Get it:/.test(await evaluate(`document.getElementById("demo-intro")?.textContent ?? ""`)),
+    (await evaluate(`document.querySelector(".demo-intro-get")?.textContent ?? ""`)).replace(/\s+/g, " ").trim());
   check("stats count the files", await waitFor(`/^[\\d,]+ files/.test(document.getElementById("stats")?.textContent ?? "")`, 5000),
     await evaluate(`document.getElementById("stats")?.textContent`));
   // With no parameters the demo opens on the folder the session works in (session.json "view").
@@ -217,6 +237,12 @@ try {
   const shotData = await send("Page.captureScreenshot", { format: "png" });
   fs.writeFileSync(shot, Buffer.from(shotData.data, "base64"));
   check("screenshot saved", fs.statSync(shot).size > 20000, shot);
+
+  // Closing the intro hands its room to the map.
+  const before = await evaluate(`document.getElementById("app").getBoundingClientRect().height`);
+  await evaluate(`document.getElementById("demo-intro-close").click()`);
+  const grew = await waitFor(`document.getElementById("demo-intro").hidden === true && document.getElementById("app").getBoundingClientRect().height > ${before}`, 3000);
+  check("closing the intro gives the map its room", grew, `${Math.round(before)} -> ${Math.round(await evaluate(`document.getElementById("app").getBoundingClientRect().height`))} px`);
 
   // Open the details panel for a file the session touches, from the list view: its preview is embedded.
   const file = "packages/opencode/src/session/compaction.ts";

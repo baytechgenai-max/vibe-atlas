@@ -7,3 +7,5 @@ dist/
 coverage/
 .plugin-market-cache/
 *.tgz
+# bun.lock is the lockfile; `npm install` (the no-bun quick start) writes its own.
+/package-lock.json
