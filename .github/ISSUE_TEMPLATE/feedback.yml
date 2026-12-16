@@ -1,0 +1,29 @@
+name: "Feedback: I tried Vibe Atlas"
+description: What worked and what didn't when you watched your agent on the map. No telemetry; this is how we learn.
+title: "Feedback: "
+labels: ["feedback"]
+body:
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Which agent were you watching?
+      options: ["Claude Code", "Cursor", "Codex", "DeepSeek Harness", "Another agent", "No agent, just browsing my repo"]
+    validations: { required: true }
+  - type: dropdown
+    id: kept
+    attributes:
+      label: Did you keep the map open while the agent worked?
+      options: ["Yes, the whole session", "For a while", "No"]
+    validations: { required: true }
+  - type: input
+    id: size
+    attributes:
+      label: About how many files is the repo?
+  - type: textarea
+    id: good
+    attributes:
+      label: What was useful?
+  - type: textarea
+    id: bad
+    attributes:
+      label: What was confusing, slow or missing?
