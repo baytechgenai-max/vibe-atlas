@@ -29,9 +29,24 @@ export interface TreeNode extends Rect {
   rows?: { ends: number[]; across: boolean[]; aspect: number };
 }
 
-/** Area a file takes on the map: its line count, with a small floor so empty and binary files stay visible. */
+/**
+ * Dependency lockfiles: machine-written, often the largest file in a repo, and never where the work
+ * is. On a fresh clone of honojs/hono, `pnpm-lock.yaml` took about an eighth of the map
+ * (reviews/2026-12-15-new-user-pass.md, item 13). The same list as the hotspot filter in
+ * `backend/src/insights.ts`.
+ */
+export const LOCKFILE = /(^|\/)(bun\.lockb?|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|poetry\.lock|uv\.lock|go\.sum|composer\.lock|Gemfile\.lock)$/;
+
+/** A lockfile is drawn as if it had at most this many lines (it still shows its real count on hover). */
+export const LOCKFILE_MAX_WEIGHT = 200;
+
+/**
+ * Area a file takes on the map: its line count, with a small floor so empty and binary files stay
+ * visible, and a cap for binaries and lockfiles so machine-made bulk does not crowd out the code.
+ */
 export function weightOf(file: FileTuple): number {
   if (file[6] & FLAG_BINARY) return Math.max(3, Math.min(60, file[2] / 2000));
+  if (LOCKFILE.test(file[0])) return Math.max(3, Math.min(LOCKFILE_MAX_WEIGHT, file[1]));
   return Math.max(3, file[1]);
 }
 

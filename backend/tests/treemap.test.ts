@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ROWS_ASPECT_SLACK, STICKY_ORDER_SHARE, buildTree, squarify, directories, findNode, layoutTree, leaves, weightOf } from "../../frontend/src/treemap.ts";
+import { LOCKFILE_MAX_WEIGHT, ROWS_ASPECT_SLACK, STICKY_ORDER_SHARE, buildTree, squarify, directories, findNode, layoutTree, leaves, weightOf } from "../../frontend/src/treemap.ts";
 import type { FileTuple } from "../src/types.ts";
 
 const file = (p: string, lines: number, flags = 0, bytes = 0): FileTuple => [p, lines, bytes, 1, 0, 0, flags];
@@ -8,6 +8,21 @@ test("weights have a floor so tiny and binary files stay visible", () => {
   expect(weightOf(file("a.ts", 0))).toBe(3);
   expect(weightOf(file("a.ts", 120))).toBe(120);
   expect(weightOf(file("logo.bin", 0, 2, 4_000_000))).toBe(60); // binary: capped, no line count
+});
+
+test("lockfiles are sized down to a cap, so they do not crowd out the code (new-user review item 13)", () => {
+  expect(weightOf(file("pnpm-lock.yaml", 9_000))).toBe(LOCKFILE_MAX_WEIGHT);
+  expect(weightOf(file("web/package-lock.json", 40_000))).toBe(LOCKFILE_MAX_WEIGHT);
+  for (const name of ["yarn.lock", "bun.lock", "Cargo.lock", "poetry.lock", "uv.lock", "go.sum", "composer.lock", "Gemfile.lock"]) {
+    expect(weightOf(file(`x/${name}`, 5_000))).toBe(LOCKFILE_MAX_WEIGHT);
+  }
+  expect(weightOf(file("yarn.lock", 50))).toBe(50); // small lockfiles keep their size
+  // Not lockfiles: similar names keep their full line count.
+  expect(weightOf(file("docs/lockfile-format.md", 900))).toBe(900);
+  expect(weightOf(file("src/package-lock.ts", 900))).toBe(900);
+  // A 9,000-line lockfile next to 1,000 lines of code no longer takes most of the folder.
+  const tree = buildTree([file("pnpm-lock.yaml", 9_000), file("src/index.ts", 1_000)]);
+  expect(tree.children?.map((c) => c.name)).toEqual(["src", "pnpm-lock.yaml"]);
 });
 
 test("buildTree groups files, sums weights and sorts children by weight", () => {
