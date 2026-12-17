@@ -29,6 +29,10 @@ export interface ServerDeps {
 const COLOR_BY = z.enum(["language", "churn", "age"]);
 const VIEW_PRESET = z.enum(["overview", "review", "onboarding"]);
 const KIND = z.enum(["reading", "editing", "planned", "done", "issue"]);
+/** Longest path a tool takes (Linux's PATH_MAX); longer input is refused at validation. */
+export const MAX_PATH = 4096;
+/** Longest highlight note a tool takes; the map keeps the first 280 characters. */
+export const MAX_NOTE = 2000;
 
 const PATH_DESCRIPTION =
   "Directory to map, relative to the workspace root or absolute. Defaults to the workspace root.";
@@ -95,14 +99,14 @@ export function createServer(deps: ServerDeps): McpServer {
         "Use it to orient in an unfamiliar repo, to show the user where work is happening, or before a " +
         "refactor. Returns a text summary (size, languages, hotspots) alongside the interactive view.",
       inputSchema: z.object({
-        path: z.string().optional().describe(PATH_DESCRIPTION),
+        path: z.string().max(MAX_PATH).optional().describe(PATH_DESCRIPTION),
         color_by: COLOR_BY.optional().describe(
           "Initial coloring: language (default), churn (recent commit count), or age (time since last commit).",
         ),
         view: VIEW_PRESET.optional().describe(
           "Initial preset: overview (orient), review (churn heat while the agent works), or onboarding (no highlight animation).",
         ),
-        focus: z.string().optional().describe("A file or directory path to zoom into when the map opens."),
+        focus: z.string().max(MAX_PATH).optional().describe("A file or directory path to zoom into when the map opens."),
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
       _meta: { ui: { resourceUri: RESOURCE_URI } },
@@ -129,15 +133,15 @@ export function createServer(deps: ServerDeps): McpServer {
         files: z
           .array(
             z.object({
-              path: z.string().describe("File path relative to the mapped directory."),
+              path: z.string().max(MAX_PATH).describe("File path relative to the mapped directory."),
               kind: KIND.optional().describe("reading, editing (default), planned, done, or issue."),
-              note: z.string().optional().describe("One short line shown next to the file."),
+              note: z.string().max(MAX_NOTE).optional().describe("One short line shown next to the file (the map keeps the first 280 characters)."),
             }),
           )
           .max(100)
           .describe("Files to highlight. Pass an empty list with replace=true to clear all highlights."),
         replace: z.boolean().optional().describe("Replace existing highlights instead of adding to them."),
-        path: z.string().optional().describe(PATH_DESCRIPTION),
+        path: z.string().max(MAX_PATH).optional().describe(PATH_DESCRIPTION),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       _meta: { ui: { resourceUri: RESOURCE_URI } },
@@ -171,7 +175,7 @@ export function createServer(deps: ServerDeps): McpServer {
         "List the files most likely to need care: large files that changed often in recent git history. " +
         "Text-only; use show_atlas for the interactive map.",
       inputSchema: z.object({
-        path: z.string().optional().describe(PATH_DESCRIPTION),
+        path: z.string().max(MAX_PATH).optional().describe(PATH_DESCRIPTION),
         limit: z.number().int().min(1).max(50).optional().describe("How many files to return (default 10)."),
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -208,9 +212,10 @@ export function createServer(deps: ServerDeps): McpServer {
         "(CI, dependencies, secrets, the agent's own settings) and risky shell commands, secrets masked. " +
         "Text-only; prints paths and counts, never file contents or messages. Use it to review an agent's work.",
       inputSchema: z.object({
-        path: z.string().optional().describe(PATH_DESCRIPTION),
+        path: z.string().max(MAX_PATH).optional().describe(PATH_DESCRIPTION),
         session: z
           .string()
+          .max(64)
           .regex(/^(latest|[A-Za-z0-9][A-Za-z0-9-]{3,63})$/, "a session id, an id prefix of 4+ characters, or latest")
           .optional()
           .describe("Which session: latest (default), a session id or an id prefix of at least 4 characters."),
@@ -244,7 +249,7 @@ export function createServer(deps: ServerDeps): McpServer {
         // Transcripts are filed under the folder Claude Code ran in; try the folder as given and its real path.
         const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
         // Only ids here, never file paths: a model may not point this tool at arbitrary files.
-        const picked = await pickSession(await findClaudeSessions(roots), session, root);
+        const picked = await pickSession(await findClaudeSessions(roots), session, root, 'session_recap with from_git: true (and since: "2h")');
         const [parsed, snapshot] = await Promise.all([loadClaudeSession(picked, root), store.snapshot(root)]);
         const dirty = snapshot.git.isRepo ? new Map(snapshot.files.map((f) => [f[0], (f[6] & FLAG_DIRTY) !== 0])) : undefined;
         const recap = buildRecap(parsed, roots, dirty);
@@ -262,7 +267,7 @@ export function createServer(deps: ServerDeps): McpServer {
       title: "Atlas data",
       description: "Internal: returns map data for the Vibe Atlas view.",
       inputSchema: z.object({
-        path: z.string().optional(),
+        path: z.string().max(MAX_PATH).optional(),
         highlights_only: z.boolean().optional(),
         rescan: z.boolean().optional(),
         // The `rev` of the caller's last reply. While nothing changed, the reply is
@@ -305,7 +310,7 @@ export function createServer(deps: ServerDeps): McpServer {
     {
       title: "File preview",
       description: "Internal: returns the first lines of a file for the Vibe Atlas detail panel.",
-      inputSchema: z.object({ path: z.string().optional(), file: z.string() }),
+      inputSchema: z.object({ path: z.string().max(MAX_PATH).optional(), file: z.string().max(MAX_PATH) }),
       annotations: { readOnlyHint: true, openWorldHint: false },
       _meta: { ui: { resourceUri: RESOURCE_URI, visibility: ["app"] } },
     },

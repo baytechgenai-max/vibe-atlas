@@ -99,6 +99,22 @@ describe("MCP server over stdio", () => {
     expect(byName.get("show_atlas")?.annotations?.readOnlyHint).toBe(true);
   });
 
+  test("every string input has a size limit, and an oversized one is refused before it reaches the server", async () => {
+    const { tools } = await client.listTools();
+    const unbounded: string[] = [];
+    const walk = (schema: Record<string, unknown> | undefined, at: string) => {
+      if (!schema) return;
+      if (schema.type === "string" && schema.maxLength === undefined && schema.enum === undefined) unbounded.push(at);
+      for (const [key, sub] of Object.entries((schema.properties as Record<string, Record<string, unknown>>) ?? {})) walk(sub, `${at}.${key}`);
+      if (schema.items) walk(schema.items as Record<string, unknown>, `${at}[]`);
+    };
+    for (const tool of tools) walk(tool.inputSchema as Record<string, unknown>, tool.name);
+    expect(unbounded).toEqual([]);
+    // Refused at validation: an error result or a protocol error, depending on the SDK's version.
+    const refused = await call("show_atlas", { path: "x".repeat(5000) }).then((result) => result.isError === true, () => true);
+    expect(refused).toBe(true);
+  });
+
   test("serves the UI as an MCP App resource", async () => {
     const { contents } = await client.readResource({ uri: RESOURCE_URI });
     const first = contents[0] as { uri: string; mimeType?: string; text?: string };

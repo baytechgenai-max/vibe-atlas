@@ -28,6 +28,9 @@ export interface App {
   start(): void;
 }
 
+/** How long an error result from the host stays over the map once a map is drawn, in ms. */
+export const ERROR_NOTE_MS = 8000;
+
 /** Changes that need a full view render; everything else is a cheap `update`. */
 function isStructural(next: AppState, prev: AppState): boolean {
   return (
@@ -204,8 +207,19 @@ export function createApp(options: AppOptions): App {
             replay.afterSnapshot();
           },
           (text) => {
-            if (store.get().snapshot) console.warn("[vibe-atlas]", text);
-            else store.set({ status: "error", message: { text, isError: true } });
+            if (!store.get().snapshot) {
+              store.set({ status: "error", message: { text, isError: true } });
+              return;
+            }
+            // A later tool call failed (a host pushed an error result): say so over the map, which
+            // stays as it was, instead of leaving the user looking at the last good result.
+            console.warn("[vibe-atlas]", text);
+            const message = { text, isError: true };
+            store.set({ message });
+            announce(text);
+            window.setTimeout(() => {
+              if (store.get().message === message) store.set({ message: null });
+            }, ERROR_NOTE_MS);
           },
         )
         .catch((error: unknown) => {

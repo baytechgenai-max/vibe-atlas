@@ -88,6 +88,51 @@ export function patchCounts(patch: unknown): { added: number; removed: number } 
 
 interface PendingCall {
   touch: Touch;
+  /** The call's input, for line counts when the result carries no patch. */
+  input: unknown;
+}
+
+/** Lines in a text as an editor counts them: "" has none, a final newline ends the last line. */
+function lineCount(text: string): number {
+  if (text === "") return 0;
+  return text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+}
+
+/** Lines added and removed going from `before` to `after`, the lines both start and end with set aside. */
+export function textDiffCounts(before: string, after: string): { added: number; removed: number } {
+  const a = before === "" ? [] : before.split("\n");
+  const b = after === "" ? [] : after.split("\n");
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  return { added: b.length - head - tail, removed: a.length - head - tail };
+}
+
+/**
+ * Lines an edit changed, from the call's own input: for results that carry no `structuredPatch`.
+ * Sub-agents' transcripts are written that way (no `toolUseResult` at all), so without this every
+ * sub-agent edit read "+0 −0". Edit: `old_string` → `new_string` (lines they share at either end
+ * set aside); MultiEdit: the sum over `edits`; Write and NotebookEdit: the lines written (what a
+ * replaced file held is not in the input, so nothing counts as removed).
+ */
+export function inputCounts(tool: string, input: unknown): { added: number; removed: number } | null {
+  const given = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
+  const text = (value: unknown) => (typeof value === "string" ? value : "");
+  if (tool === "Edit") return textDiffCounts(text(given.old_string), text(given.new_string));
+  if (tool === "MultiEdit" && Array.isArray(given.edits)) {
+    const total = { added: 0, removed: 0 };
+    for (const edit of given.edits) {
+      const e = edit && typeof edit === "object" ? (edit as Record<string, unknown>) : {};
+      const counts = textDiffCounts(text(e.old_string), text(e.new_string));
+      total.added += counts.added;
+      total.removed += counts.removed;
+    }
+    return total;
+  }
+  if (tool === "Write") return { added: lineCount(text(given.content)), removed: 0 };
+  if (tool === "NotebookEdit") return { added: lineCount(text(given.new_source)), removed: 0 };
+  return null;
 }
 
 /**
@@ -133,7 +178,7 @@ export function parseClaudeTranscript(text: string, fallbackCwd: string, into?: 
         touch.at = at;
         session.touches.push(touch);
         const id = str(block.id);
-        if (id) pending.set(id, { touch });
+        if (id) pending.set(id, { touch, input: block.input });
       } else if (block.type === "tool_result") {
         const id = str(block.tool_use_id);
         const call = id ? pending.get(id) : undefined;
@@ -144,7 +189,20 @@ export function parseClaudeTranscript(text: string, fallbackCwd: string, into?: 
           call.touch.failed = true;
           continue;
         }
-        applyResult(call.touch, entry.toolUseResult, cwd);
+        const patched = applyResult(call.touch, entry.toolUseResult, cwd);
+        if (call.touch.kind === "edit" && !patched) {
+          const counts = inputCounts(call.touch.tool, call.input);
+          if (counts) {
+            call.touch.added = counts.added;
+            call.touch.removed = counts.removed;
+          }
+          // Claude Code's Write refuses a file that exists and was not read first in the session,
+          // so a Write of a path nothing touched before it made the file.
+          if (call.touch.tool === "Write" && call.touch.created === undefined) {
+            const file = call.touch.paths[0];
+            call.touch.created = !session.touches.some((t) => t !== call.touch && !t.failed && (t.kind === "read" || t.kind === "edit") && t.paths[0] === file && (t.at ?? 0) <= (call.touch.at ?? 0));
+          }
+        }
       }
     }
   }
@@ -170,11 +228,17 @@ function touchFor(tool: string, input: unknown, cwd: string): Touch | null {
 /** Most files a single search result adds to the read set. */
 const MAX_SEARCH_FILES = 16;
 
-function applyResult(touch: Touch, result: unknown, cwd: string): void {
-  if (!result || typeof result !== "object") return;
+/**
+ * Reads what a tool result says. For an edit, returns whether it carried its own line counts
+ * (`structuredPatch`, or a new file's content); when not, the caller counts from the input.
+ */
+function applyResult(touch: Touch, result: unknown, cwd: string): boolean {
+  if (!result || typeof result !== "object") return false;
   const r = result as Record<string, unknown>;
   if (touch.kind === "edit") {
     if (r.type === "create") touch.created = true;
+    else if (r.type === "update") touch.created = false;
+    if (!Array.isArray(r.structuredPatch) && !(touch.created && typeof r.content === "string")) return false;
     const counts = patchCounts(r.structuredPatch);
     if (touch.created && counts.added === 0 && typeof r.content === "string") {
       // A new file's patch can be empty; count its lines instead.
@@ -182,6 +246,7 @@ function applyResult(touch: Touch, result: unknown, cwd: string): void {
     }
     touch.added = counts.added;
     touch.removed = counts.removed;
+    return true;
   } else if (touch.kind === "search" && Array.isArray(r.filenames)) {
     const files = (r.filenames as unknown[]).map(str).filter((f): f is string => !!f).slice(0, MAX_SEARCH_FILES);
     if (files.length > 0) {
@@ -189,6 +254,7 @@ function applyResult(touch: Touch, result: unknown, cwd: string): void {
       touch.listed = true;
     }
   }
+  return false;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -332,7 +398,13 @@ export async function findClaudeSessions(dirs: readonly string[], env: Record<st
  * least 4 characters, or a path to a `.jsonl` file. Throws with the newest few listed when
  * nothing matches.
  */
-export async function pickSession(sessions: readonly SessionFile[], wanted: string | undefined, dir: string): Promise<SessionFile> {
+export async function pickSession(
+  sessions: readonly SessionFile[],
+  wanted: string | undefined,
+  dir: string,
+  /** How to recap from git where this is called from (the CLI's flags, or the MCP tool's arguments). */
+  gitHint = "vibe-atlas recap --git --since 2h",
+): Promise<SessionFile> {
   if (wanted && wanted !== "latest" && (wanted.endsWith(".jsonl") || wanted.includes(path.sep))) {
     const file = path.resolve(wanted);
     const stat = await fs.stat(file).catch(() => null);
@@ -343,7 +415,8 @@ export async function pickSession(sessions: readonly SessionFile[], wanted: stri
     throw new Error(
       `No Claude Code session found for ${dir}. Recaps read Claude Code's transcripts ` +
         `(${path.join("~", ".claude", "projects")}); run it in the folder Claude Code was started in, ` +
-        `or pass --session <path to a .jsonl transcript>.`,
+        `or pass --session <path to a .jsonl transcript>. For any other agent (Codex, Cursor, ...), ` +
+        `recap from git instead: ${gitHint}`,
     );
   }
   if (!wanted || wanted === "latest") return sessions[0]!;

@@ -7,7 +7,9 @@ import {
   commandRisk,
   findClaudeSessions,
   gitSession,
+  inputCounts,
   parseNumstat,
+  textDiffCounts,
   parseSince,
   loadClaudeSession,
   parseClaudeTranscript,
@@ -456,5 +458,48 @@ describe("recap from git, for any agent", () => {
     } finally {
       fs.rmSync(repo, { recursive: true, force: true });
     }
+  });
+});
+
+describe("line counts without a patch (sub-agent transcripts)", () => {
+  /** A tool call and a bare result, the way sub-agents' transcripts are written: no toolUseResult. */
+  function bare(id: string, name: string, input: object, at: string): string[] {
+    const base = { type: "assistant", timestamp: at, cwd: ROOT, sessionId: "sub" };
+    return [
+      JSON.stringify({ ...base, message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] } }),
+      JSON.stringify({ ...base, type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "The file has been updated." }] } }),
+    ];
+  }
+  const SUB = [
+    ...bare("a1", "Read", { file_path: `${ROOT}/src/old.ts` }, "2026-12-17T10:00:00.000Z"),
+    ...bare("a2", "Edit", { file_path: `${ROOT}/src/cli.ts`, old_string: "ctx\nold one\nold two\nend", new_string: "ctx\nnew one\nend" }, "2026-12-17T10:01:00.000Z"),
+    ...bare("a3", "MultiEdit", { file_path: `${ROOT}/src/api.ts`, edits: [{ old_string: "a", new_string: "a\nb\nc" }, { old_string: "x\ny", new_string: "" }] }, "2026-12-17T10:02:00.000Z"),
+    ...bare("a4", "Write", { file_path: `${ROOT}/src/new.ts`, content: "one\ntwo\nthree\n" }, "2026-12-17T10:03:00.000Z"),
+    ...bare("a5", "Write", { file_path: `${ROOT}/src/old.ts`, content: "replaced\n" }, "2026-12-17T10:04:00.000Z"),
+  ].join("\n");
+
+  test("textDiffCounts sets aside the lines both texts start and end with", () => {
+    expect(textDiffCounts("a\nb\nc", "a\nB\nc")).toEqual({ added: 1, removed: 1 });
+    expect(textDiffCounts("", "x\ny")).toEqual({ added: 2, removed: 0 });
+    expect(textDiffCounts("same", "same")).toEqual({ added: 0, removed: 0 });
+    expect(inputCounts("Bash", { command: "x" })).toBeNull();
+  });
+
+  test("edits count from their input: Edit, MultiEdit, a Write that creates and one that replaces", () => {
+    const session = parseClaudeTranscript(SUB, ROOT);
+    const edits = session.touches.filter((t) => t.kind === "edit");
+    expect(edits.map((t) => [path.basename(t.paths[0]!), t.added, t.removed, t.created ?? false])).toEqual([
+      ["cli.ts", 1, 2, false],
+      ["api.ts", 2, 2, false],
+      ["new.ts", 3, 0, true],
+      ["old.ts", 1, 0, false], // read before it was written: it existed
+    ]);
+    const recap = buildRecap(session, [ROOT]);
+    expect(recap.edited.every((f) => f.added + f.removed > 0)).toBe(true);
+  });
+
+  test("with no transcript for the folder, the error points at the git recap for any agent", async () => {
+    await expect(pickSession([], undefined, ROOT)).rejects.toThrow(/any other agent .*recap --git --since 2h/);
+    await expect(pickSession([], undefined, ROOT, "session_recap with from_git: true")).rejects.toThrow(/recap from git instead: session_recap with from_git: true/);
   });
 });
