@@ -3,6 +3,8 @@ import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { highlightReply, highlightReplyText, rankHotspots, summarize, summaryText } from "./insights.ts";
 import { mapRevision, splitMapRevision } from "./revision.ts";
+import { buildRecap, findClaudeSessions, loadClaudeSession, pickSession, recapText } from "./session-recap.ts";
+import { FLAG_DIRTY } from "./types.ts";
 import type { AtlasStore } from "./store.ts";
 import type { AtlasSnapshot } from "./types.ts";
 
@@ -189,6 +191,42 @@ export function createServer(deps: ServerDeps): McpServer {
                 ),
               ].join("\n");
         return { content: [{ type: "text", text }], structuredContent: { root, hotspots } };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "session_recap",
+    {
+      title: "Recap a Claude Code session",
+      description:
+        "What a finished (or running) Claude Code session in this folder touched, read from Claude Code's own " +
+        "transcripts: files edited and created with line counts, edits outside the folder, edits worth a second look " +
+        "(CI, dependencies, secrets, the agent's own settings) and risky shell commands, secrets masked. " +
+        "Text-only; prints paths and counts, never file contents or messages. Use it to review an agent's work.",
+      inputSchema: z.object({
+        path: z.string().optional().describe(PATH_DESCRIPTION),
+        session: z
+          .string()
+          .regex(/^(latest|[A-Za-z0-9][A-Za-z0-9-]{3,63})$/, "a session id, an id prefix of 4+ characters, or latest")
+          .optional()
+          .describe("Which session: latest (default), a session id or an id prefix of at least 4 characters."),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ path, session }): Promise<CallToolResult> => {
+      try {
+        const root = await store.resolveDir(path);
+        // Transcripts are filed under the folder Claude Code ran in; try the folder as given and its real path.
+        const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
+        // Only ids here, never file paths: a model may not point this tool at arbitrary files.
+        const picked = await pickSession(await findClaudeSessions(roots), session, root);
+        const [parsed, snapshot] = await Promise.all([loadClaudeSession(picked, root), store.snapshot(root)]);
+        const dirty = snapshot.git.isRepo ? new Map(snapshot.files.map((f) => [f[0], (f[6] & FLAG_DIRTY) !== 0])) : undefined;
+        const recap = buildRecap(parsed, roots, dirty);
+        return { content: [{ type: "text", text: recapText(recap) }] };
       } catch (error) {
         return failure(error);
       }

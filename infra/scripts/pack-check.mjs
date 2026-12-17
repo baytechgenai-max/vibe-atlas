@@ -132,7 +132,7 @@ try {
       check(init.serverInfo?.name === "vibe-atlas" && init.serverInfo?.version === server.version, "initialize: server name and version", init.serverInfo);
       const { tools } = await client.request("tools/list");
       const names = tools.map((t) => t.name).sort();
-      check(JSON.stringify(names) === JSON.stringify(["atlas_data", "file_preview", "get_hotspots", "highlight_files", "show_atlas"]), "tools/list: five tools", names);
+      check(JSON.stringify(names) === JSON.stringify(["atlas_data", "file_preview", "get_hotspots", "highlight_files", "session_recap", "show_atlas"]), "tools/list: six tools", names);
       const appOnly = tools.filter((t) => t._meta?.ui?.visibility?.includes("app") && !t._meta.ui.visibility.includes("model")).map((t) => t.name).sort();
       check(JSON.stringify(appOnly) === JSON.stringify(["atlas_data", "file_preview"]), "tools/list: the view-only tools are hidden from the model", appOnly);
       const uri = tools.find((t) => t.name === "show_atlas")?._meta?.ui?.resourceUri;
@@ -218,7 +218,7 @@ export default Schema;\n`,
       const client = rpc(child);
       const init = await initialize(client);
       const { tools } = await client.request("tools/list");
-      check(init.serverInfo?.version === server.version && tools.length === 5, `plugin: "${spec.command} ${spec.args.join(" ")}" starts the packed server offline`, { version: init.serverInfo?.version, tools: tools.length });
+      check(init.serverInfo?.version === server.version && tools.length === 6, `plugin: "${spec.command} ${spec.args.join(" ")}" starts the packed server offline`, { version: init.serverInfo?.version, tools: tools.length });
     } catch (error) {
       check(false, "plugin: the registered command starts the server", `${error.message}; ${stderr.trim().split("\n").slice(-2).join(" | ")}`);
     } finally {

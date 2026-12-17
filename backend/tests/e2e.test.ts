@@ -86,7 +86,7 @@ describe("MCP server over stdio", () => {
   test("lists tools with MCP Apps metadata", async () => {
     const { tools } = await client.listTools();
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
-    expect([...byName.keys()].sort()).toEqual(["atlas_data", "file_preview", "get_hotspots", "highlight_files", "show_atlas"]);
+    expect([...byName.keys()].sort()).toEqual(["atlas_data", "file_preview", "get_hotspots", "highlight_files", "session_recap", "show_atlas"]);
 
     const ui = (name: string) => (byName.get(name)?._meta as { ui?: { resourceUri?: string; visibility?: string[] } } | undefined)?.ui;
     expect(ui("show_atlas")?.resourceUri).toBe(RESOURCE_URI);
@@ -94,6 +94,8 @@ describe("MCP server over stdio", () => {
     expect(ui("atlas_data")?.visibility).toEqual(["app"]);
     expect(ui("file_preview")?.visibility).toEqual(["app"]);
     expect(ui("get_hotspots")).toBeUndefined();
+    expect(ui("session_recap")).toBeUndefined();
+    expect(byName.get("session_recap")?.annotations?.readOnlyHint).toBe(true);
     expect(byName.get("show_atlas")?.annotations?.readOnlyHint).toBe(true);
   });
 
@@ -234,7 +236,7 @@ describe("MCP server over Streamable HTTP", () => {
     try {
       const { tools } = await client.listTools();
       expect(tools.map((tool) => tool.name).sort()).toEqual([
-        "atlas_data", "file_preview", "get_hotspots", "highlight_files", "show_atlas",
+        "atlas_data", "file_preview", "get_hotspots", "highlight_files", "session_recap", "show_atlas",
       ]);
       const result = (await client.callTool({ name: "show_atlas", arguments: { color_by: "age" } })) as ToolResult;
       expect(result.isError).toBeFalsy();
@@ -391,7 +393,7 @@ describe("MCP over HTTP with an allowed origin (token generated)", () => {
     const client = new Client({ name: "vibe-atlas-e2e-http-token", version: "0.0.0" });
     await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
     try {
-      expect((await client.listTools()).tools.length).toBe(5);
+      expect((await client.listTools()).tools.length).toBe(6);
       const result = (await client.callTool({ name: "file_preview", arguments: { file: "README.md" } })) as ToolResult;
       expect(result.isError).toBeFalsy();
     } finally {
@@ -850,4 +852,70 @@ describe("shutdown during a scan", () => {
       expect(gitLeft).toBe(false);
     }
   }, 60_000);
+});
+
+describe("session_recap over MCP", () => {
+  let client: Client;
+  let config: string;
+
+  beforeAll(async () => {
+    // A Claude Code config folder with one transcript for `repo`: an edit inside, an edit outside,
+    // and a risky command carrying a token that must come back masked.
+    config = path.join(tmp, "claude-config");
+    const folder = path.join(config, "projects", repo.replace(/[^A-Za-z0-9]/g, "-"));
+    fs.mkdirSync(folder, { recursive: true });
+    const line = (id: string, name: string, input: object, toolUseResult: object) => [
+      JSON.stringify({ type: "assistant", timestamp: "2026-12-17T09:01:00.000Z", cwd: repo, sessionId: "e2e00000-1111",
+        message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] } }),
+      JSON.stringify({ type: "user", timestamp: "2026-12-17T09:01:01.000Z", cwd: repo, sessionId: "e2e00000-1111",
+        message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] }, toolUseResult }),
+    ];
+    fs.writeFileSync(
+      path.join(folder, "e2e00000-1111.jsonl"),
+      [
+        JSON.stringify({ type: "user", timestamp: "2026-12-17T09:00:00.000Z", cwd: repo, sessionId: "e2e00000-1111", message: { role: "user", content: "secret prompt text" } }),
+        ...line("a", "Edit", { file_path: path.join(repo, "src/server.ts"), old_string: "x", new_string: "y" }, { structuredPatch: [{ lines: ["+a", "+b", "-c"] }] }),
+        ...line("b", "Bash", { command: "git push --force origin main --token ghp_abcdefghijklmnopqrstuvwxyz0123456789" }, {}),
+      ].join("\n") + "\n",
+    );
+    client = new Client({ name: "vibe-atlas-e2e-recap", version: "0.0.0" });
+    await client.connect(
+      new StdioClientTransport({
+        command: "node",
+        args: [ENTRY, "--stdio", "--root", repo, "--no-companion"],
+        env: { ...(process.env as Record<string, string>), CLAUDE_CONFIG_DIR: config },
+        stderr: "ignore",
+      }),
+    );
+  });
+
+  afterAll(async () => {
+    await client.close();
+  });
+
+  test("recaps the latest session: edits and risky commands, secrets masked, no prompt text", async () => {
+    const result = (await client.callTool({ name: "session_recap", arguments: {} })) as ToolResult;
+    expect(result.isError).toBeFalsy();
+    const text = textOf(result);
+    expect(text).toMatch(/Edited 1 file under src\/.*\+2 −1/s);
+    expect(text).toContain("server.ts");
+    expect(text).toContain("(force push)");
+    expect(text).toContain("--token ***");
+    expect(text).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123456789");
+    expect(text).not.toContain("secret prompt text");
+    expect(text.length).toBeLessThan(4_000);
+  });
+
+  test("picks a session by id prefix and refuses file paths", async () => {
+    const byPrefix = (await client.callTool({ name: "session_recap", arguments: { session: "e2e0" } })) as ToolResult;
+    expect(byPrefix.isError).toBeFalsy();
+    for (const session of ["/etc/passwd", "../x.jsonl", path.join(config, "projects", "a.jsonl")]) {
+      // Refused by the input schema: either an error result or a protocol error, never a recap.
+      const refused = await client.callTool({ name: "session_recap", arguments: { session } }).then(
+        (r) => (r as ToolResult).isError === true,
+        () => true,
+      );
+      expect(refused).toBe(true);
+    }
+  });
 });

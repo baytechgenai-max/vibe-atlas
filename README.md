@@ -146,7 +146,8 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 1,039 shell commands; 34 rea
 
 Any agent that speaks [MCP](https://modelcontextprotocol.io) can use the map directly: it opens
 the map (`show_atlas`), marks files as reading, editing, planned, done or issue with a one-line note
-(`highlight_files`), and asks where the risky code is (`get_hotspots`). The model gets a summary of
+(`highlight_files`), asks where the risky code is (`get_hotspots`), and reviews what a Claude Code session
+touched (`session_recap`, the same report as `vibe-atlas recap`). The model gets a summary of
 a few hundred tokens once, and a line or two per highlight call; the full map goes to the view out
 of band, so a 5,000-file repository costs no more context than a 50-file one.
 
@@ -243,7 +244,7 @@ install it from a clone as described in [`code/dsh-plugin/README.md`](code/dsh-p
 dsh plugin --profile web add dsh-vibe-atlas
 ```
 
-This registers the server, so the agent gets `show_atlas`, `highlight_files` and `get_hotspots`.
+This registers the server, so the agent gets `show_atlas`, `highlight_files`, `get_hotspots` and `session_recap`.
 Core `dsh` shows tool cards, not MCP App views, so the map opens from the browser link in the tool
 result. To render it inline, use the community `dsh-mcp-apps` host plugin instead and allow the
 view's own read-only calls (`allowAppToolCalls: 'allow'` or `'approve'`); that setup is documented
@@ -310,6 +311,7 @@ node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
 | `show_atlas` | the model | Text summary, compact structured summary (no file list), full map in `_meta` for the view |
 | `highlight_files` | the model | Adds or replaces highlights; a short reply (what it marked, counts, the link), full map in `_meta` for the view |
 | `get_hotspots` | the model | Ranked hotspots as text and structured data |
+| `session_recap` | the model | What a Claude Code session in this folder touched: edits, edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id or id prefix, never a file path |
 | `atlas_data` | the view only | Full snapshot or current highlights, with optional rescan |
 | `file_preview` | the view only | First lines of a file for the detail panel |
 
