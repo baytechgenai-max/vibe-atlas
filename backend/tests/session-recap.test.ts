@@ -19,6 +19,8 @@ import {
 } from "../src/session-recap.ts";
 
 const ROOT = path.join(path.sep, "work", "app");
+/** An edit outside ROOT, as the recap prints it on this platform (a drive letter on Windows). */
+const ZSHRC = path.resolve("/home/me/.zshrc");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-recap-"));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
@@ -120,8 +122,8 @@ describe("buildRecap", () => {
   });
 
   test("an edit outside the folder is listed apart and flagged", () => {
-    expect(recap.outside.map((f) => f.path)).toEqual(["/home/me/.zshrc"]);
-    expect(recap.attention).toContainEqual({ what: "/home/me/.zshrc", reason: "outside this folder" });
+    expect(recap.outside.map((f) => f.path)).toEqual([ZSHRC]);
+    expect(recap.attention).toContainEqual({ what: ZSHRC, reason: "outside this folder" });
   });
 
   test("edits and commands worth a second look", () => {
@@ -172,7 +174,7 @@ describe("buildRecap", () => {
     expect(text).toContain("2 edits");
     expect(text).toContain("committed or undone since");
     expect(text).toContain("Outside this folder (1):");
-    expect(text).toContain("! /home/me/.zshrc");
+    expect(text).toContain(`! ${ZSHRC}`);
     expect(text).toContain("! git push --force origin main  (force push)");
     expect(text).toContain("Read 3 files");
     expect(text).toContain("1 edit failed and changed nothing.");
