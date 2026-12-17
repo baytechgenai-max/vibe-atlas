@@ -40,7 +40,10 @@ export function planChrome(next: AppState, prev: AppState): ChromePlan {
     // A view switch removes the canvas without firing pointerleave; the old card would float.
     resetHover: (next.hover === null && prev.hover !== null) || moved,
     liveStatus: next.liveHealth !== prev.liveHealth || next.liveCadenceMs !== prev.liveCadenceMs,
-    notice: (next.liveIssue ?? "") !== (prev.liveIssue ?? "") || (next.liveHint ?? "") !== (prev.liveHint ?? ""),
+    notice:
+      (next.liveIssue ?? "") !== (prev.liveIssue ?? "") ||
+      (next.liveHint ?? "") !== (prev.liveHint ?? "") ||
+      !next.replayHighlights !== !prev.replayHighlights,
     stats: false,
     breadcrumb: false,
     legend: false,
@@ -75,9 +78,14 @@ export function planChrome(next: AppState, prev: AppState): ChromePlan {
 /**
  * The note bar's lines: scan notes first, then the reason live updates paused or, while live mode
  * waits for its first change, the first-run hint (a paused tab is not waiting for anything). The
- * hint needs a drawn map: an empty one says why in the stage message, with no bar on top.
+ * hint needs a drawn map: an empty one says why in the stage message, with no bar on top. While a
+ * session replay is shown the map is not waiting for live edits, so the hint is left out.
  */
-export function noticeLines(notes: readonly string[], state: Pick<AppState, "liveIssue" | "liveHint">, drawn: boolean): string[] {
-  const live = state.liveIssue || (drawn ? state.liveHint : "");
+export function noticeLines(
+  notes: readonly string[],
+  state: Pick<AppState, "liveIssue" | "liveHint" | "replayHighlights">,
+  drawn: boolean,
+): string[] {
+  const live = state.liveIssue || (drawn && !state.replayHighlights ? state.liveHint : "");
   return live ? [...notes, live] : [...notes];
 }

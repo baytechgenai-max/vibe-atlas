@@ -52,6 +52,9 @@ describe("note bar", () => {
     expect(noticeLines(["Showing 10 of 20 files."], { liveHint: FIRST_RUN_HINT }, true)).toEqual(["Showing 10 of 20 files.", FIRST_RUN_HINT]);
     expect(noticeLines([], { liveHint: FIRST_RUN_HINT }, true)).toEqual([FIRST_RUN_HINT]);
     expect(noticeLines([], { liveHint: FIRST_RUN_HINT, liveIssue: "Live updates paused. x" }, true)).toEqual(["Live updates paused. x"]);
+    // A session replay (recap --open) is not waiting for live edits: no first-run hint over it.
+    expect(noticeLines([], { liveHint: FIRST_RUN_HINT, replayHighlights: new Map() }, true)).toEqual([]);
+    expect(noticeLines([], { liveHint: FIRST_RUN_HINT, replayHighlights: null }, true)).toEqual([FIRST_RUN_HINT]);
     expect(noticeLines(["n"], {}, true)).toEqual(["n"]);
   });
 
