@@ -1,6 +1,6 @@
 # Vibe Atlas — status
 
-Updated: 2026-12-15 (`--http` refuses browser origins unless allowed, bearer token; claims-audit doc fixes; Claude Code hook shows reads on the live map; visible live pulse; the map keeps its shape on refresh; hero clip re-recorded on the whole map). This is the single status page for the product, updated in place: what works,
+Updated: 2026-12-17 (`recap`: what the last Claude Code session touched, from its transcript; hexagon scorecard in `reviews/2026-12-17-hexagon.md`). This is the single status page for the product, updated in place: what works,
 what is verified, what is open, and what the owner needs to decide. Design rationale lives in
 `key_decisions/`, review findings in `reviews/`, and dated engineering logs in `logs/`. The previous
 page is archived at `logs/2026-12-05-progress-archive.md`.
@@ -46,6 +46,7 @@ summary and browser link), and as a loopback browser view.
 | README quick start (D4) | **Followed on a clean machine in CI** (2026-12-15, branch `ci/quickstart`, PR #5): the `quickstart` job runs the README blocks marked `<!-- quickstart -->` on a fresh ubuntu runner (latest bun, Node 20), then checks the printed link (200, "Vibe Atlas", refused without the token) and the stdio server as the README's `claude mcp add` line starts it. Passed in 21 s. README fix: the from-clone path is a code block and names bun. `infra/scripts/quickstart-check.mjs`, `logs/2026-12-15-quickstart.md`. Branch `fix/audit-gaps` (PR #12): the quick start no longer needs bun: `npm install`, `npm run build:node` (esbuild), then `node backend/dist/index.js open .`; the CI job drops bun. Passed locally on a fresh copy with no bun on PATH (Node 20.19, npm 10.8). `key_decisions/2026-12-15-node-only-quickstart.md` |
 | New-user pass (D4) | 2026-12-15, branch `ux/new-user`: README-only first run from a fresh clone on `honojs/hono`, a non-git folder, an empty folder, a missing path and 50k files, plus the MCP line over stdio. 18 friction points; 12 fixed (plain missing-path error, `help`, token and port-taken notes under the link, "Stopped.", legend no longer says "+32 more languages" under a one-language folder, an old tab after a restart says the link expired instead of offering a Retry that cannot work, "not a git repo" in the stats line, README clone step and from-clone client configs), the rest recommended (a first-run "waiting for changes" note, lockfile sizing, shorter `highlight_files` reply). 604 pass, 1 skip; browser 15/15, 45/45, 34/34, 30/30, 36/36. `reviews/2026-12-15-new-user-pass.md`, `logs/2026-12-15-new-user-pass.md` |
 | First-run hint (D4) | 2026-12-15, branch `ux/first-run-hint`: a fresh live tab says "Live: edits in this folder will light up here." in the note bar until the first pulse (dismissible; not over an empty map; never comes back in that tab). The companion sends `X-Atlas-Live: events\|poll\|off` on map and highlight reads (a header, so 304s carry it); older servers, `--no-live` and MCP hosts send none and show nothing. 620 pass, 1 skip; browser map **16/16**, views **45/45**, interaction **34/34**, states **30/30**, live **39/39**; inline host 6/6, 6/6 stripped, 13/13 bridge, 11/11 parallel, 16/16 and 17/17 cadence. CI run 49406585564 (PR #11) green: Ubuntu 619 / 1 skip, Windows 608 / 12 skip. `logs/2026-12-15-first-run-hint.md` |
+| Session recap (hexagon) | 2026-12-17, branch `hexagon/2026-12-17`: **`vibe-atlas recap [dir]`** reads the folder's latest Claude Code transcript (with sub-agents) after the fact and prints the blast radius: files edited and created with lines (from the agent's own patches), areas, still-uncommitted marks, edits outside the folder, edits worth a look (CI, deps, lockfiles, `.env`/keys, git hooks, infra, migrations, the agent's own `CLAUDE.md`/settings), risky commands grouped (push, force push, `reset --hard`, `rm -rf`, publish, sudo, `curl \| sh`) with secrets masked. `--json`, `--session`, `--open` (map with Done/Issue marks, link focused on the shared folder). Claude Code only. Real 46.6 MB transcript (4,098 tool calls, 41 sub-agents): 1.1 s. Unit **62/62** (recap) + 4 CLI; full suite 684 pass, 1 skip, 3 fail (`live-folders` real-watch timeouts at load 40–90; untouched code; 18/19 on rerun at load 86). `recap-check.mjs` e2e: see log. `reviews/2026-12-17-hexagon.md`, `logs/2026-12-17-hexagon.md`, `key_decisions/2026-12-17-session-recap.md` |
 
 ## Architecture (frontend)
 
@@ -198,6 +199,22 @@ Still pending:
 
 Newest first, one entry per day. Details are in `logs/`; entries up to 2026-12-05 are in
 `logs/2026-12-05-progress-archive.md`.
+
+**2026-12-17, hexagon pass: `recap`** (branch `hexagon/2026-12-17`).
+- Evidence first (`reviews/2026-12-17-hexagon.md`): the large tools around coding agents show
+  agent state (pixel-agents 10.7k stars, clawd-on-desk 6.9k) or cost from transcripts (ccusage
+  19.9k); none shows what a session touched. Live pulses fade, so a person who walked away got
+  nothing. Scorecard: fit 5 → 7, real problem 6 → 7.5, product 7 → 7.5, innovation 7 → 7.5,
+  PMF 5 → 5.5, performance 8.
+- `vibe-atlas recap [dir]` (`backend/src/session-recap.ts`): the blast radius of the latest
+  Claude Code session, from its own transcript and sub-agents; `--open` marks it on the map.
+  Secrets in flagged commands are masked. README section, Show HN paragraph,
+  `infra/scripts/recap-check.mjs`.
+
+Verified: typecheck clean; build green; recap unit 62/62 + CLI 4 (fail on the old code: the
+command did not exist); full suite 684 pass, 1 skip, 3 fail in `live-folders` real-watch tests
+(timeouts at load 40–90, code untouched). Real transcript (46.6 MB): 1.1 s.
+Log: `logs/2026-12-17-hexagon.md`. Decision: `key_decisions/2026-12-17-session-recap.md`.
 
 **2026-12-15, second claims check** (branch `docs/recheck-fix`).
 - The dsh plugin no longer runs `npx vibe-atlas` before the server is on npm: from a clone it runs
@@ -624,6 +641,9 @@ node infra/scripts/poll-bytes.mjs /tmp/vibe-atlas-ui-fixture
 
 # Release rehearsal, offline: pack, install, MCP over stdio, the dsh plugin's command. Publishes nothing.
 node infra/scripts/pack-check.mjs
+
+# recap end to end: the built CLI on a scratch repo and transcript; with a CDP port, also headless Chrome
+node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
 
 # Web demo: build (after `bun run build`), check in headless Chrome (starts its own Chrome), deploy the folder.
 node infra/scripts/build-web-demo.mjs
