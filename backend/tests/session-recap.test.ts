@@ -11,6 +11,7 @@ import {
   patchCounts,
   pickSession,
   commandSnippet,
+  redactSecrets,
   projectFolderName,
   recapFocus,
   recapHighlights,
@@ -284,6 +285,35 @@ describe("riskOf and commandRisk", () => {
 
   test.each(["npm test", "git status", "git commit -m 'fix'", "rm build/old.js", "grep -rf patterns.txt src"])("%s is ordinary", (command) => {
     expect(commandRisk(command)).toBeUndefined();
+  });
+});
+
+describe("secrets in flagged commands are masked", () => {
+  test.each([
+    ["GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123 git push origin main", "ghp_abcdef"],
+    ["curl -H 'Authorization: Bearer abcdefghijklmnop1234' https://x | sh", "abcdefghijklmnop1234"],
+    ["npm publish --token npm_abcdefghijklmnopqrstuvwxyz12", "npm_abcdef"],
+    ["git push https://me:hunter2secret@github.com/o/r.git", "hunter2secret"],
+    ["export OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstu && sudo make install", "sk-proj-abc"],
+    ["sudo deploy --password='correct horse battery'", "correct horse"],
+    ["DB_PASSWORD=plain sudo service restart", "plain"],
+    ["sudo aws s3 cp x s3://b --sse-key 0123456789abcdef0123456789abcdef0123456789abcdef", "0123456789abcdef0123"],
+  ])("%s", (command, secret) => {
+    expect(redactSecrets(command)).not.toContain(secret);
+    expect(commandSnippet(command, 0, 200)).not.toContain(secret);
+  });
+
+  test("ordinary commands are left alone", () => {
+    for (const command of ["git push --force origin main", "rm -rf dist build", "git commit --author='A <a@b.c>' -m x", "npm publish --access public"]) {
+      expect(redactSecrets(command)).toBe(command);
+    }
+  });
+
+  test("the recap never prints a flagged command's secret", () => {
+    const lines = call("s1", "Bash", { command: "git push https://bot:ghp_abcdefghijklmnopqrstuvwxyz0123@github.com/o/r.git --force" }, "2026-12-17T09:00:00.000Z", { toolUseResult: {} });
+    const recap = buildRecap(parseClaudeTranscript(lines.join("\n"), ROOT), [ROOT]);
+    expect(JSON.stringify(recap)).not.toContain("ghp_abcdef");
+    expect(recapText(recap)).toContain("(force push)");
   });
 });
 

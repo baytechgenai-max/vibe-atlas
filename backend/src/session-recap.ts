@@ -372,9 +372,42 @@ function riskyPart(command: string): { reason: string; index: number } | undefin
   return undefined;
 }
 
-/** At most 90 characters of a command, showing the risky part when it starts late in a long line. */
+const SECRET_NAME = String.raw`[A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|PASS|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CREDENTIALS?|AUTHORIZATION)[A-Za-z0-9_]*`;
+const SECRET_PATTERNS: [RegExp, string][] = [
+  // Authorization: Bearer x / Basic x (first, so the header rule below cannot mask only the word).
+  [/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 ***"],
+  // NAME=value and NAME: value where the name says it is a secret (env assignments, headers, JSON).
+  [new RegExp(String.raw`\b(${SECRET_NAME})(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s'";&|]+)`, "gi"), "$1$2***"],
+  // --token x, --password=x, -p x after a secret-named flag.
+  [/(--?(?:token|password|passwd|pass|secret|api-?key|access-?key|auth)(?:=|\s+))("[^"]*"|'[^']*'|[^\s'";&|]+)/gi, "$1***"],
+  // Credentials in a URL: scheme://user:pass@host.
+  [/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)[^\s@/]+@/gi, "$1***@"],
+  // Well-known key shapes: sk-..., ghp_..., github_pat_..., xox?-..., AKIA..., npm_..., glpat-..., JWTs.
+  [/\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}|\bxox[abprs]-[A-Za-z0-9-]{10,}|\bAKIA[0-9A-Z]{16}\b|\bnpm_[A-Za-z0-9]{20,}|\bglpat-[A-Za-z0-9_-]{16,}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g, "***"],
+  // Any other long opaque string (40+ hex or base64-ish characters with digits and letters).
+  [/\b(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{40,}={0,2}/g, "***"],
+];
+
+/**
+ * Masks what looks like a secret in a command line before it is printed: values of secret-named
+ * variables, flags and headers, URL passwords, well-known key formats and long opaque strings.
+ * A recap may be pasted into a chat or an issue; a token in a flagged `curl` must not go with it.
+ */
+export function redactSecrets(text: string): string {
+  let out = text;
+  for (const [pattern, replacement] of SECRET_PATTERNS) out = out.replace(pattern, replacement);
+  return out;
+}
+
+/**
+ * At most 90 characters of a command, secrets masked, showing the risky part when it starts late
+ * in a long line.
+ */
 export function commandSnippet(command: string, index = 0, max = 90): string {
-  const line = command.replace(/\s+/g, " ").trim();
+  const raw = command.replace(/\s+/g, " ").trim();
+  const line = redactSecrets(raw);
+  // Masking shortens the line; move the match index by the same amount, roughly.
+  index = Math.max(0, index - (raw.length - line.length));
   if (line.length <= max) return line;
   // Whitespace collapsing shifts the index a little; start a few characters early to keep the match.
   const start = index > 30 ? Math.min(line.length - max + 1, Math.max(0, index - 12)) : 0;
