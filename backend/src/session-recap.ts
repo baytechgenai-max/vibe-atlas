@@ -360,8 +360,27 @@ const COMMAND_RISKS: [RegExp, string][] = [
 
 /** Why a shell command deserves a second look, or undefined. */
 export function commandRisk(command: string): string | undefined {
-  for (const [pattern, reason] of COMMAND_RISKS) if (pattern.test(command)) return reason;
+  return riskyPart(command)?.reason;
+}
+
+/** The reason and where in the command the risky part starts. */
+function riskyPart(command: string): { reason: string; index: number } | undefined {
+  for (const [pattern, reason] of COMMAND_RISKS) {
+    const match = pattern.exec(command);
+    if (match) return { reason, index: match.index };
+  }
   return undefined;
+}
+
+/** At most 90 characters of a command, showing the risky part when it starts late in a long line. */
+export function commandSnippet(command: string, index = 0, max = 90): string {
+  const line = command.replace(/\s+/g, " ").trim();
+  if (line.length <= max) return line;
+  // Whitespace collapsing shifts the index a little; start a few characters early to keep the match.
+  const start = index > 30 ? Math.min(line.length - max + 1, Math.max(0, index - 12)) : 0;
+  const head = start > 0 ? "…" : "";
+  const body = line.slice(start, start + max - head.length - 1);
+  return `${head}${body}${start + body.length < line.length ? "…" : ""}`;
 }
 
 /** `rel` when `file` is inside one of `roots`, else undefined. */
@@ -426,10 +445,10 @@ export function buildRecap(session: ParsedSession, roots: readonly string[], dir
   for (const touch of session.touches) {
     if (touch.kind === "run") {
       commands++;
-      const reason = touch.command ? commandRisk(touch.command) : undefined;
-      if (reason) {
-        const line = touch.command!.replace(/\s+/g, " ").trim();
-        const group = risky.get(reason) ?? { what: line.length > 90 ? `${line.slice(0, 89)}…` : line, count: 0 };
+      const found = touch.command ? riskyPart(touch.command) : undefined;
+      if (found) {
+        const reason = found.reason;
+        const group = risky.get(reason) ?? { what: commandSnippet(touch.command!, found.index), count: 0 };
         group.count++;
         risky.set(reason, group);
       }

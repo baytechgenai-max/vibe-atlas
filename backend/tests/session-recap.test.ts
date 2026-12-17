@@ -10,6 +10,7 @@ import {
   parseClaudeTranscript,
   patchCounts,
   pickSession,
+  commandSnippet,
   projectFolderName,
   recapHighlights,
   recapText,
@@ -273,6 +274,19 @@ describe("riskOf and commandRisk", () => {
   test.each(["npm test", "git status", "git commit -m 'fix'", "rm build/old.js", "grep -rf patterns.txt src"])("%s is ordinary", (command) => {
     expect(commandRisk(command)).toBeUndefined();
   });
+});
+
+test("short commands are shown whole", () => {
+  expect(commandSnippet("rm -rf  dist")).toBe("rm -rf dist");
+});
+
+test("a long command shows its risky part", () => {
+  const long = `date; cp /tmp/a/demo.png docs/screenshots/demo.png; npm run preview >/dev/null 2>&1; node scripts/check.mjs; rm -rf /tmp/build-cache && echo done`;
+  const lines = call("l1", "Bash", { command: long }, "2026-12-17T09:00:00.000Z", { toolUseResult: {} });
+  const [item] = buildRecap(parseClaudeTranscript(lines.join("\n"), ROOT), [ROOT]).attention;
+  expect(item!.what).toContain("rm -rf /tmp/build-cache");
+  expect(item!.what.startsWith("…")).toBe(true);
+  expect(item!.what.length).toBeLessThanOrEqual(90);
 });
 
 test("patchCounts ignores malformed hunks", () => {

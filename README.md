@@ -95,6 +95,53 @@ later; new files get their own tiles.
 
 How it works, the options and the limits: [`docs/live-mode.md`](docs/live-mode.md).
 
+## What did my agent touch? (recap)
+
+Left an agent running and walked away? `recap` reads the agent's own session transcript and says
+what it touched, after the fact: no hook, and nothing has to have been running during the session.
+Claude Code only for now (it keeps every session, sub-agents included, under
+`~/.claude/projects/`).
+
+```sh
+node <clone>/backend/dist/index.js recap .          # npx -y vibe-atlas recap . after the 0.1.0 npm release
+```
+
+Abridged output for a real two-day session (41 sub-agents) that built another app in this
+project's monorepo:
+
+```text
+Claude Code session 2e2b9bac, 2026-12-03 12:36 → 2026-12-05 18:11 (53 h 35 min): 4,098 tool calls incl. 41 sub-agents.
+
+Edited 89 files under vibe_mcp_apps/travel_tripcanvas_target_100k_stars/ in 10 areas, +13242 −622 lines:
+  data           23 files  +6018 −210
+  backend        19 files  +3120 −186
+  …
+Outside this folder (7):
+  ! /tmp/merge-verification.py  +142 −4  Write, Edit
+  …
+Worth a look (5):
+  ! vibe_mcp_apps/travel_tripcanvas_target_100k_stars/CLAUDE.md  (the agent's own instructions or permissions)
+  ! vibe_mcp_apps/travel_tripcanvas_target_100k_stars/package.json  (dependencies)
+  ! …>/dev/null; rm -rf /tmp/mcpref.aoymgB /tmp/tripcanvas-pack.*; echo '=== project tree ===…  (deletes recursively; 20 commands like this)
+  …
+Read 46 files (vibe_mcp_apps 45, (top level) 1), 0 searches, 1,039 shell commands; 34 reads outside this folder.
+```
+
+- **The blast radius at a glance:** files edited and created, lines added and removed (from the
+  agent's own edits, so they count even after a commit), grouped by area, and whether each file is
+  still uncommitted.
+- **Where it strayed:** edits outside the folder (`git diff` cannot see those), and edits worth a
+  second look: CI configuration, dependencies and lockfiles, `.env` and key files, git hooks,
+  infrastructure, migrations, and the agent's own instructions or permissions (`CLAUDE.md`,
+  `AGENTS.md`, `.claude/settings.json`).
+- **Commands worth a look,** grouped: pushes, force pushes, `reset --hard`, recursive deletes,
+  publishes, `sudo`, `curl | sh`.
+- `--open` serves the map with those edits marked (Done, or Issue when worth a look);
+  `--session <id-prefix|file.jsonl>` picks an older session; `--json` gives the data.
+- Run it in the folder Claude Code was started in. A 46 MB transcript (4,098 tool calls) takes
+  about 1 s. Shell commands can change files too: the recap does not guess which; the map's corner
+  flags show every uncommitted file.
+
 ## Let your agent draw on the map (MCP)
 
 Any agent that speaks [MCP](https://modelcontextprotocol.io) can use the map directly: it opens

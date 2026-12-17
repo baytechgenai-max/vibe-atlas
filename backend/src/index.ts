@@ -111,7 +111,10 @@ async function main(): Promise<void> {
     const dirty = snapshot.git.isRepo ? new Map(snapshot.files.map((f) => [f[0], (f[6] & FLAG_DIRTY) !== 0])) : undefined;
     const recap = buildRecap(session, roots, dirty);
     process.stdout.write(args.json ? `${JSON.stringify(recap)}\n` : `${recapText(recap)}\n`);
-    if (!args.openMap) return;
+    if (!args.openMap) {
+      if (!args.json && recap.edited.length > 0) process.stdout.write("Add --open to see these edits on the map.\n");
+      return;
+    }
     store.setHighlights(store.base, recapHighlights(recap), true, snapshot.files.map((f) => f[0]));
     if (!args.json) process.stdout.write("\n");
   }
