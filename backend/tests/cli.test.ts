@@ -150,3 +150,28 @@ describe("parseArgs", () => {
     }
   });
 });
+
+describe("recap", () => {
+  test("prints a recap of the latest session and exits: no live mode, no map", () => {
+    const options = parseArgs(["recap", "some/dir"], {});
+    expect(options).toMatchObject({ command: "recap", dir: "some/dir", openMap: false, live: false });
+    expect(options.session).toBeUndefined();
+  });
+
+  test("--session picks one; --json and --open combine; --open serves the map live", () => {
+    const options = parseArgs(["recap", "--session", "2e2b", "--open", "--json"], {});
+    expect(options).toMatchObject({ command: "recap", session: "2e2b", openMap: true, json: true, live: true });
+    expect(parseArgs(["recap", "--open", "--no-live"], {}).live).toBe(false);
+  });
+
+  test("--session needs a value; --session and --open belong to recap", () => {
+    expect(() => parseArgs(["recap", "--session"], {})).toThrow(UsageError);
+    expect(() => parseArgs(["recap", "--session", "--json"], {})).toThrow(UsageError);
+    expect(() => parseArgs(["open", "--open"], {})).toThrow(/only to recap/);
+    expect(() => parseArgs(["scan", "--session", "x"], {})).toThrow(/only to recap/);
+  });
+
+  test("help names the command and its flags", () => {
+    for (const word of ["recap", "--session", "--open"]) expect(HELP).toContain(word);
+  });
+});

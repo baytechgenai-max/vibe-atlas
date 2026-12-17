@@ -3,7 +3,11 @@
  */
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open";
+  command: "serve" | "scan" | "open" | "recap";
+  /** `recap`: which session (`latest`, an id or id prefix, or a transcript path). */
+  session?: string;
+  /** `recap --open`: also serve the map with the session's edits marked. */
+  openMap: boolean;
   dir?: string;
   http: boolean;
   json: boolean;
@@ -41,6 +45,10 @@ Usage:
   vibe-atlas scan [dir] [--json]  print a summary of a directory and exit
   vibe-atlas open [dir]           serve the interactive map to your browser (default dir: the
                                   current directory); prints a private link, Ctrl+C stops it
+  vibe-atlas recap [dir]          what the last Claude Code session in a folder touched: files
+                                  edited and created, where, lines changed, edits outside the
+                                  folder, and edits and commands worth a second look
+                                  (--session <id|file>, --json, --open to mark them on the map)
   vibe-atlas help                 show this help
 
 Options:
@@ -115,6 +123,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     allowAnyPath: env.VIBE_ATLAS_ALLOW_ANY_PATH === "1",
     companion: env.VIBE_ATLAS_NO_COMPANION !== "1",
     snapshotInResult: env.VIBE_ATLAS_SNAPSHOT_IN_RESULT === "1",
+    openMap: false,
     live: false,
     help: false,
     version: false,
@@ -158,6 +167,13 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--no-companion": options.companion = false; break;
       case "--snapshot-in-result": options.snapshotInResult = true; break;
       case "--live": live = true; break;
+      case "--open": options.openMap = true; break;
+      case "--session": {
+        const value = argv[++i];
+        if (!value || value.startsWith("--")) throw new UsageError("--session needs a session id, an id prefix, latest, or a .jsonl path.");
+        options.session = value;
+        break;
+      }
       case "--no-live": live = false; break;
       case "--allow-origin": {
         const value = argv[++i];
@@ -189,12 +205,15 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     options.help = true;
     return options;
   }
-  if (command === "scan" || command === "open") {
+  if (command === "scan" || command === "open" || command === "recap") {
     options.command = command;
     options.dir = positional[1];
     if (positional.length > 2) throw new UsageError(`unexpected argument ${positional[2]}.`);
   } else if (command !== undefined) {
     throw new UsageError(`unknown command ${command}.`);
+  }
+  if ((options.session !== undefined || options.openMap) && options.command !== "recap") {
+    throw new UsageError("--session and --open apply only to recap.");
   }
   if (options.http && options.command === "serve") {
     const envOrigins = (env.VIBE_ATLAS_ALLOW_ORIGIN ?? "").split(",").map((v) => v.trim()).filter(Boolean);
@@ -214,6 +233,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
 
   // `open` is the browser view a person starts to watch an agent work: live by default.
   // `scan` exits at once, so there is nothing to watch.
-  options.live = options.command === "scan" ? false : (live ?? options.command === "open");
+  // `recap --open` serves the map like `open`; a plain recap prints and exits.
+  const serves = options.command === "open" || (options.command === "recap" && options.openMap);
+  options.live = options.command === "scan" || (options.command === "recap" && !options.openMap) ? false : (live ?? serves);
   return options;
 }

@@ -1,0 +1,589 @@
+/**
+ * Session recap: what a coding agent touched in one session, read from the agent's own transcript.
+ *
+ * Live mode shows changes while you watch. An agent that runs for an hour while you are away
+ * leaves nothing on the map but corner flags. Claude Code keeps every session as JSONL under
+ * `~/.claude/projects/<folder>/<session>.jsonl` (sub-agents under `<session>/subagents/`), so the
+ * whole session can be summed up afterwards, with no hook and nothing running at the time:
+ * the files it edited and created (and how many lines), where in the tree, what it read and
+ * searched, edits outside the folder, files worth a second look (CI, dependencies, secrets,
+ * the agent's own instructions and permissions) and shell commands that push, delete or publish.
+ *
+ * Only documented transcript fields are read: `type`, `timestamp`, `cwd`, `sessionId`,
+ * `message.content[]` blocks (`tool_use` with `id`, `name`, `input`; `tool_result` with
+ * `tool_use_id`, `is_error`) and `toolUseResult` (`type: "create"`, `structuredPatch`,
+ * `filenames`). Unknown lines are skipped. Parsing is pure; the file system is touched only by
+ * {@link findClaudeSessions} and {@link loadClaudeSession}.
+ */
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+/** What a tool call did, as far as the recap is concerned. */
+export type TouchKind = "edit" | "read" | "search" | "run";
+
+export interface Touch {
+  /** Unix ms of the result (or the call when the result has none). */
+  at?: number;
+  tool: string;
+  kind: TouchKind;
+  /** Absolute paths (edits, reads), or the searched paths for a search. */
+  paths: string[];
+  added?: number;
+  removed?: number;
+  /** `Write` reported a new file. */
+  created?: boolean;
+  /** The tool result was an error: the edit or read did not happen. */
+  failed?: boolean;
+  /** `Bash`: the command line. */
+  command?: string;
+  /** A search whose result listed files: `paths` are those files, not the searched folder. */
+  listed?: boolean;
+}
+
+export interface ParsedSession {
+  id: string;
+  /** Folder the session ran in (`cwd` of its first entry). */
+  cwd?: string;
+  start?: number;
+  end?: number;
+  /** Every tool call, any tool. */
+  toolCalls: number;
+  subagents: number;
+  touches: Touch[];
+}
+
+export const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+const READ_TOOLS = new Set(["Read", "NotebookRead"]);
+const SEARCH_TOOLS = new Set(["Grep", "Glob", "LS"]);
+const RUN_TOOLS = new Set(["Bash"]);
+
+const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
+
+function time(value: unknown): number | undefined {
+  if (typeof value !== "string") return undefined;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : undefined;
+}
+
+/** Lines added and removed by a `structuredPatch` (Claude Code's Edit and Write results). */
+export function patchCounts(patch: unknown): { added: number; removed: number } {
+  let added = 0;
+  let removed = 0;
+  if (!Array.isArray(patch)) return { added, removed };
+  for (const hunk of patch) {
+    const lines = (hunk as { lines?: unknown })?.lines;
+    if (!Array.isArray(lines)) continue;
+    for (const line of lines) {
+      if (typeof line !== "string") continue;
+      if (line.startsWith("+")) added++;
+      else if (line.startsWith("-")) removed++;
+    }
+  }
+  return { added, removed };
+}
+
+interface PendingCall {
+  touch: Touch;
+}
+
+/**
+ * Parses one transcript (a main session or a sub-agent's). Lines that are not JSON, or carry no
+ * tool call or result, are skipped without a word: transcripts mix many entry types.
+ * @param text - the JSONL text.
+ * @param fallbackCwd - folder relative paths resolve against when an entry carries no `cwd`.
+ */
+export function parseClaudeTranscript(text: string, fallbackCwd: string, into?: ParsedSession): ParsedSession {
+  const session: ParsedSession = into ?? { id: "", toolCalls: 0, subagents: 0, touches: [] };
+  const pending = new Map<string, PendingCall>();
+  for (const line of text.split("\n")) {
+    // Most lines are messages, attachments and bookkeeping: skip them before paying for JSON.parse.
+    if (!line.includes('"tool_use"') && !line.includes('"tool_result"')) {
+      if (!session.cwd && line.includes('"cwd"')) {
+        try { session.cwd = str(JSON.parse(line).cwd) ?? session.cwd; } catch { /* not JSON */ }
+      }
+      continue;
+    }
+    let entry: Record<string, unknown>;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!entry || typeof entry !== "object") continue;
+    const at = time(entry.timestamp);
+    if (at !== undefined) {
+      session.start = session.start === undefined ? at : Math.min(session.start, at);
+      session.end = session.end === undefined ? at : Math.max(session.end, at);
+    }
+    if (!session.id) session.id = str(entry.sessionId) ?? "";
+    const cwd = str(entry.cwd) ?? session.cwd ?? fallbackCwd;
+    if (!session.cwd && str(entry.cwd)) session.cwd = str(entry.cwd);
+    const message = entry.message as { content?: unknown } | undefined;
+    const blocks = Array.isArray(message?.content) ? (message!.content as Record<string, unknown>[]) : [];
+    for (const block of blocks) {
+      if (!block || typeof block !== "object") continue;
+      if (block.type === "tool_use") {
+        session.toolCalls++;
+        const touch = touchFor(str(block.name) ?? "", block.input, cwd);
+        if (!touch) continue;
+        touch.at = at;
+        session.touches.push(touch);
+        const id = str(block.id);
+        if (id) pending.set(id, { touch });
+      } else if (block.type === "tool_result") {
+        const id = str(block.tool_use_id);
+        const call = id ? pending.get(id) : undefined;
+        if (!call) continue;
+        pending.delete(id!);
+        if (at !== undefined) call.touch.at = at;
+        if (block.is_error === true) {
+          call.touch.failed = true;
+          continue;
+        }
+        applyResult(call.touch, entry.toolUseResult, cwd);
+      }
+    }
+  }
+  return session;
+}
+
+function touchFor(tool: string, input: unknown, cwd: string): Touch | null {
+  const given = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
+  const at = (p: string) => path.resolve(cwd, p);
+  if (EDIT_TOOLS.has(tool) || READ_TOOLS.has(tool)) {
+    const file = str(given.file_path) ?? str(given.notebook_path);
+    if (!file) return null;
+    return { tool, kind: EDIT_TOOLS.has(tool) ? "edit" : "read", paths: [at(file)] };
+  }
+  if (SEARCH_TOOLS.has(tool)) return { tool, kind: "search", paths: [at(str(given.path) ?? cwd)] };
+  if (RUN_TOOLS.has(tool)) {
+    const command = str(given.command);
+    return command ? { tool, kind: "run", paths: [], command } : null;
+  }
+  return null;
+}
+
+/** Most files a single search result adds to the read set. */
+const MAX_SEARCH_FILES = 16;
+
+function applyResult(touch: Touch, result: unknown, cwd: string): void {
+  if (!result || typeof result !== "object") return;
+  const r = result as Record<string, unknown>;
+  if (touch.kind === "edit") {
+    if (r.type === "create") touch.created = true;
+    const counts = patchCounts(r.structuredPatch);
+    if (touch.created && counts.added === 0 && typeof r.content === "string") {
+      // A new file's patch can be empty; count its lines instead.
+      counts.added = r.content === "" ? 0 : r.content.split("\n").length - (r.content.endsWith("\n") ? 1 : 0);
+    }
+    touch.added = counts.added;
+    touch.removed = counts.removed;
+  } else if (touch.kind === "search" && Array.isArray(r.filenames)) {
+    const files = (r.filenames as unknown[]).map(str).filter((f): f is string => !!f).slice(0, MAX_SEARCH_FILES);
+    if (files.length > 0) {
+      touch.paths = files.map((f) => path.resolve(cwd, f));
+      touch.listed = true;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Finding sessions on disk
+
+/** Claude Code's config folder: `$CLAUDE_CONFIG_DIR`, else `~/.claude`. */
+export function claudeConfigDir(env: Record<string, string | undefined> = process.env): string {
+  return env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
+}
+
+/** Claude Code names a project's transcript folder after its path, with every character that is not a letter or digit turned into `-`. */
+export function projectFolderName(dir: string): string {
+  return dir.replace(/[^A-Za-z0-9]/g, "-");
+}
+
+export interface SessionFile {
+  id: string;
+  file: string;
+  /** Unix ms of the last write. */
+  modified: number;
+}
+
+/**
+ * The Claude Code sessions recorded for `dirs` (the folder as given and its real path; they
+ * differ under symlinks such as macOS's /tmp), newest first.
+ */
+export async function findClaudeSessions(dirs: readonly string[], env: Record<string, string | undefined> = process.env): Promise<SessionFile[]> {
+  const projects = path.join(claudeConfigDir(env), "projects");
+  const found = new Map<string, SessionFile>();
+  for (const name of new Set(dirs.map(projectFolderName))) {
+    const folder = path.join(projects, name);
+    let entries: string[];
+    try {
+      entries = await fs.readdir(folder);
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.endsWith(".jsonl")) continue;
+      const file = path.join(folder, entry);
+      try {
+        const stat = await fs.stat(file);
+        if (stat.isFile()) found.set(file, { id: entry.slice(0, -".jsonl".length), file, modified: stat.mtimeMs });
+      } catch {
+        // removed while listing
+      }
+    }
+  }
+  return [...found.values()].sort((a, b) => b.modified - a.modified);
+}
+
+/**
+ * Picks a session: `undefined` or `latest` = the newest; otherwise an id, an id prefix of at
+ * least 4 characters, or a path to a `.jsonl` file. Throws with the newest few listed when
+ * nothing matches.
+ */
+export async function pickSession(sessions: readonly SessionFile[], wanted: string | undefined, dir: string): Promise<SessionFile> {
+  if (wanted && wanted !== "latest" && (wanted.endsWith(".jsonl") || wanted.includes(path.sep))) {
+    const file = path.resolve(wanted);
+    const stat = await fs.stat(file).catch(() => null);
+    if (!stat?.isFile()) throw new Error(`Session file not found: ${file}`);
+    return { id: path.basename(file, ".jsonl"), file, modified: stat.mtimeMs };
+  }
+  if (sessions.length === 0) {
+    throw new Error(
+      `No Claude Code session found for ${dir}. Recaps read Claude Code's transcripts ` +
+        `(${path.join("~", ".claude", "projects")}); run it in the folder Claude Code was started in, ` +
+        `or pass --session <path to a .jsonl transcript>.`,
+    );
+  }
+  if (!wanted || wanted === "latest") return sessions[0]!;
+  const matches = wanted.length >= 4 ? sessions.filter((s) => s.id.startsWith(wanted)) : [];
+  if (matches.length === 1) return matches[0]!;
+  const list = sessions.slice(0, 5).map((s) => `  ${s.id.slice(0, 8)}  ${new Date(s.modified).toISOString().slice(0, 16).replace("T", " ")}`).join("\n");
+  throw new Error(`${matches.length > 1 ? "More than one session starts with" : "No session matches"} "${wanted}". Newest sessions here:\n${list}`);
+}
+
+/** Reads a session and its sub-agents' transcripts (`<session>/subagents/*.jsonl`). */
+export async function loadClaudeSession(session: SessionFile, fallbackCwd: string): Promise<ParsedSession> {
+  const parsed = parseClaudeTranscript(await fs.readFile(session.file, "utf8"), fallbackCwd);
+  if (!parsed.id) parsed.id = session.id;
+  const subDir = path.join(session.file.slice(0, -".jsonl".length), "subagents");
+  let subs: string[] = [];
+  try {
+    subs = (await fs.readdir(subDir)).filter((f) => f.endsWith(".jsonl")).sort();
+  } catch {
+    // no sub-agents
+  }
+  for (const sub of subs) {
+    const before = parsed.toolCalls;
+    parseClaudeTranscript(await fs.readFile(path.join(subDir, sub), "utf8"), parsed.cwd ?? fallbackCwd, parsed);
+    if (parsed.toolCalls > before) parsed.subagents++;
+  }
+  return parsed;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The recap
+
+export interface RecapFile {
+  /** Relative to the root; absolute (with `~` for the home folder) when outside it. */
+  path: string;
+  edits: number;
+  tools: string[];
+  added: number;
+  removed: number;
+  created: boolean;
+  /** Last successful edit, Unix ms. */
+  at?: number;
+  /** Why this file deserves a second look, if it does. */
+  risk?: string;
+  /** Still uncommitted now (known only for files inside a git root). */
+  dirty?: boolean;
+}
+
+export interface Recap {
+  source: "claude-code";
+  session: string;
+  start?: number;
+  end?: number;
+  toolCalls: number;
+  subagents: number;
+  root: string;
+  /** Edited files inside the root, most lines changed first. */
+  edited: RecapFile[];
+  /** Edited files outside the root. */
+  outside: RecapFile[];
+  /** Where the edits landed: area (one or two folder levels) → files, lines. */
+  areas: { area: string; files: number; added: number; removed: number }[];
+  reads: { files: number; searches: number; outsideFiles: number; areas: { area: string; files: number }[] };
+  /**
+   * Edits and commands that deserve a second look. Commands are grouped by reason: `what` is the
+   * first one, `count` how many there were when more than one.
+   */
+  attention: { what: string; reason: string; count?: number }[];
+  commands: number;
+  failedEdits: number;
+  /** Inside the root, read but never edited (for the map). */
+  readOnly: string[];
+}
+
+/** Why an edited file deserves a second look, or undefined. `rel` uses forward slashes. */
+export function riskOf(rel: string): string | undefined {
+  const p = rel.replace(/\\/g, "/");
+  const base = p.split("/").pop()!.toLowerCase();
+  if (/^\.github\/workflows\/|^\.gitlab-ci\.ya?ml$|^\.circleci\/|(^|\/)jenkinsfile$|^azure-pipelines\.ya?ml$|^\.buildkite\//i.test(p)) return "CI configuration";
+  if (/^\.env($|\.)/.test(base) && !/\.(example|sample|template)$/.test(base)) return "environment / secrets file";
+  if (/\.(pem|key|p12|pfx)$/.test(base) || /^id_(rsa|ed25519|ecdsa)/.test(base) || base === ".npmrc" || base === ".pypirc" || /^credentials/.test(base)) return "credentials";
+  if (/(^|\/)(claude\.md|agents\.md|gemini\.md|\.cursorrules)$/i.test(p) || /(^|\/)\.claude\/(settings|commands|agents|hooks)/.test(p) || /(^|\/)\.cursor\/rules/.test(p) || base === ".mcp.json") {
+    return "the agent's own instructions or permissions";
+  }
+  if (/^(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|poetry\.lock|cargo\.lock|go\.sum|gemfile\.lock|composer\.lock|uv\.lock)$/.test(base)) return "lockfile";
+  if (/^(package\.json|requirements[\w.-]*\.txt|pyproject\.toml|cargo\.toml|go\.mod|gemfile|composer\.json)$/.test(base)) return "dependencies";
+  if (/(^|\/)(\.husky|\.git)\//.test(p) || base === ".pre-commit-config.yaml") return "git hooks";
+  if (/^dockerfile|^docker-compose|\.tf$|(^|\/)k8s\//.test(base) || /(^|\/)(terraform|helm)\//.test(p)) return "infrastructure";
+  if (/(^|\/)migrations?\//.test(p)) return "database migration";
+  return undefined;
+}
+
+const COMMAND_RISKS: [RegExp, string][] = [
+  [/\bgit\s+push\b[^;&|]*(\s--force\b|\s-f\b|\s--force-with-lease\b)/, "force push"],
+  [/\bgit\s+push\b/, "pushes to a remote"],
+  [/\bgit\s+reset\s+--hard\b|\bgit\s+clean\s+-\w*f|\bgit\s+checkout\s+--\s|\bgit\s+restore\s/, "discards changes"],
+  [/\bgit\s+commit\b[^;&|]*--no-verify\b/, "skips git hooks"],
+  [/\brm\s+(-\w*r\w*f|-\w*f\w*r|-r\s+-f|-f\s+-r|--recursive)\b/, "deletes recursively"],
+  [/\b(npm|pnpm|yarn|bun)\s+publish\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bgem\s+push\b/, "publishes a package"],
+  [/\bsudo\b/, "runs as root"],
+  [/\b(curl|wget)\b[^|;]*\|\s*(sudo\s+)?(ba|z)?sh\b/, "pipes a download into a shell"],
+  [/\bchmod\s+(-R\s+)?777\b/, "opens permissions to everyone"],
+  [/\b(drop\s+(table|database)|truncate\s+table)\b/i, "drops data"],
+];
+
+/** Why a shell command deserves a second look, or undefined. */
+export function commandRisk(command: string): string | undefined {
+  for (const [pattern, reason] of COMMAND_RISKS) if (pattern.test(command)) return reason;
+  return undefined;
+}
+
+/** `rel` when `file` is inside one of `roots`, else undefined. */
+function inside(file: string, roots: readonly string[]): string | undefined {
+  for (const root of roots) {
+    const rel = path.relative(root, file);
+    if (rel === "") return ".";
+    if (!rel.startsWith("..") && !path.isAbsolute(rel)) return rel.split(path.sep).join("/");
+  }
+  return undefined;
+}
+
+function tilde(file: string, home = os.homedir()): string {
+  return home && (file === home || file.startsWith(home + path.sep)) ? `~${file.slice(home.length)}` : file;
+}
+
+/** The folders every path shares (`a/b` for `a/b/x.ts` and `a/b/c/y.ts`), or "". */
+function commonFolder(paths: readonly string[]): string {
+  if (paths.length === 0) return "";
+  let common = paths[0]!.split("/").slice(0, -1);
+  for (const p of paths) {
+    const parts = p.split("/").slice(0, -1);
+    let i = 0;
+    while (i < common.length && i < parts.length && common[i] === parts[i]) i++;
+    common = common.slice(0, i);
+  }
+  return common.join("/");
+}
+
+/**
+ * Groups paths by area: below the folder they all share, the next folder down (`src/api`), or
+ * the shared folder itself for files directly in it (`(top level)` at the root).
+ */
+function groupAreas<T extends { path: string }>(items: readonly T[]): { area: string; items: T[] }[] {
+  const common = commonFolder(items.map((i) => i.path));
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const rest = (common ? item.path.slice(common.length + 1) : item.path).split("/");
+    const area = rest.length === 1 ? common || "(top level)" : [common, rest[0]].filter(Boolean).join("/");
+    groups.set(area, [...(groups.get(area) ?? []), item]);
+  }
+  return [...groups].map(([area, list]) => ({ area, items: list }));
+}
+
+/**
+ * Sums a parsed session up for `roots` (the folder as given and its real path).
+ * @param dirty - for files in the current scan (relative paths), whether each is uncommitted
+ *   now; marks each edited file. Files the scan does not hold (deleted, past the file cap, not
+ *   in git) get no mark.
+ */
+export function buildRecap(session: ParsedSession, roots: readonly string[], dirty?: ReadonlyMap<string, boolean>): Recap {
+  const editedIn = new Map<string, RecapFile>();
+  const editedOut = new Map<string, RecapFile>();
+  const read = new Set<string>();
+  let outsideReads = 0;
+  let searches = 0;
+  let commands = 0;
+  let failedEdits = 0;
+  const attention: Recap["attention"] = [];
+  /** Risky commands grouped by reason: the first one as the example, and how many. */
+  const risky = new Map<string, { what: string; count: number }>();
+  for (const touch of session.touches) {
+    if (touch.kind === "run") {
+      commands++;
+      const reason = touch.command ? commandRisk(touch.command) : undefined;
+      if (reason) {
+        const line = touch.command!.replace(/\s+/g, " ").trim();
+        const group = risky.get(reason) ?? { what: line.length > 90 ? `${line.slice(0, 89)}…` : line, count: 0 };
+        group.count++;
+        risky.set(reason, group);
+      }
+      continue;
+    }
+    if (touch.failed) {
+      if (touch.kind === "edit") failedEdits++;
+      continue;
+    }
+    if (touch.kind === "search") searches++;
+    for (const file of touch.paths) {
+      const rel = inside(file, roots);
+      if (touch.kind === "edit") {
+        const map = rel ? editedIn : editedOut;
+        const key = rel ?? tilde(file);
+        const entry = map.get(key) ?? { path: key, edits: 0, tools: [], added: 0, removed: 0, created: false };
+        entry.edits++;
+        if (!entry.tools.includes(touch.tool)) entry.tools.push(touch.tool);
+        entry.added += touch.added ?? 0;
+        entry.removed += touch.removed ?? 0;
+        if (touch.created && entry.edits === 1) entry.created = true;
+        if (touch.at !== undefined) entry.at = Math.max(entry.at ?? 0, touch.at);
+        map.set(key, entry);
+      } else if (touch.kind === "read" || touch.listed) {
+        // A search that listed no files names only the folder it searched: not a file read.
+        if (rel && rel !== ".") read.add(rel);
+        else if (!rel) outsideReads++;
+      }
+    }
+  }
+  const byLines = (a: RecapFile, b: RecapFile) => b.added + b.removed - (a.added + a.removed) || a.path.localeCompare(b.path);
+  const edited = [...editedIn.values()].sort(byLines);
+  for (const file of edited) {
+    file.risk = riskOf(file.path);
+    const now = dirty?.get(file.path);
+    if (now !== undefined) file.dirty = now;
+  }
+  const outside = [...editedOut.values()].sort(byLines);
+  for (const file of outside) file.risk = "outside this folder";
+  const fileAttention = [...outside, ...edited.filter((f) => f.risk)].map((f) => ({ what: f.path, reason: f.risk! }));
+  const areas = groupAreas(edited)
+    .map(({ area, items }) => ({
+      area,
+      files: items.length,
+      added: items.reduce((n, f) => n + f.added, 0),
+      removed: items.reduce((n, f) => n + f.removed, 0),
+    }))
+    .sort((a, b) => b.files - a.files || b.added + b.removed - (a.added + a.removed) || a.area.localeCompare(b.area));
+  const readOnly = [...read].filter((rel) => !editedIn.has(rel)).sort();
+  const readAreas = groupAreas([...read].map((p) => ({ path: p })))
+    .map(({ area, items }) => ({ area, files: items.length }))
+    .sort((a, b) => b.files - a.files || a.area.localeCompare(b.area));
+  return {
+    source: "claude-code",
+    session: session.id,
+    start: session.start,
+    end: session.end,
+    toolCalls: session.toolCalls,
+    subagents: session.subagents,
+    root: roots[0] ?? "",
+    edited,
+    outside,
+    areas,
+    reads: { files: read.size, searches, outsideFiles: outsideReads, areas: readAreas },
+    attention: [
+      ...fileAttention,
+      ...attention,
+      ...[...risky].map(([reason, g]) => (g.count > 1 ? { what: g.what, reason, count: g.count } : { what: g.what, reason })),
+    ],
+    commands,
+    failedEdits,
+    readOnly,
+  };
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+
+function duration(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 1) return "under a minute";
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+function clock(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+const lines = (f: { added: number; removed: number }) => `+${f.added} −${f.removed}`;
+
+/** The recap as text for a terminal: what was touched, where, and what deserves a look. */
+export function recapText(recap: Recap, maxFiles = 12): string {
+  const out: string[] = [];
+  const when =
+    recap.start !== undefined && recap.end !== undefined
+      ? `, ${clock(recap.start)} → ${clock(recap.end).slice(clock(recap.end).slice(0, 10) === clock(recap.start).slice(0, 10) ? 11 : 0)} (${duration(recap.end - recap.start)})`
+      : "";
+  const subs = recap.subagents > 0 ? ` incl. ${plural(recap.subagents, "sub-agent")}` : "";
+  out.push(`Claude Code session ${recap.session.slice(0, 8)}${when}: ${plural(recap.toolCalls, "tool call")}${subs}.`);
+  out.push("");
+  if (recap.edited.length === 0 && recap.outside.length === 0) {
+    out.push("No files edited with Edit or Write.");
+  } else {
+    const total = recap.edited.reduce((t, f) => ({ added: t.added + f.added, removed: t.removed + f.removed }), { added: 0, removed: 0 });
+    // Every edit under one folder: name it once, then print paths below it.
+    const common = commonFolder(recap.edited.map((f) => f.path));
+    const short = (p: string) => (common && p.startsWith(`${common}/`) ? p.slice(common.length + 1) : common === p ? "./" : p);
+    const under = common ? ` under ${common}/` : "";
+    out.push(`Edited ${plural(recap.edited.length, "file")}${under} in ${plural(recap.areas.length, "area")}, ${lines(total)} lines:`);
+    const width = Math.max(...recap.areas.map((a) => short(a.area).length), 4);
+    for (const area of recap.areas.slice(0, 8)) out.push(`  ${short(area.area).padEnd(width)}  ${plural(area.files, "file").padEnd(9)} ${lines(area)}`);
+    if (recap.areas.length > 8) out.push(`  … ${plural(recap.areas.length - 8, "more area")}`);
+    out.push("");
+    const pw = Math.min(60, Math.max(...recap.edited.slice(0, maxFiles).map((f) => short(f.path).length), 4));
+    for (const file of recap.edited.slice(0, maxFiles)) {
+      const tags = [file.created ? "new" : "", file.edits > 1 ? `${file.edits} edits` : "", file.dirty === false ? "committed or undone since" : ""].filter(Boolean).join(", ");
+      out.push(`  ${short(file.path).padEnd(pw)}  ${lines(file).padEnd(11)}${tags ? ` ${tags}` : ""}`);
+    }
+    if (recap.edited.length > maxFiles) out.push(`  … ${plural(recap.edited.length - maxFiles, "more file")} (--json lists all)`);
+  }
+  if (recap.outside.length > 0) {
+    out.push("");
+    out.push(`Outside this folder (${recap.outside.length}):`);
+    for (const file of recap.outside.slice(0, maxFiles)) out.push(`  ! ${file.path}  ${lines(file)}  ${file.tools.join(", ")}`);
+  }
+  const looks = recap.attention.filter((a) => a.reason !== "outside this folder");
+  if (looks.length > 0) {
+    out.push("");
+    out.push(`Worth a look (${looks.length}):`);
+    for (const item of looks.slice(0, maxFiles)) {
+      out.push(`  ! ${item.what}  (${item.reason}${item.count ? `; ${item.count} commands like this` : ""})`);
+    }
+    if (looks.length > maxFiles) out.push(`  … ${looks.length - maxFiles} more (--json lists all)`);
+  }
+  out.push("");
+  const readArea = recap.reads.areas.slice(0, 3).map((a) => `${a.area} ${a.files}`).join(", ");
+  out.push(
+    `Read ${plural(recap.reads.files, "file")}${readArea ? ` (${readArea}${recap.reads.areas.length > 3 ? ", …" : ""})` : ""}, ` +
+      `${plural(recap.reads.searches, "search", "searches")}, ${plural(recap.commands, "shell command")}` +
+      `${recap.reads.outsideFiles > 0 ? `; ${plural(recap.reads.outsideFiles, "read")} outside this folder` : ""}.`,
+  );
+  if (recap.failedEdits > 0) out.push(`${plural(recap.failedEdits, "edit")} failed and changed nothing.`);
+  out.push("Shell commands can change files too; the map's corner flags show every uncommitted file.");
+  return out.join("\n");
+}
+
+/** Highlights for the map: edits as Done (Issue when they deserve a look). Outside files cannot be drawn. */
+export function recapHighlights(recap: Recap, max = 100): { path: string; kind: "done" | "issue"; note: string }[] {
+  return recap.edited.slice(0, max).map((file) => {
+    const what = `${file.created ? "Created" : `Edited${file.edits > 1 ? ` ${file.edits}×` : ""}`} (${file.tools.join(", ")}) ${lines(file)}`;
+    return file.risk
+      ? { path: file.path, kind: "issue" as const, note: `${what}. Worth a look: ${file.risk}` }
+      : { path: file.path, kind: "done" as const, note: what };
+  });
+}

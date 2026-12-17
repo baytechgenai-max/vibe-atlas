@@ -6,6 +6,7 @@
  *                              no browser origin may call it unless --allow-origin names it
  *   vibe-atlas scan [dir]      print a text summary and exit (add --json for the full snapshot)
  *   vibe-atlas open [dir]      serve the map to a browser tab and print its URL
+ *   vibe-atlas recap [dir]     what the last Claude Code session there touched (--open: on the map)
  */
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -17,6 +18,8 @@ import { liveOff, startLiveWatch, type LiveWatch } from "./live-watch.ts";
 import { installHttpAccess, resolveToken } from "./http-access.ts";
 import { createServer, VERSION } from "./server.ts";
 import { stopGit } from "./scanner.ts";
+import { buildRecap, findClaudeSessions, loadClaudeSession, pickSession, recapHighlights, recapText } from "./session-recap.ts";
+import { FLAG_DIRTY } from "./types.ts";
 import { AtlasStore } from "./store.ts";
 
 /** Finds the bundled UI: next to the built server, or in the frontend build when run from source. */
@@ -85,7 +88,7 @@ async function main(): Promise<void> {
   const scan = { maxFiles: args.maxFiles, churnDays: args.churnDays };
   for (const key of Object.keys(scan) as (keyof typeof scan)[]) if (scan[key] === undefined) delete scan[key];
 
-  // `scan` and `open` take the directory itself as the workspace root.
+  // `scan`, `open` and `recap` take the directory itself as the workspace root.
   const base = args.command === "serve" ? args.root : path.resolve(args.dir ?? args.root);
   const store = await AtlasStore.create(base, { allowAnyPath: args.allowAnyPath, scan });
   // A scan's git processes must not outlive the server (nothing would read them, and the 30 s
@@ -99,6 +102,20 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (args.command === "recap") {
+    // The transcript folder is named after the path Claude Code ran in: try the folder as given
+    // and its real path (they differ under symlinks, such as macOS's /tmp).
+    const roots = [...new Set([base, store.base])];
+    const picked = await pickSession(await findClaudeSessions(roots), args.session, base);
+    const [session, snapshot] = await Promise.all([loadClaudeSession(picked, store.base), store.snapshot(store.base, true)]);
+    const dirty = snapshot.git.isRepo ? new Map(snapshot.files.map((f) => [f[0], (f[6] & FLAG_DIRTY) !== 0])) : undefined;
+    const recap = buildRecap(session, roots, dirty);
+    process.stdout.write(args.json ? `${JSON.stringify(recap)}\n` : `${recapText(recap)}\n`);
+    if (!args.openMap) return;
+    store.setHighlights(store.base, recapHighlights(recap), true, snapshot.files.map((f) => f[0]));
+    if (!args.json) process.stdout.write("\n");
+  }
+
   // Started beside the server, not before it: the watcher's first `git status` must not delay
   // an MCP host's handshake. Its timers and watcher never keep the process alive on their own.
   const liveReady = args.live ? startLive(store) : null;
@@ -108,7 +125,7 @@ async function main(): Promise<void> {
   void liveReady?.then((watch) => { liveMode = watch.mode; });
   const companionLive = args.live ? { hookState: true, liveMode: () => liveMode } : {};
 
-  if (args.command === "open") {
+  if (args.command === "open" || args.command === "recap") {
     await loadUi();
     const companion = await startCompanion({ store, loadUi, port: args.companionPort, ...companionLive });
     // The link first: the tab's first map read runs while the watcher's first `git status` does
