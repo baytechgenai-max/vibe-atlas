@@ -44,6 +44,13 @@ This note is not part of the comment.]
 > every file that changes on disk pulses and fades, so it works with any agent (Claude Code,
 > Cursor, Codex, Aider, or a person) without the agent knowing it exists.
 >
+> If you walked away while it ran, `vibe-atlas recap .` reads Claude Code's own session transcript
+> afterwards and prints the blast radius: files edited and created with lines changed, grouped by
+> folder, edits outside the repo, edits worth a second look (CI config, dependencies, `.env`, the
+> agent's own CLAUDE.md or settings) and commands like `git push --force` or `rm -rf`.
+> `--open` marks those edits on the map. Nothing has to be running during the session.
+> **[after the 0.1.0 npm release, like the npx line above]**
+>
 > If your agent speaks MCP, it can do more: `show_atlas` opens the map, `highlight_files` marks
 > files as reading / editing / planned / done / issue with a one-line note, and `get_hotspots`
 > ranks large files that change often. The model only ever sees a summary of a few hundred tokens;
