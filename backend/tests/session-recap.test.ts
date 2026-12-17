@@ -375,6 +375,7 @@ describe("finding sessions on disk", () => {
     const sessions = await findClaudeSessions([project], env);
     const parsed = await loadClaudeSession(sessions.find((s) => s.id === "older-1111")!, ROOT);
     expect(parsed.subagents).toBe(1);
+    expect(parsed.id).toBe("older-1111"); // the file name, which --session matches, not the entries' sessionId
     const recap = buildRecap(parsed, [ROOT]);
     expect(recap.edited.map((f) => f.path)).toContain("src/sub.ts");
     expect(parsed.end).toBe(Date.parse("2026-12-17T09:40:00.000Z"));

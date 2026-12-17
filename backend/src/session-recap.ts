@@ -266,7 +266,8 @@ export async function pickSession(sessions: readonly SessionFile[], wanted: stri
 /** Reads a session and its sub-agents' transcripts (`<session>/subagents/*.jsonl`). */
 export async function loadClaudeSession(session: SessionFile, fallbackCwd: string): Promise<ParsedSession> {
   const parsed = parseClaudeTranscript(await fs.readFile(session.file, "utf8"), fallbackCwd);
-  if (!parsed.id) parsed.id = session.id;
+  // The file name is the id `--session` matches; a resumed session's entries may carry another.
+  parsed.id = session.id;
   const subDir = path.join(session.file.slice(0, -".jsonl".length), "subagents");
   let subs: string[] = [];
   try {

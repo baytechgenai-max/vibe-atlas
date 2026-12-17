@@ -67,9 +67,9 @@ write("src/api/new.ts", "export const n = 1;\nexport const m = 2;\n");
 const folder = path.join(config, "projects", repo.replace(/[^A-Za-z0-9]/g, "-"));
 fs.mkdirSync(path.join(folder, "1111aaaa-main", "subagents"), { recursive: true });
 let n = 0;
-function call(name, input, at, result) {
+function call(name, input, at, result, sessionId = "1111aaaa-main") {
   const id = `toolu_${++n}`;
-  const base = { cwd: repo, sessionId: "1111aaaa-main", timestamp: at };
+  const base = { cwd: repo, sessionId, timestamp: at };
   const lines = [JSON.stringify({ ...base, type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] } })];
   if (result) {
     lines.push(
@@ -102,7 +102,7 @@ fs.writeFileSync(
   call("Edit", { file_path: path.join(repo, "src/api/c.ts") }, "2026-12-17T08:10:00.000Z", { toolUseResult: patch(2, 2) }).join("\n") + "\n",
 );
 // An older session, picked only by --session.
-fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }).join("\n") + "\n");
+fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
 const env = { ...process.env, CLAUDE_CONFIG_DIR: config, VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
