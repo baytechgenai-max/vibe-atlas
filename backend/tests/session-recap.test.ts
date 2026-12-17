@@ -226,6 +226,14 @@ describe("areas below a shared folder", () => {
     const recap = buildRecap(parseClaudeTranscript(lines.join("\n"), ROOT), [ROOT]);
     expect(recap.areas.map((a) => [a.area, a.files])).toEqual([["a/b/c", 2], ["a/b", 1]]);
   });
+
+  test("one area: the text names the folder once and lists the files without an area table", () => {
+    const lines = call("o1", "Edit", { file_path: `${ROOT}/docs/guide.md` }, "2026-12-17T09:00:00.000Z", { toolUseResult: { structuredPatch: patch(1, 0) } });
+    const text = recapText(buildRecap(parseClaudeTranscript(lines.join("\n"), ROOT), [ROOT]));
+    expect(text).toContain("Edited 1 file under docs/ in 1 area, +1 −0 lines:");
+    expect(text).toContain("  guide.md");
+    expect(text).not.toContain("./");
+  });
 });
 
 describe("risky commands", () => {

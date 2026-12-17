@@ -155,7 +155,7 @@ try {
 
   // --- 3. picking sessions -------------------------------------------------------------------------
   const old = run("recap", repo, "--session", "0000");
-  check("--session <prefix> picks an older session", old.status === 0 && old.stdout.includes("Claude Code session 0000bbbb") && old.stdout.includes("docs/guide.md"));
+  check("--session <prefix> picks an older session", old.status === 0 && old.stdout.includes("Claude Code session 0000bbbb") && old.stdout.includes("under docs/") && old.stdout.includes("  guide.md") && !old.stdout.includes("  ./"), old.status === 0 ? old.stdout.split("\n").slice(0, 4).join(" | ") : old.stderr.trim());
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });

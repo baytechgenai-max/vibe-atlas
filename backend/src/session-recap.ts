@@ -594,10 +594,13 @@ export function recapText(recap: Recap, maxFiles = 12): string {
     const short = (p: string) => (common && p.startsWith(`${common}/`) ? p.slice(common.length + 1) : common === p ? "./" : p);
     const under = common ? ` under ${common}/` : "";
     out.push(`Edited ${plural(recap.edited.length, "file")}${under} in ${plural(recap.areas.length, "area")}, ${lines(total)} lines:`);
-    const width = Math.max(...recap.areas.map((a) => short(a.area).length), 4);
-    for (const area of recap.areas.slice(0, 8)) out.push(`  ${short(area.area).padEnd(width)}  ${plural(area.files, "file").padEnd(9)} ${lines(area)}`);
-    if (recap.areas.length > 8) out.push(`  … ${plural(recap.areas.length - 8, "more area")}`);
-    out.push("");
+    // One area says nothing the headline does not: go straight to the files.
+    if (recap.areas.length > 1) {
+      const width = Math.max(...recap.areas.map((a) => short(a.area).length), 4);
+      for (const area of recap.areas.slice(0, 8)) out.push(`  ${short(area.area).padEnd(width)}  ${plural(area.files, "file").padEnd(9)} ${lines(area)}`);
+      if (recap.areas.length > 8) out.push(`  … ${plural(recap.areas.length - 8, "more area")}`);
+      out.push("");
+    }
     const pw = Math.min(60, Math.max(...recap.edited.slice(0, maxFiles).map((f) => short(f.path).length), 4));
     for (const file of recap.edited.slice(0, maxFiles)) {
       const tags = [file.created ? "new" : "", file.edits > 1 ? `${file.edits} edits` : "", file.dirty === false ? "committed or undone since" : ""].filter(Boolean).join(", ");
