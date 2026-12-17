@@ -107,12 +107,12 @@ node <clone>/backend/dist/index.js recap .          # npx -y vibe-atlas recap . 
 ```
 
 Abridged output for a real two-day session (41 sub-agents) that built another app in this
-project's monorepo:
+project's monorepo (folder names shortened):
 
 ```text
 Claude Code session 2e2b9bac, 2026-12-03 12:36 → 2026-12-05 18:11 (53 h 35 min): 4,098 tool calls incl. 41 sub-agents.
 
-Edited 89 files under vibe_mcp_apps/travel_tripcanvas_target_100k_stars/ in 10 areas, +13242 −622 lines:
+Edited 89 files under apps/tripcanvas/ in 10 areas, +13242 −622 lines:
   data           23 files  +6018 −210
   backend        19 files  +3120 −186
   …
@@ -120,11 +120,11 @@ Outside this folder (7):
   ! /tmp/merge-verification.py  +142 −4  Write, Edit
   …
 Worth a look (5):
-  ! vibe_mcp_apps/travel_tripcanvas_target_100k_stars/CLAUDE.md  (the agent's own instructions or permissions)
-  ! vibe_mcp_apps/travel_tripcanvas_target_100k_stars/package.json  (dependencies)
+  ! apps/tripcanvas/CLAUDE.md  (the agent's own instructions or permissions)
+  ! apps/tripcanvas/package.json  (dependencies)
   ! …>/dev/null; rm -rf /tmp/mcpref.aoymgB /tmp/tripcanvas-pack.*; echo '=== project tree ===…  (deletes recursively; 20 commands like this)
   …
-Read 46 files (vibe_mcp_apps 45, (top level) 1), 0 searches, 1,039 shell commands; 34 reads outside this folder.
+Read 46 files (apps 45, (top level) 1), 0 searches, 1,039 shell commands; 34 reads outside this folder.
 ```
 
 - **The blast radius at a glance:** files edited and created, lines added and removed (from the
