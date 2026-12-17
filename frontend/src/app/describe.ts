@@ -9,8 +9,9 @@ import type { Hit } from "../core/view.ts";
 import { KIND_LABEL } from "../core/colors.ts";
 import { num } from "../core/format.ts";
 import type { AppState } from "./store.ts";
+import { shownHighlights } from "./selectors.ts";
 
-export function describeHit(state: Pick<AppState, "snapshot" | "tree" | "highlights">, hit: Hit): string {
+export function describeHit(state: Pick<AppState, "snapshot" | "tree" | "highlights" | "replayHighlights">, hit: Hit): string {
   if (!state.snapshot || !state.tree) return hit.path;
   const node = findNode(state.tree, hit.path);
   const parts: string[] = [];
@@ -27,7 +28,7 @@ export function describeHit(state: Pick<AppState, "snapshot" | "tree" | "highlig
     if (hit.micro) parts.push(`${hit.path}/`, `small files, ${count}`, "Enter opens the folder");
     else parts.push(`${hit.path || state.snapshot.name}/`, "folder", count);
   }
-  const highlight = state.highlights.get(hit.path);
+  const highlight = shownHighlights(state).get(hit.path);
   if (highlight) parts.push(highlight.kind === "changed" ? "changed on disk" : `agent ${KIND_LABEL[highlight.kind].toLowerCase()}`);
   return parts.join(", ");
 }

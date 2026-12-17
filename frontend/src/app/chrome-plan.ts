@@ -60,12 +60,14 @@ export function planChrome(next: AppState, prev: AppState): ChromePlan {
     placeChanged ||
     next.settings.colorBy !== prev.settings.colorBy ||
     languageIndexOf(next) !== languageIndexOf(prev) ||
-    next.highlights !== prev.highlights;
+    next.highlights !== prev.highlights ||
+    next.replayHighlights !== prev.replayHighlights;
   plan.refreshHover = snapshotChanged;
   plan.panel =
     next.selectedPath !== prev.selectedPath ||
     next.preview !== prev.preview ||
     next.highlights !== prev.highlights ||
+    next.replayHighlights !== prev.replayHighlights ||
     snapshotChanged;
   return plan;
 }

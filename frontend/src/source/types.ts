@@ -3,7 +3,7 @@
  * own module (`mcp.ts` for an MCP Apps host, `http.ts` for the local companion page), and
  * features read `capabilities` instead of asking which one they got.
  */
-import type { AtlasSnapshot, Highlight } from "../../../backend/src/types.ts";
+import type { AtlasSnapshot, Highlight, SessionTimeline } from "../../../backend/src/types.ts";
 import type { SourceCapabilities } from "../core/capabilities.ts";
 
 export interface FilePreview {
@@ -51,6 +51,11 @@ export interface Source {
   /** Gives up a held poll in flight (it rejects). The poller calls it when it restarts. */
   release?(): void;
   preview(root: string, file: string): Promise<FilePreview>;
+  /**
+   * The session replay timeline that came with the first map (`recap --open`), or null. Data
+   * that arrived with the map: calling it makes no request.
+   */
+  replay?(): SessionTimeline | null;
   /** Sends a message into the conversation on the user's behalf. Only hosts can do this. */
   ask?(text: string): Promise<boolean>;
   /** Offers an image to the user as a download. Returns false when the host or browser declines. */

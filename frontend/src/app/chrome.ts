@@ -7,7 +7,7 @@ import type { ViewEvent } from "../core/view.ts";
 import type { Source } from "../source.ts";
 import type { AppState, Store } from "./store.ts";
 import type { SettingsControl } from "./controller.ts";
-import { breadcrumbChain, languageIndexOf, subtreeStats } from "./selectors.ts";
+import { breadcrumbChain, languageIndexOf, shownHighlights, subtreeStats } from "./selectors.ts";
 import { noticeLines, planChrome } from "./chrome-plan.ts";
 import { describeHit } from "./describe.ts";
 import type { PollPlan } from "./poll-policy.ts";
@@ -157,7 +157,7 @@ export function createChrome(deps: ChromeDeps): Chrome {
           snapshot: next.snapshot!,
           byLanguage: subtreeStats(next).byLanguage,
           languageFilter: languageIndexOf(next),
-          highlights: next.highlights,
+          highlights: shownHighlights(next),
         }),
       );
     }

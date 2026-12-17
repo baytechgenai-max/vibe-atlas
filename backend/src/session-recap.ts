@@ -510,8 +510,8 @@ export function commandSnippet(command: string, index = 0, max = 90): string {
   return `${head}${body}${start + body.length < line.length ? "…" : ""}`;
 }
 
-/** `rel` when `file` is inside one of `roots`, else undefined. */
-function inside(file: string, roots: readonly string[]): string | undefined {
+/** `rel` (forward slashes) when `file` is inside one of `roots`, else undefined. */
+export function inside(file: string, roots: readonly string[]): string | undefined {
   for (const root of roots) {
     const rel = path.relative(root, file);
     if (rel === "") return ".";

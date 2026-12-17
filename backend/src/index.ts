@@ -20,6 +20,7 @@ import { installHttpAccess, resolveToken } from "./http-access.ts";
 import { createServer, VERSION } from "./server.ts";
 import { stopGit } from "./scanner.ts";
 import { buildRecap, findClaudeSessions, gitSession, loadClaudeSession, parseSince, pickSession, recapFocus, recapHighlights, recapText } from "./session-recap.ts";
+import { caseMapper, gitTimeline, replayLine, sessionTimeline } from "./session-timeline.ts";
 import { FLAG_DIRTY } from "./types.ts";
 import { AtlasStore } from "./store.ts";
 
@@ -126,9 +127,16 @@ async function main(): Promise<void> {
       if (!args.json && recap.edited.length > 0) process.stdout.write("Add --open to see these edits on the map.\n");
       return;
     }
-    store.setHighlights(store.base, recapHighlights(recap), true, snapshot.files.map((f) => f[0]));
+    const known = snapshot.files.map((f) => f[0]);
+    store.setHighlights(store.base, recapHighlights(recap), true, known);
     linkFocus = recapFocus(recap);
-    if (!args.json) process.stdout.write("\n");
+    // The replay timeline under the map: the session's touches in time order.
+    const canonical = caseMapper(known);
+    const replay = args.git
+      ? await gitTimeline(runGit, { since, canonical })
+      : { timeline: sessionTimeline(session, roots, { canonical }), reason: "nothing in this folder has a time in the transcript." };
+    store.setReplay(replay.timeline);
+    if (!args.json) process.stdout.write(`\n${replayLine(replay.timeline, replay.reason)}\n`);
   }
 
   // Started beside the server, not before it: the watcher's first `git status` must not delay

@@ -104,3 +104,55 @@ export interface AtlasSummary {
   /** Where a browser can open the same map when the host cannot render app UIs. */
   browserUrl?: string;
 }
+
+/** What one mark on the replay timeline is: an edit, a file read, or a search. */
+export type TimelineKind = "edit" | "read" | "search";
+
+/**
+ * One touch on the replay timeline (`session-timeline.ts`). Paths, times and counts only: never
+ * a command, a prompt, a search pattern or a line of a file.
+ */
+export interface TimelineEvent {
+  /** Milliseconds after the timeline's `start`. */
+  t: number;
+  k: TimelineKind;
+  /**
+   * Indices into {@link SessionTimeline.paths}: the file edited or read, the files a search
+   * returned (or the folder it searched), or the files of one commit. Empty for a search of the
+   * whole folder.
+   */
+  p: number[];
+  /** Edits: lines added and removed. */
+  add?: number;
+  del?: number;
+  /** Edits: the file was created. */
+  new?: true;
+  /** More paths than `p` holds (a commit of hundreds of files). */
+  more?: number;
+  /** Git timelines: the uncommitted work, placed at the end. */
+  uncommitted?: true;
+}
+
+/**
+ * A session's touches in time order, for the replay timeline under the map (`recap --open`).
+ * Travels once with the first map read; capped at a fixed number of events.
+ */
+export interface SessionTimeline {
+  version: 1;
+  source: "claude-code" | "git";
+  /** Unix ms of the timeline's start and end. */
+  start: number;
+  end: number;
+  /** Paths relative to the mapped folder, each once; events point into it. */
+  paths: string[];
+  /** Indices into `paths` of edited files that deserve a second look (CI, dependencies, secrets...). */
+  risky: number[];
+  /** In time order (ties keep the transcript's order). */
+  events: TimelineEvent[];
+  /** Per kind: how many events the timeline holds, and how many the session had in this folder. */
+  counts: Record<TimelineKind, { shown: number; total: number }>;
+  /** Touches outside the folder: not on the map, so not on the timeline. */
+  outside: number;
+  /** Set when the events were capped: the most the timeline holds. */
+  cap?: number;
+}

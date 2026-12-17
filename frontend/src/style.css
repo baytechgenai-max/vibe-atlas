@@ -302,6 +302,47 @@ button:focus-visible, input:focus-visible, .preview:focus-visible { outline: 2px
 }
 .legend .spacer { flex: 1 1 auto; }
 
+/* ---------- session replay (recap --open; components/replay-bar.ts) ---------- */
+
+.replay { flex: none; padding: 5px 10px 4px; border-top: 1px solid var(--border); font-size: 12px; }
+.replay-row { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+.replay button {
+  border: 1px solid var(--border); background: none; color: var(--text); font: inherit;
+  border-radius: 7px; cursor: pointer; min-height: 26px;
+}
+.replay button:hover { border-color: var(--accent); }
+.replay button:focus-visible, .replay-scrub:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.replay-play { width: 34px; flex: none; font-size: 11px; }
+.replay-label { flex: none; color: var(--muted); font-weight: 600; }
+.replay[data-playing="true"] .replay-play { border-color: var(--accent); }
+.replay .segmented button { border: 0; border-radius: 0; color: var(--muted); padding: 0 8px; }
+.replay .segmented button + button { border-left: 1px solid var(--border); }
+.replay .segmented button[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 600; }
+.replay-track { position: relative; flex: 1 1 200px; min-width: 160px; height: 24px; }
+.replay-track canvas { position: absolute; inset: 0; width: 100%; height: 24px; pointer-events: none; }
+.replay-scrub {
+  position: absolute; inset: 0; width: 100%; height: 24px; margin: 0; background: transparent;
+  -webkit-appearance: none; appearance: none; cursor: pointer;
+}
+.replay-scrub::-webkit-slider-runnable-track { height: 24px; background: transparent; }
+.replay-scrub::-moz-range-track { height: 24px; background: transparent; }
+.replay-scrub::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 14px; height: 24px; border-radius: 4px;
+  background: transparent; border: 2px solid var(--text); box-shadow: 0 0 0 1px var(--bg);
+}
+.replay-scrub::-moz-range-thumb { width: 10px; height: 18px; border-radius: 4px; background: transparent; border: 2px solid var(--text); }
+.replay-time { flex: none; color: var(--muted); font-family: var(--mono); font-size: 11.5px; }
+.replay-current {
+  flex: 0 1 auto; min-width: 0; max-width: 34%; padding: 2px 8px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11.5px;
+}
+.replay-current:disabled { cursor: default; color: var(--muted); }
+.replay-exit { padding: 2px 8px; flex: none; }
+/* Keeps its place while hidden: the track must not move under a pointer when the replay starts. */
+.replay-exit[hidden] { display: inline-block; visibility: hidden; }
+.replay-note { margin: 2px 0 0; color: var(--muted); font-size: 11.5px; }
+.replay-note[hidden] { display: none; }
+
 /* ---------- settings popover ---------- */
 
 .popover {
@@ -350,6 +391,13 @@ button:focus-visible, input:focus-visible, .preview:focus-visible { outline: 2px
   .segmented button { min-height: 32px; }
   .icon { width: 32px; height: 32px; }
   .notice-close { width: 32px; height: 32px; }
+  /* The replay's track takes a row of its own under the buttons. */
+  .replay-track { order: 10; flex: 1 1 200px; }
+  .replay-exit { order: 11; }
+  .replay-label { display: none; }
+  .replay-current { flex: 1 1 120px; max-width: none; }
+  .replay button { min-height: 32px; }
+  .replay .segmented button { min-width: 36px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

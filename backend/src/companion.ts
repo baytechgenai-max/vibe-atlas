@@ -160,7 +160,10 @@ export async function startCompanion(deps: CompanionDeps): Promise<Companion> {
           const root = await deps.store.resolveDir(dir);
           const read = await deps.store.revisedSnapshot(root, url.searchParams.get("rescan") === "1");
           const rev = mapRevision(read.filesRev, read.highlightsRev);
-          return sendRevised(req, res, rev, () => JSON.stringify({ snapshot: read.snapshot }), liveHeader(deps));
+          // `recap --open`: the replay timeline rides along with the first map read (a rescan
+          // only refreshes the map), so the tab never asks for it separately.
+          const replay = url.searchParams.get("rescan") === "1" ? null : deps.store.replay(root);
+          return sendRevised(req, res, rev, () => JSON.stringify(replay ? { snapshot: read.snapshot, replay } : { snapshot: read.snapshot }), liveHeader(deps));
         }
         if (url.pathname === "/api/highlights") {
           const root = await deps.store.resolveDir(dir);

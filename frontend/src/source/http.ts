@@ -2,7 +2,7 @@
  * The local companion page: a normal browser tab served by `vibe-atlas open` on 127.0.0.1. Every
  * call is a token-guarded GET against the companion's JSON endpoints.
  */
-import type { AtlasSnapshot, Highlight } from "../../../backend/src/types.ts";
+import type { AtlasSnapshot, Highlight, SessionTimeline } from "../../../backend/src/types.ts";
 import { splitMapRevision } from "../../../backend/src/revision-format.ts";
 import { describeCapabilities } from "../core/capabilities.ts";
 import type { ErrorListener, FilePreview, SnapshotListener, Source, ViewHint } from "./types.ts";
@@ -28,6 +28,8 @@ export class HttpSource implements Source {
   private live: string | null = null;
   /** Aborts the held highlight poll in flight, if any. */
   private held: AbortController | null = null;
+  /** `recap --open`: the replay timeline the first map read carried. */
+  private timeline: SessionTimeline | null = null;
 
   constructor(search: string) {
     const params = new URLSearchParams(search);
@@ -89,7 +91,8 @@ export class HttpSource implements Source {
 
   async start(onSnapshot: SnapshotListener, onError: ErrorListener): Promise<void> {
     try {
-      const { snapshot } = await this.get<{ snapshot: AtlasSnapshot }>("/api/atlas");
+      const { snapshot, replay } = await this.get<{ snapshot: AtlasSnapshot; replay?: SessionTimeline }>("/api/atlas");
+      this.timeline = replay?.version === 1 && Array.isArray(replay.events) ? replay : null;
       onSnapshot(snapshot, this.view);
     } catch (error) {
       onError(error instanceof Error ? error.message : String(error));
@@ -105,6 +108,10 @@ export class HttpSource implements Source {
     // Never the first poll after a (re)start: that one must answer now, to show the map is live.
     const extra: Record<string, string> = this.hold > 0 && options.hold ? { wait: String(this.hold) } : {};
     return (await this.get<{ highlights: Highlight[] }>("/api/highlights", extra)).highlights;
+  }
+
+  replay(): SessionTimeline | null {
+    return this.timeline;
   }
 
   liveWatcher(): string | null {

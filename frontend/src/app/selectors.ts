@@ -6,6 +6,7 @@
 import { findNode, leaves, type TreeNode } from "../treemap.ts";
 import type { ViewFilters, ViewProps } from "../core/view.ts";
 import type { AppState } from "./store.ts";
+import type { Highlight } from "../../../backend/src/types.ts";
 
 export interface SubtreeStats {
   files: number;
@@ -67,6 +68,11 @@ export function resolvedTheme(): "light" | "dark" {
   return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
 }
 
+/** The marks the map shows: the session replay's while it is shown, else the live highlights. */
+export function shownHighlights(state: Pick<AppState, "highlights" | "replayHighlights">): ReadonlyMap<string, Highlight> {
+  return state.replayHighlights ?? state.highlights;
+}
+
 export function viewProps(state: AppState, reducedMotion: boolean): ViewProps | null {  const current = currentNode(state);
   if (!state.snapshot || !state.tree || !current) return null;
   return {
@@ -77,7 +83,7 @@ export function viewProps(state: AppState, reducedMotion: boolean): ViewProps | 
     density: state.settings.density,
     showLabels: state.settings.showLabels,
     filters: filterState(state),
-    highlights: state.highlights,
+    highlights: shownHighlights(state),
     selected: state.selectedPath,
     hovered: state.hover,
     theme: resolvedTheme(),

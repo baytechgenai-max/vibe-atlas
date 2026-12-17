@@ -10,6 +10,7 @@ import { createController, type SettingsControl } from "./controller.ts";
 import { createChrome } from "./chrome.ts";
 import { createStage } from "./stage.ts";
 import { createLive } from "./live.ts";
+import { createReplay } from "./replay.ts";
 import { watchEnvironment } from "./environment.ts";
 import { installKeyboard } from "./keyboard.ts";
 import { createAnnouncer, el } from "./dom.ts";
@@ -94,6 +95,16 @@ export function createApp(options: AppOptions): App {
 
   const controller = createController({ store, source, settings, announce, reducedMotion });
   const live = createLive({ source, store, announce, onHighlights: controller.applyHighlights });
+  // `recap --open`: the session replay bar between the map and the legend, when the map brought a timeline.
+  const legendRoot = el<HTMLElement>("legend");
+  const replay = createReplay({
+    source,
+    store,
+    host: legendRoot.parentElement ?? document.body,
+    before: legendRoot,
+    focusPath: controller.focusPath,
+    announce,
+  });
 
   function toggleFullscreen(): void {
     if (!source.toggleFullscreen) return;
@@ -190,6 +201,7 @@ export function createApp(options: AppOptions): App {
           (snapshot, hint) => {
             controller.setSnapshot(snapshot, hint);
             live.afterSnapshot();
+            replay.afterSnapshot();
           },
           (text) => {
             if (store.get().snapshot) console.warn("[vibe-atlas]", text);

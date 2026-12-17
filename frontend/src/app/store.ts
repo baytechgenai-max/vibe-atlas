@@ -34,6 +34,11 @@ export interface AppState {
   liveIssue?: string;
   /** The first-run live hint in the note bar until the first pulse; "" (or absent) for none. */
   liveHint?: string;
+  /**
+   * `recap --open`: the session replay's marks for the playhead while the replay is shown; the
+   * view, legend, hover card and panel show these instead of `highlights`. Null (or absent) otherwise.
+   */
+  replayHighlights?: ReadonlyMap<string, Highlight> | null;
 }
 
 export interface Store {

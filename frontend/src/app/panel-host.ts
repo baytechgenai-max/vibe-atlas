@@ -6,6 +6,7 @@ import { findNode } from "../treemap.ts";
 import type { Source } from "../source.ts";
 import { createPanel } from "../components/panel.ts";
 import type { AppState } from "./store.ts";
+import { shownHighlights } from "./selectors.ts";
 
 export interface PanelHostDeps {
   root: HTMLElement;
@@ -52,7 +53,7 @@ export function createPanelHost(deps: PanelHostDeps): PanelHost {
       path: node.path,
       name: node.name,
       file: node.file,
-      highlight: state.highlights.get(node.path) ?? null,
+      highlight: shownHighlights(state).get(node.path) ?? null,
       preview: state.preview,
       canAsk: source.capabilities.ask,
     });

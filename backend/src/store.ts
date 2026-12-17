@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { filesRevision } from "./revision.ts";
 import { isDenied, looksBinary, permissionError, scanRepo, type ScanOptions } from "./scanner.ts";
-import type { AtlasSnapshot, Highlight } from "./types.ts";
+import type { AtlasSnapshot, Highlight, SessionTimeline } from "./types.ts";
 
 export interface StoreOptions {
   /** Allow scanning directories outside the workspace root. Off by default. */
@@ -116,6 +116,8 @@ export class AtlasStore {
   private readonly roots = new Set<string>();
   /** Long polls waiting for a directory's highlights to change. */
   private readonly waiters = new Map<string, Set<() => void>>();
+  /** `recap --open`: the session's replay timeline for the workspace root, set once before serving. */
+  private timeline: SessionTimeline | null = null;
 
   private constructor(
     /** Real path of the workspace root. */
@@ -388,6 +390,16 @@ export class AtlasStore {
     this.highlightRevs.set(root, ++this.highlightCounter);
     this.wake(root);
     return next;
+  }
+
+  /** Sets the replay timeline the map of the workspace root shows under it (`recap --open`). */
+  setReplay(timeline: SessionTimeline | null): void {
+    this.timeline = timeline;
+  }
+
+  /** The replay timeline for `root`: only the workspace root has one. */
+  replay(root: string): SessionTimeline | null {
+    return root === this.base ? this.timeline : null;
   }
 
   clearHighlights(root: string): void {

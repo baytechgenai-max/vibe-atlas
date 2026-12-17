@@ -10,6 +10,7 @@ import { findNode, leaves } from "../treemap.ts";
 import type { Hit, ViewEvent } from "../core/view.ts";
 import { createDwell, HOVER_DWELL, windowTimers, type Timers } from "../core/dwell.ts";
 import type { AppState, Store } from "./store.ts";
+import { shownHighlights } from "./selectors.ts";
 import type { TooltipInput } from "../components/tooltip.ts";
 
 export interface HoverTooltip {
@@ -51,7 +52,7 @@ export function createHover(deps: HoverDeps): Hover {
       path: hit.path,
       file: node?.file ?? null,
       snapshot: state.snapshot,
-      highlight: state.highlights.get(hit.path) ?? null,
+      highlight: shownHighlights(state).get(hit.path) ?? null,
       x: anchor.x,
       y: anchor.y,
       width: stage.clientWidth,
