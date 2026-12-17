@@ -140,6 +140,16 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 1,039 shell commands; 34 rea
   publishes, `sudo`, `curl | sh`.
 - `--open` serves the map with those edits marked (Done, or Issue when worth a look);
   `--session <id-prefix|file.jsonl>` picks an older session; `--json` gives the data.
+- **Watch it back:** with `--open`, a timeline under the map holds the session's touches in time
+  order (edits on the upper lane, reads and searches on the lower one). Press play (1×, 4×, 16×;
+  1× fits the session into a minute and skips the waits) and the map replays it with the live
+  pulses: each edit lights up as it lands, reads in blue, and every file edited so far stays
+  marked. Drag or arrow-key the scrubber to any moment; click a mark to open that file. "Live map"
+  goes back to the recap and live changes. The timeline carries paths, times and line counts only,
+  never a prompt, command or file content, and at most 1,500 touches (every edit first, the rest
+  sampled; the bar says so). From git (`--git --since 2h`) each commit is one mark at its commit
+  time and the uncommitted work the last one; git has no time per edit, so without `--since`
+  there is no timeline.
 - Run it in the folder Claude Code was started in. A 46 MB transcript (4,098 tool calls) takes
   about 1 s. Shell commands can change files too: the recap does not guess which; the map's corner
   flags show every uncommitted file.

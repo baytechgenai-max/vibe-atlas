@@ -26,7 +26,7 @@ export interface Replay {
 }
 
 /** Longest step the playhead takes in one frame (a tab coming back must not jump the session). */
-const MAX_FRAME_MS = 100;
+const MAX_FRAME_MS = 250;
 
 export function createReplay(deps: ReplayDeps): Replay {
   let timeline: SessionTimeline | null = null;

@@ -1,6 +1,6 @@
 # Vibe Atlas — status
 
-Updated: 2026-12-17 (`recap`: what the last Claude Code session touched, from its transcript; hexagon scorecard in `reviews/2026-12-17-hexagon.md`). This is the single status page for the product, updated in place: what works,
+Updated: 2026-12-17 (`recap --open` replays the session on a timeline under the map; `recap`: what the last Claude Code session touched, from its transcript; hexagon scorecard in `reviews/2026-12-17-hexagon.md`). This is the single status page for the product, updated in place: what works,
 what is verified, what is open, and what the owner needs to decide. Design rationale lives in
 `key_decisions/`, review findings in `reviews/`, and dated engineering logs in `logs/`. The previous
 page is archived at `logs/2026-12-05-progress-archive.md`.
@@ -47,6 +47,7 @@ summary and browser link), and as a loopback browser view.
 | New-user pass (D4) | 2026-12-15, branch `ux/new-user`: README-only first run from a fresh clone on `honojs/hono`, a non-git folder, an empty folder, a missing path and 50k files, plus the MCP line over stdio. 18 friction points; 12 fixed (plain missing-path error, `help`, token and port-taken notes under the link, "Stopped.", legend no longer says "+32 more languages" under a one-language folder, an old tab after a restart says the link expired instead of offering a Retry that cannot work, "not a git repo" in the stats line, README clone step and from-clone client configs), the rest recommended (a first-run "waiting for changes" note, lockfile sizing, shorter `highlight_files` reply). 604 pass, 1 skip; browser 15/15, 45/45, 34/34, 30/30, 36/36. `reviews/2026-12-15-new-user-pass.md`, `logs/2026-12-15-new-user-pass.md` |
 | First-run hint (D4) | 2026-12-15, branch `ux/first-run-hint`: a fresh live tab says "Live: edits in this folder will light up here." in the note bar until the first pulse (dismissible; not over an empty map; never comes back in that tab). The companion sends `X-Atlas-Live: events\|poll\|off` on map and highlight reads (a header, so 304s carry it); older servers, `--no-live` and MCP hosts send none and show nothing. 620 pass, 1 skip; browser map **16/16**, views **45/45**, interaction **34/34**, states **30/30**, live **39/39**; inline host 6/6, 6/6 stripped, 13/13 bridge, 11/11 parallel, 16/16 and 17/17 cadence. CI run 49406585564 (PR #11) green: Ubuntu 619 / 1 skip, Windows 608 / 12 skip. `logs/2026-12-15-first-run-hint.md` |
 | Session recap (hexagon) | 2026-12-17, branch `hexagon/2026-12-17`: **`vibe-atlas recap [dir]`** reads the folder's latest Claude Code transcript (with sub-agents) after the fact and prints the blast radius: files edited and created with lines (from the agent's own patches), areas, still-uncommitted marks, edits outside the folder, edits worth a look (CI, deps, lockfiles, `.env`/keys, git hooks, infra, migrations, the agent's own `CLAUDE.md`/settings), risky commands grouped (push, force push, `reset --hard`, `rm -rf`, publish, sudo, `curl \| sh`) with secrets masked. `--json`, `--session`, `--open` (map with Done/Issue marks, link focused on the shared folder). Claude Code only. Real 46.6 MB transcript (4,098 tool calls, 41 sub-agents): 1.1 s. Unit **63/63** (recap) + 4 CLI; full suite 684 pass, 1 skip, 3 fail (`live-folders` real-watch timeouts at load 40–90; untouched code; 18/19 on rerun at load 86). `recap-check.mjs` e2e **29/29** (built CLI; the Chrome run before the last fix: map draws, Done/Issue chips, 0 console errors, screenshot checked). `reviews/2026-12-17-hexagon.md`, `logs/2026-12-17-hexagon.md`, `key_decisions/2026-12-17-session-recap.md` |
+| Session replay (hexagon 3) | 2026-12-17, branch `hexagon3/replay`: **`recap --open` puts a timeline under the map**: the session's edits, reads and searches in time order (edits upper lane, reads lower; flagged edits red). Play at 1× (any session in ≤ 1 min, waits skipped), 4×, 16×: each touch arrives as a live pulse (edits cyan, reads blue) and every file edited so far stays marked (Done / Issue); scrub or arrow-key touch to touch; click a mark to open its file; "Live map" returns. Data comes with the first map read (no new request), ≤ 1,500 events (every edit first, the rest sampled, said in the bar), paths / times / line counts only. `recap --git --since`: one mark per commit; no `--since` → no timeline, and the CLI says why. Reduced motion: static marks. 390 px: track on its own row. Unit **26/26** (`session-replay.test.ts`), full suite 722 pass / 1 skip / 3 fail (real file-watch timeouts under load, untouched code); map 16/16, views 45/45, interaction 34/34, states 30/30, recap 31/31 (live suite timed out under load here, as did `main`'s); `replay-check.mjs` **38/38** (Chrome via playwright-core: right tiles lit, by overlay color and hover; desktop and 390 px, light and dark; axe 0; no extra requests). Same branch: sub-agent edits count lines from their input (were +0 −0), the no-transcript error names `recap --git`, every MCP string input bounded, the inline view shows an error result (`mcp-app-check --render` 17 pass / 2 warn → **20 pass / 0 warn**). Bundle 317.0 → 329.6 kB (90.3 → 94.4 kB gzip). `key_decisions/2026-12-17-session-replay.md`, `logs/2026-12-17-session-replay.md` |
 
 ## Architecture (frontend)
 
@@ -199,6 +200,18 @@ Still pending:
 
 Newest first, one entry per day. Details are in `logs/`; entries up to 2026-12-05 are in
 `logs/2026-12-05-progress-archive.md`.
+
+**2026-12-17, session replay on the map** (branch `hexagon3/replay`).
+- `recap --open` shows a timeline under the map: the session's touches in time order, play at
+  1×/4×/16× with the live pulses, scrub, click a mark to open its file
+  (`backend/src/session-timeline.ts`, `frontend/src/core/replay.ts`,
+  `components/replay-bar.ts`, `app/replay.ts`). Capped at 1,500 events; paths, times, counts.
+  Git: one mark per commit with `--since`, else none.
+- Lead's audit fixes: sub-agent edit lines from the tool input; the no-transcript error names
+  `recap --git`; `maxLength` on every MCP string input; the inline view shows an error result.
+
+Verified: see the STATUS row and `logs/2026-12-17-session-replay.md`.
+Decision: `key_decisions/2026-12-17-session-replay.md`.
 
 **2026-12-17, hexagon pass: `recap`** (branch `hexagon/2026-12-17`).
 - Evidence first (`reviews/2026-12-17-hexagon.md`): the large tools around coding agents show
