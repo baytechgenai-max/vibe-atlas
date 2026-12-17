@@ -597,6 +597,11 @@ export function recapText(recap: Recap, maxFiles = 12): string {
   return out.join("\n");
 }
 
+/** The folder every edit inside the root shares, for the map link's `&focus=`; undefined at the top. */
+export function recapFocus(recap: Recap): string | undefined {
+  return commonFolder(recap.edited.map((f) => f.path)) || undefined;
+}
+
 /** Highlights for the map: edits as Done (Issue when they deserve a look). Outside files cannot be drawn. */
 export function recapHighlights(recap: Recap, max = 100): { path: string; kind: "done" | "issue"; note: string }[] {
   return recap.edited.slice(0, max).map((file) => {

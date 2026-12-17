@@ -18,7 +18,7 @@ import { liveOff, startLiveWatch, type LiveWatch } from "./live-watch.ts";
 import { installHttpAccess, resolveToken } from "./http-access.ts";
 import { createServer, VERSION } from "./server.ts";
 import { stopGit } from "./scanner.ts";
-import { buildRecap, findClaudeSessions, loadClaudeSession, pickSession, recapHighlights, recapText } from "./session-recap.ts";
+import { buildRecap, findClaudeSessions, loadClaudeSession, pickSession, recapFocus, recapHighlights, recapText } from "./session-recap.ts";
 import { FLAG_DIRTY } from "./types.ts";
 import { AtlasStore } from "./store.ts";
 
@@ -102,6 +102,8 @@ async function main(): Promise<void> {
     return;
   }
 
+  /** `recap --open`: the link zooms to the folder the session's edits share. */
+  let linkFocus: string | undefined;
   if (args.command === "recap") {
     // The transcript folder is named after the path Claude Code ran in: try the folder as given
     // and its real path (they differ under symlinks, such as macOS's /tmp).
@@ -116,6 +118,7 @@ async function main(): Promise<void> {
       return;
     }
     store.setHighlights(store.base, recapHighlights(recap), true, snapshot.files.map((f) => f[0]));
+    linkFocus = recapFocus(recap);
     if (!args.json) process.stdout.write("\n");
   }
 
@@ -141,7 +144,8 @@ async function main(): Promise<void> {
       process.once("SIGINT", stop);
       process.once("SIGTERM", stop);
     });
-    process.stdout.write(`Vibe Atlas for ${store.base}\n  ${companion.url()}\n${openHints(companion)}`);
+    const link = companion.url() + (linkFocus ? `&focus=${encodeURIComponent(linkFocus)}` : "");
+    process.stdout.write(`Vibe Atlas for ${store.base}\n  ${link}\n${openHints(companion)}`);
     const live = await Promise.race([liveReady, stopped.then(() => null)]);
     if (live) process.stdout.write(`${liveLine(live)}Press Ctrl+C to stop.\n`);
     else if (!args.live) process.stdout.write("Press Ctrl+C to stop.\n");

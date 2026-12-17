@@ -12,6 +12,7 @@ import {
   pickSession,
   commandSnippet,
   projectFolderName,
+  recapFocus,
   recapHighlights,
   recapText,
   riskOf,
@@ -188,6 +189,14 @@ describe("buildRecap", () => {
     expect(highlights[0]!.note).toBe("Edited 2× (Edit) +5 −1");
     expect(highlights[1]!.note).toBe("Created (Write) +3 −0");
     expect(highlights[2]!.note).toContain("Worth a look: dependencies");
+  });
+
+  test("the map link focuses the folder the edits share, if any", () => {
+    expect(recapFocus(recap)).toBeUndefined(); // edits all over the tree
+    const lines = ["pkg/a/x.ts", "pkg/a/b/y.ts"].flatMap((file, i) =>
+      call(`g${i}`, "Edit", { file_path: `${ROOT}/${file}` }, "2026-12-17T09:00:00.000Z", { toolUseResult: { structuredPatch: patch(1, 0) } }),
+    );
+    expect(recapFocus(buildRecap(parseClaudeTranscript(lines.join("\n"), ROOT), [ROOT]))).toBe("pkg/a");
   });
 
   test("an empty session says nothing was edited", () => {
