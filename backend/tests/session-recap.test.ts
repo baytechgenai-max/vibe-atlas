@@ -6,6 +6,9 @@ import {
   buildRecap,
   commandRisk,
   findClaudeSessions,
+  gitSession,
+  parseNumstat,
+  parseSince,
   loadClaudeSession,
   parseClaudeTranscript,
   patchCounts,
@@ -387,5 +390,71 @@ describe("finding sessions on disk", () => {
     const recap = buildRecap(parsed, [ROOT]);
     expect(recap.edited.map((f) => f.path)).toContain("src/sub.ts");
     expect(parsed.end).toBe(Date.parse("2026-12-17T09:40:00.000Z"));
+  });
+});
+
+describe("recap from git, for any agent", () => {
+  test("parseSince takes durations and dates", () => {
+    const now = Date.parse("2026-12-17T12:00:00Z");
+    expect(parseSince("90m", now)).toBe(now - 90 * 60_000);
+    expect(parseSince("2h", now)).toBe(now - 2 * 3_600_000);
+    expect(parseSince("1d", now)).toBe(now - 86_400_000);
+    expect(parseSince("2026-12-17T09:00:00Z", now)).toBe(Date.parse("2026-12-17T09:00:00Z"));
+    expect(() => parseSince("soon", now)).toThrow(/--since needs/);
+  });
+
+  test("parseNumstat reads counts, binaries and renames", () => {
+    expect(parseNumstat("3\t1\tsrc/a.ts\n-\t-\tlogo.png\n2\t0\tsrc/{old => new}/b.ts\n1\t1\tx.ts => y.ts\n")).toEqual([
+      { path: "src/a.ts", added: 3, removed: 1 },
+      { path: "logo.png", added: 0, removed: 0 },
+      { path: "src/new/b.ts", added: 2, removed: 0 },
+      { path: "y.ts", added: 1, removed: 1 },
+    ]);
+  });
+
+  test("gitSession: uncommitted work, new files, and commits since a time, in a real repository", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const repo = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-recap-git-")));
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: repo, encoding: "utf8" });
+    try {
+      git("init", "-q", "-b", "main");
+      fs.mkdirSync(path.join(repo, "src"));
+      fs.writeFileSync(path.join(repo, "src/app.ts"), "a\nb\nc\n");
+      fs.writeFileSync(path.join(repo, "package.json"), "{}\n");
+      git("add", "-A");
+      git("commit", "-q", "-m", "base", "--date", "2026-01-01T00:00:00Z");
+      // A commit "made by the agent": a new file and a dependency change.
+      fs.writeFileSync(path.join(repo, "src/feature.ts"), "x\ny\n");
+      fs.writeFileSync(path.join(repo, "package.json"), '{"dependencies":{"left-pad":"1"}}\n');
+      git("add", "-A");
+      git("commit", "-q", "-m", "agent work");
+      // Uncommitted: an edit and an untracked file; an ignored file stays out.
+      fs.writeFileSync(path.join(repo, "src/app.ts"), "a\nB\nc\nd\n");
+      fs.writeFileSync(path.join(repo, "notes.md"), "one\ntwo\nthree\n");
+      fs.writeFileSync(path.join(repo, ".gitignore"), "build/\n");
+      fs.mkdirSync(path.join(repo, "build"));
+      fs.writeFileSync(path.join(repo, "build/out.js"), "ignored\n");
+      const run = async (args: string[]) => git(...args);
+
+      const uncommitted = buildRecap(await gitSession(repo, run), [repo]);
+      expect(uncommitted.source).toBe("git");
+      expect(uncommitted.edited.map((f) => f.path).sort()).toEqual([".gitignore", "notes.md", "src/app.ts"]);
+      expect(uncommitted.edited.find((f) => f.path === "src/app.ts")).toMatchObject({ added: 2, removed: 1, created: false });
+      expect(uncommitted.edited.find((f) => f.path === "notes.md")).toMatchObject({ added: 3, created: true });
+
+      const withCommits = buildRecap(await gitSession(repo, run, { since: Date.parse("2026-06-01T00:00:00Z") }), [repo]);
+      expect(withCommits.edited.map((f) => f.path).sort()).toEqual([".gitignore", "notes.md", "package.json", "src/app.ts", "src/feature.ts"]);
+      expect(withCommits.edited.find((f) => f.path === "src/feature.ts")?.created).toBe(true);
+      // The dependency change is flagged like any other recap.
+      expect(withCommits.attention.some((a) => a.what === "package.json")).toBe(true);
+      const text = recapText(withCommits);
+      expect(text).toContain("Changes in git since");
+      expect(text).toContain("works for any agent");
+      expect(text).not.toContain("Claude Code session");
+      expect(text).not.toContain("build/out.js");
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
   });
 });

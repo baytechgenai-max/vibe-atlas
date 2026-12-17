@@ -906,6 +906,18 @@ describe("session_recap over MCP", () => {
     expect(text.length).toBeLessThan(4_000);
   });
 
+  test("from_git recaps from git, for any agent", async () => {
+    write("src/routes/users.ts", "export const users = ['a'];\n");
+    const result = (await client.callTool({ name: "session_recap", arguments: { from_git: true } })) as ToolResult;
+    expect(result.isError).toBeFalsy();
+    const text = textOf(result);
+    expect(text).toContain("Uncommitted changes in git");
+    expect(text).toContain("users.ts");
+    const both = (await client.callTool({ name: "session_recap", arguments: { from_git: true, session: "e2e0" } })) as ToolResult;
+    expect(both.isError).toBe(true);
+    git("checkout", "--", "src/routes/users.ts");
+  });
+
   test("picks a session by id prefix and refuses file paths", async () => {
     const byPrefix = (await client.callTool({ name: "session_recap", arguments: { session: "e2e0" } })) as ToolResult;
     expect(byPrefix.isError).toBeFalsy();

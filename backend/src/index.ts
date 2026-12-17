@@ -8,6 +8,7 @@
  *   vibe-atlas open [dir]      serve the map to a browser tab and print its URL
  *   vibe-atlas recap [dir]     what the last Claude Code session there touched (--open: on the map)
  */
+import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +19,7 @@ import { liveOff, startLiveWatch, type LiveWatch } from "./live-watch.ts";
 import { installHttpAccess, resolveToken } from "./http-access.ts";
 import { createServer, VERSION } from "./server.ts";
 import { stopGit } from "./scanner.ts";
-import { buildRecap, findClaudeSessions, loadClaudeSession, pickSession, recapFocus, recapHighlights, recapText } from "./session-recap.ts";
+import { buildRecap, findClaudeSessions, gitSession, loadClaudeSession, parseSince, pickSession, recapFocus, recapHighlights, recapText } from "./session-recap.ts";
 import { FLAG_DIRTY } from "./types.ts";
 import { AtlasStore } from "./store.ts";
 
@@ -108,8 +109,16 @@ async function main(): Promise<void> {
     // The transcript folder is named after the path Claude Code ran in: try the folder as given
     // and its real path (they differ under symlinks, such as macOS's /tmp).
     const roots = [...new Set([base, store.base])];
-    const picked = await pickSession(await findClaudeSessions(roots), args.session, base);
-    const [session, snapshot] = await Promise.all([loadClaudeSession(picked, store.base), store.snapshot(store.base, true)]);
+    const runGit = (gitArgs: string[]) =>
+      new Promise<string>((resolve, reject) =>
+        execFile("git", ["-C", store.base, ...gitArgs], { maxBuffer: 64 * 1024 * 1024, encoding: "utf8" }, (err, out) => (err ? reject(err) : resolve(out))),
+      );
+    const since = args.since !== undefined ? parseSince(args.since) : undefined;
+    const snapshot = await store.snapshot(store.base, true);
+    if (args.git && !snapshot.git.isRepo) throw new Error(`${store.base} is not a git repository; recap --git needs git.`);
+    const session = args.git
+      ? await gitSession(store.base, runGit, since !== undefined ? { since } : {})
+      : await loadClaudeSession(await pickSession(await findClaudeSessions(roots), args.session, base), store.base);
     const dirty = snapshot.git.isRepo ? new Map(snapshot.files.map((f) => [f[0], (f[6] & FLAG_DIRTY) !== 0])) : undefined;
     const recap = buildRecap(session, roots, dirty);
     process.stdout.write(args.json ? `${JSON.stringify(recap)}\n` : `${recapText(recap)}\n`);

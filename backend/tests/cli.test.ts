@@ -171,6 +171,15 @@ describe("recap", () => {
     expect(() => parseArgs(["scan", "--session", "x"], {})).toThrow(/only to recap/);
   });
 
+  test("--git and --since recap from git for any agent; --since implies --git; not with --session", () => {
+    expect(parseArgs(["recap", "--git"], {})).toMatchObject({ command: "recap", git: true });
+    expect(parseArgs(["recap", "--since", "2h"], {})).toMatchObject({ command: "recap", git: true, since: "2h" });
+    expect(() => parseArgs(["recap", "--since"], {})).toThrow(UsageError);
+    expect(() => parseArgs(["recap", "--git", "--session", "abcd"], {})).toThrow(/one or the other/);
+    expect(() => parseArgs(["scan", "--git"], {})).toThrow(/only to recap/);
+    expect(HELP).toContain("--since");
+  });
+
   test("help names the command and its flags", () => {
     for (const word of ["recap", "--session", "--open"]) expect(HELP).toContain(word);
   });

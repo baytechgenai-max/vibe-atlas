@@ -3,7 +3,8 @@ import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { highlightReply, highlightReplyText, rankHotspots, summarize, summaryText } from "./insights.ts";
 import { mapRevision, splitMapRevision } from "./revision.ts";
-import { buildRecap, findClaudeSessions, loadClaudeSession, pickSession, recapText } from "./session-recap.ts";
+import { execFile } from "node:child_process";
+import { buildRecap, findClaudeSessions, gitSession, loadClaudeSession, parseSince, pickSession, recapText } from "./session-recap.ts";
 import { FLAG_DIRTY } from "./types.ts";
 import type { AtlasStore } from "./store.ts";
 import type { AtlasSnapshot } from "./types.ts";
@@ -213,12 +214,33 @@ export function createServer(deps: ServerDeps): McpServer {
           .regex(/^(latest|[A-Za-z0-9][A-Za-z0-9-]{3,63})$/, "a session id, an id prefix of 4+ characters, or latest")
           .optional()
           .describe("Which session: latest (default), a session id or an id prefix of at least 4 characters."),
+        from_git: z
+          .boolean()
+          .optional()
+          .describe("Recap from git instead of Claude Code's transcripts: works for any agent (Codex, Cursor, ...). Uncommitted work, plus commits since `since`."),
+        since: z
+          .string()
+          .max(40)
+          .optional()
+          .describe("With from_git: also include commits since then, e.g. 90m, 2h, 1d, or a date."),
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ path, session }): Promise<CallToolResult> => {
+    async ({ path, session, from_git, since }): Promise<CallToolResult> => {
       try {
         const root = await store.resolveDir(path);
+        if (from_git || since !== undefined) {
+          if (session !== undefined) throw new Error("session reads a Claude Code transcript; from_git reads git. Give one or the other.");
+          const snapshot = await store.snapshot(root);
+          if (!snapshot.git.isRepo) throw new Error(`${root} is not a git repository; from_git needs git.`);
+          const run = (args: string[]) =>
+            new Promise<string>((resolve, reject) =>
+              execFile("git", ["-C", root, ...args], { maxBuffer: 64 * 1024 * 1024, encoding: "utf8" }, (err, out) => (err ? reject(err) : resolve(out))),
+            );
+          const parsed = await gitSession(root, run, since !== undefined ? { since: parseSince(since) } : {});
+          const dirty = new Map(snapshot.files.map((f) => [f[0], (f[6] & FLAG_DIRTY) !== 0]));
+          return { content: [{ type: "text", text: recapText(buildRecap(parsed, [root], dirty)) }] };
+        }
         // Transcripts are filed under the folder Claude Code ran in; try the folder as given and its real path.
         const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
         // Only ids here, never file paths: a model may not point this tool at arbitrary files.

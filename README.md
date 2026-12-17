@@ -99,11 +99,13 @@ How it works, the options and the limits: [`docs/live-mode.md`](docs/live-mode.m
 
 Left an agent running and walked away? `recap` reads the agent's own session transcript and says
 what it touched, after the fact: no hook, and nothing has to have been running during the session.
-Claude Code only for now (it keeps every session, sub-agents included, under
-`~/.claude/projects/`).
+From Claude Code's transcripts (it keeps every session, sub-agents included, under
+`~/.claude/projects/`), or, for **any agent** (Codex, Cursor, Aider, a person), from git with
+`--git`: the uncommitted work, plus the commits since `--since` (git can't see reads or commands).
 
 ```sh
-node <clone>/backend/dist/index.js recap .          # npx -y vibe-atlas recap . after the 0.1.0 npm release
+node <clone>/backend/dist/index.js recap .                  # npx -y vibe-atlas recap . after the 0.1.0 npm release
+node <clone>/backend/dist/index.js recap . --since 2h       # any agent: what changed in git in the last 2 hours
 ```
 
 Abridged output for a real two-day session (41 sub-agents) that built another app in this

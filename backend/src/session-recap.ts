@@ -43,6 +43,9 @@ export interface Touch {
 
 export interface ParsedSession {
   id: string;
+  /** Set by `gitSession`: the changes come from git, not from an agent's transcript. */
+  source?: "git";
+  since?: number;
   /** Folder the session ran in (`cwd` of its first entry). */
   cwd?: string;
   start?: number;
@@ -189,6 +192,93 @@ function applyResult(touch: Touch, result: unknown, cwd: string): void {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Any agent: what changed according to git
+
+/** Parses `--since`: a duration like `90m`, `2h`, `1d`, or a date/time `Date.parse` understands. Unix ms. */
+export function parseSince(value: string, now = Date.now()): number {
+  const rel = /^(\d+(?:\.\d+)?)\s*(m|min|h|d)$/i.exec(value.trim());
+  if (rel) {
+    const unit = rel[2]!.toLowerCase();
+    const ms = Number(rel[1]) * (unit === "d" ? 86_400_000 : unit === "h" ? 3_600_000 : 60_000);
+    return now - ms;
+  }
+  const at = Date.parse(value);
+  if (Number.isNaN(at)) throw new Error(`--since needs a duration (90m, 2h, 1d) or a date and time, not "${value}".`);
+  return at;
+}
+
+type GitRunner = (args: string[]) => Promise<string>;
+
+/** `git diff --numstat` style lines: "added\tremoved\tpath" ("-" for binary). Renames keep the new path. */
+export function parseNumstat(text: string): { path: string; added: number; removed: number }[] {
+  const out: { path: string; added: number; removed: number }[] = [];
+  for (const line of text.split("\n")) {
+    const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line);
+    if (!m) continue;
+    let file = m[3]!;
+    // "dir/{old => new}/f" or "old => new"
+    const brace = /^(.*)\{(.*) => (.*)\}(.*)$/.exec(file);
+    if (brace) file = `${brace[1]}${brace[3]}${brace[4]}`.replace(/\/\//g, "/");
+    else if (file.includes(" => ")) file = file.split(" => ")[1]!;
+    out.push({ path: file, added: m[1] === "-" ? 0 : Number(m[1]), removed: m[2] === "-" ? 0 : Number(m[2]) });
+  }
+  return out;
+}
+
+/**
+ * The changes git sees in `root`, as a session: uncommitted work (staged, unstaged and untracked
+ * files), plus, with `since`, the commits made since then. Works for any agent, or a person.
+ */
+export async function gitSession(root: string, run: GitRunner, opts: { since?: number; now?: number } = {}): Promise<ParsedSession> {
+  const files = new Map<string, { added: number; removed: number; created: boolean }>();
+  const add = (rel: string, added: number, removed: number, created = false) => {
+    const f = files.get(rel) ?? { added: 0, removed: 0, created: false };
+    f.added += added;
+    f.removed += removed;
+    f.created ||= created;
+    files.set(rel, f);
+  };
+  const hasHead = (await run(["rev-parse", "--verify", "--quiet", "HEAD"]).catch(() => "")).trim() !== "";
+  if (opts.since !== undefined && hasHead) {
+    const after = `@${Math.floor(opts.since / 1000)}`;
+    for (const f of parseNumstat(await run(["log", `--since=${after}`, "--numstat", "--format=", "--no-renames"]))) add(f.path, f.added, f.removed);
+    for (const p of (await run(["log", `--since=${after}`, "--diff-filter=A", "--name-only", "--format=", "--no-renames"])).split("\n").filter(Boolean)) {
+      add(p, 0, 0, true);
+    }
+  }
+  if (hasHead) for (const f of parseNumstat(await run(["diff", "HEAD", "--numstat", "--no-renames"]))) add(f.path, f.added, f.removed);
+  for (const p of (await run(["ls-files", "--others", "--exclude-standard", "-z"])).split("\0").filter(Boolean)) {
+    let lines = 0;
+    try {
+      const st = await fs.stat(path.join(root, p));
+      if (st.isFile() && st.size <= 2_000_000) lines = (await fs.readFile(path.join(root, p), "utf8")).split("\n").filter((l, i, a) => l !== "" || i < a.length - 1).length;
+    } catch {
+      // vanished or unreadable
+    }
+    add(p, lines, 0, true);
+  }
+  const now = opts.now ?? Date.now();
+  return {
+    id: "git",
+    source: "git",
+    ...(opts.since !== undefined ? { since: opts.since } : {}),
+    cwd: root,
+    start: opts.since,
+    end: now,
+    toolCalls: 0,
+    subagents: 0,
+    touches: [...files].map(([rel, f]) => ({
+      tool: "git",
+      kind: "edit" as const,
+      paths: [path.join(root, rel)],
+      added: f.added,
+      removed: f.removed,
+      created: f.created,
+    })),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
 // Finding sessions on disk
 
 /** Claude Code's config folder: `$CLAUDE_CONFIG_DIR`, else `~/.claude`. */
@@ -303,7 +393,10 @@ export interface RecapFile {
 }
 
 export interface Recap {
-  source: "claude-code";
+  /** Where the recap came from: Claude Code's transcripts, or git for any agent (`recap --git`). */
+  source: "claude-code" | "git";
+  /** `git` source: the start of the window, when `--since` was given. */
+  since?: number;
   session: string;
   start?: number;
   end?: number;
@@ -536,7 +629,8 @@ export function buildRecap(session: ParsedSession, roots: readonly string[], dir
     .map(({ area, items }) => ({ area, files: items.length }))
     .sort((a, b) => b.files - a.files || a.area.localeCompare(b.area));
   return {
-    source: "claude-code",
+    source: session.source ?? "claude-code",
+    ...(session.since !== undefined ? { since: session.since } : {}),
     session: session.id,
     start: session.start,
     end: session.end,
@@ -583,10 +677,18 @@ export function recapText(recap: Recap, maxFiles = 12): string {
       ? `, ${clock(recap.start)} → ${clock(recap.end).slice(clock(recap.end).slice(0, 10) === clock(recap.start).slice(0, 10) ? 11 : 0)} (${duration(recap.end - recap.start)})`
       : "";
   const subs = recap.subagents > 0 ? ` incl. ${plural(recap.subagents, "sub-agent")}` : "";
-  out.push(`Claude Code session ${recap.session.slice(0, 8)}${when}: ${plural(recap.toolCalls, "tool call")}${subs}.`);
+  if (recap.source === "git") {
+    out.push(
+      recap.since !== undefined
+        ? `Changes in git since ${clock(recap.since)} (commits and uncommitted work), by any agent or person:`
+        : "Uncommitted changes in git (by any agent or person):",
+    );
+  } else {
+    out.push(`Claude Code session ${recap.session.slice(0, 8)}${when}: ${plural(recap.toolCalls, "tool call")}${subs}.`);
+  }
   out.push("");
   if (recap.edited.length === 0 && recap.outside.length === 0) {
-    out.push("No files edited with Edit or Write.");
+    out.push(recap.source === "git" ? "No changed files." : "No files edited with Edit or Write.");
   } else {
     const total = recap.edited.reduce((t, f) => ({ added: t.added + f.added, removed: t.removed + f.removed }), { added: 0, removed: 0 });
     // Every edit under one folder: name it once, then print paths below it.
@@ -603,7 +705,7 @@ export function recapText(recap: Recap, maxFiles = 12): string {
     }
     const pw = Math.min(60, Math.max(...recap.edited.slice(0, maxFiles).map((f) => short(f.path).length), 4));
     for (const file of recap.edited.slice(0, maxFiles)) {
-      const tags = [file.created ? "new" : "", file.edits > 1 ? `${file.edits} edits` : "", file.dirty === false ? "committed or undone since" : ""].filter(Boolean).join(", ");
+      const tags = [file.created ? "new" : "", file.edits > 1 ? `${file.edits} edits` : "", file.dirty === false && recap.source !== "git" ? "committed or undone since" : ""].filter(Boolean).join(", ");
       out.push(`  ${short(file.path).padEnd(pw)}  ${lines(file).padEnd(11)}${tags ? ` ${tags}` : ""}`);
     }
     if (recap.edited.length > maxFiles) out.push(`  … ${plural(recap.edited.length - maxFiles, "more file")} (--json lists all)`);
@@ -621,6 +723,11 @@ export function recapText(recap: Recap, maxFiles = 12): string {
       out.push(`  ! ${item.what}  (${item.reason}${item.count ? `; ${item.count} commands like this` : ""})`);
     }
     if (looks.length > maxFiles) out.push(`  … ${looks.length - maxFiles} more (--json lists all)`);
+  }
+  if (recap.source === "git") {
+    out.push("");
+    out.push("From git, so it works for any agent (Codex, Cursor, Claude Code...); it cannot see reads or commands.");
+    return out.join("\n");
   }
   out.push("");
   const readArea = recap.reads.areas.slice(0, 3).map((a) => `${a.area} ${a.files}`).join(", ");

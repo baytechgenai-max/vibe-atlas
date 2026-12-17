@@ -8,6 +8,10 @@ export interface CliOptions {
   session?: string;
   /** `recap --open`: also serve the map with the session's edits marked. */
   openMap: boolean;
+  /** `recap --git`: recap from git (uncommitted work, plus commits since `since`) for any agent. */
+  git?: boolean;
+  /** `recap --since <when>`: a duration (90m, 2h, 1d) or a date; implies --git. */
+  since?: string;
   dir?: string;
   http: boolean;
   json: boolean;
@@ -49,6 +53,9 @@ Usage:
                                   edited and created, where, lines changed, edits outside the
                                   folder, and edits and commands worth a second look
                                   (--session <id|file>, --json, --open to mark them on the map)
+  vibe-atlas recap --git [--since 2h]
+                                  the same from git, for any agent (Codex, Cursor, ...): uncommitted
+                                  work, plus commits since --since (90m, 2h, 1d or a date)
   vibe-atlas help                 show this help
 
 Options:
@@ -168,6 +175,14 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--snapshot-in-result": options.snapshotInResult = true; break;
       case "--live": live = true; break;
       case "--open": options.openMap = true; break;
+      case "--git": options.git = true; break;
+      case "--since": {
+        const value = argv[++i];
+        if (!value || value.startsWith("--")) throw new UsageError("--since needs a duration (90m, 2h, 1d) or a date.");
+        options.since = value;
+        options.git = true;
+        break;
+      }
       case "--session": {
         const value = argv[++i];
         if (!value || value.startsWith("--")) throw new UsageError("--session needs a session id, an id prefix, latest, or a .jsonl path.");
@@ -212,8 +227,11 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   } else if (command !== undefined) {
     throw new UsageError(`unknown command ${command}.`);
   }
-  if ((options.session !== undefined || options.openMap) && options.command !== "recap") {
-    throw new UsageError("--session and --open apply only to recap.");
+  if ((options.session !== undefined || options.openMap || options.git) && options.command !== "recap") {
+    throw new UsageError("--session, --git, --since and --open apply only to recap.");
+  }
+  if (options.git && options.session !== undefined) {
+    throw new UsageError("--session reads a Claude Code transcript; --git and --since read git. Use one or the other.");
   }
   if (options.http && options.command === "serve") {
     const envOrigins = (env.VIBE_ATLAS_ALLOW_ORIGIN ?? "").split(",").map((v) => v.trim()).filter(Boolean);
