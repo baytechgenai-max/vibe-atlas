@@ -57,7 +57,7 @@ Usage:
                                   and commands worth a second look (--agent claude|codex,
                                   --session <id|file>, --json, --open to mark them on the map)
   vibe-atlas recap --git [--since 2h]
-                                  the same from git, for any agent (Codex, Cursor, ...): uncommitted
+                                  the same from git, for any agent (Cursor, Aider, ...): uncommitted
                                   work, plus commits since --since (90m, 2h, 1d or a date)
   vibe-atlas help                 show this help
 

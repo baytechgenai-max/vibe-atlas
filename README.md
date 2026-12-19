@@ -99,12 +99,19 @@ How it works, the options and the limits: [`docs/live-mode.md`](docs/live-mode.m
 
 Left an agent running and walked away? `recap` reads the agent's own session transcript and says
 what it touched, after the fact: no hook, and nothing has to have been running during the session.
-From Claude Code's transcripts (it keeps every session, sub-agents included, under
-`~/.claude/projects/`), or, for **any agent** (Codex, Cursor, Aider, a person), from git with
-`--git`: the uncommitted work, plus the commits since `--since` (git can't see reads or commands).
+A diff view (Claude Code's `/diff`, `git diff`) shows the changes in the repository; `recap` adds
+what a diff leaves out: edits outside the folder, risky commands, secret, CI and dependency
+files flagged, sub-agents' edits, the files the agent's **shell commands** changed, a replay
+timeline, and **Codex** sessions as well as Claude Code's.
+
+It reads the newest session in the folder from Claude Code (`~/.claude/projects/`, sub-agents
+included) or Codex (`~/.codex/sessions/`, sub-agents included); `--agent claude|codex` picks one.
+For **any other agent** (Cursor, Aider, a person), `--git` recaps from git: the uncommitted work,
+plus the commits since `--since` (git can't see reads or commands).
 
 ```sh
 node <clone>/backend/dist/index.js recap .                  # npx -y vibe-atlas recap . after the 0.1.0 npm release
+node <clone>/backend/dist/index.js recap . --agent codex    # the newest Codex session here
 node <clone>/backend/dist/index.js recap . --since 2h       # any agent: what changed in git in the last 2 hours
 ```
 
@@ -137,7 +144,27 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 1,039 shell commands; 34 rea
   infrastructure, migrations, and the agent's own instructions or permissions (`CLAUDE.md`,
   `AGENTS.md`, `.claude/settings.json`).
 - **Commands worth a look,** grouped: pushes, force pushes, `reset --hard`, recursive deletes,
-  publishes, `sudo`, `curl | sh`.
+  publishes, `sudo`, `curl | sh`. Secrets in them are masked.
+- **Files the shell commands changed.** In a git folder, the files git shows changed during the
+  session (uncommitted with a file time inside it, or in a commit made then) that no edit tool
+  touched are listed apart, with the command that names each one, or the package manager for a
+  manifest or lockfile, and the same flags:
+
+  ```text
+  Changed by commands, not by edit tools (3), from git:
+    package-lock.json  +2 −1       likely from: npm install left-pad@1.3.0
+    package.json       +1 −1       likely from: npm install left-pad@1.3.0
+    src/gen/types.ts   +2 −0       new; named in: node scripts/codegen.js --out src/gen/types.ts
+  ```
+
+  Git cannot say who changed a file: something you or another program changed in the folder at
+  the same time is listed too, and the recap says so. Files already uncommitted before the session
+  or changed after it are left out and counted; ignored files (`node_modules`) are not seen.
+- **Codex:** edits come from its `apply_patch` envelopes (`*** Update File:`, `*** Add File:`,
+  `*** Delete File:`, `*** Move to:`) wherever the rollout holds them: the `apply_patch` tool,
+  a shell call with a heredoc or an argument list, or a script string (Codex Desktop's `exec`
+  tool, newlines escaped). Patches Codex refused count as failed. Codex logs no file reads, so a
+  Codex recap has edits and commands, not reads.
 - `--open` serves the map with those edits marked (Done, or Issue when worth a look);
   `--session <id-prefix|file.jsonl>` picks an older session; `--json` gives the data.
 - **Watch it back:** with `--open`, a timeline under the map holds the session's touches in time
@@ -150,16 +177,16 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 1,039 shell commands; 34 rea
   sampled; the bar says so). From git (`--git --since 2h`) each commit is one mark at its commit
   time and the uncommitted work the last one; git has no time per edit, so without `--since`
   there is no timeline.
-- Run it in the folder Claude Code was started in. A 46 MB transcript (4,098 tool calls) takes
-  about 1 s. Shell commands can change files too: the recap does not guess which; the map's corner
-  flags show every uncommitted file.
+- Run it in the folder the agent was started in. A 46 MB transcript (4,098 tool calls) takes
+  about 1 s; a 460 MB Codex rollout about 3 s (streamed). Outside git, files changed by commands
+  cannot be listed; the map's corner flags show every uncommitted file.
 
 ## Let your agent draw on the map (MCP)
 
 Any agent that speaks [MCP](https://modelcontextprotocol.io) can use the map directly: it opens
 the map (`show_atlas`), marks files as reading, editing, planned, done or issue with a one-line note
 (`highlight_files`), asks where the risky code is (`get_hotspots`), and reviews what a Claude Code session
-touched (`session_recap`, the same report as `vibe-atlas recap`). The model gets a summary of
+touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code or Codex). The model gets a summary of
 a few hundred tokens once, and a line or two per highlight call; the full map goes to the view out
 of band, so a 5,000-file repository costs no more context than a 50-file one.
 
@@ -323,7 +350,7 @@ node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
 | `show_atlas` | the model | Text summary, compact structured summary (no file list), full map in `_meta` for the view |
 | `highlight_files` | the model | Adds or replaces highlights; a short reply (what it marked, counts, the link), full map in `_meta` for the view |
 | `get_hotspots` | the model | Ranked hotspots as text and structured data |
-| `session_recap` | the model | What a Claude Code session in this folder touched: edits, edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id or id prefix, never a file path |
+| `session_recap` | the model | What a Claude Code or Codex session in this folder touched: edits, files its shell commands changed (from git), edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id or id prefix (never a file path) and `agent` |
 | `atlas_data` | the view only | Full snapshot or current highlights, with optional rescan |
 | `file_preview` | the view only | First lines of a file for the detail panel |
 

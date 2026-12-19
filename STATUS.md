@@ -1,6 +1,6 @@
 # Vibe Atlas — status
 
-Updated: 2026-12-17 (`recap --open` replays the session on a timeline under the map; `recap`: what the last Claude Code session touched, from its transcript; hexagon scorecard in `reviews/2026-12-17-hexagon.md`). This is the single status page for the product, updated in place: what works,
+Updated: 2026-12-19 (`recap` names the files a session's shell commands changed, from git, and reads Codex sessions; branch `r4/atlas`). Earlier: 2026-12-17 (`recap --open` replays the session on a timeline under the map; `recap`: what the last Claude Code session touched, from its transcript; hexagon scorecard in `reviews/2026-12-17-hexagon.md`). This is the single status page for the product, updated in place: what works,
 what is verified, what is open, and what the owner needs to decide. Design rationale lives in
 `key_decisions/`, review findings in `reviews/`, and dated engineering logs in `logs/`. The previous
 page is archived at `logs/2026-12-05-progress-archive.md`.
@@ -48,6 +48,7 @@ summary and browser link), and as a loopback browser view.
 | First-run hint (D4) | 2026-12-15, branch `ux/first-run-hint`: a fresh live tab says "Live: edits in this folder will light up here." in the note bar until the first pulse (dismissible; not over an empty map; never comes back in that tab). The companion sends `X-Atlas-Live: events\|poll\|off` on map and highlight reads (a header, so 304s carry it); older servers, `--no-live` and MCP hosts send none and show nothing. 620 pass, 1 skip; browser map **16/16**, views **45/45**, interaction **34/34**, states **30/30**, live **39/39**; inline host 6/6, 6/6 stripped, 13/13 bridge, 11/11 parallel, 16/16 and 17/17 cadence. CI run 49406585564 (PR #11) green: Ubuntu 619 / 1 skip, Windows 608 / 12 skip. `logs/2026-12-15-first-run-hint.md` |
 | Session recap (hexagon) | 2026-12-17, branch `hexagon/2026-12-17`: **`vibe-atlas recap [dir]`** reads the folder's latest Claude Code transcript (with sub-agents) after the fact and prints the blast radius: files edited and created with lines (from the agent's own patches), areas, still-uncommitted marks, edits outside the folder, edits worth a look (CI, deps, lockfiles, `.env`/keys, git hooks, infra, migrations, the agent's own `CLAUDE.md`/settings), risky commands grouped (push, force push, `reset --hard`, `rm -rf`, publish, sudo, `curl \| sh`) with secrets masked. `--json`, `--session`, `--open` (map with Done/Issue marks, link focused on the shared folder). Claude Code only. Real 46.6 MB transcript (4,098 tool calls, 41 sub-agents): 1.1 s. Unit **63/63** (recap) + 4 CLI; full suite 684 pass, 1 skip, 3 fail (`live-folders` real-watch timeouts at load 40–90; untouched code; 18/19 on rerun at load 86). `recap-check.mjs` e2e **29/29** (built CLI; the Chrome run before the last fix: map draws, Done/Issue chips, 0 console errors, screenshot checked). `reviews/2026-12-17-hexagon.md`, `logs/2026-12-17-hexagon.md`, `key_decisions/2026-12-17-session-recap.md` |
 | Session replay (hexagon 3) | 2026-12-17, branch `hexagon3/replay`: **`recap --open` puts a timeline under the map**: the session's edits, reads and searches in time order (edits upper lane, reads lower; flagged edits red). Play at 1× (any session in ≤ 1 min, waits skipped), 4×, 16×: each touch arrives as a live pulse (edits cyan, reads blue) and every file edited so far stays marked (Done / Issue); scrub or arrow-key touch to touch; click a mark to open its file; "Live map" returns. Data comes with the first map read (no new request), ≤ 1,500 events (every edit first, the rest sampled, said in the bar), paths / times / line counts only. `recap --git --since`: one mark per commit; no `--since` → no timeline, and the CLI says why. Reduced motion: static marks. 390 px: track on its own row. Unit **26/26** (`session-replay.test.ts`), full suite 722 pass / 1 skip / 3 fail (real file-watch timeouts under load, untouched code); map 16/16, views 45/45, interaction 34/34, states 30/30, recap 31/31 (live suite timed out under load here, as did `main`'s); `replay-check.mjs` **38/38** (Chrome via playwright-core: right tiles lit, by overlay color and hover; desktop and 390 px, light and dark; axe 0; no extra requests). Same branch: sub-agent edits count lines from their input (were +0 −0), the no-transcript error names `recap --git`, every MCP string input bounded, the inline view shows an error result (`mcp-app-check --render` 17 pass / 2 warn → **20 pass / 0 warn**). Bundle 317.0 → 329.6 kB (90.3 → 94.4 kB gzip). `key_decisions/2026-12-17-session-replay.md`, `logs/2026-12-17-session-replay.md` |
+| Recap: commands and Codex (round 4) | 2026-12-19, branch `r4/atlas`: **files changed by shell commands are listed** ("Changed by commands, not by edit tools", from git): in a git folder, files uncommitted with a file time inside the session's window (60 s before the first tool call, 120 s after the last) or in a commit made then, that no edit tool touched; each with the command that names it, or "likely from" the package manager for manifests and lockfiles; same risk flags (into Worth a look) and secret masking; earlier / later changes left out and counted; the text says git cannot tell a person from a command. CLI, `--json` (`byCommands`), `session_recap`, `--open` marks. **Codex sessions**: rollouts under `$CODEX_HOME/sessions` by `cwd`, sub-agents by `parent_thread_id`, streamed; `apply_patch` envelopes (Update / Add / Delete / Move to) parsed from any tool-call string, including script literals with escaped newlines (the only shape in the 49 real rollouts here: 461 file operations, matching an independent count; 460 MB in 3.2 s); refused patches count as failed; `FileChange` events as fallback. `recap` reads the newest session of either agent; `--agent claude\|codex`, `agent` on the MCP tool. Fix: `recap --git` in a folder inside a repository listed repository-top paths (`--relative`). Full suite **744 pass, 1 skip, 0 fail** (47 files); new tests fail on the old code (6); `recap-check.mjs` **42/42** with Chrome; `pack-check.mjs` **21/21**; typecheck clean. `logs/2026-12-19-r4-recap.md`, `key_decisions/2026-12-19-recap-commands-and-codex.md` |
 
 ## Architecture (frontend)
 
@@ -200,6 +201,15 @@ Still pending:
 
 Newest first, one entry per day. Details are in `logs/`; entries up to 2026-12-05 are in
 `logs/2026-12-05-progress-archive.md`.
+
+**2026-12-19, round 4: recap names files changed by commands; Codex sessions** (branch `r4/atlas`).
+- `backend/src/command-changes.ts`: git's changes in the session's window less the tool edits,
+  with the naming command; `backend/src/codex-session.ts`: Codex rollouts and `apply_patch`
+  envelopes; `backend/src/sessions.ts`: newest of both agents, `--agent`.
+- `recap --git` in a subfolder of a repository: paths relative to it (was the repository top).
+
+Verified: see the STATUS row and `logs/2026-12-19-r4-recap.md`.
+Decision: `key_decisions/2026-12-19-recap-commands-and-codex.md`.
 
 **2026-12-17, session replay on the map** (branch `hexagon3/replay`).
 - `recap --open` shows a timeline under the map: the session's touches in time order, play at
@@ -655,7 +665,8 @@ node infra/scripts/poll-bytes.mjs /tmp/vibe-atlas-ui-fixture
 # Release rehearsal, offline: pack, install, MCP over stdio, the dsh plugin's command. Publishes nothing.
 node infra/scripts/pack-check.mjs
 
-# recap end to end: the built CLI on a scratch repo and transcript; with a CDP port, also headless Chrome
+# recap end to end: the built CLI on a scratch repo and transcript (Claude Code and Codex, files changed
+# by commands); with a CDP port, also headless Chrome
 node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
 
 # Web demo: build (after `bun run build`), check in headless Chrome (starts its own Chrome), deploy the folder.
