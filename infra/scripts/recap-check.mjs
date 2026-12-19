@@ -29,6 +29,9 @@
  *      before the session (QA 2026-12-19, bugs A and B): nothing listed, the earlier edit counted,
  *      the deletion uncertain; and a Codex heredoc writing a document holding an example patch is
  *      a command, not an edit (bug C).
+ *  13. the review checklist (2026-12-20): a session that skipped a test, failed a test run, then
+ *      piped one and edited after it; recap in a subfolder finds the session above; an
+ *      api-request-blob copy is counted once; --markdown and --export review.md.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -546,6 +549,57 @@ try {
     doc.status === 0 && docRecap.edited?.map((f) => f.path).join(",") === "src/keep.ts" && !doc.stdout.includes("NOT-A-REAL-EDIT") && docRecap.commands === 1,
     docRecap.edited ?? doc.stderr.trim(),
   );
+
+  // --- 13. the review checklist, a subfolder, Markdown for a pull request (2026-12-20) ---------------
+  const reviewRepo = path.join(scratch, "review repo");
+  fs.mkdirSync(path.join(reviewRepo, "src", "lib"), { recursive: true });
+  fs.mkdirSync(path.join(reviewRepo, "tests"));
+  fs.writeFileSync(path.join(reviewRepo, "src", "app.ts"), "export const a = 1;\n");
+  fs.writeFileSync(path.join(reviewRepo, "tests", "app.test.ts"), "it('a', () => {});\n");
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "init", "-q", "-b", "main"], { cwd: reviewRepo, stdio: "ignore" });
+  const reviewFolder = path.join(config, "projects", reviewRepo.replace(/[^A-Za-z0-9]/g, "-"));
+  fs.mkdirSync(reviewFolder, { recursive: true });
+  const rcall = (name, input, at, result) => call(name, input, at, result, "4444eeee-review").map((l) => l.replaceAll(JSON.stringify(repo), JSON.stringify(reviewRepo)));
+  const lines = (plus, minus) => ({ structuredPatch: [{ lines: [...minus.map((l) => `-${l}`), ...plus.map((l) => `+${l}`)] }] });
+  const firstEdit = rcall("Edit", { file_path: path.join(reviewRepo, "src/app.ts") }, "2026-12-20T01:00:00.000Z", { toolUseResult: lines(["export const b = 2;"], []) });
+  // Recent Claude Code versions repeat each call in an api-request-blob entry: counted once.
+  const blob = JSON.stringify({ type: "api-request-blob", message: JSON.parse(firstEdit[0]).message });
+  const failing = rcall("Bash", { command: "npm test" }, "2026-12-20T01:02:00.000Z", { error: true });
+  failing[1] = failing[1].replace('"content":"ok"', '"content":"Exit code 1\\nTests: 1 failed, 1 total"');
+  fs.writeFileSync(
+    path.join(reviewFolder, "4444eeee-review.jsonl"),
+    [
+      ...firstEdit,
+      blob,
+      ...rcall("Edit", { file_path: path.join(reviewRepo, "tests/app.test.ts") }, "2026-12-20T01:01:00.000Z", { toolUseResult: lines(["it.skip('a', () => {});"], ["it('a', () => {});"]) }),
+      ...failing,
+      ...rcall("Bash", { command: "npm test 2>&1 | tail -5" }, "2026-12-20T01:03:00.000Z", { toolUseResult: { stdout: "" } }),
+      ...rcall("Edit", { file_path: path.join(reviewRepo, "src/app.ts") }, "2026-12-20T01:04:00.000Z", { toolUseResult: lines(["export const c = 3;"], []) }),
+    ].join("\n") + "\n",
+  );
+  const sub = spawnSync(process.execPath, [entry, "recap", path.join(reviewRepo, "src", "lib")], { encoding: "utf8", env });
+  check("review: recap in a subfolder uses the nearest folder above with sessions, and says so", sub.status === 0 && sub.stderr.includes("using the nearest folder above with sessions") && sub.stdout.includes("Claude Code session 4444eeee"), sub.stderr.trim() || sub.stdout.split("\n")[0]);
+  for (const want of [
+    "Before you trust it (2 to look at, 4 fine):",
+    "  ! Tests passed after the last code edit: How the last test run ended is unknown: a pipe, ; or || after it hides its exit code (2 test runs in all). The last run with a known outcome failed (the test runner's summary), and 1 code file changed after it.  [npm test 2>&1 | tail -5]",
+    "  ✓ Tests changed along with the code: 1 code file and 1 test file changed.",
+    "  ! Tests not weakened: tests/app.test.ts: 1 skip added.",
+    "src/app.ts",
+    "2 edits",
+  ]) check(`review: text says ${JSON.stringify(want)}`, sub.stdout.includes(want), sub.stdout.split("\n").slice(0, 12).join("\n"));
+  check("review: the api-request-blob copy is not counted (5 tool calls, src/app.ts 2 edits)", sub.stdout.includes(": 5 tool calls.") && !sub.stdout.includes("3 edits"), sub.stdout.split("\n")[0]);
+  const md = run("recap", path.join(reviewRepo, "src"), "--markdown");
+  check(
+    "review: --markdown prints the checklist for a pull request, no command line",
+    md.status === 0 && md.stdout.startsWith("### Claude Code session review, 4 min, 5 tool calls") && md.stdout.includes("| **Look** | Tests not weakened | tests/app.test.ts: 1 skip added. |") && !md.stdout.includes("npm test") && !md.stdout.includes(scratch),
+    md.status === 0 ? md.stdout.split("\n").slice(0, 10).join("\n") : md.stderr.trim(),
+  );
+  const mdFile = path.join(scratch, "out", "review.md");
+  const mdExp = run("recap", reviewRepo, "--export", mdFile);
+  const mdText = fs.existsSync(mdFile) ? fs.readFileSync(mdFile, "utf8") : "";
+  check("review: --export review.md writes the same Markdown and says so", mdExp.status === 0 && mdText === md.stdout && mdExp.stdout.includes("as Markdown for a pull request"), mdExp.stderr.trim() || mdExp.stdout.slice(-200));
+  const reviewJson = JSON.parse(run("recap", reviewRepo, "--json").stdout || "{}");
+  check("review: --json carries the checklist and the check runs", reviewJson.review?.look === 2 && reviewJson.review?.ok === 4 && reviewJson.checks?.map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:unknown", { review: reviewJson.review?.items?.map((i) => i.id + ":" + i.status), checks: reviewJson.checks });
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
 } finally {
