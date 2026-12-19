@@ -1,5 +1,5 @@
-# Enabled copy of infra/github/workflows/ci.yml. While the repo is private, macOS runners (10x minutes)
-# are left out; restore `macos-latest` to the matrix when the repo goes public.
+# Enabled copy of infra/github/workflows/ci.yml. macOS is back in the matrix since the repo went public
+# (2026-12-20; public repos run Actions for free).
 name: CI
 
 on:
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
+        os: [ubuntu-latest, macos-latest]
         node: [20, 24]
     steps:
       - uses: actions/checkout@v4

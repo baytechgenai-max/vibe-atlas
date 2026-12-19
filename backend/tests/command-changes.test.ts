@@ -250,7 +250,7 @@ describe("files changed by commands: names git quotes, and deletions", () => {
     const changes = await readGitChanges(repo, gitRunner(repo), start - 3_600_000);
     expect(countFor(changes, s, recap.edited.map((f) => f.path))).toEqual({ files: 0, risky: 0 });
     const fromGit = await gitSession(repo, gitRunner(repo));
-    expect(fromGit.touches.map((t) => path.relative(repo, t.paths[0]!)).sort()).toEqual(["docs/ü.md", "src/gone.ts", "src/new.ts", "src/文件.ts"]);
+    expect(fromGit.touches.map((t) => path.relative(repo, t.paths[0]!).split(path.sep).join("/")).sort()).toEqual(["docs/ü.md", "src/gone.ts", "src/new.ts", "src/文件.ts"]);
   }, GIT_TIMEOUT);
 
   test("A: a non-ASCII name a command changed is listed by its real name, with the command", async () => {

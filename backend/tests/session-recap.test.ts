@@ -106,7 +106,8 @@ describe("parseClaudeTranscript", () => {
   test("searches take the listed files; an empty result keeps only the searched folder", () => {
     const [listed, empty] = session.touches.filter((t) => t.kind === "search");
     expect(listed!.listed).toBe(true);
-    expect(listed!.paths).toEqual([path.join(ROOT, "src", "cli.ts"), path.join(ROOT, "src", "index.ts")]);
+    // Search results are resolved (on Windows that adds the drive letter), so compare with path.resolve.
+    expect(listed!.paths).toEqual([path.resolve(ROOT, "src", "cli.ts"), path.resolve(ROOT, "src", "index.ts")]);
     expect(empty!.listed).toBeUndefined();
     expect(empty!.paths).toEqual([ROOT]);
   });
