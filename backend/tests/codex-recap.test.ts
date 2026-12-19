@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   findCodexSessions,
   findPatchEnvelopes,
+  isApplyPatchInput,
   loadCodexSession,
   parseCodexTranscript,
   parsePatch,
@@ -240,5 +241,47 @@ describe("Codex sessions on disk", () => {
     expect((await loadSession(picked, project)).agent).toBe("codex");
     expect((await pickSession(sessions, "019b0000-0000-0000-0000-00000000a00", project).catch((e: Error) => e.message))).toMatch(/More than one/);
     await expect(pickSession([], undefined, project, undefined, "Claude Code or Codex")).rejects.toThrow(/No Claude Code or Codex session found[\s\S]*\.codex/);
+  });
+});
+
+// QA2 (2026-12-19) bug C: a patch written into a document is not an edit of the files it names.
+describe("an envelope counts only as apply_patch's input", () => {
+  const example = envelope("*** Update File: NOT-A-REAL-EDIT.ts", "-a", "+b");
+  const real = envelope("*** Add File: real.ts", "+x");
+  const rollout = [
+    meta("019b0000-cccc-0000-0000-000000000001", ROOT),
+    // A heredoc writing a how-to that shows an example patch: a shell command, not an edit.
+    item(1, { type: "function_call", call_id: "d1", name: "exec_command", arguments: JSON.stringify({ cmd: `cat > docs/howto.md <<'EOF'\n${example}\nEOF` }) }),
+    item(2, { type: "local_shell_call", call_id: "d2", status: "completed", action: { type: "exec", command: ["bash", "-lc", `printf '%s' "${example}" > notes.patch`] } }),
+    item(3, { type: "function_call", call_id: "d3", name: "shell", arguments: JSON.stringify({ command: ["tee", "docs/x.md"], workdir: ROOT, stdin: example }) }),
+    // An exec script whose command writes the document, and that never calls apply_patch.
+    item(4, { type: "custom_tool_call", call_id: "d4", name: "exec", input: `await tools.exec_command({cmd: ${JSON.stringify(`cat > docs/y.md <<'EOF'\n${example}\nEOF`)}});` }),
+    // A script that writes a document and applies a real patch: only the real one counts.
+    item(5, { type: "custom_tool_call", call_id: "d5", name: "exec", input: `await tools.exec_command({cmd: ${JSON.stringify(`cat > docs/z.md <<'EOF'\n${example}\nEOF`)}});\nconst p = ${JSON.stringify(real)};\nawait tools.apply_patch(p);` }),
+    // Still edits: apply_patch's heredoc after a cd, and a quoted argument.
+    item(6, { type: "function_call", call_id: "d6", name: "exec_command", arguments: JSON.stringify({ cmd: `cd ${ROOT} && apply_patch <<"PATCH"\n${envelope("*** Add File: heredoc.ts", "+1")}\nPATCH` }) }),
+    item(7, { type: "local_shell_call", call_id: "d7", status: "completed", action: { type: "exec", command: ["bash", "-lc", `apply_patch '${envelope("*** Add File: quoted.ts", "+1")}'`] } }),
+  ].join("\n");
+
+  test("a heredoc or printf into a file, or a script's command, is a command; apply_patch's input is an edit", () => {
+    const session = parseCodexTranscript(rollout, ROOT);
+    const recap = buildRecap(session, [ROOT]);
+    expect(recap.edited.map((f) => f.path).sort()).toEqual(["heredoc.ts", "quoted.ts", "real.ts"]);
+    expect(session.touches.some((t) => t.paths.some((p) => p.includes("NOT-A-REAL-EDIT")))).toBe(false);
+    // The document writes stay commands (printed with the patch folded away).
+    const commands = session.touches.filter((t) => t.kind === "run").map((t) => t.command);
+    expect(commands).toContain("cat > docs/howto.md <<'EOF'\n<patch>\nEOF");
+    expect(commands.filter((c) => c?.startsWith("cat > docs/"))).toHaveLength(3);
+  });
+
+  test("isApplyPatchInput: heredoc (escaped or not) or quote right after apply_patch", () => {
+    const at = (text: string) => isApplyPatchInput(text, text.indexOf("*** Begin Patch"));
+    expect(at("apply_patch <<'EOF'\n*** Begin Patch")).toBe(true);
+    expect(at("apply_patch <<EOF\r\n*** Begin Patch")).toBe(true);
+    expect(at("apply_patch <<'EOF'\\n*** Begin Patch")).toBe(true);
+    expect(at('apply_patch "*** Begin Patch')).toBe(true);
+    expect(at("cat > a.md <<'EOF'\n*** Begin Patch")).toBe(false);
+    expect(at("echo apply_patch done\n*** Begin Patch")).toBe(false);
+    expect(at("*** Begin Patch")).toBe(false);
   });
 });

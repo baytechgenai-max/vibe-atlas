@@ -24,7 +24,11 @@
  *      older one (`/api/session`) moves the marks and the replay to it;
  *  11. with a CDP port (Chrome wanted), also in headless Chrome through playwright-core (its own
  *      browser and profile): the list in the page, picking a session lights its file, and the
- *      exported file opened from disk plays with no console error and no request.
+ *      exported file opened from disk plays with no console error and no request;
+ *  12. files changed by commands in a repository with non-ASCII names and a deletion made two hours
+ *      before the session (QA 2026-12-19, bugs A and B): nothing listed, the earlier edit counted,
+ *      the deletion uncertain; and a Codex heredoc writing a document holding an example patch is
+ *      a command, not an edit (bug C).
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -477,6 +481,71 @@ try {
     }
   }
   browse.kill();
+
+  // --- 12. non-ASCII names, an earlier deletion, a patch in a document ---------------------------------
+  const nameRepo = path.join(scratch, "names-repo");
+  const nameGit = (...args) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
+      cwd: nameRepo,
+      stdio: "ignore",
+      env: { ...process.env, GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z", GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z" },
+    });
+  const nameWrite = (rel, text, at) => {
+    fs.mkdirSync(path.dirname(path.join(nameRepo, rel)), { recursive: true });
+    fs.writeFileSync(path.join(nameRepo, rel), text);
+    if (at) fs.utimesSync(path.join(nameRepo, rel), at, at);
+  };
+  fs.mkdirSync(nameRepo);
+  nameGit("init", "-q", "-b", "main");
+  for (const rel of ["docs/ü.md", "src/文件.ts", "src/gone.ts", "src/keep.ts"]) nameWrite(rel, "one\n");
+  nameGit("add", "-A");
+  nameGit("commit", "-q", "-m", "init");
+  const t = Date.now();
+  const earlier = new Date(t - 2 * 3_600_000);
+  // A person, two hours before: edits docs/ü.md and deletes src/gone.ts.
+  nameWrite("docs/ü.md", "one\ntwo\n", earlier);
+  fs.rmSync(path.join(nameRepo, "src/gone.ts"));
+  fs.utimesSync(path.join(nameRepo, "src"), earlier, earlier);
+  fs.utimesSync(path.join(nameRepo, "docs"), earlier, earlier);
+  // The session, just now: a new file in src/ (which moves the folder's time) and an Edit of src/文件.ts.
+  nameWrite("src/new.ts", "n\n");
+  nameWrite("src/文件.ts", "uno\n");
+  const nameFolder = path.join(config, "projects", nameRepo.replace(/[^A-Za-z0-9]/g, "-"));
+  fs.mkdirSync(nameFolder, { recursive: true });
+  const nameCall = (name, input, at, result) => call(name, input, iso(at), result, "3333dddd-names").map((l) => l.replaceAll(JSON.stringify(repo), JSON.stringify(nameRepo)));
+  fs.writeFileSync(
+    path.join(nameFolder, "3333dddd-names.jsonl"),
+    [
+      ...nameCall("Write", { file_path: path.join(nameRepo, "src/new.ts"), content: "n\n" }, t - 240_000, { toolUseResult: { type: "create", ...patch(1, 0) } }),
+      ...nameCall("Edit", { file_path: path.join(nameRepo, "src/文件.ts") }, t - 180_000, { toolUseResult: patch(1, 1) }),
+      ...nameCall("Read", { file_path: path.join(nameRepo, "src/keep.ts") }, t - 60_000, { toolUseResult: { type: "text" } }),
+    ].join("\n") + "\n",
+  );
+  const names = run("recap", nameRepo, "--agent", "claude");
+  check(
+    "names: a non-ASCII file the Edit touched is not listed again, nor one a person edited earlier",
+    names.status === 0 && !names.stdout.includes("Changed by commands") && names.stdout.includes("1 file already uncommitted before the session") && !/\\\d{3}/.test(names.stdout),
+    names.status === 0 ? names.stdout : names.stderr.trim(),
+  );
+  check("names: a deletion two hours earlier is uncertain, not listed", names.stdout.includes("Not listed, uncertain: 1 deleted file no command of the session names (src/gone.ts)"), names.stdout);
+  const nameRows = JSON.parse(run("sessions", nameRepo, "--agent", "claude", "--json").stdout || "{}").rows ?? [];
+  check("names: sessions counts 0 files changed by commands", nameRows[0]?.byCommands === 0 && nameRows[0]?.edited === 2, nameRows[0]);
+  const docId = "019b0000-check-0000-0000-000000000002";
+  fs.writeFileSync(
+    path.join(day, `rollout-2026-12-19T10-00-00-${docId}.jsonl`),
+    [
+      JSON.stringify({ timestamp: iso(t - 30_000), type: "session_meta", payload: { id: docId, cwd: nameRepo, timestamp: iso(t - 30_000) } }),
+      item(t - 20_000, { type: "function_call", call_id: "h1", name: "exec_command", arguments: JSON.stringify({ cmd: `cat > docs/howto.md <<'EOF'\n${envelope("*** Update File: NOT-A-REAL-EDIT.ts", "-a", "+b")}\nEOF` }) }),
+      item(t - 10_000, { type: "function_call", call_id: "h2", name: "exec_command", arguments: JSON.stringify({ cmd: `apply_patch <<'EOF'\n${envelope("*** Update File: src/keep.ts", "-one", "+two")}\nEOF` }) }),
+    ].join("\n") + "\n",
+  );
+  const doc = run("recap", nameRepo, "--agent", "codex", "--json");
+  const docRecap = JSON.parse(doc.stdout || "{}");
+  check(
+    "codex: a heredoc writing a document with an example patch is a command, not an edit",
+    doc.status === 0 && docRecap.edited?.map((f) => f.path).join(",") === "src/keep.ts" && !doc.stdout.includes("NOT-A-REAL-EDIT") && docRecap.commands === 1,
+    docRecap.edited ?? doc.stderr.trim(),
+  );
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
 } finally {

@@ -4,8 +4,10 @@
  * shell commands (from git), flags worth a look, and a short title.
  *
  * Privacy by default: the title is the agent's own (Claude Code's rename or AI title, Codex's
- * thread name) or made from the edits ("3 files edited in src/api"), never the person's prompt.
- * The first prompt is shown only when asked for (`--prompts`), shortened and secrets masked.
+ * thread name) or made from the edits ("3 files edited in src/api"), not the person's prompt; an
+ * agent's title summarizes the session and can paraphrase what was asked (secrets masked, cut to
+ * 60 characters). The first prompt itself is shown only when asked for (`--prompts`), shortened
+ * and secrets masked. The export (`recap --export`) carries neither.
  *
  * Speed: rows are built for the newest sessions only (`limit`, 20 by default), each transcript
  * streamed once with the light parse (results of reads and commands are not parsed), a few files
@@ -15,7 +17,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { codexHome, loadCodexSession, readCodexHead } from "./codex-session.ts";
-import { WINDOW_AFTER_MS, WINDOW_BEFORE_MS } from "./command-changes.ts";
+import { deletionNamedBy, WINDOW_AFTER_MS, WINDOW_BEFORE_MS } from "./command-changes.ts";
 import {
   buildRecap,
   forEachLine,
@@ -23,6 +25,7 @@ import {
   parseNumstat,
   redactSecrets,
   riskOf,
+  unquoteGitPath,
   type Agent,
   type GitRunner,
   type ParsedSession,
@@ -111,7 +114,8 @@ export async function loadForRow(session: SessionFile, fallbackCwd: string, want
  */
 export interface GitChanges {
   commits: { at: number; files: string[] }[];
-  uncommitted: { path: string; at?: number }[];
+  /** `deleted`: gone from the work tree; `at` is then its folder's last change. */
+  uncommitted: { path: string; at?: number; deleted?: boolean }[];
 }
 
 /** `git log --format=%x1e%ct --name-only` output → commits with their files. */
@@ -121,7 +125,7 @@ export function parseCommitFiles(text: string): GitChanges["commits"] {
     const lines = chunk.split("\n");
     const head = lines[0]!.trim();
     if (!/^\d+$/.test(head)) continue;
-    commits.push({ at: Number(head) * 1000, files: lines.slice(1).map((l) => l.trim()).filter(Boolean) });
+    commits.push({ at: Number(head) * 1000, files: lines.slice(1).map((l) => unquoteGitPath(l.trim())).filter(Boolean) });
   }
   return commits;
 }
@@ -137,7 +141,7 @@ export async function readGitChanges(root: string, run: GitRunner, from: number,
     for (const f of parseNumstat(await run(["diff", "HEAD", "--numstat", "--no-renames", "--relative"]))) files.set(f.path, false);
     for (const line of (await run(["diff", "HEAD", "--name-status", "--no-renames", "--relative"])).split("\n")) {
       const m = /^D\t(.+)$/.exec(line);
-      if (m) files.set(m[1]!, true);
+      if (m) files.set(unquoteGitPath(m[1]!), true);
     }
   } else {
     for (const rel of (await run(["ls-files", "--cached", "-z"])).split("\0").filter(Boolean)) files.set(rel, false);
@@ -146,16 +150,22 @@ export async function readGitChanges(root: string, run: GitRunner, from: number,
   const uncommitted: GitChanges["uncommitted"] = [];
   for (const [rel, deleted] of files) {
     // As in `commandChanges`: a deleted file has no time; its folder's last change stands in.
-    uncommitted.push({ path: rel, at: await mtime(deleted ? path.dirname(path.join(root, rel)) : path.join(root, rel)) });
+    uncommitted.push({ path: rel, at: await mtime(deleted ? path.dirname(path.join(root, rel)) : path.join(root, rel)), ...(deleted ? { deleted } : {}) });
   }
   return { commits, uncommitted };
 }
 
 /**
  * Files changed in a session's window that no edit tool touched, and how many of them are worth a
- * look, by the rules of `commandChanges` (the same window, case folding and `.git/` exclusion).
+ * look, by the rules of `commandChanges` (the same window, case folding and `.git/` exclusion; an
+ * uncommitted deletion counts only when one of the session's commands names it).
  */
-export function countFor(changes: GitChanges, session: Pick<ParsedSession, "start" | "end">, editedPaths: readonly string[], ignoreCase = process.platform === "darwin" || process.platform === "win32"): { files: number; risky: number } | undefined {
+export function countFor(
+  changes: GitChanges,
+  session: Pick<ParsedSession, "start" | "end"> & { touches?: ParsedSession["touches"] },
+  editedPaths: readonly string[],
+  ignoreCase = process.platform === "darwin" || process.platform === "win32",
+): { files: number; risky: number } | undefined {
   if (session.start === undefined || session.end === undefined) return undefined;
   const from = session.start - WINDOW_BEFORE_MS;
   const to = session.end + WINDOW_AFTER_MS;
@@ -169,9 +179,13 @@ export function countFor(changes: GitChanges, session: Pick<ParsedSession, "star
     if (commit.at < since || commit.at > until) continue;
     for (const file of commit.files) seen.set(key(file), file);
   }
+  const commands = (session.touches ?? [])
+    .filter((t) => t.kind === "run" && t.command && (t.at === undefined || (t.at >= from && t.at <= to)))
+    .map((t) => t.command!);
   for (const file of changes.uncommitted) {
-    if (byTools.has(key(file.path))) continue;
-    if (file.at !== undefined && (file.at < from || file.at > to)) continue;
+    if (byTools.has(key(file.path)) || seen.has(key(file.path))) continue;
+    if (file.at !== undefined && file.at < from) continue;
+    if (file.deleted ? !deletionNamedBy(file.path, commands) : file.at !== undefined && file.at > to) continue;
     seen.set(key(file.path), file.path);
   }
   let files = 0;

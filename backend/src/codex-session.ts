@@ -15,8 +15,8 @@
  *     +new line
  *     *** End Patch
  *
- * The envelope turns up in different places depending on the Codex version and surface, so it is
- * looked for in every string of every tool call, wherever it sits:
+ * The envelope turns up in different places depending on the Codex version and surface. It counts
+ * as an edit only where it is the input of `apply_patch`:
  * - a `custom_tool_call` named `apply_patch` whose `input` is the envelope itself;
  * - a `function_call` (`apply_patch` with `{ input }`, `shell` with `{ command: ["apply_patch", ...] }`,
  *   `exec_command` with `{ cmd: "apply_patch <<'EOF' ... EOF" }`) whose `arguments` is JSON text;
@@ -25,6 +25,11 @@
  *   in a string literal and calls `tools.apply_patch(...)`: there the newlines are escaped (`\n`),
  *   once or more, and are decoded before parsing. This last shape is the one in the Codex Desktop
  *   sessions this was built against.
+ * In a shell command, the envelope must follow `apply_patch` as its heredoc (`apply_patch <<'EOF'`)
+ * or its quoted argument: a command that writes a patch into a file (`cat > doc.md <<'EOF'`, a
+ * how-to with an example patch) edits that file, which git then shows, not the files the example
+ * names. In a script, an envelope outside the scripts' commands counts when the script calls
+ * `apply_patch(`.
  * A patch whose result says it failed verification changed nothing, as Codex checks the whole
  * patch before writing. Files are counted from the envelopes; when a session has none, the
  * `FileChange` items Codex logs as events (`event_msg` / `item_completed`) are used instead.
@@ -78,13 +83,14 @@ export function unescapeOnce(text: string): string {
  * escaped (the envelope sits in a string literal, perhaps a string inside a string), it is
  * decoded as many times as it takes.
  */
-export function findPatchEnvelopes(text: string): string[] {
+export function findPatchEnvelopes(text: string, accept?: (text: string, begin: number) => boolean): string[] {
   const found: string[] = [];
   let from = 0;
   while (from < text.length) {
     const begin = text.indexOf(BEGIN, from);
     if (begin < 0) break;
     from = begin + BEGIN.length;
+    if (accept && !accept(text, begin)) continue;
     const before = begin === 0 ? "" : text[begin - 1]!;
     const escapedBefore = before === "n" && begin >= 2 && text[begin - 2] === "\\";
     if (before !== "" && before !== "\n" && before !== "\r" && before !== '"' && before !== "'" && before !== "`" && !escapedBefore) continue;
@@ -132,10 +138,37 @@ export function parsePatch(envelope: string): PatchOp[] {
   return ops;
 }
 
-/** Every file operation in every envelope in `text`. */
-export function patchOpsIn(text: string): PatchOp[] {
+/** Every file operation in every envelope in `text` (those `accept` takes, when given). */
+export function patchOpsIn(text: string, accept?: (text: string, begin: number) => boolean): PatchOp[] {
   if (!text.includes(BEGIN)) return [];
-  return findPatchEnvelopes(text).flatMap(parsePatch);
+  return findPatchEnvelopes(text, accept).flatMap(parsePatch);
+}
+
+/**
+ * The end of a shell command that hands what follows to `apply_patch`: a heredoc
+ * (`apply_patch <<'EOF'` and its newline, escaped or not) or an opening quote.
+ */
+const APPLY_PATCH_INPUT = /\bapply_patch\s*(?:<<-?\s*(['"]?)[\w.-]+\1[ \t]*(?:\\+r)?(?:\r?\n|\\+n)|\$?['"`])$/;
+
+/** Whether the envelope at `begin` in a shell command is the input of `apply_patch`. */
+export function isApplyPatchInput(text: string, begin: number): boolean {
+  return APPLY_PATCH_INPUT.test(text.slice(Math.max(0, begin - 200), begin));
+}
+
+/** `cmd: "..."` string literals in a script, as written. */
+const SCRIPT_CMD = /["']?\bcmd["']?\s*:\s*("(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|`[^`]*`)/g;
+
+/**
+ * The file operations of the patches one tool argument string hands to `apply_patch`: in the
+ * commands it holds (a script's `cmd` literals, or the string as a command), only envelopes that
+ * are `apply_patch`'s input; elsewhere in a script, every envelope when it calls `apply_patch(`.
+ */
+export function patchOpsInCall(text: string): PatchOp[] {
+  if (!text.includes(BEGIN)) return [];
+  const ops = scriptCommands(text).flatMap((command) => patchOpsIn(command, isApplyPatchInput));
+  const rest = text.replace(SCRIPT_CMD, "cmd: ''");
+  if (/\bapply_patch\s*\(/.test(rest)) return [...ops, ...patchOpsIn(rest)];
+  return [...ops, ...patchOpsIn(rest, isApplyPatchInput)];
 }
 
 /** Every string in a value (arguments are objects, arrays, strings), at most `max` of them. */
@@ -166,7 +199,7 @@ function argvCommand(argv: unknown): string | undefined {
 /** `cmd: "..."` values in a script (Codex's `exec` tool calls `tools.exec_command({ cmd })`). */
 function scriptCommands(code: string): string[] {
   const out: string[] = [];
-  const re = /["']?\bcmd["']?\s*:\s*("(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|`[^`]*`)/g;
+  const re = new RegExp(SCRIPT_CMD.source, "g");
   for (let m = re.exec(code); m; m = re.exec(code)) out.push(unescapeOnce(m[1]!.slice(1, -1)));
   return out;
 }
@@ -367,7 +400,11 @@ export class CodexTranscript {
     } else if (typeof args === "string" && name !== "apply_patch") commands = scriptCommands(args);
     else if (typeof given.code === "string") commands = scriptCommands(given.code);
 
-    const ops = strings(args).flatMap(patchOpsIn);
+    // Patches handed to apply_patch: the apply_patch tool's input, or a call whose argument list
+    // runs apply_patch; else only envelopes a command or script gives to apply_patch.
+    const argv = Array.isArray(given.command) ? given.command : undefined;
+    const runsApplyPatch = name === "apply_patch" || (typeof argv?.[0] === "string" && /(^|\/)apply_patch$/.test(argv[0]));
+    const ops = strings(args).flatMap((text) => (runsApplyPatch ? patchOpsIn(text) : patchOpsInCall(text)));
     const dedicated = name === "apply_patch" || (commands.length > 0 && commands.every((c) => ONLY_APPLY_PATCH.test(c)));
     const edits: Touch[] = [];
     for (const op of ops) {

@@ -64,8 +64,9 @@ Usage:
                                   --session <id|file>, --json, --open to mark them on the map)
   vibe-atlas sessions [dir]       the Claude Code and Codex sessions recorded for a folder, newest
                                   first: when, how long, files edited and new, files changed by
-                                  commands, flags, and the agent's own title (never your prompt
-                                  unless --prompts); --limit <n> (default 20) or --all, --json,
+                                  commands, flags, and the agent's own title (it may paraphrase
+                                  your prompt; the prompt itself only with --prompts); --limit <n>
+                                  (default 20) or --all, --json,
                                   --agent claude|codex, --open to browse them on the map
   vibe-atlas recap [dir] <n|id>   recap session number n from that list (or an id prefix)
   vibe-atlas recap --export <file.html>

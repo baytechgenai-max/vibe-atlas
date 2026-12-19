@@ -3,7 +3,6 @@ import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { highlightReply, highlightReplyText, rankHotspots, summarize, summaryText } from "./insights.ts";
 import { mapRevision, splitMapRevision } from "./revision.ts";
-import { execFile } from "node:child_process";
 import { attachCommandChanges, noGitCommandChanges } from "./command-changes.ts";
 import { buildRecap, gitSession, parseSince, pickSession, recapText } from "./session-recap.ts";
 import { AGENT_LABELS, findSessions, loadSession } from "./sessions.ts";
@@ -256,10 +255,7 @@ export function createServer(deps: ServerDeps): McpServer {
           if (session !== undefined || agent !== undefined) throw new Error("session and agent read a transcript; from_git reads git. Give one or the other.");
           const snapshot = await store.snapshot(root);
           if (!snapshot.git.isRepo) throw new Error(`${root} is not a git repository; from_git needs git.`);
-          const run = (args: string[]) =>
-            new Promise<string>((resolve, reject) =>
-              execFile("git", ["-C", root, ...args], { maxBuffer: 64 * 1024 * 1024, encoding: "utf8" }, (err, out) => (err ? reject(err) : resolve(out))),
-            );
+          const run = gitRunner(root);
           const parsed = await gitSession(root, run, since !== undefined ? { since: parseSince(since) } : {});
           const dirty = new Map(snapshot.files.map((f) => [f[0], (f[6] & FLAG_DIRTY) !== 0]));
           return { content: [{ type: "text", text: recapText(buildRecap(parsed, [root], dirty)) }] };
@@ -278,10 +274,7 @@ export function createServer(deps: ServerDeps): McpServer {
         const dirty = snapshot.git.isRepo ? new Map(snapshot.files.map((f) => [f[0], (f[6] & FLAG_DIRTY) !== 0])) : undefined;
         const recap = buildRecap(parsed, roots, dirty);
         if (snapshot.git.isRepo) {
-          const run = (args: string[]) =>
-            new Promise<string>((resolve, reject) =>
-              execFile("git", ["-C", root, ...args], { maxBuffer: 64 * 1024 * 1024, encoding: "utf8" }, (err, out) => (err ? reject(err) : resolve(out))),
-            );
+          const run = gitRunner(root);
           await attachCommandChanges(recap, parsed, root, run);
         } else noGitCommandChanges(recap);
         return { content: [{ type: "text", text: recapText(recap) }] };

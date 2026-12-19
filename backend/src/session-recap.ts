@@ -450,13 +450,42 @@ export function parseSince(value: string, now = Date.now()): number {
 
 export type GitRunner = (args: string[]) => Promise<string>;
 
-/** `git diff --numstat` style lines: "added\tremoved\tpath" ("-" for binary). Renames keep the new path. */
+const C_ESCAPES: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, "\\": 92 };
+
+/**
+ * A path as git prints it in line output, unquoted. Git writes a path in double quotes with C
+ * escapes when it holds a tab, a newline, a double quote or a backslash, and also, unless
+ * `core.quotepath=off` (which `gitRunner` in `recap-run.ts` sets), every byte over 0x7f as an
+ * octal escape: `"src/\346\226\207.ts"` is `src/文.ts`. A path not in quotes is returned as is.
+ */
+export function unquoteGitPath(text: string): string {
+  if (text.length < 2 || text[0] !== '"' || text[text.length - 1] !== '"') return text;
+  const chars = Array.from(text.slice(1, -1));
+  const bytes: number[] = [];
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i]!;
+    if (c !== "\\") {
+      bytes.push(...Buffer.from(c, "utf8"));
+      continue;
+    }
+    const next = chars[++i];
+    if (next === undefined) break;
+    if (/[0-7]/.test(next)) {
+      let octal = next;
+      while (octal.length < 3 && /[0-7]/.test(chars[i + 1] ?? "")) octal += chars[++i];
+      bytes.push(parseInt(octal, 8) & 0xff);
+    } else bytes.push(C_ESCAPES[next] ?? next.charCodeAt(0));
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
+/** `git diff --numstat` style lines: "added\tremoved\tpath" ("-" for binary). Renames keep the new path; quoted paths are unquoted. */
 export function parseNumstat(text: string): { path: string; added: number; removed: number }[] {
   const out: { path: string; added: number; removed: number }[] = [];
   for (const line of text.split("\n")) {
     const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line);
     if (!m) continue;
-    let file = m[3]!;
+    let file = unquoteGitPath(m[3]!);
     // "dir/{old => new}/f" or "old => new"
     const brace = /^(.*)\{(.*) => (.*)\}(.*)$/.exec(file);
     if (brace) file = `${brace[1]}${brace[3]}${brace[4]}`.replace(/\/\//g, "/");
@@ -485,7 +514,7 @@ export async function gitSession(root: string, run: GitRunner, opts: { since?: n
     const after = `@${Math.floor(opts.since / 1000)}`;
     for (const f of parseNumstat(await run(["log", `--since=${after}`, "--numstat", "--format=", "--no-renames", "--relative"]))) add(f.path, f.added, f.removed);
     for (const p of (await run(["log", `--since=${after}`, "--diff-filter=A", "--name-only", "--format=", "--no-renames", "--relative"])).split("\n").filter(Boolean)) {
-      add(p, 0, 0, true);
+      add(unquoteGitPath(p), 0, 0, true);
     }
   }
   if (hasHead) for (const f of parseNumstat(await run(["diff", "HEAD", "--numstat", "--no-renames", "--relative"]))) add(f.path, f.added, f.removed);
@@ -747,6 +776,11 @@ export interface CommandChanges {
   before: number;
   /** Uncommitted files last changed after the session ended: left out. */
   after: number;
+  /**
+   * Uncommitted deletions no command of the session names, in a folder that changed during or
+   * after it: they may predate the session (a deleted file has no time), so they are not listed.
+   */
+  unsure?: string[];
   /** Why it could not be worked out, when it could not. */
   reason?: string;
 }
@@ -1011,11 +1045,21 @@ function commandChangesNote(by: CommandChanges | undefined): string {
     by.before > 0 ? `${plural(by.before, "file")} already uncommitted before the session` : "",
     by.after > 0 ? `${plural(by.after, "file")} changed after it ended` : "",
   ].filter(Boolean);
-  const leftOut = left.length > 0 ? ` Left out: ${left.join(" and ")}.` : "";
+  const unsure = by.unsure ?? [];
+  const shown = unsure.slice(0, 3).join(", ") + (unsure.length > 3 ? `, +${unsure.length - 3} more` : "");
+  const leftOut =
+    (left.length > 0 ? ` Left out: ${left.join(" and ")}.` : "") +
+    (unsure.length > 0
+      ? ` Not listed, uncertain: ${plural(unsure.length, "deleted file")} no command of the session names (${shown}); a deleted file has no time, so ${unsure.length === 1 ? "it" : "they"} may have been deleted before the session.`
+      : "");
   if (by.files.length === 0) return `Git shows no other file changed during the session: the edit tools account for every change.${leftOut}`;
+  // Git compares with the last commit: a file already changed before the session counts that too.
+  const counts = by.files.some((f) => !f.committed && !f.created && !f.deleted)
+    ? " Their line counts are git's, against the last commit: they include any change a file already had, uncommitted, before the session."
+    : "";
   return (
     "Those files changed in git during the session (uncommitted, or in a commit made then) with no edit tool touching them: " +
-    `a shell command most likely changed them, but you or another program could have too.${leftOut}`
+    `a shell command most likely changed them, but you or another program could have too.${counts}${leftOut}`
   );
 }
 

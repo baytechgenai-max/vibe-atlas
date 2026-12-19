@@ -12,15 +12,23 @@
  * session names the file (its path, or its name), or the file is a lockfile or manifest and the
  * session ran a package manager, the first such command is shown, secrets masked.
  *
+ * A deleted file has no time of its own (only its folder has, and anything else written in that
+ * folder moves it), so an uncommitted deletion is listed only when a command of the session names
+ * it: its path or name, a folder above it removed with `rm -r`, or a glob that matches it in an
+ * `rm`. Any other deletion whose folder changed during or after the session is not listed but
+ * counted as uncertain (`unsure`): it may have happened before the session.
+ *
  * Honest limits, said in the recap's text: git cannot tell who changed a file. A person or
  * another program working in the folder at the same time shows up here too. Files that were
- * already uncommitted before the session began, or changed after it ended, are left out and
- * counted. A file an edit tool touched and a command changed again is not listed (it is already
- * in the edit list). Ignored files (`node_modules`, build output) are not seen.
+ * already uncommitted before the session began (by their file time), or changed after it ended,
+ * are left out and counted. Line counts are git's, against the last commit: a file that already
+ * had uncommitted changes and was changed again during the session counts both (the text says
+ * so). A file an edit tool touched and a command changed again is not listed (it is already in
+ * the edit list). Ignored files (`node_modules`, build output) are not seen.
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import { commandSnippet, parseNumstat, riskOf, type CommandChanges, type GitRunner, type ParsedSession, type Recap, type RecapFile } from "./session-recap.ts";
+import { commandSnippet, parseNumstat, riskOf, unquoteGitPath, type CommandChanges, type GitRunner, type ParsedSession, type Recap, type RecapFile } from "./session-recap.ts";
 
 /** Slack before the first tool call and after the last one, for clocks and slow writes. */
 export const WINDOW_BEFORE_MS = 60_000;
@@ -43,7 +51,7 @@ function nameStatus(text: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const line of text.split("\n")) {
     const m = /^([A-Z])\d*\t(.+)$/.exec(line);
-    if (m) out.set(m[2]!, m[1]!);
+    if (m) out.set(unquoteGitPath(m[2]!), m[1]!);
   }
   return out;
 }
@@ -77,6 +85,75 @@ function namedBy(rel: string, commands: readonly string[]): { by: string; byRule
     for (const command of commands) {
       const m = PACKAGE_MANAGER.exec(command);
       if (m) return { by: commandSnippet(command, m.index, 60), byRule: "package-manager" };
+    }
+  }
+  return undefined;
+}
+
+/** A shell word without its quotes and a leading `./`. */
+const word = (token: string) => token.replace(/^(['"])(.*)\1$/, "$2").replace(/^\.\//, "");
+
+/** `*`, `**`, `?` and `[...]` of a shell glob as a regular expression over a whole path. */
+function globRegex(glob: string): RegExp {
+  let re = "";
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i]!;
+    if (c === "*") {
+      if (glob[i + 1] === "*") {
+        re += ".*";
+        i++;
+      } else re += "[^/]*";
+    } else if (c === "?") re += "[^/]";
+    else if (c === "[") {
+      const close = glob.indexOf("]", i + 1);
+      if (close < 0) re += "\\[";
+      else {
+        re += `[${glob.slice(i + 1, close).replace(/^!/, "^").replace(/\\/g, "\\\\")}]`;
+        i = close;
+      }
+    } else re += c.replace(/[.+^${}()|\\/]/g, "\\$&");
+  }
+  return new RegExp(`(^|/)${re}$`);
+}
+
+/** The parts of a command line run one after another (`a && b; c | d`). */
+const segments = (command: string) => command.split(/&&|\|\||[;|\n]/);
+
+/** A part that removes files: `rm`, `git rm`, `unlink`, perhaps after `sudo` or `xargs`. Its words after the command, and whether it is recursive. */
+function removal(segment: string): { words: string[]; recursive: boolean } | undefined {
+  const tokens = segment.trim().split(/\s+/).filter(Boolean);
+  let i = 0;
+  while (i < tokens.length && /^(sudo|xargs|command|env|nice|time)$/.test(tokens[i]!)) i++;
+  if (tokens[i] === "git" && tokens[i + 1] === "rm") i += 2;
+  else if (tokens[i] === "rm" || tokens[i] === "unlink") i += 1;
+  else return undefined;
+  const rest = tokens.slice(i);
+  const recursive = rest.some((t) => /^-[a-zA-Z]*[rR][a-zA-Z]*$/.test(t) || t === "--recursive");
+  return { words: rest.filter((t) => !t.startsWith("-")).map(word), recursive };
+}
+
+/**
+ * The first command of the session that removes the deleted file `rel` or names it: its path or
+ * name ({@link namedBy}), a folder above it in a recursive `rm` / `git rm -r`, or a glob in an
+ * `rm` that matches it. Undefined when no command does: then the deletion may predate the session.
+ */
+export function deletionNamedBy(rel: string, commands: readonly string[]): { by: string; byRule: "named" } | undefined {
+  const named = namedBy(rel, commands);
+  if (named?.byRule === "named") return { by: named.by, byRule: "named" };
+  const folders = rel.split("/").slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join("/"));
+  for (const command of commands) {
+    for (const segment of segments(command)) {
+      const rm = removal(segment);
+      if (!rm) continue;
+      for (const w of rm.words) {
+        const target = w.replace(/\/+$/, "");
+        // The command may run in another folder or give an absolute path: compare trailing parts.
+        const globs = /[*?[]/.test(target) ? target.split("/").map((_, k, parts) => parts.slice(k).join("/")).filter(Boolean).map(globRegex) : [];
+        const hit =
+          (rm.recursive && folders.some((dir) => target === dir || target.endsWith(`/${dir}`))) ||
+          globs.some((g) => g.test(rel) || (rm.recursive && folders.some((dir) => g.test(dir))));
+        if (hit) return { by: commandSnippet(command, Math.max(0, command.indexOf(segment.trim())), 60), byRule: "named" };
+      }
     }
   }
   return undefined;
@@ -148,17 +225,27 @@ export async function commandChanges(recap: Recap, session: ParsedSession, root:
   for (const rel of (await run(["ls-files", "--others", "--exclude-standard", "-z"])).split("\0").filter(Boolean)) {
     uncommitted.set(rel, { added: 0, removed: 0, created: true, deleted: false, count: true });
   }
+  const commands = session.touches
+    .filter((t) => t.kind === "run" && t.command && (t.at === undefined || (t.at >= from && t.at <= to)))
+    .map((t) => t.command!);
   let before = 0;
   let after = 0;
+  const unsure: string[] = [];
   for (const [rel, u] of uncommitted) {
     if (byTools.has(key(rel))) continue;
-    // A deleted file has no time of its own: its folder's last change stands in for it.
+    // A deleted file has no time of its own: its folder's last change is the latest it can have
+    // happened. Unchanged since before the session: it was deleted before. Otherwise only a
+    // command that names it says it was the session (a new file in that folder moves the time too).
     const at = await mtime(u.deleted ? path.dirname(path.join(root, rel)) : path.join(root, rel));
     if (at !== undefined && at < from) {
       if (!files.has(rel)) before++;
       continue;
     }
-    if (at !== undefined && at > to) {
+    if (u.deleted && !files.has(rel) && !deletionNamedBy(rel, commands)) {
+      unsure.push(rel);
+      continue;
+    }
+    if (!u.deleted && at !== undefined && at > to) {
       if (!files.has(rel)) after++;
       continue;
     }
@@ -169,18 +256,16 @@ export async function commandChanges(recap: Recap, session: ParsedSession, root:
     if (u.deleted) e.deleted = true;
   }
 
-  const commands = session.touches
-    .filter((t) => t.kind === "run" && t.command && (t.at === undefined || (t.at >= from && t.at <= to)))
-    .map((t) => t.command!);
   const listed = [...files.values()].filter((f) => !byTools.has(key(f.path)) && !f.path.startsWith(".git/"));
   for (const file of listed) {
     file.risk = riskOf(file.path);
-    const named = namedBy(file.path, commands);
+    const named = namedBy(file.path, commands) ?? (file.deleted ? deletionNamedBy(file.path, commands) : undefined);
     if (named) Object.assign(file, named);
     if (!file.risk) delete file.risk;
   }
   listed.sort((a, b) => Number(!!b.risk) - Number(!!a.risk) || b.added + b.removed - (a.added + a.removed) || a.path.localeCompare(b.path));
-  return { files: listed, from, to, before, after };
+  unsure.sort();
+  return { files: listed, from, to, before, after, unsure: unsure.filter((rel) => !rel.startsWith(".git/")) };
 }
 
 /**

@@ -24,11 +24,16 @@ export interface RecapRun {
   meta: TranscriptMeta;
 }
 
-/** Runs git in `dir`, the output as text. */
+/**
+ * Runs git in `dir`, the output as text. `core.quotepath=off`, as the scanner does: without it,
+ * line output quotes every path with a byte over 0x7f (`"src/\346\226\207.ts"`), and such a path
+ * matched no edit and had no file time. Paths git still quotes (a tab, a newline, `"`, `\`) are
+ * unquoted by the parsers (`unquoteGitPath`).
+ */
 export function gitRunner(dir: string): GitRunner {
   return (args) =>
     new Promise<string>((resolve, reject) =>
-      execFile("git", ["-C", dir, ...args], { maxBuffer: 64 * 1024 * 1024, encoding: "utf8" }, (err, out) => (err ? reject(err) : resolve(out))),
+      execFile("git", ["-C", dir, "-c", "core.quotepath=off", ...args], { maxBuffer: 64 * 1024 * 1024, encoding: "utf8" }, (err, out) => (err ? reject(err) : resolve(out))),
     );
 }
 
