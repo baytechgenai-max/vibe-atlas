@@ -66,7 +66,8 @@ Usage:
                                   files its shell commands changed (from git), edits outside the
                                   folder (--agent claude|codex, --session <id|file>, --json,
                                   --open to mark them on the map). Run in a subfolder, it uses the
-                                  nearest folder above that has sessions
+                                  nearest folder above that has sessions; with none, it names the
+                                  folders of the newest sessions on this machine
   vibe-atlas sessions [dir]       the Claude Code and Codex sessions recorded for a folder, newest
                                   first: when, how long, files edited and new, files changed by
                                   commands, flags, and the agent's own title (it may paraphrase

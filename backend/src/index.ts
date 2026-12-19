@@ -21,7 +21,7 @@ import { installHttpAccess, resolveToken } from "./http-access.ts";
 import { createServer, VERSION } from "./server.ts";
 import { stopGit } from "./scanner.ts";
 import { parseSince, pickSession, recapFocus, recapHighlights, recapText, type SessionFile } from "./session-recap.ts";
-import { AGENT_LABELS, findSessions, nearestSessionFolder } from "./sessions.ts";
+import { ago, AGENT_LABELS, findSessions, nearestSessionFolder, newestSessionFolders, type AgentChoice } from "./sessions.ts";
 import { replayLine } from "./session-timeline.ts";
 import { codexTitles, listSessions, sessionRow, sessionsText, type SessionList, type SessionRow } from "./session-list.ts";
 import { exportHtml } from "./recap-export.ts";
@@ -72,6 +72,14 @@ function liveLine(live: LiveWatch | null): string {
   if (!live) return "";
   if (live.mode === "off") return `Live mode is off: ${live.reason ?? "no watcher available"}.\n`;
   return `Live mode: files pulse as they change (${live.mode === "events" ? "file events" : "polling git status"}; --no-live turns it off).\n`;
+}
+
+/** The lines that name the folders with the newest sessions, for a folder that has none ("" when there are none). */
+async function elsewhereHint(agent: AgentChoice): Promise<string> {
+  const folders = await newestSessionFolders(agent).catch(() => []);
+  if (folders.length === 0) return "";
+  const lines = folders.map((f) => `  ${f.dir}  (${f.agent === "codex" ? "Codex" : "Claude Code"}, ${ago(f.modified)})`);
+  return `\nThe newest sessions on this machine ran in:\n${lines.join("\n")}\nRecap one with: vibe-atlas recap <folder>\n`;
 }
 
 async function main(): Promise<void> {
@@ -151,6 +159,7 @@ async function main(): Promise<void> {
         ...(isRepo ? { git: runGit } : { noGitReason: "this folder is not a git repository, and only git can show them." }),
       });
       process.stdout.write(args.json ? `${JSON.stringify(list)}\n` : `${sessionsText(list, path.basename(store.base))}\n`);
+      if (found.length === 0 && !args.json) process.stdout.write(await elsewhereHint(agent));
       if (!args.openMap) return;
       if (found.length === 0) throw new Error(`No ${AGENT_LABELS[agent]} session found for ${base}; nothing to open.`);
     }
@@ -164,7 +173,16 @@ async function main(): Promise<void> {
       if (print) process.stdout.write(args.json ? `${JSON.stringify(run.recap)}\n` : args.markdown ? exportMarkdown(run.recap, { version: VERSION }) : `${recapText(run.recap)}\n`);
       return run;
     };
-    const picked = args.git ? null : await pickSession(found, wanted, base, undefined, AGENT_LABELS[agent]);
+    let picked: SessionFile | null = null;
+    if (!args.git) {
+      try {
+        picked = await pickSession(found, wanted, base, undefined, AGENT_LABELS[agent]);
+      } catch (error) {
+        // No session here or above: point at the folders that have the newest ones.
+        if (found.length === 0 && error instanceof Error) error.message += await elsewhereHint(agent);
+        throw error;
+      }
+    }
     const first = await show(picked, args.command === "recap");
     if (args.exportFile) {
       const file = path.resolve(args.exportFile);

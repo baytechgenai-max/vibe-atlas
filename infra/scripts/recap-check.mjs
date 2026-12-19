@@ -181,6 +181,7 @@ try {
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
   check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code or Codex session found"), empty.stderr.trim());
+  check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
   const child = spawn(process.execPath, [entry, "recap", repo, "--open", "--companion-port", "0"], { stdio: ["ignore", "pipe", "pipe"], env });

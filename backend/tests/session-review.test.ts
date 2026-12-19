@@ -368,3 +368,36 @@ describe("files git saw change", () => {
     expect(busy.items.find((i) => i.id === "sensitive")!.detail).toBe("lockfile: 1 file.");
   });
 });
+
+describe("a folder with no session anywhere above", () => {
+  test("newestSessionFolders names the folders of the newest Claude Code and Codex sessions, read from the transcripts", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const { newestSessionFolders, ago } = await import("../src/sessions.ts");
+    const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-newest-")));
+    try {
+      const env = { CLAUDE_CONFIG_DIR: path.join(tmp, "claude"), CODEX_HOME: path.join(tmp, "codex") };
+      expect(await newestSessionFolders("auto", env)).toEqual([]);
+      const put = (folder: string, cwd: string, at: number) => {
+        const dir = path.join(tmp, "claude", "projects", folder);
+        fs.mkdirSync(dir, { recursive: true });
+        // The folder name is lossy (my_app and my-app both give my-app): the path comes from the transcript.
+        fs.writeFileSync(path.join(dir, "s.jsonl"), `${JSON.stringify({ type: "user", cwd, message: { content: "hi" } })}\n`);
+        fs.utimesSync(path.join(dir, "s.jsonl"), at / 1000, at / 1000);
+      };
+      put("-work-my-app", "/work/my_app", Date.UTC(2026, 11, 19));
+      put("-work-other", "/work/other", Date.UTC(2026, 11, 20));
+      const day = path.join(tmp, "codex", "sessions", "2026", "12", "20");
+      fs.mkdirSync(day, { recursive: true });
+      const rollout = path.join(day, "rollout-2026-12-20T09-00-00-11111111-2222-3333-4444-555555555555.jsonl");
+      fs.writeFileSync(rollout, `${JSON.stringify({ timestamp: t(0), type: "session_meta", payload: { id: "11111111-2222-3333-4444-555555555555", cwd: "/work/codexed", timestamp: t(0) } })}\n`);
+      fs.utimesSync(rollout, Date.UTC(2026, 11, 18) / 1000, Date.UTC(2026, 11, 18) / 1000);
+      const found = await newestSessionFolders("auto", env);
+      expect(found.map((f) => [f.dir, f.agent])).toEqual([["/work/other", "claude-code"], ["/work/my_app", "claude-code"], ["/work/codexed", "codex"]]);
+      expect((await newestSessionFolders("codex", env)).map((f) => f.dir)).toEqual(["/work/codexed"]);
+      expect([ago(1_000, 20_000), ago(0, 5 * 60_000), ago(0, 3 * 3_600_000), ago(0, 72 * 3_600_000)]).toEqual(["just now", "5 min ago", "3 h ago", "3 days ago"]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});

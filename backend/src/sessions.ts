@@ -6,7 +6,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { findCodexSessions, loadCodexSession, readCodexHead } from "./codex-session.ts";
-import { findClaudeSessions, loadClaudeSession, type Agent, type ParsedSession, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
+import { claudeConfigDir, findClaudeSessions, loadClaudeSession, type Agent, type ParsedSession, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
 
 /** `auto`: both agents' sessions for the folder, newest first. */
 export type AgentChoice = Agent | "auto";
@@ -61,4 +61,72 @@ export async function nearestSessionFolder(
     if ((claude[i]?.length ?? 0) > 0 || ranIn.has(ancestors[i]!) || ranIn.has(real[i]!)) return ancestors[i];
   }
   return undefined;
+}
+
+/** The folder a Claude Code transcript ran in: the first `"cwd"` in its first 256 KB. */
+async function transcriptCwd(file: string): Promise<string | undefined> {
+  let handle: fs.FileHandle | undefined;
+  try {
+    handle = await fs.open(file, "r");
+    const buffer = Buffer.alloc(256 * 1024);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    const m = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(buffer.toString("utf8", 0, bytesRead));
+    return m ? (JSON.parse(`"${m[1]}"`) as string) : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    await handle?.close();
+  }
+}
+
+/**
+ * The folders with the newest sessions anywhere on this machine, newest first (at most `max`),
+ * for the message when a folder has none: `recap` there can only point at them. Claude Code's
+ * project folders are named after a path with every other character turned into `-`, so the
+ * folder is read from the transcript itself.
+ */
+export async function newestSessionFolders(
+  agent: AgentChoice = "auto",
+  env: Record<string, string | undefined> = process.env,
+  max = 3,
+): Promise<{ dir: string; agent: Agent; modified: number }[]> {
+  const found: { dir: string; agent: Agent; modified: number }[] = [];
+  if (agent !== "codex") {
+    const projects = path.join(claudeConfigDir(env), "projects");
+    const folders = await fs.readdir(projects).catch(() => [] as string[]);
+    const newest = await Promise.all(
+      folders.map(async (name) => {
+        const files = (await fs.readdir(path.join(projects, name)).catch(() => [] as string[])).filter((f) => f.endsWith(".jsonl"));
+        let best: { file: string; modified: number } | undefined;
+        for (const f of files) {
+          const stat = await fs.stat(path.join(projects, name, f)).catch(() => null);
+          if (stat?.isFile() && (!best || stat.mtimeMs > best.modified)) best = { file: path.join(projects, name, f), modified: stat.mtimeMs };
+        }
+        return best;
+      }),
+    );
+    const ranked = newest.filter((n): n is { file: string; modified: number } => !!n).sort((a, b) => b.modified - a.modified).slice(0, max * 2);
+    for (const n of ranked) {
+      const dir = await transcriptCwd(n.file);
+      if (dir) found.push({ dir, agent: "claude-code", modified: n.modified });
+    }
+  }
+  if (agent !== "claude-code") {
+    for (const s of await findCodexSessions([path.parse(process.cwd()).root], env)) if (s.cwd) found.push({ dir: s.cwd, agent: "codex", modified: s.modified });
+  }
+  const seen = new Set<string>();
+  return found
+    .sort((a, b) => b.modified - a.modified)
+    .filter((f) => !seen.has(f.dir) && seen.add(f.dir))
+    .slice(0, max);
+}
+
+/** "just now", "5 min ago", "2 h ago", "3 days ago". */
+export function ago(ms: number, now = Date.now()): string {
+  const minutes = Math.max(0, Math.round((now - ms) / 60_000));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} days ago`;
 }

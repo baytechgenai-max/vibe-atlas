@@ -191,7 +191,8 @@ node <clone>/backend/dist/index.js recap --markdown | gh pr comment 123 --body-f
 
 Run it in the folder the agent was started in, or any folder below it: when no session was
 started in the folder itself, `recap` and `sessions` use the nearest folder above that has one
-(never your home folder, which would map all of it) and say which.
+(never your home folder, which would map all of it) and say which. With none there either, they
+name the folders where the newest sessions on the machine ran, to recap one of those.
 
 #### Before you trust it: the review checklist
 
