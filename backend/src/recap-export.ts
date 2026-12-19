@@ -33,7 +33,15 @@ export interface ExportOptions {
  */
 export function scrub(text: string, home = os.homedir()): string {
   let out = text;
-  if (home && home.length > 1) out = out.split(home).join("~");
+  // The home folder as a whole path segment: with home `/Users/bob`, `/Users/bobby/x` is another
+  // user's folder (the rule below writes it `~/x`), not `~by/x`.
+  const sep = /[\\/]+$/.exec(home)?.[0] ?? "";
+  const bare = sep ? home.slice(0, -sep.length) : home;
+  if (bare.length > 1) {
+    const escaped = bare.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // Followed by a separator, the end, or a character no path segment here holds.
+    out = out.replace(new RegExp(`${escaped}(?=$|[\\\\/\\s"'\`<>|:;,()\\[\\]{}])`, "g"), "~");
+  }
   out = out
     .replace(/(^|[\s"'(=:])\/(?:Users|home)\/[^/\s"']+/g, "$1~")
     .replace(/(^|[\s"'(=:])[A-Za-z]:[\\/]Users[\\/][^\\/\s"']+/gi, "$1~")
@@ -245,7 +253,8 @@ ${flags.length ? `<section aria-labelledby="h-flags"><h2 id="h-flags">Worth a lo
 ${replay}
 ${table("h-edited", recap.source === "git" ? "Changed files" : "Edited files", edited, rowIds)}
 ${table("h-commands", "Changed by shell commands, not by edit tools (from git)", byCommands, rowIds)}
-${recap.byCommands && byCommands.length ? '<p class="note">Git cannot tell who changed a file: a person or another program working at the same time shows up here too.</p>' : ""}
+${recap.byCommands && byCommands.length ? `<p class="note">Git cannot tell who changed a file: a person or another program working at the same time shows up here too.${recap.byCommands.files.some((f) => !f.committed && !f.created && !f.deleted) ? " Line counts are git's, against the last commit: they include any change a file already had, uncommitted, before the session." : ""}</p>` : ""}
+${recap.byCommands?.unsure?.length ? `<p class="note">${esc(`Not listed: ${plural(recap.byCommands.unsure.length, "deleted file")} no command of the session names; a deleted file has no time, so it may have been deleted before the session.`)}</p>` : ""}
 ${table("h-outside", "Outside this folder", outside, new Map())}
 <footer>Made with <code>vibe-atlas recap --export</code> on ${made.slice(0, 10)}. Paths, counts, flags and times only: no prompts, file contents or command lines; secrets masked; the home folder written ~. This file loads nothing from the network.</footer>
 </main>

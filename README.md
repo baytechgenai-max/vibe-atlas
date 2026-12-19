@@ -14,7 +14,7 @@ hotspots.
 
 **Browse, replay and share what your agent sessions did.** `vibe-atlas sessions` lists the Claude
 Code and Codex sessions recorded for a folder (when, how long, what they edited, what their shell
-commands changed, what deserves a look; titles, never your prompts), `recap 3 --open` replays one
+commands changed, what deserves a look; the agent's titles, not your prompts), `recap 3 --open` replays one
 on the map, and `recap 3 --export recap.html` turns it into one self-contained page to share:
 paths, counts, flags and times, secrets masked. [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
 
@@ -131,9 +131,11 @@ started, how long it ran, which agent, files edited and how many of them new, fi
 commands changed (from git), flags worth a look, and a title.
 
 - **Private by default.** The title is the agent's own (a Claude Code `/rename`, else its AI
-  title; Codex's thread name) or made from the edits ("5 files edited in src"), **never your
-  prompt**. `--prompts` adds each session's first prompt, shortened to 80 characters with secrets
-  masked, for your own terminal. `--json` for scripts; `--limit <n>` (default 20) or `--all`;
+  title; Codex's thread name) or made from the edits ("5 files edited in src"), **not your
+  prompt**. An agent's title is its summary of the session, so it can paraphrase what you asked
+  (it is masked for secrets and cut to 60 characters). `--prompts` adds each session's first
+  prompt, shortened to 80 characters with secrets masked, for your own terminal. The export below
+  carries neither titles nor prompts. `--json` for scripts; `--limit <n>` (default 20) or `--all`;
   `--agent claude|codex`.
 - **Pick one** by its number (`recap 3`, `recap <dir> 3`, `--session 3`) or an id prefix
   (`recap <dir> 1111aaaa`). A folder named only with digits: write `./3`.
@@ -217,13 +219,21 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 1,039 shell commands; 34 rea
   ```
 
   Git cannot say who changed a file: something you or another program changed in the folder at
-  the same time is listed too, and the recap says so. Files already uncommitted before the session
-  or changed after it are left out and counted; ignored files (`node_modules`) are not seen.
+  the same time is listed too, and the recap says so. Files whose last write is before the session
+  or after it are left out and counted. A deleted file has no time of its own, so a deletion is
+  listed only when a command of the session names it (its path or name, a folder above it in
+  `rm -r`, or a glob in `rm`); any other is left out as uncertain, with its path in the closing
+  note. Line counts are git's, against the last commit: a file that already had uncommitted
+  changes before the session and was changed again during it counts both, and the recap says so.
+  Ignored files (`node_modules`) are not seen. Non-ASCII file names work (git runs with
+  `core.quotepath=off`).
 - **Codex:** edits come from its `apply_patch` envelopes (`*** Update File:`, `*** Add File:`,
-  `*** Delete File:`, `*** Move to:`) wherever the rollout holds them: the `apply_patch` tool,
-  a shell call with a heredoc or an argument list, or a script string (Codex Desktop's `exec`
-  tool, newlines escaped). Patches Codex refused count as failed. Codex logs no file reads, so a
-  Codex recap has edits and commands, not reads.
+  `*** Delete File:`, `*** Move to:`) where they are `apply_patch`'s input: the `apply_patch` tool,
+  a shell call that runs `apply_patch` with a heredoc, a quoted argument or an argument list, or a
+  script that calls `apply_patch(` (Codex Desktop's `exec` tool, newlines escaped). A patch a
+  command only writes into a file (`cat > howto.md <<'EOF'` with an example patch) is not an
+  edit of the files it names; git shows the file the command wrote. Patches Codex refused count
+  as failed. Codex logs no file reads, so a Codex recap has edits and commands, not reads.
 - `--open` serves the map with those edits marked (Done, or Issue when worth a look);
   `recap <n>` or `--session <n|id-prefix|file.jsonl>` picks an older session; `--json` gives the data.
 - **Watch it back:** with `--open`, a timeline under the map holds the session's touches in time
@@ -236,9 +246,13 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 1,039 shell commands; 34 rea
   sampled; the bar says so). From git (`--git --since 2h`) each commit is one mark at its commit
   time and the uncommitted work the last one; git has no time per edit, so without `--since`
   there is no timeline.
-- Run it in the folder the agent was started in. A 46 MB transcript (4,098 tool calls) takes
-  about 1 s; a 460 MB Codex rollout about 3 s (streamed). Outside git, files changed by commands
-  cannot be listed; the map's corner flags show every uncommitted file.
+- Run it in the folder the agent was started in. Measured on synthetic files with a warm file
+  cache (load 40-67 on 18 cores, 2026-12-19): a 71 MB Claude Code transcript (4,098 tool calls)
+  in 0.45 s; a 483 MB Codex rollout that is mostly command output in 0.3 s; a 511 MB worst case
+  where every line is a tool call to decode in 2.3-2.5 s. Files are streamed. A busier machine or
+  a cold disk is slower: an independent check at load 40-65 measured 9-20 s for files of these
+  sizes. Outside git, files changed by commands cannot be listed; the map's corner flags show
+  every uncommitted file.
 
 ## Let your agent draw on the map (MCP)
 

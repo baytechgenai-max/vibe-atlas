@@ -277,7 +277,9 @@ describe("files changed by commands, counted once for many sessions", () => {
     const exact = await commandChanges(recap, session, repo, run);
     const counted = countFor(changes, session, recap.edited.map((f) => f.path));
     expect(counted).toEqual({ files: exact.files.length, risky: exact.files.filter((f) => f.risk).length });
-    expect(counted).toEqual({ files: 3, risky: 1 }); // package.json, gen/out.ts, old.txt (deleted)
+    // package.json, gen/out.ts; old.txt was deleted but no command names it, so it is uncertain.
+    expect(counted).toEqual({ files: 2, risky: 1 });
+    expect(exact.unsure).toEqual(["old.txt"]);
     // A window long before: nothing.
     expect(countFor(changes, { start: now - 86_400_000, end: now - 86_000_000 }, [])).toEqual({ files: 0, risky: 0 });
 
@@ -286,7 +288,7 @@ describe("files changed by commands, counted once for many sessions", () => {
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(path.join(folder, "dddd4444-git.jsonl"), [...call("dddd4444-git", "Edit", { file_path: path.join(repo, "src/app.ts") }, iso(now - 60_000), patch(1, 1)), ...call("dddd4444-git", "Bash", { command: "npm install" }, iso(now - 30_000), {})].join("\n"));
     const list = await listSessions([repo], { env: ENV, git: run, sessions: await findSessions([repo], "auto", ENV) });
-    expect(list.rows[0]).toMatchObject({ byCommands: 3, flags: 1, edited: 1 });
-    expect(sessionsText(list, "git-repo")).toMatch(/1\s+\S+ \S+\s+30 s\s+Claude Code\s+1\s+0\s+3\s+1\s+1 file edited in src/);
+    expect(list.rows[0]).toMatchObject({ byCommands: 2, flags: 1, edited: 1 });
+    expect(sessionsText(list, "git-repo")).toMatch(/1\s+\S+ \S+\s+30 s\s+Claude Code\s+1\s+0\s+2\s+1\s+1 file edited in src/);
   });
 });

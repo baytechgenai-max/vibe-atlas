@@ -152,3 +152,17 @@ describe("recap --export: one HTML file, safe to share", () => {
     for (const marker of MARKERS) expect(git).not.toContain(marker);
   });
 });
+
+// QA2 (2026-12-19) bug D: the home folder is replaced only as a whole path segment.
+describe("scrub: path boundaries", () => {
+  test("a folder that only starts like the home folder is not cut into `~by`", () => {
+    expect(scrub("/Users/bobby/x", "/Users/bob")).toBe("~/x");
+    expect(scrub("/Users/bob.old/x", "/Users/bob")).toBe("~/x");
+    expect(scrub("/Users/bob", "/Users/bob")).toBe("~");
+    expect(scrub("/Users/bob/x", "/Users/bob/")).toBe("~/x");
+    expect(scrub('"/Users/bob" and /Users/bob/a', "/Users/bob")).toBe('"~" and ~/a');
+    expect(scrub("/srv/bob2/x", "/srv/bob")).toBe("/srv/bob2/x");
+    expect(scrub("/srv/bob/x", "/srv/bob")).toBe("~/x");
+    expect(scrub("C:\\Users\\bob\\x", "C:\\Users\\bob")).toBe("~\\x");
+  });
+});

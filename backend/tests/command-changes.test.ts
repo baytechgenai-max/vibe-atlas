@@ -3,9 +3,11 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { attachCommandChanges, commandChanges, noGitCommandChanges } from "../src/command-changes.ts";
+import { attachCommandChanges, commandChanges, deletionNamedBy, noGitCommandChanges } from "../src/command-changes.ts";
 import { parseCodexTranscript } from "../src/codex-session.ts";
-import { buildRecap, parseClaudeTranscript, recapHighlights, recapText, type ParsedSession } from "../src/session-recap.ts";
+import { gitRunner } from "../src/recap-run.ts";
+import { countFor, readGitChanges } from "../src/session-list.ts";
+import { buildRecap, gitSession, parseClaudeTranscript, parseNumstat, recapHighlights, recapText, unquoteGitPath, type ParsedSession } from "../src/session-recap.ts";
 
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-cmd-changes-")));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -172,4 +174,153 @@ describe("files changed by commands, from git", () => {
     expect(broken.byCommands?.reason).toBe("git could not be read (fatal: not a git repository).");
     expect(recapText(noGitCommandChanges(buildRecap(failing, ["/r"])))).toContain("this folder is not a git repository");
   });
+});
+
+// QA2 (2026-12-19) bugs A and B: non-ASCII file names, and deletions made before the session.
+describe("files changed by commands: names git quotes, and deletions", () => {
+  // Each of these runs git a dozen times; a loaded machine takes longer than bun's 5 s default.
+  const GIT_TIMEOUT = 30_000;
+  /**
+   * A repository whose base commit (long ago) holds non-ASCII names and files that get deleted.
+   * Two hours before the session a person edits `docs/ü.md` and deletes `src/gone.ts`. The
+   * session (5 minutes, ending now) uses `run` for its git calls: the real runner, as `recap` does.
+   */
+  function repoWithNames(name: string) {
+    const repo = path.join(tmp, name);
+    fs.mkdirSync(repo);
+    const env = { ...process.env, GIT_COMMITTER_DATE: OLD.toISOString(), GIT_AUTHOR_DATE: OLD.toISOString() };
+    const git = (args: string[]) =>
+      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: repo, encoding: "utf8", env });
+    const write = (rel: string, text: string, time?: Date) => {
+      fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+      fs.writeFileSync(path.join(repo, rel), text);
+      if (time) fs.utimesSync(path.join(repo, rel), time, time);
+    };
+    git(["init", "-q", "-b", "main"]);
+    for (const rel of ["docs/ü.md", "docs/café.md", "src/文件.ts", "src/gone.ts", "src/keep.ts", "build/a.js", "build/b.js", "dist/x.map", "dist/x.js"]) write(rel, "one\n");
+    git(["add", "-A"]);
+    git(["commit", "-q", "-m", "base"]);
+    const end = Date.now();
+    const start = end - 5 * 60_000;
+    const twoHoursAgo = new Date(end - 2 * 3_600_000);
+    // A person, two hours before the session: an edit, and a deletion whose folder then sat still.
+    write("docs/ü.md", "one\ntwo\n", twoHoursAgo);
+    fs.rmSync(path.join(repo, "src/gone.ts"));
+    fs.utimesSync(path.join(repo, "src"), twoHoursAgo, twoHoursAgo);
+    fs.utimesSync(path.join(repo, "docs"), twoHoursAgo, twoHoursAgo);
+    return { repo, start, end, write };
+  }
+
+  /** A Claude Code session in `repo`: Write src/new.ts, Edit src/文件.ts, then `commands`. */
+  function session(repo: string, start: number, end: number, commands: string[] = []): ParsedSession {
+    const iso = (ms: number) => new Date(ms).toISOString();
+    const line = (id: string, name: string, input: object, ms: number, result: object = {}) => [
+      JSON.stringify({ type: "assistant", timestamp: iso(ms), cwd: repo, sessionId: "q", message: { content: [{ type: "tool_use", id, name, input }] } }),
+      JSON.stringify({ type: "user", timestamp: iso(ms), cwd: repo, sessionId: "q", message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] }, toolUseResult: result }),
+    ];
+    return parseClaudeTranscript(
+      [
+        ...line("w", "Write", { file_path: path.join(repo, "src/new.ts"), content: "n\n" }, start, { type: "create" }),
+        ...line("e", "Edit", { file_path: path.join(repo, "src/文件.ts"), old_string: "one", new_string: "uno" }, start + 60_000, { structuredPatch: [{ lines: ["-one", "+uno"] }] }),
+        ...commands.flatMap((command, i) => line(`c${i}`, "Bash", { command }, start + 120_000 + i * 1000)),
+        ...line("z", "Read", { file_path: path.join(repo, "src/keep.ts") }, end),
+      ].join("\n"),
+      repo,
+    );
+  }
+
+  /** What the session's tools wrote: src/new.ts (a new file in src/) and src/文件.ts. */
+  function agentWrites(write: (rel: string, text: string) => void) {
+    write("src/new.ts", "n\n");
+    write("src/文件.ts", "uno\n");
+  }
+
+  test("A: a non-ASCII name edited by a tool is not listed again; one a person edited earlier is left out", async () => {
+    const { repo, start, end, write } = repoWithNames("names");
+    agentWrites(write);
+    const s = session(repo, start, end);
+    const recap = await attachCommandChanges(buildRecap(s, [repo]), s, repo, gitRunner(repo));
+    expect(recap.edited.map((f) => f.path).sort()).toEqual(["src/new.ts", "src/文件.ts"]);
+    expect(recap.byCommands!.files.map((f) => f.path)).toEqual([]);
+    expect(recap.byCommands!.before).toBe(1); // docs/ü.md
+    const text = recapText(recap);
+    expect(text).not.toMatch(/\\\d{3}/);
+    expect(text).toContain("1 file already uncommitted before the session");
+    // The same in the list's one-pass count, and with `recap --git`.
+    const changes = await readGitChanges(repo, gitRunner(repo), start - 3_600_000);
+    expect(countFor(changes, s, recap.edited.map((f) => f.path))).toEqual({ files: 0, risky: 0 });
+    const fromGit = await gitSession(repo, gitRunner(repo));
+    expect(fromGit.touches.map((t) => path.relative(repo, t.paths[0]!)).sort()).toEqual(["docs/ü.md", "src/gone.ts", "src/new.ts", "src/文件.ts"]);
+  }, GIT_TIMEOUT);
+
+  test("A: a non-ASCII name a command changed is listed by its real name, with the command", async () => {
+    const { repo, start, end, write } = repoWithNames("names-cmd");
+    agentWrites(write);
+    write("docs/café.md", "one\nsed\n");
+    const s = session(repo, start, end, ["sed -i '' 's/x/y/' docs/café.md"]);
+    const recap = await attachCommandChanges(buildRecap(s, [repo]), s, repo, gitRunner(repo));
+    expect(recap.byCommands!.files.map((f) => [f.path, f.added, f.by])).toEqual([["docs/café.md", 1, "sed -i '' 's/x/y/' docs/café.md"]]);
+  }, GIT_TIMEOUT);
+
+  test("A: paths git quotes even with quotepath off (tab, quote, backslash) are unquoted", () => {
+    expect(parseNumstat('1\t2\t"a\\tb\\"c\\\\d.ts"\n3\t0\t"src/\\346\\226\\207\\344\\273\\266.ts"\n')).toEqual([
+      { path: 'a\tb"c\\d.ts', added: 1, removed: 2 },
+      { path: "src/文件.ts", added: 3, removed: 0 },
+    ]);
+    expect(unquoteGitPath('"docs/\\303\\274.md"')).toBe("docs/ü.md");
+    expect(unquoteGitPath("plain.ts")).toBe("plain.ts");
+  });
+
+  test("B: a deletion made before the session is not listed when a new file lands in its folder", async () => {
+    const { repo, start, end, write } = repoWithNames("deleted-before");
+    agentWrites(write); // src/ changes now: its time no longer tells when src/gone.ts went
+    const s = session(repo, start, end);
+    const recap = await attachCommandChanges(buildRecap(s, [repo]), s, repo, gitRunner(repo));
+    expect(recap.byCommands!.files.map((f) => f.path)).toEqual([]);
+    expect(recap.byCommands!.unsure).toEqual(["src/gone.ts"]);
+    expect(recapText(recap)).toContain("Not listed, uncertain: 1 deleted file no command of the session names (src/gone.ts)");
+    const changes = await readGitChanges(repo, gitRunner(repo), start - 3_600_000);
+    expect(countFor(changes, s, recap.edited.map((f) => f.path))).toEqual({ files: 0, risky: 0 });
+  }, GIT_TIMEOUT);
+
+  test("B: a deletion is listed when a command of the session names it, its folder (rm -r) or a glob", async () => {
+    const { repo, start, end, write } = repoWithNames("deleted-by");
+    agentWrites(write);
+    fs.rmSync(path.join(repo, "build"), { recursive: true });
+    fs.rmSync(path.join(repo, "dist/x.map"));
+    const commands = ["rm src/gone.ts", "rm -rf build/ && ls", "rm ./dist/*.map"];
+    const s = session(repo, start, end, commands);
+    const recap = await attachCommandChanges(buildRecap(s, [repo]), s, repo, gitRunner(repo));
+    const by = Object.fromEntries(recap.byCommands!.files.map((f) => [f.path, f.by]));
+    expect(by).toEqual({ "src/gone.ts": "rm src/gone.ts", "build/a.js": "rm -rf build/ && ls", "build/b.js": "rm -rf build/ && ls", "dist/x.map": "rm ./dist/*.map" });
+    expect(recap.byCommands!.files.every((f) => f.deleted)).toBe(true);
+    expect(recap.byCommands!.unsure).toEqual([]);
+    const changes = await readGitChanges(repo, gitRunner(repo), start - 3_600_000);
+    expect(countFor(changes, s, recap.edited.map((f) => f.path))).toEqual({ files: 4, risky: 0 });
+    // Without those commands, none of the four is listed.
+    const quiet = session(repo, start, end, ["ls build", "cat dist/x.js"]);
+    const unsure = await commandChanges(buildRecap(quiet, [repo]), quiet, repo, gitRunner(repo));
+    expect(unsure.files).toEqual([]);
+    expect(unsure.unsure).toEqual(["build/a.js", "build/b.js", "dist/x.map", "src/gone.ts"]);
+  }, GIT_TIMEOUT);
+
+  test("deletion rules: names, recursive folders, globs; not a plain rm of the folder or another command", () => {
+    expect(deletionNamedBy("build/a.js", ["rm -r build"])?.by).toBe("rm -r build");
+    expect(deletionNamedBy("build/a.js", ["cd x && sudo rm -Rf ./build/"])?.by).toBe("cd x && sudo rm -Rf ./build/");
+    expect(deletionNamedBy("build/a.js", ["git rm -r -q build"])).toBeDefined();
+    expect(deletionNamedBy("build/a.js", ["rm build"])).toBeUndefined();
+    expect(deletionNamedBy("build/a.js", ["ls -r build"])).toBeUndefined();
+    expect(deletionNamedBy("dist/x.map", ["rm dist/*.map"])).toBeDefined();
+    expect(deletionNamedBy("dist/x.map", ["rm dist/*.js"])).toBeUndefined();
+    expect(deletionNamedBy("dist/x.map", ["rm -f /work/app/dist/x.*"])).toBeDefined();
+    expect(deletionNamedBy("a/b/c.ts", ["rm -rf a/**"])).toBeDefined();
+    expect(deletionNamedBy("src/gone.ts", ["git status"])).toBeUndefined();
+  });
+
+  test("the text says line counts include changes made before the session", async () => {
+    const { repo, start, end, run } = setup("dirty-before");
+    const s = claudeSession(repo, start, end);
+    const recap = await attachCommandChanges(buildRecap(s, [repo]), s, repo, run);
+    expect(recapText(recap)).toContain("Their line counts are git's, against the last commit: they include any change a file already had, uncommitted, before the session.");
+  }, GIT_TIMEOUT);
 });
