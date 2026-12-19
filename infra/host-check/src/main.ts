@@ -15,6 +15,12 @@
  *                      recorded in `window.__polls` (time, arguments, reply size), and
  *                      `window.__agent(path)` plays the agent (highlight_files, result pushed to
  *                      the view), so a driver can time the view's poll cadence from outside
+ *    mode=consent      one view in a host that asks the user before each tool call the view makes
+ *                      (Open WebUI 0.14.3 does, with a "Tool call … Cancel / Confirm" dialog): each
+ *                      such call is a "prompt", recorded in `window.__prompts` (time, tool,
+ *                      arguments, answer); the stand-in user answers after `delay` ms with
+ *                      `answer=approve|decline` (`ask=0`: a host that asks nobody); `window.__gate`
+ *                      changes the answer later and `window.__agent(path)` plays the agent
  *    mode=bridge       one view, a host that accepts every request: each request the view makes
  *                      of the host (message, model context, download, display mode) is recorded
  *                      in `window.__bridge`, and `window.__host` sends the host's notifications
@@ -168,6 +174,55 @@ async function cadence(client: Client, tool: Tool, html: string) {
   return { mode: "cadence", tool: tool.name, isError: shown.isError === true, files: (atlas?.files ?? []).slice(0, 5).map((f) => f[0]) };
 }
 
+/** One tool call the view made, as the consent dialog showed it, and the stand-in user's answer. */
+interface PromptRecord { at: number; name: string; args: Record<string, unknown>; answer: "approve" | "decline" | "none"; settledMs?: number }
+
+/**
+ * A host that asks the user before each tool call a view makes. The view's calls are its app-only
+ * tools (`atlas_data`, `file_preview`); the host's own `show_atlas` / `highlight_files` calls are
+ * not asked about. Declining fails the call with Open WebUI's words, "Tool call cancelled".
+ */
+async function consent(client: Client, tool: Tool, html: string) {
+  const prompts: PromptRecord[] = [];
+  const gate = {
+    ask: params.get("ask") !== "0",
+    answer: (params.get("answer") === "decline" ? "decline" : "approve") as "approve" | "decline",
+    delayMs: Number(params.get("delay") ?? 300),
+  };
+  Object.assign(window as unknown as Record<string, unknown>, {
+    __prompts: prompts,
+    __gate: (next: Partial<typeof gate>) => Object.assign(gate, next),
+  });
+  const viewTools = new Set(["atlas_data", "file_preview"]);
+  const request = client.request.bind(client) as (req: { method: string; params?: Record<string, unknown> }, ...rest: unknown[]) => Promise<unknown>;
+  (client as unknown as { request: typeof request }).request = async (req, ...rest) => {
+    const call = req.params as { name?: string; arguments?: Record<string, unknown> } | undefined;
+    if (req.method !== "tools/call" || !viewTools.has(call?.name ?? "")) return request(req, ...rest);
+    const record: PromptRecord = { at: performance.now(), name: call!.name!, args: call!.arguments ?? {}, answer: gate.ask ? gate.answer : "none" };
+    prompts.push(record);
+    if (gate.ask) await sleep(gate.delayMs); // the person reads the dialog
+    record.settledMs = performance.now() - record.at;
+    if (record.answer === "decline") throw new Error("Tool call cancelled");
+    return request(req, ...rest);
+  };
+
+  const bridge = await mountView(client, firstFrame, html, "");
+  const args = { path: params.get("path") ?? undefined };
+  await bridge.sendToolInput({ arguments: args });
+  const result = prepare((await client.callTool({ name: tool.name, arguments: args })) as Result);
+  await bridge.sendToolResult(result as never);
+  log(`tool result delivered (${result.isError ? "error" : "ok"})`);
+  (window as unknown as { __agent: (path: string) => Promise<boolean> }).__agent = async (path: string) => {
+    const input = { files: [{ path, kind: "editing", note: "host-check consent" }] };
+    await bridge.sendToolInput({ arguments: input });
+    const pushed = prepare((await client.callTool({ name: "highlight_files", arguments: input })) as Result);
+    await bridge.sendToolResult(pushed as never);
+    log(`agent highlighted ${path}`);
+    return pushed.isError !== true;
+  };
+  return { mode: "consent", tool: tool.name, isError: result.isError === true };
+}
+
 /** A request the view made of the host, as the host received it. */
 interface BridgeRecord { method: string; params: Record<string, unknown> }
 
@@ -227,6 +282,7 @@ async function bridgeMode(client: Client, tool: Tool, html: string) {
     mode === "parallel" ? await parallel(client, tool, html)
     : mode === "cadence" ? await cadence(client, tool, html)
     : mode === "bridge" ? await bridgeMode(client, tool, html)
+    : mode === "consent" ? await consent(client, tool, html)
     : await single(client, tool, html);
   (window as unknown as { __atlas: unknown }).__atlas = { ...outcome, resourceUri };
 })().catch((error) => { log(`FAILED ${error instanceof Error ? error.message : String(error)}`); console.error(error); });
