@@ -29,7 +29,9 @@ ext-apps 2.0.4's `McpUiHostCapabilities`).
    memory in milliseconds; a cached map read in tens). After such a poll the answer is shown and
    polling stops ("Live updates paused. This host asks you to approve each update, so the map
    stopped asking. Resume to check every 15 s."). If the slow call was the map read (a host that
-   strips `_meta`), no poll is made at all. A forced rescan is not timed (it can take seconds).
+   strips `_meta`), no poll is made at all. A forced rescan is not timed (it can take seconds), and
+   a map read's reply says how long the server itself worked (`ms`, a scan on a loaded machine),
+   which is not counted: only the time the host held the call is.
 3. **The first failed host poll pauses**, with the host's words ("Tool call cancelled"). It was
    three. In a host that asks, a failure is usually the person saying no; two more questions are
    two more dialogs. The local page keeps three failures and its back-off.
