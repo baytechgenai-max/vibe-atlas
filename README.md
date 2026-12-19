@@ -233,6 +233,10 @@ _(The scratch session of `infra/scripts/recap-check.mjs` step 13, not a real one
 - **No score.** A number would hide which question failed and why, and the evidence is uneven (a
   piped test run has no exit code of its own). From git (`--git`) there are no command checks:
   git cannot see commands.
+- **Limits.** Test files and code files are known by their paths, test commands by a list of
+  common runners. A Claude Code `Write` that replaces a file and whose result carries no patch
+  (sub-agents' transcripts) counts no removed lines, so assertions it dropped are not seen. A
+  Codex script that runs several commands reports one result, so those commands have no outcome.
 - **For a pull request:** `recap --markdown` prints the checklist as a Markdown table and the
   files in collapsed tables (`recap --export review.md` writes the same to a file). Like the HTML
   export: paths relative to the folder, counts, flags and times; no prompt, title, file content or
