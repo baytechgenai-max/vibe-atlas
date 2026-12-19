@@ -34,7 +34,7 @@ the full list is in [owner-actions.md](owner-actions.md).
       checks and `node infra/scripts/pack-check.mjs` (commands in STATUS.md). `infra/scripts/release.sh`
       runs them and refuses while the placeholder org remains.
 - [ ] Rebuild and redeploy the web demo (`node infra/scripts/build-web-demo.mjs --repo-url
-      https://github.com/<org>/vibe-atlas`, then the deploy script) so it links to the repository.
+      https://github.com/baytechgenai-max/vibe-atlas`, then the deploy script) so it links to the repository.
       Check it: `node infra/scripts/web-demo-check.mjs --url https://vibe-atlas.pages.dev/`.
 - [ ] Tag `v0.1.0`; the release workflow publishes both packages with `--provenance` **(owner
       approves the workflow / holds the npm account)**.

@@ -53,7 +53,7 @@ describe what actually happened. This note is not part of the post.]
 > How Claude helped: most of the code, tests and the scan optimizations were written with Claude
 > Code, with me reviewing. Free and MIT licensed, no telemetry, runs on your machine only.
 >
-> Repo: https://github.com/<org>/vibe-atlas. Feedback welcome, especially: would you keep it open
+> Repo: https://github.com/baytechgenai-max/vibe-atlas. Feedback welcome, especially: would you keep it open
 > while Claude works?
 
 <!-- TODO(owner): confirm the "how Claude helped" paragraph is how you want to describe it. -->
@@ -78,7 +78,7 @@ describe what actually happened. This note is not part of the post.]
 >
 > Demo in the browser: https://vibe-atlas.pages.dev/
 >
-> MIT, local only, no telemetry: https://github.com/<org>/vibe-atlas
+> MIT, local only, no telemetry: https://github.com/baytechgenai-max/vibe-atlas
 
 ---
 
@@ -101,5 +101,5 @@ describe what actually happened. This note is not part of the post.]
 > `npx -y vibe-atlas open .` **[after the 0.1.0 npm release]**, or the browser demo:
 > https://vibe-atlas.pages.dev/
 >
-> Repo: https://github.com/<org>/vibe-atlas. Happy to hear what would make it useful for
+> Repo: https://github.com/baytechgenai-max/vibe-atlas. Happy to hear what would make it useful for
 > local-model setups.

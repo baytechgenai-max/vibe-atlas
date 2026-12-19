@@ -1,11 +1,11 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.GITHUB-ORG-TBD/vibe-atlas",
+  "name": "io.github.baytechgenai-max/vibe-atlas",
   "title": "Vibe Atlas",
   "description": "Watch your AI agent work on a live map of your codebase: a git-aware treemap and MCP App.",
   "websiteUrl": "https://vibe-atlas.pages.dev/",
   "repository": {
-    "url": "https://github.com/GITHUB-ORG-TBD/vibe-atlas",
+    "url": "https://github.com/baytechgenai-max/vibe-atlas",
     "source": "github",
     "subfolder": "backend"
   },

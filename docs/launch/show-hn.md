@@ -9,7 +9,7 @@ readers would run their code. Post these drafts only after the release, or repla
 marked **[after the 0.1.0 npm release]** with the from-clone steps (`bun install && bun run build`,
 then `node backend/dist/index.js open .`). Remove the bracketed markers before posting.
 
-**URL field:** the GitHub repository (`https://github.com/<org>/vibe-atlas`). The live demo goes in
+**URL field:** the GitHub repository (`https://github.com/baytechgenai-max/vibe-atlas`). The live demo goes in
 the first line of the comment. HN readers try things: the demo is what earns the upvote.
 
 ## Title (pick one, ≤80 characters)

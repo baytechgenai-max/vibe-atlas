@@ -54,7 +54,7 @@ Each post is under 280 characters.
 
 **7/7**
 
-> MIT, no telemetry. Repo: https://github.com/<org>/vibe-atlas
+> MIT, no telemetry. Repo: https://github.com/baytechgenai-max/vibe-atlas
 >
 > I'd love to know: would you keep this open while your agent runs?
 

@@ -6,12 +6,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/GITHUB-ORG-TBD/vibe-atlas.git",
+    "url": "git+https://github.com/baytechgenai-max/vibe-atlas.git",
     "directory": "code/dsh-plugin"
   },
-  "homepage": "https://github.com/GITHUB-ORG-TBD/vibe-atlas#readme",
+  "homepage": "https://github.com/baytechgenai-max/vibe-atlas#readme",
   "bugs": {
-    "url": "https://github.com/GITHUB-ORG-TBD/vibe-atlas/issues"
+    "url": "https://github.com/baytechgenai-max/vibe-atlas/issues"
   },
   "keywords": ["dsh-plugin", "deepseek-harness", "mcp", "mcp-apps", "codebase", "visualization"],
   "icon": "./icon.svg",
