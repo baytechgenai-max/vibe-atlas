@@ -42,7 +42,8 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { forEachLineBytes, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLineBytes, runResult, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { exitCodeIn, testSignals, type TestSignals } from "./session-checks.ts";
 
 /** One file operation of an `apply_patch` envelope. */
 export interface PatchOp {
@@ -53,6 +54,8 @@ export interface PatchOp {
   moveTo?: string;
   added: number;
   removed: number;
+  /** Skip markers and assertions on the lines it adds and removes (counts only). */
+  signals?: TestSignals;
 }
 
 const BEGIN = "*** Begin Patch";
@@ -118,11 +121,14 @@ export function findPatchEnvelopes(text: string, accept?: (text: string, begin: 
 /** The file operations of one decoded envelope, with the lines each adds and removes. */
 export function parsePatch(envelope: string): PatchOp[] {
   const ops: PatchOp[] = [];
+  const lines = new Map<PatchOp, { added: string[]; removed: string[] }>();
   let current: PatchOp | undefined;
   const start = (op: PatchOp["op"], file: string) => {
     current = { op, path: file.trim(), added: 0, removed: 0 };
-    if (current.path) ops.push(current);
-    else current = undefined;
+    if (current.path) {
+      ops.push(current);
+      lines.set(current, { added: [], removed: [] });
+    } else current = undefined;
   };
   for (const raw of envelope.split("\n")) {
     const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
@@ -132,8 +138,18 @@ export function parsePatch(envelope: string): PatchOp[] {
     else if (line.startsWith("*** Delete File: ")) start("delete", line.slice(17));
     else if (line.startsWith("*** Move to: ") && current) current.moveTo = line.slice(13).trim() || undefined;
     else if (!current || line.startsWith("***") || line.startsWith("@@")) continue;
-    else if (line.startsWith("+")) current.added++;
-    else if (line.startsWith("-")) current.removed++;
+    else if (line.startsWith("+")) {
+      current.added++;
+      lines.get(current)!.added.push(line.slice(1));
+    } else if (line.startsWith("-")) {
+      current.removed++;
+      lines.get(current)!.removed.push(line.slice(1));
+    }
+  }
+  for (const op of ops) {
+    const { added, removed } = lines.get(op)!;
+    const signals = testSignals(added, removed);
+    if (signals.skipsAdded || signals.skipsRemoved || signals.onlyAdded || signals.assertsAdded || signals.assertsRemoved) op.signals = signals;
   }
   return ops;
 }
@@ -239,6 +255,28 @@ function outputText(output: unknown): string {
 interface PendingCall {
   edits: Touch[];
   dedicated: boolean;
+  /** The shell commands the call ran: how they ended comes with the output (one command only). */
+  runs: Touch[];
+}
+
+/** How a Codex command ended, from its output: `metadata.exit_code`, "Process exited with code N" or "Exit code: N". */
+function codexRunResult(touch: Touch, output: string): void {
+  // Still running: Codex hands back a session to poll; the end is in another call's output.
+  if (/Process running with session ID/i.test(output.slice(0, 400))) return;
+  let code: number | undefined;
+  try {
+    const parsed = JSON.parse(output) as { metadata?: { exit_code?: unknown }; output?: unknown };
+    if (typeof parsed?.metadata?.exit_code === "number") {
+      code = parsed.metadata.exit_code;
+      if (typeof parsed.output === "string") output = parsed.output;
+    }
+  } catch {
+    // plain text
+  }
+  code ??= exitCodeIn(output);
+  if (code === undefined) return;
+  // Same rules as a Claude Code result: an exit code, and a test runner's own summary.
+  runResult(touch, code === 0 ? output : `Exit code ${code}\n${output}`, code !== 0);
 }
 
 /** Lines added and removed by a unified diff (`+++` / `---` headers set aside). */
@@ -365,11 +403,14 @@ export class CodexTranscript {
       const call = id ? this.pending.get(id) : undefined;
       if (!call) return;
       this.pending.delete(id!);
-      const failed = patchFailed(outputText(payload.output), call.dedicated);
+      const text = outputText(payload.output);
+      const failed = call.edits.length > 0 && patchFailed(text, call.dedicated);
       for (const touch of call.edits) {
         if (at !== undefined) touch.at = at;
         if (failed) touch.failed = true;
       }
+      // A script running several commands reports one result: it says nothing of each one.
+      if (call.runs.length === 1) codexRunResult(call.runs[0]!, text);
       span(at);
       return;
     }
@@ -421,6 +462,7 @@ export class CodexTranscript {
           removed: op.removed,
           created: op.op === "add",
           ...(op.op === "delete" ? { deleted: true } : {}),
+          ...(op.signals ? { signals: op.signals } : {}),
         });
       }
     }
@@ -429,12 +471,15 @@ export class CodexTranscript {
       this.session.touches.push(touch);
     }
     this.envelopeEdits += edits.length;
+    const runs: Touch[] = [];
     for (const command of commands) {
       if (ops.length > 0 && ONLY_APPLY_PATCH.test(command)) continue;
-      this.session.touches.push({ at, tool: name || "shell", kind: "run", paths: [], command: withoutPatches(command) });
+      const run: Touch = { at, tool: name || "shell", kind: "run", paths: [], command: withoutPatches(command) };
+      runs.push(run);
+      this.session.touches.push(run);
     }
     const id = str(payload.call_id);
-    if (id && edits.length > 0) this.pending.set(id, { edits, dedicated });
+    if (id && (edits.length > 0 || runs.length > 0)) this.pending.set(id, { edits, dedicated, runs });
   }
 
   /** A `FileChange` item: kept aside, used only when the session has no envelopes. True when it was one. */

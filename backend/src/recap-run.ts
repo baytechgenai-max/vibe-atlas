@@ -8,6 +8,7 @@ import { execFile } from "node:child_process";
 import { attachCommandChanges, noGitCommandChanges } from "./command-changes.ts";
 import { buildRecap, gitSession, type GitRunner, type ParsedSession, type Recap, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
 import { loadSession } from "./sessions.ts";
+import { reviewOf } from "./session-review.ts";
 import { caseMapper, gitTimeline, sessionTimeline } from "./session-timeline.ts";
 import { FLAG_DIRTY, type SessionTimeline } from "./types.ts";
 import type { AtlasStore } from "./store.ts";
@@ -58,6 +59,7 @@ export async function runRecap(
     const since = source.git.since;
     const session = await gitSession(store.base, run, since !== undefined ? { since } : {});
     const recap = buildRecap(session, roots, dirty);
+    recap.review = reviewOf(recap);
     const replay = withTimeline ? await gitTimeline(run, { since, canonical }) : { timeline: null, reason: "not asked for." };
     return { session, recap, timeline: replay.timeline, ...(replay.reason ? { reason: replay.reason } : {}), known, meta: {} };
   }
@@ -67,6 +69,7 @@ export async function runRecap(
   // Files the session's shell commands changed: git's changes in the session's window, less the edits.
   if (snapshot.git.isRepo) await attachCommandChanges(recap, session, store.base, run);
   else noGitCommandChanges(recap);
+  recap.review = reviewOf(recap);
   const timeline = withTimeline ? sessionTimeline(session, roots, { canonical }) : null;
   return { session, recap, timeline, ...(timeline ? {} : { reason: "nothing in this folder has a time in the transcript." }), known, meta };
 }

@@ -19,6 +19,8 @@ import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { addSignals, checksIn, executedText, exitCodeIn, isTestPath, patchLines, testSignals, testSummary, type CheckKind, type Outcome, type TestSignals } from "./session-checks.ts";
+import { reviewOf, reviewText, type Review } from "./session-review.ts";
 
 /** The agents whose transcripts a recap reads. */
 export type Agent = "claude-code" | "codex";
@@ -45,6 +47,18 @@ export interface Touch {
   listed?: boolean;
   /** An edit that deleted the file (Codex's `*** Delete File:`). */
   deleted?: boolean;
+  /** A command: the exit code its result states (0 for a Claude Code result that is not an error). */
+  exit?: number;
+  /** A command: it was started in the background, so its result says nothing of how it ended. */
+  background?: boolean;
+  /** A command: it never ran (refused by a person or the harness, or interrupted). */
+  notRun?: boolean;
+  /** A command: its result says it timed out. */
+  timedOut?: boolean;
+  /** A command that runs tests: pass or fail from the test runner's closing summary in its output. */
+  summary?: Outcome;
+  /** An edit: skip markers and assertions on the lines it added and removed (counts only). */
+  signals?: TestSignals;
 }
 
 export interface ParsedSession {
@@ -327,6 +341,10 @@ export class ClaudeTranscript {
       return;
     }
     if (!entry || typeof entry !== "object") return;
+    // Tool calls are in assistant entries and results in user entries. Claude Code (recent versions) also
+    // writes an \`api-request-blob\` entry after each call, holding the same message (same tool_use
+    // ids; seen in 2.1.346-2.1.351): reading it too counted every call, command, edit and line twice.
+    if (typeof entry.type === "string" && entry.type !== "assistant" && entry.type !== "user") return;
     const at = time(entry.timestamp);
     this.span(at);
     if (!session.id) session.id = str(entry.sessionId) ?? "";
@@ -350,6 +368,10 @@ export class ClaudeTranscript {
         if (!call) continue;
         this.pending.delete(id!);
         if (at !== undefined) call.touch.at = at;
+        if (call.touch.kind === "run") {
+          runResult(call.touch, resultText(block.content), block.is_error === true);
+          continue;
+        }
         if (block.is_error === true) {
           call.touch.failed = true;
           continue;
@@ -361,6 +383,8 @@ export class ClaudeTranscript {
             call.touch.added = counts.added;
             call.touch.removed = counts.removed;
           }
+          const lines = inputLines(call.touch.tool, call.input);
+          if (lines) setSignals(call.touch, lines.added, lines.removed);
           // Claude Code's Write refuses a file that exists and was not read first in the session,
           // so a Write of a path nothing touched before it made the file.
           if (call.touch.tool === "Write" && call.touch.created === undefined) {
@@ -384,6 +408,59 @@ export function parseClaudeTranscript(text: string, fallbackCwd: string, into?: 
   return parser.session;
 }
 
+/** The text of a tool result's `content`: a string, or `{ type: "text", text }` parts. */
+function resultText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.map((p) => (p && typeof p === "object" && typeof (p as { text?: unknown }).text === "string" ? (p as { text: string }).text : "")).join("\n");
+  return "";
+}
+
+/**
+ * How a command ended, from its result: Claude Code marks a non-zero exit as an error and writes
+ * "Exit code N" first; an error with no exit code never ran (a refusal, a block) or was cut off.
+ * A command that runs tests also gets the test runner's own verdict from the end of its output.
+ */
+export function runResult(touch: Touch, text: string, isError: boolean): void {
+  if (touch.background) return;
+  if (isError) {
+    touch.failed = true;
+    const code = exitCodeIn(text);
+    if (code !== undefined) touch.exit = code;
+    else if (/timed out/i.test(text.slice(0, 300))) touch.timedOut = true;
+    else touch.notRun = true;
+  } else {
+    touch.exit = 0;
+  }
+  if (touch.command && checksIn(touch.command).some((c) => c.kind === "test")) {
+    const verdict = testSummary(text);
+    if (verdict) touch.summary = verdict;
+  }
+}
+
+/** Keeps an edit's test signals when there are any (the lines themselves are dropped). */
+function setSignals(touch: Touch, added: readonly string[], removed: readonly string[]): void {
+  const signals = testSignals(added, removed);
+  if (signals.skipsAdded || signals.skipsRemoved || signals.onlyAdded || signals.assertsAdded || signals.assertsRemoved) touch.signals = signals;
+}
+
+/** The lines an edit's input adds and removes, when its result carries no patch. */
+function inputLines(tool: string, input: unknown): { added: string[]; removed: string[] } | null {
+  const given = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
+  const split = (value: unknown) => (typeof value === "string" && value !== "" ? value.split("\n") : []);
+  if (tool === "Edit") return { added: split(given.new_string), removed: split(given.old_string) };
+  if (tool === "MultiEdit" && Array.isArray(given.edits)) {
+    const out = { added: [] as string[], removed: [] as string[] };
+    for (const edit of given.edits) {
+      const e = edit && typeof edit === "object" ? (edit as Record<string, unknown>) : {};
+      out.added.push(...split(e.new_string));
+      out.removed.push(...split(e.old_string));
+    }
+    return out;
+  }
+  if (tool === "Write") return { added: split(given.content), removed: [] };
+  return null;
+}
+
 function touchFor(tool: string, input: unknown, cwd: string): Touch | null {
   const given = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
   const at = (p: string) => path.resolve(cwd, p);
@@ -395,7 +472,7 @@ function touchFor(tool: string, input: unknown, cwd: string): Touch | null {
   if (SEARCH_TOOLS.has(tool)) return { tool, kind: "search", paths: [at(str(given.path) ?? cwd)] };
   if (RUN_TOOLS.has(tool)) {
     const command = str(given.command);
-    return command ? { tool, kind: "run", paths: [], command } : null;
+    return command ? { tool, kind: "run", paths: [], command, ...(given.run_in_background === true ? { background: true } : {}) } : null;
   }
   return null;
 }
@@ -415,10 +492,13 @@ function applyResult(touch: Touch, result: unknown, cwd: string): boolean {
     else if (r.type === "update") touch.created = false;
     if (!Array.isArray(r.structuredPatch) && !(touch.created && typeof r.content === "string")) return false;
     const counts = patchCounts(r.structuredPatch);
+    const lines = patchLines(r.structuredPatch);
     if (touch.created && counts.added === 0 && typeof r.content === "string") {
       // A new file's patch can be empty; count its lines instead.
       counts.added = r.content === "" ? 0 : r.content.split("\n").length - (r.content.endsWith("\n") ? 1 : 0);
+      lines.added = r.content.split("\n");
     }
+    setSignals(touch, lines.added, lines.removed);
     touch.added = counts.added;
     touch.removed = counts.removed;
     return true;
@@ -730,6 +810,21 @@ export interface RecapFile {
   by?: string;
   /** How `by` was found: the command names the file, or it is a package manager and the file a manifest or lockfile. */
   byRule?: "named" | "package-manager";
+  /** A test file (by its path: `*.test.ts`, `tests/`, `test_*.py`, `*_test.go`, ...). */
+  test?: boolean;
+  /** Edited files: skip markers and assertions the edits added and removed, summed (counts only). */
+  signals?: TestSignals;
+}
+
+/** One run of a check (tests, a build, a type check, a linter) and how it ended. */
+export interface CheckRun {
+  kind: CheckKind;
+  at?: number;
+  outcome: Outcome;
+  /** How the outcome is known, or why it is not. */
+  why: string;
+  /** The command, at most 90 characters, secrets masked (terminal and JSON only; never exported). */
+  command: string;
 }
 
 export interface Recap {
@@ -756,6 +851,10 @@ export interface Recap {
    */
   attention: { what: string; reason: string; count?: number }[];
   commands: number;
+  /** Commands whose result states a non-zero exit code. */
+  failedCommands: number;
+  /** Every run of a test, build, type check or linter, in time order. */
+  checks: CheckRun[];
   failedEdits: number;
   /** Inside the root, read but never edited (for the map). */
   readOnly: string[];
@@ -765,6 +864,11 @@ export interface Recap {
    * (not a git folder, a git recap); `reason` says why when it could not be.
    */
   byCommands?: CommandChanges;
+  /**
+   * The review checklist ("Before you trust it"), set once the recap is complete (after
+   * {@link byCommands}); the text, the exports and `--json` carry it. See `session-review.ts`.
+   */
+  review?: Review;
 }
 
 export interface CommandChanges {
@@ -823,8 +927,10 @@ export function commandRisk(command: string): string | undefined {
 
 /** The reason and where in the command the risky part starts. */
 function riskyPart(command: string): { reason: string; index: number } | undefined {
+  // Only what the shell runs: a heredoc written into a file, or a `python -c` script, is not run here.
+  const text = executedText(command);
   for (const [pattern, reason] of COMMAND_RISKS) {
-    const match = pattern.exec(command);
+    const match = pattern.exec(text);
     if (match) return { reason, index: match.index };
   }
   return undefined;
@@ -933,13 +1039,17 @@ export function buildRecap(session: ParsedSession, roots: readonly string[], dir
   const attention: Recap["attention"] = [];
   /** Risky commands grouped by reason: the first one as the example, and how many. */
   const risky = new Map<string, { what: string; count: number }>();
+  const checks: CheckRun[] = [];
+  let failedCommands = 0;
   for (const touch of session.touches) {
     if (touch.kind === "run") {
       commands++;
+      if (touch.exit !== undefined && touch.exit !== 0) failedCommands++;
+      if (touch.command && !touch.notRun) checks.push(...checkRuns(touch));
       const found = touch.command ? riskyPart(touch.command) : undefined;
       if (found) {
         const reason = found.reason;
-        const group = risky.get(reason) ?? { what: commandSnippet(touch.command!, found.index), count: 0 };
+        const group = risky.get(reason) ?? { what: commandSnippet(executedText(touch.command!), found.index), count: 0 };
         group.count++;
         risky.set(reason, group);
       }
@@ -963,6 +1073,7 @@ export function buildRecap(session: ParsedSession, roots: readonly string[], dir
         if (touch.created && entry.edits === 1) entry.created = true;
         if (touch.deleted) entry.deleted = true;
         else if (entry.deleted) delete entry.deleted;
+        if (touch.signals) entry.signals = addSignals(entry.signals, touch.signals);
         if (touch.at !== undefined) entry.at = Math.max(entry.at ?? 0, touch.at);
         map.set(key, entry);
       } else if (touch.kind === "read" || touch.listed) {
@@ -976,6 +1087,7 @@ export function buildRecap(session: ParsedSession, roots: readonly string[], dir
   const edited = [...editedIn.values()].sort(byLines);
   for (const file of edited) {
     file.risk = riskOf(file.path);
+    if (isTestPath(file.path)) file.test = true;
     const now = dirty?.get(file.path);
     if (now !== undefined) file.dirty = now;
   }
@@ -1013,9 +1125,35 @@ export function buildRecap(session: ParsedSession, roots: readonly string[], dir
       ...[...risky].map(([reason, g]) => (g.count > 1 ? { what: g.what, reason, count: g.count } : { what: g.what, reason })),
     ],
     commands,
+    failedCommands,
+    checks,
     failedEdits,
     readOnly,
   };
+}
+
+/**
+ * The checks one command ran and how each ended: the test runner's summary when there is one,
+ * else the exit code when it is the check's own (nothing but `&&` after it), else unknown, with
+ * the reason in words.
+ */
+export function checkRuns(touch: Touch): CheckRun[] {
+  const found = checksIn(touch.command ?? "");
+  if (found.length === 0) return [];
+  const command = commandSnippet(executedText(touch.command!));
+  const sure = found.filter((c) => c.exitIsCheck).length;
+  return found.map(({ kind, exitIsCheck }): CheckRun => {
+    const run = (outcome: Outcome, why: string): CheckRun => ({ kind, ...(touch.at !== undefined ? { at: touch.at } : {}), outcome, why, command });
+    if (touch.background) return run("unknown", "it ran in the background");
+    if (touch.timedOut) return run("fail", "it timed out");
+    if (kind === "test" && touch.summary) return run(touch.summary, "the test runner's summary");
+    if (touch.exit === undefined) return run("unknown", "no result recorded");
+    if (!exitIsCheck) return run("unknown", "a pipe, ; or || after it hides its exit code");
+    if (touch.exit === 0) return run("pass", "exit code 0");
+    // Several checks chained with &&: one of them failed, the line does not say which.
+    if (sure > 1) return run("unknown", `one of ${sure} checks on the line failed (exit code ${touch.exit})`);
+    return run("fail", `exit code ${touch.exit}`);
+  });
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
@@ -1081,6 +1219,8 @@ export function recapText(recap: Recap, maxFiles = 12): string {
     out.push(`${AGENT_NAMES[recap.source]} session ${recap.session.slice(0, 8)}${when}: ${plural(recap.toolCalls, "tool call")}${subs}.`);
   }
   out.push("");
+  const review = reviewText(recap.review ?? reviewOf(recap));
+  if (review.length > 0) out.push(...review, "");
   if (recap.edited.length === 0 && recap.outside.length === 0) {
     out.push(recap.source === "git" ? "No changed files." : `No files edited with ${recap.source === "codex" ? "apply_patch" : "Edit or Write"}.`);
   } else {

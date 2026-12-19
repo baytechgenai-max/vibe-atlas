@@ -8,6 +8,7 @@ import { buildRecap, gitSession, parseSince, pickSession, recapText } from "./se
 import { AGENT_LABELS, findSessions, loadSession } from "./sessions.ts";
 import { listSessions, sessionsText } from "./session-list.ts";
 import { gitRunner } from "./recap-run.ts";
+import { reviewOf } from "./session-review.ts";
 import { FLAG_DIRTY } from "./types.ts";
 import type { AtlasStore } from "./store.ts";
 import type { AtlasSnapshot } from "./types.ts";
@@ -220,7 +221,8 @@ export function createServer(deps: ServerDeps): McpServer {
       title: "Recap a Claude Code or Codex session",
       description:
         "What a finished (or running) Claude Code or Codex session in this folder touched, read from the agent's own " +
-        "transcripts: files edited and created with line counts, files its shell commands changed (from git), edits " +
+        "transcripts, with a review checklist (did the last test run pass after the last code edit, did tests change with the " +
+        "code or get weakened, sensitive files, risky commands): files edited and created with line counts, files its shell commands changed (from git), edits " +
         "outside the folder, edits worth a second look (CI, dependencies, secrets, the agent's own settings) and risky " +
         "shell commands, secrets masked. " +
         "Text-only; prints paths and counts, never file contents or messages. Use it to review an agent's work.",
@@ -277,6 +279,7 @@ export function createServer(deps: ServerDeps): McpServer {
           const run = gitRunner(root);
           await attachCommandChanges(recap, parsed, root, run);
         } else noGitCommandChanges(recap);
+        recap.review = reviewOf(recap);
         return { content: [{ type: "text", text: recapText(recap) }] };
       } catch (error) {
         return failure(error);
