@@ -128,7 +128,8 @@ export async function commandChanges(recap: Recap, session: ParsedSession, root:
   }
 
   // Uncommitted work, kept when its file time falls in the window.
-  const uncommitted = new Map<string, { added: number; removed: number; created: boolean; deleted: boolean }>();
+  // `count`: lines still to be counted from the file (new files), once it is known to be in the window.
+  const uncommitted = new Map<string, { added: number; removed: number; created: boolean; deleted: boolean; count?: boolean }>();
   if (hasHead) {
     for (const f of parseNumstat(await run(["diff", "HEAD", "--numstat", "--no-renames", "--relative"]))) {
       uncommitted.set(f.path, { added: f.added, removed: f.removed, created: false, deleted: false });
@@ -141,11 +142,11 @@ export async function commandChanges(recap: Recap, session: ParsedSession, root:
     }
   } else {
     for (const rel of (await run(["ls-files", "--cached", "-z"])).split("\0").filter(Boolean)) {
-      uncommitted.set(rel, { added: await fileLines(path.join(root, rel)), removed: 0, created: true, deleted: false });
+      uncommitted.set(rel, { added: 0, removed: 0, created: true, deleted: false, count: true });
     }
   }
   for (const rel of (await run(["ls-files", "--others", "--exclude-standard", "-z"])).split("\0").filter(Boolean)) {
-    uncommitted.set(rel, { added: await fileLines(path.join(root, rel)), removed: 0, created: true, deleted: false });
+    uncommitted.set(rel, { added: 0, removed: 0, created: true, deleted: false, count: true });
   }
   let before = 0;
   let after = 0;
@@ -162,7 +163,7 @@ export async function commandChanges(recap: Recap, session: ParsedSession, root:
       continue;
     }
     const e = entry(rel);
-    e.added += u.added;
+    e.added += u.count ? await fileLines(path.join(root, rel)) : u.added;
     e.removed += u.removed;
     e.created ||= u.created;
     if (u.deleted) e.deleted = true;
