@@ -156,7 +156,8 @@ async function main(): Promise<void> {
       const file = path.resolve(args.exportFile);
       const html = exportHtml(first.recap, first.timeline, { version: VERSION });
       await fs.writeFile(file, html);
-      process.stdout.write(`\nWrote ${file} (${Math.round(html.length / 1024)} KB): the recap and its replay in one file to share. Paths, counts, flags and times only; no prompts, file contents or command lines; secrets masked.\n`);
+      // With --json, stdout stays one JSON document: the note goes to stderr.
+      (args.json ? process.stderr : process.stdout).write(`${args.json ? "" : "\n"}Wrote ${file} (${Math.round(html.length / 1024)} KB): the recap and its replay in one file to share. Paths, counts, flags and times only; no prompts, file contents or command lines; secrets masked.\n`);
     }
     if (!args.openMap) {
       if (!args.json && args.command === "recap" && first.recap.edited.length + (first.recap.byCommands?.files.length ?? 0) > 0) process.stdout.write("Add --open to see these edits on the map.\n");

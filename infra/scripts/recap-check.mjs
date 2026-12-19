@@ -373,6 +373,14 @@ try {
   check("export: the recap and the replay", html.includes("src/api/new.ts") && html.includes("1 command: force push") && html.includes('id="track"') && html.includes("CLAUDE.md (the agent"), html.slice(0, 200));
   check("export: the edit outside the folder, relative to it", html.includes("../elsewhere/notes.txt (outside this folder)"), html.match(/[^>]*notes\.txt[^<]*/g));
   check("export: no prompt, command line, home or scratch path, nothing to load", !html.includes("add a thing") && !html.includes("git push") && !html.includes(scratch) && !html.includes(os.homedir()) && !/\s(src|href)=|https?:\/\//.test(html));
+  const expJson = run("recap", repo, "--json", "--export", path.join(scratch, "out", "again.html"));
+  let expData = null;
+  try {
+    expData = JSON.parse(expJson.stdout);
+  } catch {
+    // reported below
+  }
+  check("export with --json: stdout stays one JSON object, the note goes to stderr", expData?.session === "1111aaaa-main" && expJson.stderr.includes("Wrote "), expJson.stdout.slice(0, 120));
   check("export: a CSP by hash, no unsafe-inline", /default-src 'none'; script-src 'sha256-[^']+'; style-src 'sha256-[^']+'/.test(html) && !html.includes("unsafe-inline"));
 
   // --- 10. sessions --open ---------------------------------------------------------------------------------
