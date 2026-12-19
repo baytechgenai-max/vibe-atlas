@@ -24,7 +24,8 @@ import {
   riskOf,
 } from "../src/session-recap.ts";
 
-const ROOT = path.join(path.sep, "work", "app");
+// Resolved, so on Windows it carries the drive letter like the parser's output does.
+const ROOT = path.resolve(path.sep, "work", "app");
 /** An edit outside ROOT, as the recap prints it on this platform (a drive letter on Windows). */
 const ZSHRC = path.resolve("/home/me/.zshrc");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-recap-"));

@@ -24,6 +24,14 @@ const SECRETS = {
 const MARKERS = ["PROMPT_MARKER", "TITLE_MARKER", "READ_CONTENT_MARKER", "SECRET_FILE_CONTENT", "SEARCH_PATTERN_MARKER", "planted-user", "/Users/", "/home/", "bob"];
 const COMMAND_TEXT = ["curl", "git push", "npm install", "export API_KEY", "codegen", "npm test", "--password"];
 
+/**
+ * The fixture is a macOS/Linux transcript (/Users/..., /home/bob). On Windows the parser resolves those
+ * paths against the current drive (D:\home\bob), which no real Windows transcript contains, so the tests
+ * that read the whole fixture run on macOS and Linux only. Windows home folders (C:\Users\...) are
+ * covered by the scrub() test, which runs everywhere.
+ */
+const posixFixture = test.skipIf(process.platform === "win32");
+
 let n = 0;
 function call(name: string, input: object, at: string, toolUseResult?: object): string[] {
   const id = `toolu_${++n}`;
@@ -77,7 +85,7 @@ function fixture() {
 describe("recap --export: one HTML file, safe to share", () => {
   const { html, recap, timeline } = fixture();
 
-  test("holds no prompt, title, file content, search pattern, command line, secret or home path", () => {
+  posixFixture("holds no prompt, title, file content, search pattern, command line, secret or home path", () => {
     for (const marker of MARKERS) expect(html).not.toContain(marker);
     for (const secret of Object.values(SECRETS)) expect(html).not.toContain(secret);
     for (const command of COMMAND_TEXT) expect(html).not.toContain(command);
@@ -87,7 +95,7 @@ describe("recap --export: one HTML file, safe to share", () => {
     expect(JSON.stringify(recap)).toContain(SECRETS.ghp);
   });
 
-  test("holds paths relative to the folder, the home folder as ~, counts, flags and times", () => {
+  posixFixture("holds paths relative to the folder, the home folder as ~, counts, flags and times", () => {
     expect(html).toContain("<title>Claude Code session feed1234 in my-repo</title>");
     expect(html).toContain("src/app.ts");
     expect(html).toContain("config/.env");
@@ -153,7 +161,7 @@ describe("recap --export: one HTML file, safe to share", () => {
     expect(scrub(`/srv/keys/${SECRETS.ghp}/x.txt`, "/nohome")).toBe("/srv/keys/***/x.txt");
   });
 
-  test("a git recap without a timeline still exports, and says there is no replay", () => {
+  posixFixture("a git recap without a timeline still exports, and says there is no replay", () => {
     const git = exportHtml({ ...recap, source: "git", byCommands: undefined }, null, { home: HOME });
     expect(git).toContain("<title>Changes in git in my-repo</title>");
     expect(git).toContain("No timeline");
@@ -178,7 +186,7 @@ describe("scrub: path boundaries", () => {
 describe("the review checklist in shared files", () => {
   const { html, markdown, recap } = fixture();
 
-  test("the HTML export leads with the checklist: statuses, questions, answers, no command", () => {
+  posixFixture("the HTML export leads with the checklist: statuses, questions, answers, no command", () => {
     expect(html).toContain('<h2 id="h-review">Before you trust it (4 to look at, 1 fine)</h2>');
     expect(html).toContain('<span class="st st-ok">OK</span> <b>Tests passed after the last code edit</b>: The last test run passed (exit code 0), after the last code edit.');
     expect(html).toContain('<span class="st st-look">Look</span> <b>Stayed in the folder</b>: 3 files edited outside the folder.');
@@ -187,7 +195,7 @@ describe("the review checklist in shared files", () => {
     expect(JSON.stringify(recap.review ?? {})).not.toContain("npm test");
   });
 
-  test("recap --markdown: GitHub Markdown for a pull request, with nothing a shared file must not hold", () => {
+  posixFixture("recap --markdown: GitHub Markdown for a pull request, with nothing a shared file must not hold", () => {
     for (const marker of MARKERS) expect(markdown).not.toContain(marker);
     for (const secret of Object.values(SECRETS)) expect(markdown).not.toContain(secret);
     for (const command of COMMAND_TEXT) expect(markdown).not.toContain(command);
