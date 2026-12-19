@@ -396,7 +396,8 @@ node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
 - **Live, and cheap to keep live.** A status chip shows Live, Reconnecting or Paused (with Retry).
   In the browser view the server holds each poll open and answers the moment something changes;
   inside a chat, polls are tool calls that slow down while nothing happens (4 → 12 s) and snap
-  back on activity. Every poll is conditional: an idle one costs a few hundred bytes whether the
+  back on activity. In a chat the view polls on its own only with `--live`, and stops after one
+  call in a host that asks you to approve each call (Resume to keep checking every 15 s). Every poll is conditional: an idle one costs a few hundred bytes whether the
   map holds no highlights or 200.
 - **Says what it left out.** A huge repository draws its 4,000 largest files and tells you how many
   it skipped and how to draw more (`--max-files`); unreadable folders, an empty folder, a missing

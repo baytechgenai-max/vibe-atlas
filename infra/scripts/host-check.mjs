@@ -12,7 +12,7 @@
  * CDP session to prove its hint (and only its hint) was applied. Chrome isolates sandboxed
  * iframes into their own processes, so the views are reached through `Target.setAutoAttach`.
  *
- * `mode=cadence` leaves one view alone and times its highlight polls at the host's bridge: the
+ * `mode=cadence` (server started with `--live`) leaves one view alone and times its highlight polls at the host's bridge: the
  * base 4 s gap, the eased 8 s gap after four quiet polls, a snap back to 4 s on pointer input
  * inside the iframe and on a pushed agent result, the chip staying Live while eased, and idle
  * polls answered "not modified" (with `since` sent back). It takes about 70 s.

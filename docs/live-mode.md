@@ -139,6 +139,13 @@ To remove it, delete the entry. Live mode keeps working without it.
 - In a burst of more than 4,096 files, a file that was already uncommitted and is edited again
   does not pulse. The map refresh still shows its new size.
 - Submodule contents do not pulse (they are not drawn either).
-- Inside a chat (MCP Apps hosts), pulses arrive with the view's normal polls, every 4–12 s.
+- Inside a chat (MCP Apps hosts), pulses arrive with the view's polls, every 4–12 s. Each poll is a
+  tool call the view makes, and some hosts ask you to approve every such call (Open WebUI shows a
+  "Tool call … Cancel / Confirm" dialog with the arguments). So in a chat the view polls on its own
+  only while the server watches files (`--live`); without it the chip reads "Live off — Turn on"
+  and the map changes with the agent's own calls. A poll that a person had to approve (it took
+  over 2.5 s) or that was refused stops the polling after that one call ("Live updates paused —
+  Resume"); after Resume in a host that asks, the view checks every 15 s. The view's calls name
+  the folder relative to the server's root (`.`, `src`), never by its absolute path.
 
 Measurements are in `logs/2026-12-15-live-mode.md`.
