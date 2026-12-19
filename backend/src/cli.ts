@@ -6,6 +6,8 @@ export interface CliOptions {
   command: "serve" | "scan" | "open" | "recap";
   /** `recap`: which session (`latest`, an id or id prefix, or a transcript path). */
   session?: string;
+  /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's and Codex's). */
+  agent?: "claude-code" | "codex";
   /** `recap --open`: also serve the map with the session's edits marked. */
   openMap: boolean;
   /** `recap --git`: recap from git (uncommitted work, plus commits since `since`) for any agent. */
@@ -49,10 +51,11 @@ Usage:
   vibe-atlas scan [dir] [--json]  print a summary of a directory and exit
   vibe-atlas open [dir]           serve the interactive map to your browser (default dir: the
                                   current directory); prints a private link, Ctrl+C stops it
-  vibe-atlas recap [dir]          what the last Claude Code session in a folder touched: files
-                                  edited and created, where, lines changed, edits outside the
-                                  folder, and edits and commands worth a second look
-                                  (--session <id|file>, --json, --open to mark them on the map)
+  vibe-atlas recap [dir]          what the last Claude Code or Codex session in a folder touched:
+                                  files edited and created, where, lines changed, files its shell
+                                  commands changed (from git), edits outside the folder, and edits
+                                  and commands worth a second look (--agent claude|codex,
+                                  --session <id|file>, --json, --open to mark them on the map)
   vibe-atlas recap --git [--since 2h]
                                   the same from git, for any agent (Codex, Cursor, ...): uncommitted
                                   work, plus commits since --since (90m, 2h, 1d or a date)
@@ -183,6 +186,13 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         options.git = true;
         break;
       }
+      case "--agent": {
+        const value = argv[++i];
+        if (value === "claude" || value === "claude-code") options.agent = "claude-code";
+        else if (value === "codex") options.agent = "codex";
+        else throw new UsageError("--agent needs claude or codex.");
+        break;
+      }
       case "--session": {
         const value = argv[++i];
         if (!value || value.startsWith("--")) throw new UsageError("--session needs a session id, an id prefix, latest, or a .jsonl path.");
@@ -227,8 +237,11 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   } else if (command !== undefined) {
     throw new UsageError(`unknown command ${command}.`);
   }
-  if ((options.session !== undefined || options.openMap || options.git) && options.command !== "recap") {
-    throw new UsageError("--session, --git, --since and --open apply only to recap.");
+  if ((options.session !== undefined || options.openMap || options.git || options.agent) && options.command !== "recap") {
+    throw new UsageError("--session, --agent, --git, --since and --open apply only to recap.");
+  }
+  if (options.git && options.agent) {
+    throw new UsageError("--agent picks whose transcripts to read; --git and --since read git. Use one or the other.");
   }
   if (options.git && options.session !== undefined) {
     throw new UsageError("--session reads a Claude Code transcript; --git and --since read git. Use one or the other.");

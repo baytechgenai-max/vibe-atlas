@@ -1,0 +1,205 @@
+/**
+ * Files a session changed with shell commands, not with edit tools.
+ *
+ * A transcript says which files the agent's edit tools touched (Claude Code's Edit and Write,
+ * Codex's apply_patch), but a shell command (`npm install`, `sed -i`, a formatter, a code
+ * generator, `git mv`) changes files without naming them anywhere the transcript can be trusted.
+ * Git can: in a git folder, the files that changed during the session's time window are
+ *   - uncommitted now and last written (file time) between the session's first and last tool
+ *     call, a minute before and two minutes after allowed for clocks and slow writes, or
+ *   - in a commit made in that window,
+ * and the ones no edit tool touched are listed as "changed by commands". When a command of the
+ * session names the file (its path, or its name), or the file is a lockfile or manifest and the
+ * session ran a package manager, the first such command is shown, secrets masked.
+ *
+ * Honest limits, said in the recap's text: git cannot tell who changed a file. A person or
+ * another program working in the folder at the same time shows up here too. Files that were
+ * already uncommitted before the session began, or changed after it ended, are left out and
+ * counted. A file an edit tool touched and a command changed again is not listed (it is already
+ * in the edit list). Ignored files (`node_modules`, build output) are not seen.
+ */
+import fs from "node:fs/promises";
+import path from "node:path";
+import { commandSnippet, parseNumstat, riskOf, type CommandChanges, type GitRunner, type ParsedSession, type Recap, type RecapFile } from "./session-recap.ts";
+
+/** Slack before the first tool call and after the last one, for clocks and slow writes. */
+export const WINDOW_BEFORE_MS = 60_000;
+export const WINDOW_AFTER_MS = 120_000;
+
+/** Commands that rewrite manifests and lockfiles without naming them. */
+const PACKAGE_MANAGER = /\b(npm|pnpm|yarn|bun|npx)\s+(install|i|add|remove|rm|uninstall|update|up|upgrade|ci|dedupe)\b|\b(pip3?|uv|poetry|pipenv)\s+(install|add|remove|lock|sync|update)\b|\bcargo\s+(add|remove|update|install)\b|\bgo\s+(get|mod\s+tidy)\b|\b(bundle|gem)\s+(install|update|add)\b|\bcomposer\s+(require|install|update|remove)\b/;
+
+interface Options {
+  /** Unix ms of each file's last write; the file system by default. */
+  mtime?: (file: string) => Promise<number | undefined>;
+  /** Compare paths without letter case (macOS and Windows file systems). Default: by platform. */
+  ignoreCase?: boolean;
+}
+
+const defaultMtime = async (file: string) => (await fs.stat(file).catch(() => null))?.mtimeMs;
+
+/** `git <...> --name-status` lines: status letter and path (renames are off, so one path). */
+function nameStatus(text: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const line of text.split("\n")) {
+    const m = /^([A-Z])\d*\t(.+)$/.exec(line);
+    if (m) out.set(m[2]!, m[1]!);
+  }
+  return out;
+}
+
+/** Lines in a file, for untracked files (at most 2 MB read; larger counts as 0). */
+async function fileLines(file: string): Promise<number> {
+  try {
+    const stat = await fs.stat(file);
+    if (!stat.isFile() || stat.size > 2_000_000) return 0;
+    const text = await fs.readFile(file, "utf8");
+    return text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+  } catch {
+    return 0;
+  }
+}
+
+/** The first command that names `rel` (path, or a file name of 4+ characters), or a package manager for manifests. */
+function namedBy(rel: string, commands: readonly string[]): { by: string; byRule: "named" | "package-manager" } | undefined {
+  const base = rel.split("/").pop()!;
+  for (const command of commands) {
+    let index = command.indexOf(rel);
+    if (index < 0 && base.length >= 4) {
+      const re = new RegExp(`(^|[\\s/'"=:])${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[\\s'";&|)])`);
+      const m = re.exec(command);
+      if (m) index = m.index + m[1]!.length;
+    }
+    if (index >= 0) return { by: commandSnippet(command, index, 60), byRule: "named" };
+  }
+  const risk = riskOf(rel);
+  if (risk === "lockfile" || risk === "dependencies") {
+    for (const command of commands) {
+      const m = PACKAGE_MANAGER.exec(command);
+      if (m) return { by: commandSnippet(command, m.index, 60), byRule: "package-manager" };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Works out which files the session changed with commands (see the module comment).
+ * @param recap - the recap built from the transcript: its edit list is what the tools touched.
+ * @param root - the recap's folder; git runs there (paths relative to it, `--relative`).
+ * @param run - runs git in `root`.
+ */
+export async function commandChanges(recap: Recap, session: ParsedSession, root: string, run: GitRunner, opts: Options = {}): Promise<CommandChanges> {
+  if (session.start === undefined || session.end === undefined) {
+    return { files: [], before: 0, after: 0, reason: "the transcript has no times to compare git with." };
+  }
+  const from = session.start - WINDOW_BEFORE_MS;
+  const to = session.end + WINDOW_AFTER_MS;
+  const fold = opts.ignoreCase ?? (process.platform === "darwin" || process.platform === "win32");
+  const key = (rel: string) => (fold ? rel.toLowerCase() : rel);
+  const byTools = new Set(recap.edited.map((f) => key(f.path)));
+  const mtime = opts.mtime ?? defaultMtime;
+
+  const files = new Map<string, RecapFile>();
+  const entry = (rel: string) => {
+    let f = files.get(rel);
+    if (!f) {
+      f = { path: rel, edits: 0, tools: ["command"], added: 0, removed: 0, created: false };
+      files.set(rel, f);
+    }
+    return f;
+  };
+  const hasHead = (await run(["rev-parse", "--verify", "--quiet", "HEAD"]).catch(() => "")).trim() !== "";
+
+  // Commits made in the window.
+  if (hasHead) {
+    const window = [`--since=@${Math.floor(from / 1000)}`, `--until=@${Math.ceil(to / 1000)}`, "--format=", "--no-renames", "--relative"];
+    for (const f of parseNumstat(await run(["log", ...window, "--numstat"]))) {
+      const e = entry(f.path);
+      e.added += f.added;
+      e.removed += f.removed;
+      e.committed = true;
+    }
+    for (const [rel, status] of nameStatus(await run(["log", ...window, "--name-status"]))) {
+      const e = entry(rel);
+      e.committed = true;
+      if (status === "A") e.created = true;
+      if (status === "D") e.deleted = true;
+    }
+  }
+
+  // Uncommitted work, kept when its file time falls in the window.
+  const uncommitted = new Map<string, { added: number; removed: number; created: boolean; deleted: boolean }>();
+  if (hasHead) {
+    for (const f of parseNumstat(await run(["diff", "HEAD", "--numstat", "--no-renames", "--relative"]))) {
+      uncommitted.set(f.path, { added: f.added, removed: f.removed, created: false, deleted: false });
+    }
+    for (const [rel, status] of nameStatus(await run(["diff", "HEAD", "--name-status", "--no-renames", "--relative"]))) {
+      const u = uncommitted.get(rel) ?? { added: 0, removed: 0, created: false, deleted: false };
+      u.created = status === "A";
+      u.deleted = status === "D";
+      uncommitted.set(rel, u);
+    }
+  } else {
+    for (const rel of (await run(["ls-files", "--cached", "-z"])).split("\0").filter(Boolean)) {
+      uncommitted.set(rel, { added: await fileLines(path.join(root, rel)), removed: 0, created: true, deleted: false });
+    }
+  }
+  for (const rel of (await run(["ls-files", "--others", "--exclude-standard", "-z"])).split("\0").filter(Boolean)) {
+    uncommitted.set(rel, { added: await fileLines(path.join(root, rel)), removed: 0, created: true, deleted: false });
+  }
+  let before = 0;
+  let after = 0;
+  for (const [rel, u] of uncommitted) {
+    if (byTools.has(key(rel))) continue;
+    // A deleted file has no time of its own: its folder's last change stands in for it.
+    const at = await mtime(u.deleted ? path.dirname(path.join(root, rel)) : path.join(root, rel));
+    if (at !== undefined && at < from) {
+      if (!files.has(rel)) before++;
+      continue;
+    }
+    if (at !== undefined && at > to) {
+      if (!files.has(rel)) after++;
+      continue;
+    }
+    const e = entry(rel);
+    e.added += u.added;
+    e.removed += u.removed;
+    e.created ||= u.created;
+    if (u.deleted) e.deleted = true;
+  }
+
+  const commands = session.touches
+    .filter((t) => t.kind === "run" && t.command && (t.at === undefined || (t.at >= from && t.at <= to)))
+    .map((t) => t.command!);
+  const listed = [...files.values()].filter((f) => !byTools.has(key(f.path)) && !f.path.startsWith(".git/"));
+  for (const file of listed) {
+    file.risk = riskOf(file.path);
+    const named = namedBy(file.path, commands);
+    if (named) Object.assign(file, named);
+    if (!file.risk) delete file.risk;
+  }
+  listed.sort((a, b) => Number(!!b.risk) - Number(!!a.risk) || b.added + b.removed - (a.added + a.removed) || a.path.localeCompare(b.path));
+  return { files: listed, from, to, before, after };
+}
+
+/**
+ * Adds {@link commandChanges} to a recap: `byCommands`, and each flagged file in `attention`
+ * ("lockfile; changed by a command"). A git failure is reported in `byCommands.reason`, never thrown.
+ */
+export async function attachCommandChanges(recap: Recap, session: ParsedSession, root: string, run: GitRunner, opts: Options = {}): Promise<Recap> {
+  try {
+    recap.byCommands = await commandChanges(recap, session, root, run, opts);
+  } catch (error) {
+    recap.byCommands = { files: [], before: 0, after: 0, reason: `git could not be read (${(error as Error).message.split("\n")[0]}).` };
+  }
+  for (const file of recap.byCommands.files) {
+    if (file.risk) recap.attention.push({ what: file.path, reason: `${file.risk}; changed by a command` });
+  }
+  return recap;
+}
+
+/** For a folder that is not a git repository: says why command changes are not listed. */
+export function noGitCommandChanges(recap: Recap): Recap {
+  recap.byCommands = { files: [], before: 0, after: 0, reason: "this folder is not a git repository, and only git can show them." };
+  return recap;
+}

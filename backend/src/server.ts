@@ -4,7 +4,9 @@ import { z } from "zod";
 import { highlightReply, highlightReplyText, rankHotspots, summarize, summaryText } from "./insights.ts";
 import { mapRevision, splitMapRevision } from "./revision.ts";
 import { execFile } from "node:child_process";
-import { buildRecap, findClaudeSessions, gitSession, loadClaudeSession, parseSince, pickSession, recapText } from "./session-recap.ts";
+import { attachCommandChanges, noGitCommandChanges } from "./command-changes.ts";
+import { buildRecap, gitSession, parseSince, pickSession, recapText } from "./session-recap.ts";
+import { AGENT_LABELS, findSessions, loadSession } from "./sessions.ts";
 import { FLAG_DIRTY } from "./types.ts";
 import type { AtlasStore } from "./store.ts";
 import type { AtlasSnapshot } from "./types.ts";
@@ -205,11 +207,12 @@ export function createServer(deps: ServerDeps): McpServer {
   server.registerTool(
     "session_recap",
     {
-      title: "Recap a Claude Code session",
+      title: "Recap a Claude Code or Codex session",
       description:
-        "What a finished (or running) Claude Code session in this folder touched, read from Claude Code's own " +
-        "transcripts: files edited and created with line counts, edits outside the folder, edits worth a second look " +
-        "(CI, dependencies, secrets, the agent's own settings) and risky shell commands, secrets masked. " +
+        "What a finished (or running) Claude Code or Codex session in this folder touched, read from the agent's own " +
+        "transcripts: files edited and created with line counts, files its shell commands changed (from git), edits " +
+        "outside the folder, edits worth a second look (CI, dependencies, secrets, the agent's own settings) and risky " +
+        "shell commands, secrets masked. " +
         "Text-only; prints paths and counts, never file contents or messages. Use it to review an agent's work.",
       inputSchema: z.object({
         path: z.string().max(MAX_PATH).optional().describe(PATH_DESCRIPTION),
@@ -219,6 +222,10 @@ export function createServer(deps: ServerDeps): McpServer {
           .regex(/^(latest|[A-Za-z0-9][A-Za-z0-9-]{3,63})$/, "a session id, an id prefix of 4+ characters, or latest")
           .optional()
           .describe("Which session: latest (default), a session id or an id prefix of at least 4 characters."),
+        agent: z
+          .enum(["claude-code", "codex"])
+          .optional()
+          .describe("Whose transcripts to read. Default: the newest session of either."),
         from_git: z
           .boolean()
           .optional()
@@ -231,11 +238,11 @@ export function createServer(deps: ServerDeps): McpServer {
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ path, session, from_git, since }): Promise<CallToolResult> => {
+    async ({ path, session, agent, from_git, since }): Promise<CallToolResult> => {
       try {
         const root = await store.resolveDir(path);
         if (from_git || since !== undefined) {
-          if (session !== undefined) throw new Error("session reads a Claude Code transcript; from_git reads git. Give one or the other.");
+          if (session !== undefined || agent !== undefined) throw new Error("session and agent read a transcript; from_git reads git. Give one or the other.");
           const snapshot = await store.snapshot(root);
           if (!snapshot.git.isRepo) throw new Error(`${root} is not a git repository; from_git needs git.`);
           const run = (args: string[]) =>
@@ -249,10 +256,17 @@ export function createServer(deps: ServerDeps): McpServer {
         // Transcripts are filed under the folder Claude Code ran in; try the folder as given and its real path.
         const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
         // Only ids here, never file paths: a model may not point this tool at arbitrary files.
-        const picked = await pickSession(await findClaudeSessions(roots), session, root, 'session_recap with from_git: true (and since: "2h")');
-        const [parsed, snapshot] = await Promise.all([loadClaudeSession(picked, root), store.snapshot(root)]);
+        const picked = await pickSession(await findSessions(roots, agent ?? "auto"), session, root, 'session_recap with from_git: true (and since: "2h")', AGENT_LABELS[agent ?? "auto"]);
+        const [parsed, snapshot] = await Promise.all([loadSession(picked, root), store.snapshot(root)]);
         const dirty = snapshot.git.isRepo ? new Map(snapshot.files.map((f) => [f[0], (f[6] & FLAG_DIRTY) !== 0])) : undefined;
         const recap = buildRecap(parsed, roots, dirty);
+        if (snapshot.git.isRepo) {
+          const run = (args: string[]) =>
+            new Promise<string>((resolve, reject) =>
+              execFile("git", ["-C", root, ...args], { maxBuffer: 64 * 1024 * 1024, encoding: "utf8" }, (err, out) => (err ? reject(err) : resolve(out))),
+            );
+          await attachCommandChanges(recap, parsed, root, run);
+        } else noGitCommandChanges(recap);
         return { content: [{ type: "text", text: recapText(recap) }] };
       } catch (error) {
         return failure(error);

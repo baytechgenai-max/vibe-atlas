@@ -899,7 +899,7 @@ describe("session_recap over MCP", () => {
       new StdioClientTransport({
         command: "node",
         args: [ENTRY, "--stdio", "--root", repo, "--no-companion"],
-        env: { ...(process.env as Record<string, string>), CLAUDE_CONFIG_DIR: config },
+        env: { ...(process.env as Record<string, string>), CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(tmp, "codex-home") },
         stderr: "ignore",
       }),
     );
@@ -944,6 +944,41 @@ describe("session_recap over MCP", () => {
         () => true,
       );
       expect(refused).toBe(true);
+    }
+  });
+
+  test("a Codex session: apply_patch edits, and the files its commands changed, from git", async () => {
+    // A rollout filed by date, as Codex writes them, for a session that ran over the last 5 minutes.
+    const day = path.join(tmp, "codex-home", "sessions", "2026", "12", "19");
+    fs.mkdirSync(day, { recursive: true });
+    const now = Date.now();
+    const iso = (ms: number) => new Date(ms).toISOString();
+    const id = "019b0000-e2e0-0000-0000-000000000c0d";
+    const patch = `*** Begin Patch\n*** Update File: ${path.join(repo, "src/routes/users.ts")}\n@@\n-export const users = [];\n+export const users = ['b'];\n*** End Patch`;
+    write("src/routes/users.ts", "export const users = ['b'];\n" + "export const users = [];\n".repeat(39));
+    write("generated/schema.ts", "export type Schema = {};\n");
+    fs.writeFileSync(
+      path.join(day, `rollout-2026-12-19T09-00-00-${id}.jsonl`),
+      [
+        JSON.stringify({ timestamp: iso(now - 300_000), type: "session_meta", payload: { id, cwd: repo, timestamp: iso(now - 300_000) } }),
+        JSON.stringify({ timestamp: iso(now - 200_000), type: "response_item", payload: { type: "custom_tool_call", call_id: "p", name: "exec", input: `const patch = ${JSON.stringify(patch)};\ntext(await tools.apply_patch(patch));` } }),
+        JSON.stringify({ timestamp: iso(now - 100_000), type: "response_item", payload: { type: "function_call", call_id: "g", name: "exec_command", arguments: JSON.stringify({ cmd: "node gen.js > generated/schema.ts" }) } }),
+        JSON.stringify({ timestamp: iso(now), type: "response_item", payload: { type: "function_call_output", call_id: "g", output: "Process exited with code 0" } }),
+      ].join("\n") + "\n",
+    );
+    try {
+      const result = (await client.callTool({ name: "session_recap", arguments: { agent: "codex" } })) as ToolResult;
+      expect(result.isError).toBeFalsy();
+      const text = textOf(result);
+      expect(text).toContain("Codex session 019b0000");
+      expect(text).toMatch(/Edited 1 file.*\+1 −1/s);
+      expect(text).toContain("Changed by commands, not by edit tools");
+      expect(text).toMatch(/generated\/schema\.ts\s+\+1 −0\s+new; named in: node gen\.js > generated\/schema\.ts/);
+      expect(text).toContain("you or another program could have too");
+      expect(text.length).toBeLessThan(4_000);
+    } finally {
+      git("checkout", "--", "src/routes/users.ts");
+      fs.rmSync(path.join(repo, "generated"), { recursive: true, force: true });
     }
   });
 });

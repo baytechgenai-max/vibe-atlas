@@ -459,6 +459,29 @@ describe("recap from git, for any agent", () => {
       fs.rmSync(repo, { recursive: true, force: true });
     }
   });
+
+  test("gitSession in a folder inside the repository: paths relative to that folder, nothing from outside it", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const repo = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-recap-git-sub-")));
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+    try {
+      git(repo, "init", "-q", "-b", "main");
+      fs.mkdirSync(path.join(repo, "web/src"), { recursive: true });
+      fs.writeFileSync(path.join(repo, "web/src/a.ts"), "1\n");
+      fs.writeFileSync(path.join(repo, "top.md"), "t\n");
+      git(repo, "add", "-A");
+      git(repo, "commit", "-q", "-m", "base", "--date", "2026-01-01T00:00:00Z");
+      fs.writeFileSync(path.join(repo, "web/src/a.ts"), "1\n2\n");
+      fs.writeFileSync(path.join(repo, "top.md"), "t\nu\n");
+      const web = path.join(repo, "web");
+      const recap = buildRecap(await gitSession(web, async (args) => git(web, ...args)), [web]);
+      expect(recap.edited.map((f) => f.path)).toEqual(["src/a.ts"]);
+      expect(recap.outside).toEqual([]);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("line counts without a patch (sub-agent transcripts)", () => {

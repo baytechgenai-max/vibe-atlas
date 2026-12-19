@@ -19,7 +19,9 @@ import { liveOff, startLiveWatch, type LiveWatch } from "./live-watch.ts";
 import { installHttpAccess, resolveToken } from "./http-access.ts";
 import { createServer, VERSION } from "./server.ts";
 import { stopGit } from "./scanner.ts";
-import { buildRecap, findClaudeSessions, gitSession, loadClaudeSession, parseSince, pickSession, recapFocus, recapHighlights, recapText } from "./session-recap.ts";
+import { attachCommandChanges, noGitCommandChanges } from "./command-changes.ts";
+import { buildRecap, gitSession, parseSince, pickSession, recapFocus, recapHighlights, recapText } from "./session-recap.ts";
+import { AGENT_LABELS, findSessions, loadSession } from "./sessions.ts";
 import { caseMapper, gitTimeline, replayLine, sessionTimeline } from "./session-timeline.ts";
 import { FLAG_DIRTY } from "./types.ts";
 import { AtlasStore } from "./store.ts";
@@ -119,12 +121,20 @@ async function main(): Promise<void> {
     if (args.git && !snapshot.git.isRepo) throw new Error(`${store.base} is not a git repository; recap --git needs git.`);
     const session = args.git
       ? await gitSession(store.base, runGit, since !== undefined ? { since } : {})
-      : await loadClaudeSession(await pickSession(await findClaudeSessions(roots), args.session, base), store.base);
+      : await loadSession(
+          await pickSession(await findSessions(roots, args.agent ?? "auto"), args.session, base, undefined, AGENT_LABELS[args.agent ?? "auto"]),
+          store.base,
+        );
     const dirty = snapshot.git.isRepo ? new Map(snapshot.files.map((f) => [f[0], (f[6] & FLAG_DIRTY) !== 0])) : undefined;
     const recap = buildRecap(session, roots, dirty);
+    // Files the session's shell commands changed: git's changes in the session's window, less the edits.
+    if (!args.git) {
+      if (snapshot.git.isRepo) await attachCommandChanges(recap, session, store.base, runGit);
+      else noGitCommandChanges(recap);
+    }
     process.stdout.write(args.json ? `${JSON.stringify(recap)}\n` : `${recapText(recap)}\n`);
     if (!args.openMap) {
-      if (!args.json && recap.edited.length > 0) process.stdout.write("Add --open to see these edits on the map.\n");
+      if (!args.json && recap.edited.length + (recap.byCommands?.files.length ?? 0) > 0) process.stdout.write("Add --open to see these edits on the map.\n");
       return;
     }
     const known = snapshot.files.map((f) => f[0]);

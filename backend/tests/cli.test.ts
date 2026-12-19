@@ -181,6 +181,17 @@ describe("recap", () => {
   });
 
   test("help names the command and its flags", () => {
-    for (const word of ["recap", "--session", "--open"]) expect(HELP).toContain(word);
+    for (const word of ["recap", "--session", "--open", "--agent", "Codex"]) expect(HELP).toContain(word);
+  });
+
+  test("--agent picks Claude Code or Codex transcripts; not with --git, only for recap", () => {
+    expect(parseArgs(["recap"], {}).agent).toBeUndefined();
+    expect(parseArgs(["recap", "--agent", "codex"], {}).agent).toBe("codex");
+    expect(parseArgs(["recap", "--agent", "claude"], {}).agent).toBe("claude-code");
+    expect(parseArgs(["recap", "--agent", "claude-code"], {}).agent).toBe("claude-code");
+    expect(() => parseArgs(["recap", "--agent", "cursor"], {})).toThrow(/claude or codex/);
+    expect(() => parseArgs(["recap", "--agent"], {})).toThrow(UsageError);
+    expect(() => parseArgs(["recap", "--agent", "codex", "--git"], {})).toThrow(/one or the other/);
+    expect(() => parseArgs(["open", "--agent", "codex"], {})).toThrow(/only to recap/);
   });
 });

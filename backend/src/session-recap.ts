@@ -19,6 +19,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+/** The agents whose transcripts a recap reads. */
+export type Agent = "claude-code" | "codex";
+
 /** What a tool call did, as far as the recap is concerned. */
 export type TouchKind = "edit" | "read" | "search" | "run";
 
@@ -39,12 +42,16 @@ export interface Touch {
   command?: string;
   /** A search whose result listed files: `paths` are those files, not the searched folder. */
   listed?: boolean;
+  /** An edit that deleted the file (Codex's `*** Delete File:`). */
+  deleted?: boolean;
 }
 
 export interface ParsedSession {
   id: string;
   /** Set by `gitSession`: the changes come from git, not from an agent's transcript. */
   source?: "git";
+  /** Whose transcript this is (Claude Code when unset). */
+  agent?: Agent;
   since?: number;
   /** Folder the session ran in (`cwd` of its first entry). */
   cwd?: string;
@@ -273,7 +280,7 @@ export function parseSince(value: string, now = Date.now()): number {
   return at;
 }
 
-type GitRunner = (args: string[]) => Promise<string>;
+export type GitRunner = (args: string[]) => Promise<string>;
 
 /** `git diff --numstat` style lines: "added\tremoved\tpath" ("-" for binary). Renames keep the new path. */
 export function parseNumstat(text: string): { path: string; added: number; removed: number }[] {
@@ -294,6 +301,7 @@ export function parseNumstat(text: string): { path: string; added: number; remov
 /**
  * The changes git sees in `root`, as a session: uncommitted work (staged, unstaged and untracked
  * files), plus, with `since`, the commits made since then. Works for any agent, or a person.
+ * Paths are relative to `root`, also when it is a folder inside the repository (`--relative`).
  */
 export async function gitSession(root: string, run: GitRunner, opts: { since?: number; now?: number } = {}): Promise<ParsedSession> {
   const files = new Map<string, { added: number; removed: number; created: boolean }>();
@@ -307,12 +315,12 @@ export async function gitSession(root: string, run: GitRunner, opts: { since?: n
   const hasHead = (await run(["rev-parse", "--verify", "--quiet", "HEAD"]).catch(() => "")).trim() !== "";
   if (opts.since !== undefined && hasHead) {
     const after = `@${Math.floor(opts.since / 1000)}`;
-    for (const f of parseNumstat(await run(["log", `--since=${after}`, "--numstat", "--format=", "--no-renames"]))) add(f.path, f.added, f.removed);
-    for (const p of (await run(["log", `--since=${after}`, "--diff-filter=A", "--name-only", "--format=", "--no-renames"])).split("\n").filter(Boolean)) {
+    for (const f of parseNumstat(await run(["log", `--since=${after}`, "--numstat", "--format=", "--no-renames", "--relative"]))) add(f.path, f.added, f.removed);
+    for (const p of (await run(["log", `--since=${after}`, "--diff-filter=A", "--name-only", "--format=", "--no-renames", "--relative"])).split("\n").filter(Boolean)) {
       add(p, 0, 0, true);
     }
   }
-  if (hasHead) for (const f of parseNumstat(await run(["diff", "HEAD", "--numstat", "--no-renames"]))) add(f.path, f.added, f.removed);
+  if (hasHead) for (const f of parseNumstat(await run(["diff", "HEAD", "--numstat", "--no-renames", "--relative"]))) add(f.path, f.added, f.removed);
   for (const p of (await run(["ls-files", "--others", "--exclude-standard", "-z"])).split("\0").filter(Boolean)) {
     let lines = 0;
     try {
@@ -362,6 +370,10 @@ export interface SessionFile {
   file: string;
   /** Unix ms of the last write. */
   modified: number;
+  /** Whose transcript it is (Claude Code when unset). */
+  agent?: Agent;
+  /** Codex: sub-agents' rollout files, read with the session. */
+  children?: string[];
 }
 
 /**
@@ -384,7 +396,7 @@ export async function findClaudeSessions(dirs: readonly string[], env: Record<st
       const file = path.join(folder, entry);
       try {
         const stat = await fs.stat(file);
-        if (stat.isFile()) found.set(file, { id: entry.slice(0, -".jsonl".length), file, modified: stat.mtimeMs });
+        if (stat.isFile()) found.set(file, { id: entry.slice(0, -".jsonl".length), file, modified: stat.mtimeMs, agent: "claude-code" });
       } catch {
         // removed while listing
       }
@@ -404,6 +416,8 @@ export async function pickSession(
   dir: string,
   /** How to recap from git where this is called from (the CLI's flags, or the MCP tool's arguments). */
   gitHint = "vibe-atlas recap --git --since 2h",
+  /** Whose sessions were looked for, for the message when there are none. */
+  agents = "Claude Code",
 ): Promise<SessionFile> {
   if (wanted && wanted !== "latest" && (wanted.endsWith(".jsonl") || wanted.includes(path.sep))) {
     const file = path.resolve(wanted);
@@ -413,10 +427,10 @@ export async function pickSession(
   }
   if (sessions.length === 0) {
     throw new Error(
-      `No Claude Code session found for ${dir}. Recaps read Claude Code's transcripts ` +
-        `(${path.join("~", ".claude", "projects")}); run it in the folder Claude Code was started in, ` +
-        `or pass --session <path to a .jsonl transcript>. For any other agent (Codex, Cursor, ...), ` +
-        `recap from git instead: ${gitHint}`,
+      `No ${agents} session found for ${dir}. Recaps read Claude Code's transcripts ` +
+        `(${path.join("~", ".claude", "projects")}) and Codex's (${path.join("~", ".codex", "sessions")}); ` +
+        `run it in the folder the agent was started in, or pass --session <path to a .jsonl transcript>. ` +
+        `For any other agent (Cursor, ...), recap from git instead: ${gitHint}`,
     );
   }
   if (!wanted || wanted === "latest") return sessions[0]!;
@@ -463,11 +477,19 @@ export interface RecapFile {
   risk?: string;
   /** Still uncommitted now (known only for files inside a git root). */
   dirty?: boolean;
+  /** The last edit deleted the file. */
+  deleted?: boolean;
+  /** Changed by commands: the change is in a commit made during the session (else uncommitted). */
+  committed?: boolean;
+  /** Changed by commands: the first command of the session that names the file (or a package manager's, for manifests), masked. */
+  by?: string;
+  /** How `by` was found: the command names the file, or it is a package manager and the file a manifest or lockfile. */
+  byRule?: "named" | "package-manager";
 }
 
 export interface Recap {
-  /** Where the recap came from: Claude Code's transcripts, or git for any agent (`recap --git`). */
-  source: "claude-code" | "git";
+  /** Where the recap came from: an agent's transcripts, or git for any agent (`recap --git`). */
+  source: Agent | "git";
   /** `git` source: the start of the window, when `--since` was given. */
   since?: number;
   session: string;
@@ -492,6 +514,25 @@ export interface Recap {
   failedEdits: number;
   /** Inside the root, read but never edited (for the map). */
   readOnly: string[];
+  /**
+   * Files git shows changed during the session that no edit tool touched: changed by the
+   * session's shell commands, most likely (see `command-changes.ts`). Absent when not worked out
+   * (not a git folder, a git recap); `reason` says why when it could not be.
+   */
+  byCommands?: CommandChanges;
+}
+
+export interface CommandChanges {
+  files: RecapFile[];
+  /** Start and end of the window looked at, Unix ms. */
+  from?: number;
+  to?: number;
+  /** Uncommitted files last changed before the session began: left out. */
+  before: number;
+  /** Uncommitted files last changed after the session ended: left out. */
+  after: number;
+  /** Why it could not be worked out, when it could not. */
+  reason?: string;
 }
 
 /** Why an edited file deserves a second look, or undefined. `rel` uses forward slashes. */
@@ -670,6 +711,8 @@ export function buildRecap(session: ParsedSession, roots: readonly string[], dir
         entry.added += touch.added ?? 0;
         entry.removed += touch.removed ?? 0;
         if (touch.created && entry.edits === 1) entry.created = true;
+        if (touch.deleted) entry.deleted = true;
+        else if (entry.deleted) delete entry.deleted;
         if (touch.at !== undefined) entry.at = Math.max(entry.at ?? 0, touch.at);
         map.set(key, entry);
       } else if (touch.kind === "read" || touch.listed) {
@@ -702,7 +745,7 @@ export function buildRecap(session: ParsedSession, roots: readonly string[], dir
     .map(({ area, items }) => ({ area, files: items.length }))
     .sort((a, b) => b.files - a.files || a.area.localeCompare(b.area));
   return {
-    source: session.source ?? "claude-code",
+    source: session.source ?? session.agent ?? "claude-code",
     ...(session.since !== undefined ? { since: session.since } : {}),
     session: session.id,
     start: session.start,
@@ -742,6 +785,24 @@ function clock(ms: number): string {
 
 const lines = (f: { added: number; removed: number }) => `+${f.added} −${f.removed}`;
 
+const AGENT_NAMES: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex" };
+
+/** The closing line: what the recap can and cannot say about files changed by shell commands. */
+function commandChangesNote(by: CommandChanges | undefined): string {
+  if (!by) return "Shell commands can change files too; the map's corner flags show every uncommitted file.";
+  if (by.reason) return `Files changed by shell commands are not listed: ${by.reason} The map's corner flags show every uncommitted file.`;
+  const left = [
+    by.before > 0 ? `${plural(by.before, "file")} already uncommitted before the session` : "",
+    by.after > 0 ? `${plural(by.after, "file")} changed after it ended` : "",
+  ].filter(Boolean);
+  const leftOut = left.length > 0 ? ` Left out: ${left.join(" and ")}.` : "";
+  if (by.files.length === 0) return `Git shows no other file changed during the session: the edit tools account for every change.${leftOut}`;
+  return (
+    "Those files changed in git during the session (uncommitted, or in a commit made then) with no edit tool touching them: " +
+    `a shell command most likely changed them, but you or another program could have too.${leftOut}`
+  );
+}
+
 /** The recap as text for a terminal: what was touched, where, and what deserves a look. */
 export function recapText(recap: Recap, maxFiles = 12): string {
   const out: string[] = [];
@@ -757,11 +818,11 @@ export function recapText(recap: Recap, maxFiles = 12): string {
         : "Uncommitted changes in git (by any agent or person):",
     );
   } else {
-    out.push(`Claude Code session ${recap.session.slice(0, 8)}${when}: ${plural(recap.toolCalls, "tool call")}${subs}.`);
+    out.push(`${AGENT_NAMES[recap.source]} session ${recap.session.slice(0, 8)}${when}: ${plural(recap.toolCalls, "tool call")}${subs}.`);
   }
   out.push("");
   if (recap.edited.length === 0 && recap.outside.length === 0) {
-    out.push(recap.source === "git" ? "No changed files." : "No files edited with Edit or Write.");
+    out.push(recap.source === "git" ? "No changed files." : `No files edited with ${recap.source === "codex" ? "apply_patch" : "Edit or Write"}.`);
   } else {
     const total = recap.edited.reduce((t, f) => ({ added: t.added + f.added, removed: t.removed + f.removed }), { added: 0, removed: 0 });
     // Every edit under one folder: name it once, then print paths below it.
@@ -778,7 +839,7 @@ export function recapText(recap: Recap, maxFiles = 12): string {
     }
     const pw = Math.min(60, Math.max(...recap.edited.slice(0, maxFiles).map((f) => short(f.path).length), 4));
     for (const file of recap.edited.slice(0, maxFiles)) {
-      const tags = [file.created ? "new" : "", file.edits > 1 ? `${file.edits} edits` : "", file.dirty === false && recap.source !== "git" ? "committed or undone since" : ""].filter(Boolean).join(", ");
+      const tags = [file.deleted ? "deleted" : file.created ? "new" : "", file.edits > 1 ? `${file.edits} edits` : "", file.dirty === false && recap.source !== "git" ? "committed or undone since" : ""].filter(Boolean).join(", ");
       out.push(`  ${short(file.path).padEnd(pw)}  ${lines(file).padEnd(11)}${tags ? ` ${tags}` : ""}`);
     }
     if (recap.edited.length > maxFiles) out.push(`  … ${plural(recap.edited.length - maxFiles, "more file")} (--json lists all)`);
@@ -802,15 +863,31 @@ export function recapText(recap: Recap, maxFiles = 12): string {
     out.push("From git, so it works for any agent (Codex, Cursor, Claude Code...); it cannot see reads or commands.");
     return out.join("\n");
   }
-  out.push("");
-  const readArea = recap.reads.areas.slice(0, 3).map((a) => `${a.area} ${a.files}`).join(", ");
-  out.push(
-    `Read ${plural(recap.reads.files, "file")}${readArea ? ` (${readArea}${recap.reads.areas.length > 3 ? ", …" : ""})` : ""}, ` +
-      `${plural(recap.reads.searches, "search", "searches")}, ${plural(recap.commands, "shell command")}` +
-      `${recap.reads.outsideFiles > 0 ? `; ${plural(recap.reads.outsideFiles, "read")} outside this folder` : ""}.`,
-  );
+  const byCommands = recap.byCommands;
+  if (byCommands && byCommands.files.length > 0) {
+    out.push("");
+    out.push(`Changed by commands, not by edit tools (${byCommands.files.length}), from git:`);
+    const pw = Math.min(50, Math.max(...byCommands.files.slice(0, maxFiles).map((f) => f.path.length), 4));
+    for (const file of byCommands.files.slice(0, maxFiles)) {
+      const tags = [file.deleted ? "deleted" : file.created ? "new" : "", file.committed ? "committed" : "", file.by ? `${file.byRule === "package-manager" ? "likely from" : "named in"}: ${file.by}` : ""].filter(Boolean).join("; ");
+      out.push(`  ${file.path.padEnd(pw)}  ${lines(file).padEnd(11)}${tags ? ` ${tags}` : ""}`);
+    }
+    if (byCommands.files.length > maxFiles) out.push(`  … ${plural(byCommands.files.length - maxFiles, "more file")} (--json lists all)`);
+  }
+  if (recap.source === "codex") {
+    out.push("");
+    out.push(`${plural(recap.commands, "shell command")}; Codex logs no file reads or searches of its own.`);
+  } else {
+    out.push("");
+    const readArea = recap.reads.areas.slice(0, 3).map((a) => `${a.area} ${a.files}`).join(", ");
+    out.push(
+      `Read ${plural(recap.reads.files, "file")}${readArea ? ` (${readArea}${recap.reads.areas.length > 3 ? ", …" : ""})` : ""}, ` +
+        `${plural(recap.reads.searches, "search", "searches")}, ${plural(recap.commands, "shell command")}` +
+        `${recap.reads.outsideFiles > 0 ? `; ${plural(recap.reads.outsideFiles, "read")} outside this folder` : ""}.`,
+    );
+  }
   if (recap.failedEdits > 0) out.push(`${plural(recap.failedEdits, "edit")} failed and changed nothing.`);
-  out.push("Shell commands can change files too; the map's corner flags show every uncommitted file.");
+  out.push(commandChangesNote(byCommands));
   return out.join("\n");
 }
 
@@ -819,12 +896,22 @@ export function recapFocus(recap: Recap): string | undefined {
   return commonFolder(recap.edited.map((f) => f.path)) || undefined;
 }
 
-/** Highlights for the map: edits as Done (Issue when they deserve a look). Outside files cannot be drawn. */
+/**
+ * Highlights for the map: edits as Done (Issue when they deserve a look), then files changed by
+ * commands the same way. Outside and deleted files cannot be drawn.
+ */
 export function recapHighlights(recap: Recap, max = 100): { path: string; kind: "done" | "issue"; note: string }[] {
-  return recap.edited.slice(0, max).map((file) => {
+  const edits = recap.edited.filter((file) => !file.deleted).slice(0, max).map((file) => {
     const what = `${file.created ? "Created" : `Edited${file.edits > 1 ? ` ${file.edits}×` : ""}`} (${file.tools.join(", ")}) ${lines(file)}`;
     return file.risk
       ? { path: file.path, kind: "issue" as const, note: `${what}. Worth a look: ${file.risk}` }
       : { path: file.path, kind: "done" as const, note: what };
   });
+  const commands = (recap.byCommands?.files ?? []).filter((file) => !file.deleted).slice(0, Math.max(0, max - edits.length)).map((file) => {
+    const what = `Changed by a command, not an edit tool${file.committed ? " (committed)" : ""} ${lines(file)}${file.by ? `; ${file.byRule === "package-manager" ? "likely from" : "named in"}: ${file.by}` : ""}`;
+    return file.risk
+      ? { path: file.path, kind: "issue" as const, note: `${what}. Worth a look: ${file.risk}` }
+      : { path: file.path, kind: "done" as const, note: what };
+  });
+  return [...edits, ...commands];
 }
