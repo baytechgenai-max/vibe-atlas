@@ -45,9 +45,13 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString
 
 const KIND_NAMES: Record<CheckKind, string> = { test: "tests", build: "build", typecheck: "type check", lint: "lint" };
 
-/** Files the session changed, by an edit tool or (from git) by a command; deleted ones too. */
+/**
+ * Files the session changed, by an edit tool or (from git) by a command; deleted ones too. Files
+ * git saw change are the session's only when it ran a command: a session that ran none (one
+ * just started, say) did not change them, whatever else did.
+ */
 function changedFiles(recap: Recap): RecapFile[] {
-  return [...recap.edited, ...(recap.byCommands?.files ?? [])];
+  return [...recap.edited, ...(recap.commands > 0 ? (recap.byCommands?.files ?? []) : [])];
 }
 
 /** Everything a list of files says in a few names. */

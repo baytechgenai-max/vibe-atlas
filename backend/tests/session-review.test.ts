@@ -354,3 +354,17 @@ describe("the checklist in the map's session bar", () => {
     expect(reviewSummary({ look: 0, ok: 3, unknown: 1, items: [] })).toBe("nothing to look at, 3 fine, 1 unknown");
   });
 });
+
+describe("files git saw change", () => {
+  test("count for the review only when the session ran a command", () => {
+    const recap = recapOf([...edit("e1", "src/a.ts", t(1), ["x"])]);
+    recap.byCommands = { files: [{ path: "src/gen.ts", edits: 0, tools: ["command"], added: 1, removed: 0, created: true }, { path: "package-lock.json", edits: 0, tools: ["command"], added: 3, removed: 1, created: false, risk: "lockfile" }], before: 0, after: 0 };
+    const quiet = reviewOf(recap);
+    expect(quiet.items.find((i) => i.id === "tests")!.detail).toBe("No test command ran in the session, and 1 code file changed.");
+    expect(quiet.items.find((i) => i.id === "sensitive")!.status).toBe("ok");
+    recap.commands = 1;
+    const busy = reviewOf(recap);
+    expect(busy.items.find((i) => i.id === "tests")!.detail).toBe("No test command ran in the session, and 2 code files changed.");
+    expect(busy.items.find((i) => i.id === "sensitive")!.detail).toBe("lockfile: 1 file.");
+  });
+});

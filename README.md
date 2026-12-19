@@ -152,7 +152,8 @@ commands changed (from git), flags worth a look, and a title.
 - **Browse them on the map:** `recap --open` and `sessions --open` show a session bar above the
   replay timeline: the session on the map, and "All sessions" to pick another; its edits become
   the map's marks and its touches the timeline. The list is read only when you open it, and
-  never carries a prompt.
+  never carries a prompt. "Before you trust it: 2 to look at" next to it opens the shown
+  session's checklist (below), without command lines.
 - **Share one:** `recap --export recap.html` writes one HTML file with the recap and a playable
   replay timeline: paths relative to the folder (a home folder written `~`, anything else outside
   it relative to the folder), line counts, flags and times. No prompt, no title, no file content,
