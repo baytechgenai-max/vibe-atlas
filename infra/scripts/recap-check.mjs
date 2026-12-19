@@ -15,7 +15,16 @@
  *      Edit, `npm install`, a generator): the recap lists what git saw change that no edit tool
  *      touched, in text, `--json` and as marks on the `--open` map;
  *   7. a Codex rollout in a scratch `CODEX_HOME` (apply_patch inside an exec script, a refused
- *      patch, a command): `recap --agent codex` and the default pick the newest of both agents.
+ *      patch, a command): `recap --agent codex` and the default pick the newest of both agents;
+ *   8. `sessions` lists the first repository's two sessions (counts, flags, a title that is not
+ *      the prompt; `--prompts` adds it), `recap <dir> 2` picks the older one;
+ *   9. `recap --export` writes one HTML file: the recap and replay, no prompt, command line or
+ *      absolute path, a CSP by hash;
+ *  10. `sessions --open` serves the map with the session list (`/api/sessions`), and picking the
+ *      older one (`/api/session`) moves the marks and the replay to it;
+ *  11. with a CDP port (Chrome wanted), also in headless Chrome through playwright-core (its own
+ *      browser and profile): the list in the page, picking a session lights its file, and the
+ *      exported file opened from disk plays with no console error and no request.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -339,6 +348,123 @@ try {
   check("codex: the default picks the newest session of either agent", newest.status === 0 && newest.stdout.includes("Codex session"), newest.stdout.split("\n")[0]);
   const claudeOnly = run("recap", cmdRepo, "--agent", "claude");
   check("codex: --agent claude still reads Claude Code's", claudeOnly.status === 0 && claudeOnly.stdout.includes("Claude Code session 2222cccc"), claudeOnly.stdout.split("\n")[0]);
+
+  // --- 8. sessions -----------------------------------------------------------------------------------
+  const listed = run("sessions", repo);
+  check("sessions exits 0", listed.status === 0, listed.stderr.trim());
+  const rowOne = /\n\s+1\s+2026-12-17 \d\d:\d\d\s+9 min\s+Claude Code\s+5\s+1\s+0\s+4\s+5 files edited in src, \(top level\)/;
+  check("sessions: the newest row (5 edited, 1 new, 0 by commands, 4 flags, a title from the edits)", rowOne.test(listed.stdout), listed.stdout);
+  check("sessions: the older row is #2", /\n\s+2\s+2026-12-16 \d\d:\d\d\s+\S+ \S+\s+Claude Code\s+1\s+0\s+0\s+0\s+1 file edited in docs/.test(listed.stdout), listed.stdout);
+  check("sessions: no prompt unless asked", !listed.stdout.includes("add a thing") && listed.stdout.includes("--prompts adds"));
+  const withPrompts = run("sessions", repo, "--prompts", "--json");
+  const promptRows = JSON.parse(withPrompts.stdout || "{}").rows ?? [];
+  check("sessions --prompts --json: the first prompt on its row", promptRows[0]?.prompt === "add a thing" && promptRows[0]?.index === 1, promptRows[0]);
+  const second = run("recap", repo, "2");
+  check("recap <dir> 2 picks the older session", second.status === 0 && second.stdout.includes("Claude Code session 0000bbbb"), second.stdout.split("\n")[0] || second.stderr.trim());
+  const third = run("recap", repo, "3");
+  check("recap <dir> 3: there is no #3, and it says so", third.status === 1 && third.stderr.includes("so there is no #3"), third.stderr.trim());
+
+  // --- 9. export -------------------------------------------------------------------------------------
+  const exported = path.join(scratch, "out", "recap.html");
+  fs.mkdirSync(path.dirname(exported));
+  const exp = run("recap", repo, "--export", exported);
+  const html = fs.existsSync(exported) ? fs.readFileSync(exported, "utf8") : "";
+  check("recap --export writes the file and says so", exp.status === 0 && html.length > 1000 && exp.stdout.includes("Wrote ") && exp.stdout.includes("secrets masked"), exp.stderr.trim());
+  check("export: the recap and the replay", html.includes("src/api/new.ts") && html.includes("1 command: force push") && html.includes('id="track"') && html.includes("CLAUDE.md (the agent"), html.slice(0, 200));
+  check("export: the edit outside the folder, relative to it", html.includes("../elsewhere/notes.txt (outside this folder)"), html.match(/[^>]*notes\.txt[^<]*/g));
+  check("export: no prompt, command line, home or scratch path, nothing to load", !html.includes("add a thing") && !html.includes("git push") && !html.includes(scratch) && !html.includes(os.homedir()) && !/\s(src|href)=|https?:\/\//.test(html));
+  check("export: a CSP by hash, no unsafe-inline", /default-src 'none'; script-src 'sha256-[^']+'; style-src 'sha256-[^']+'/.test(html) && !html.includes("unsafe-inline"));
+
+  // --- 10. sessions --open ---------------------------------------------------------------------------------
+  const browse = spawn(process.execPath, [entry, "sessions", repo, "--open", "--no-live", "--companion-port", "0"], { stdio: ["ignore", "pipe", "pipe"], env });
+  children.push(browse);
+  let browsePrinted = "";
+  browse.stdout.on("data", (chunk) => (browsePrinted += chunk));
+  browse.stderr.on("data", (chunk) => (browsePrinted += chunk));
+  let browseLink = null;
+  for (let i = 0; i < 300 && !browseLink; i++) {
+    browseLink = /http:\/\/127\.0\.0\.1:\d+\/\?t=[\w-]+[^\s]*/.exec(browsePrinted)?.[0] ?? null;
+    if (!browseLink) await sleep(100);
+  }
+  check("sessions --open prints the list and a link", !!browseLink && browsePrinted.includes("Sessions in my project") && browsePrinted.includes("pick one to see its recap and replay"), browseLink ?? browsePrinted);
+  if (browseLink) {
+    const url = new URL(browseLink);
+    const api = async (p) => (await fetch(`${url.origin}${p}${p.includes("?") ? "&" : "?"}t=${url.searchParams.get("t")}`)).json();
+    const atlas = await api("/api/atlas");
+    check("/api/atlas says the sessions can be listed, and carries the newest one's replay", atlas.sessions === true && atlas.replay?.events?.length > 0);
+    const rows = await api("/api/sessions");
+    check("/api/sessions: both rows, the newest shown, no prompt", rows.rows?.length === 2 && rows.current === "1111aaaa-main" && !JSON.stringify(rows).includes("add a thing") && !JSON.stringify(rows).includes('"prompt"'), rows);
+    const before = (await api("/api/highlights")).highlights.map((h) => h.path).sort().join(",");
+    const picked = await api("/api/session?id=0000bbbb-old");
+    const after = (await api("/api/highlights")).highlights.map((h) => h.path).sort().join(",");
+    check("picking the older session moves the marks and the replay to it", before.includes("src/api/new.ts") && after === "docs/guide.md" && picked.replay?.events?.length === 1 && picked.session === "0000bbbb-old", { before, after, events: picked.replay?.events?.length });
+    check("the next map read carries the picked session's replay", (await api("/api/atlas")).replay?.events?.length === 1);
+    const bad = await fetch(`${url.origin}/api/session?id=../x&t=${url.searchParams.get("t")}`);
+    check("/api/session refuses an id that is not one", bad.status === 400);
+    await api("/api/session?id=1111aaaa-main");
+
+    // --- 11. headless Chrome (playwright-core) -------------------------------------------------------
+    if (cdpPort) {
+      const { createRequire } = await import("node:module");
+      let chromium = null;
+      for (const base of [import.meta.url, path.join(process.cwd(), "x.js"), path.join(os.homedir(), "x.js")]) {
+        try {
+          chromium = createRequire(base)("playwright-core").chromium;
+          break;
+        } catch {
+          // next
+        }
+      }
+      check("playwright-core is available for the Chrome steps", !!chromium);
+      if (chromium) {
+        const browser = await chromium.launch({ channel: "chrome", headless: true });
+        try {
+          const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+          const problems = [];
+          page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+          page.on("pageerror", (e) => problems.push(String(e)));
+          await page.goto(browseLink);
+          await page.waitForSelector("[data-testid=sessions] .sessions-toggle:not(:disabled)", { timeout: 20_000 });
+          await page.waitForFunction(() => /\(2\)/.test(document.querySelector(".sessions-toggle")?.textContent ?? ""), null, { timeout: 20_000 });
+          const current = await page.textContent(".sessions-current");
+          check("page: the session list shows the session on the map", /#1 · Claude Code · 2026-12-17/.test(current ?? ""), current);
+          await page.click(".sessions-toggle");
+          const buttons = await page.$$eval(".sessions-list button", (bs) => bs.map((b) => [b.dataset.id, b.getAttribute("aria-current")]));
+          check("page: the list has both sessions, the shown one marked current", buttons.length === 2 && buttons[0][1] === "true" && buttons[1][0] === "0000bbbb-old", buttons);
+          await page.click('.sessions-list button[data-id="0000bbbb-old"]');
+          await page.waitForFunction(() => /#2 · Claude Code/.test(document.querySelector(".sessions-current")?.textContent ?? ""), null, { timeout: 20_000 });
+          await page.waitForFunction(() => /guide\.md/.test(document.querySelector("#legend")?.textContent ?? "") && !/new\.ts/.test(document.querySelector("#legend")?.textContent ?? ""), null, { timeout: 20_000 }).catch(() => {});
+          const legend = (await page.textContent("#legend")) ?? "";
+          check("page: picking the older session lights its file, not the newer one's", legend.includes("guide.md") && !legend.includes("new.ts"), legend.slice(0, 200));
+          const replay = await page.$$eval("[data-testid=replay]", (r) => r.length);
+          check("page: one replay bar, for the picked session", replay === 1, replay);
+          await page.screenshot({ path: shot.replace(/\.png$/, "-sessions.png") });
+          check("page: no console error", problems.length === 0, problems);
+
+          // The exported file, opened from disk.
+          const file = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+          const fileProblems = [];
+          const requests = [];
+          file.on("console", (m) => (m.type() === "error" || m.type() === "warning") && fileProblems.push(m.text()));
+          file.on("pageerror", (e) => fileProblems.push(String(e)));
+          file.on("request", (r) => requests.push(r.url()));
+          await file.goto(`file://${exported}`);
+          const hasJs = await file.evaluate(() => document.documentElement.className.includes("has-js"));
+          check("export in Chrome: its script ran under its own CSP", hasJs, fileProblems);
+          await file.click("#play");
+          await file.waitForFunction(() => document.querySelector("#play")?.textContent === "Play", null, { timeout: 15_000 }).catch(() => {});
+          const lit = await file.$$eval("tr.done", (rows) => rows.length);
+          const now = (await file.textContent("#now")) ?? "";
+          check("export in Chrome: play runs the session to the end, every edited row marked", lit >= 4 && /\(\d+ of \d+\)/.test(now), { lit, now });
+          await file.screenshot({ path: shot.replace(/\.png$/, "-export.png"), fullPage: true });
+          check("export in Chrome: no console error or warning, no request but the file", fileProblems.length === 0 && requests.length === 1 && requests[0].startsWith("file://"), { fileProblems, requests });
+        } finally {
+          await browser.close();
+        }
+      }
+    }
+  }
+  browse.kill();
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
 } finally {

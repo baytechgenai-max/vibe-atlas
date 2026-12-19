@@ -2,7 +2,8 @@
  * `vibe-atlas recap --export recap.html`: one self-contained HTML file with a session's recap and
  * its replay timeline, made to be shared (a pull request, a chat, a ticket).
  *
- * What it holds, and only that: paths relative to the folder (the home folder written `~`),
+ * What it holds, and only that: paths relative to the folder (in a home folder written `~/...`,
+ * elsewhere outside the folder relative to it, `../x`),
  * line counts, flags (the reason, never the command line), the agent, times and durations. Never
  * a prompt, a title the agent gave the session, a line of a file, a command, a search pattern or
  * an absolute path into a home folder. Every string that goes in passes {@link scrub}: secrets
@@ -37,7 +38,9 @@ export function scrub(text: string, home = os.homedir()): string {
     .replace(/(^|[\s"'(=:])\/(?:Users|home)\/[^/\s"']+/g, "$1~")
     .replace(/(^|[\s"'(=:])[A-Za-z]:[\\/]Users[\\/][^\\/\s"']+/gi, "$1~")
     .replace(/^\/root(?=\/|$)/, "~");
-  return redactSecrets(out);
+  // Secrets are masked in each path segment on its own: across the slashes, the rule for long
+  // opaque strings would take a whole ordinary path (`/tmp/build-1234/x/y.txt`) for a key.
+  return out.split(/([\\/])/).map((part) => (part === "/" || part === "\\" ? part : redactSecrets(part))).join("");
 }
 
 const AGENT: Record<Recap["source"], string> = { "claude-code": "Claude Code", codex: "Codex", git: "Git" };
@@ -156,15 +159,24 @@ export function exportHtml(recap: Recap, timeline: SessionTimeline | null, optio
   const folder = scrub(path.basename(recap.root) || recap.root, home);
   const agent = AGENT[recap.source];
   const edited = files(recap.edited, home, (f) => (f.dirty === false && recap.source !== "git" ? ["committed or undone since"] : []));
-  const outside = files(recap.outside, home);
+  // Outside the folder: in a home folder as `~/...`, anywhere else relative to the folder
+  // (`../other/x`), so no absolute path leaves the machine.
+  const outside = files(recap.outside, home).map((f, i) => {
+    if (!path.isAbsolute(f.p) && !/^[A-Za-z]:[\\/]/.test(f.p)) return f;
+    return { ...f, p: scrub(path.relative(recap.root, recap.outside[i]!.path), home) };
+  });
   const byCommands = files(recap.byCommands?.files ?? [], home, (f) => [
     f.committed ? "committed" : "",
     f.byRule === "package-manager" ? "likely from a package manager" : f.byRule === "named" ? "named in a command" : "",
   ]);
-  // Flags: files by path, commands by their reason only (a command line can carry anything).
-  const filePaths = new Set([...recap.edited, ...recap.outside, ...(recap.byCommands?.files ?? [])].map((f) => f.path));
+  // Flags: files by the path shown in the tables, commands by their reason only (a command line
+  // can carry anything).
+  const shown = new Map<string, string>();
+  recap.edited.forEach((f, i) => shown.set(f.path, edited[i]!.p));
+  recap.outside.forEach((f, i) => shown.set(f.path, outside[i]!.p));
+  (recap.byCommands?.files ?? []).forEach((f, i) => shown.set(f.path, byCommands[i]!.p));
   const flags = recap.attention.map((a) =>
-    filePaths.has(a.what) ? `${scrub(a.what, home)} (${scrub(a.reason, home)})` : `${plural(a.count ?? 1, "command")}: ${scrub(a.reason, home)}`,
+    shown.has(a.what) ? `${shown.get(a.what)} (${scrub(a.reason, home)})` : `${plural(a.count ?? 1, "command")}: ${scrub(a.reason, home)}`,
   );
 
   // Timeline: scrubbed paths; each path's row in the tables, so the replay can light it.
