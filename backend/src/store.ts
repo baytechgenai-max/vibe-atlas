@@ -98,6 +98,17 @@ export function canonicalCase(rel: string, files: Iterable<string>): string {
  * Owns everything that outlives a single tool call: the workspace root that bounds
  * file access, cached scans, and the highlights the agent has placed on the map.
  */
+/** The shape of a {@link AtlasStore.refOf} handle. */
+const HANDLE = /^@[0-9a-f]{12}$/;
+
+async function isDirectory(dir: string): Promise<boolean> {
+  try {
+    return (await fs.stat(dir)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 export class AtlasStore {
   private readonly cache = new Map<string, { at: number; snapshot: AtlasSnapshot; filesRev: string }>();
   private readonly highlights = new Map<string, Highlight[]>();
@@ -118,6 +129,9 @@ export class AtlasStore {
   private readonly waiters = new Map<string, Set<() => void>>();
   /** `recap --open`: the session's replay timeline for the workspace root, set once before serving. */
   private timeline: SessionTimeline | null = null;
+  /** Opaque handles for mapped folders outside the workspace root (`--allow-any-path`), both ways. */
+  private readonly handles = new Map<string, string>();
+  private readonly handleOf = new Map<string, string>();
 
   private constructor(
     /** Real path of the workspace root. */
@@ -146,6 +160,12 @@ export class AtlasStore {
    */
   async resolveDir(input?: string): Promise<string> {
     if (!input || input === ".") return this.base;
+    // A handle from `refOf`: the folder was resolved (and allowed) when it was handed out.
+    const handled = this.handles.get(input);
+    if (handled) return handled;
+    if (HANDLE.test(input) && !(await isDirectory(path.resolve(this.base, input)))) {
+      throw new Error("This map's folder is no longer known to the server (it was restarted). Show the atlas again.");
+    }
     if (isUncPath(input) && !this.options.allowAnyPath && !isInside(this.base, path.resolve(this.base, input))) {
       throw new Error(`"${input}" is outside the workspace root (${this.base}).`);
     }
@@ -166,6 +186,26 @@ export class AtlasStore {
     const stat = await fs.stat(real);
     if (!stat.isDirectory()) throw new Error(`Not a directory: ${input}`);
     return real;
+  }
+
+  /**
+   * How a view names a mapped folder in its own tool calls, so no absolute path travels in their
+   * arguments (some hosts show those arguments in a consent dialog): the path relative to the
+   * workspace root with `/` (`.` for the root itself), or, for a folder outside it, an opaque
+   * handle (`@` and 12 hex digits) that {@link resolveDir} maps back. `root` must come from
+   * `resolveDir`.
+   */
+  refOf(root: string): string {
+    const rel = path.relative(this.base, root);
+    if (rel === "") return ".";
+    if (!path.isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${path.sep}`)) return rel.split(path.sep).join("/");
+    let handle = this.handleOf.get(root);
+    if (!handle) {
+      handle = `@${randomBytes(6).toString("hex")}`;
+      this.handleOf.set(root, handle);
+      this.handles.set(handle, root);
+    }
+    return handle;
   }
 
   /** Returns a snapshot of `root`, reusing a recent scan unless `force` is set. */

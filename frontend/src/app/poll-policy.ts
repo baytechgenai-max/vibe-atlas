@@ -10,7 +10,7 @@
  * Health never reads idleness: a slow, healthy poller is still Live.
  */
 import type { Highlight } from "../../../backend/src/types.ts";
-import type { PollCost } from "../core/capabilities.ts";
+import { GATE_MS, type PollCost } from "../core/capabilities.ts";
 
 /** Cadence for a poll cost. */
 export interface PollPlan {
@@ -22,20 +22,47 @@ export interface PollPlan {
   idleStep: number;
   /** The idle cadence never stretches past this, in ms. */
   idleMaxMs: number;
+  /**
+   * A poll that takes longer than this to settle, in ms, was most likely held by the host while a
+   * person approved it (some hosts ask before every tool call a view makes). Polling on its own
+   * then stops after that one call. Infinite for local requests, which nobody approves.
+   */
+  gateMs: number;
+  /**
+   * A pause waits for the person (Resume) instead of ending by itself when the tab is shown again
+   * or the network comes back: a paused tool-call poll was refused, and asking again by itself
+   * would put the same question to the user again.
+   */
+  userResumes: boolean;
 }
+
 
 /** Retries stop waiting longer than this multiple of the base interval. */
 const MAX_BACKOFF_FACTOR = 4;
 
 /**
  * A poll that is a host tool call is a round trip through the host, so it runs half as often as
- * a local HTTP request. Both give up after three consecutive failures. Idle, the request poll
- * eases 2 s → 4 s → 8 s and the tool-call poll 4 s → 8 s → 12 s, four quiet polls per step.
+ * a local HTTP request. Idle, the request poll eases 2 s → 4 s → 8 s and the tool-call poll
+ * 4 s → 8 s → 12 s, four quiet polls per step.
+ *
+ * A local request gives up after three consecutive failures and comes back by itself. A tool-call
+ * poll stops at the first failure and waits for the person: in a host that asks the user to
+ * approve each view tool call, a failure is usually the user saying no (Open WebUI: "Tool call
+ * cancelled"), and two more questions would be two more dialogs.
  */
 export function pollPlan(cost: PollCost): PollPlan {
   return cost === "tool-call"
-    ? { intervalMs: 4000, pauseAfter: 3, idleStep: 4, idleMaxMs: 12000 }
-    : { intervalMs: 2000, pauseAfter: 3, idleStep: 4, idleMaxMs: 8000 };
+    ? { intervalMs: 4000, pauseAfter: 1, idleStep: 4, idleMaxMs: 12000, gateMs: GATE_MS, userResumes: true }
+    : { intervalMs: 2000, pauseAfter: 3, idleStep: 4, idleMaxMs: 8000, gateMs: Infinity, userResumes: false };
+}
+
+/**
+ * The cadence after the person turned live updates back on in a host that asks before each tool
+ * call: every check is a dialog, so 15 s, easing to a minute while nothing changes. Slow answers
+ * are expected here (the person approves each one) and no longer stop the poller.
+ */
+export function gatedPlan(): PollPlan {
+  return { intervalMs: 15000, pauseAfter: 1, idleStep: 4, idleMaxMs: 60000, gateMs: Infinity, userResumes: true };
 }
 
 /** Clamps a counter to a whole, non-negative number; garbage counts as 0. */

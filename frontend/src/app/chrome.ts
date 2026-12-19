@@ -11,7 +11,7 @@ import { breadcrumbChain, languageIndexOf, shownHighlights, subtreeStats } from 
 import { noticeLines, planChrome } from "./chrome-plan.ts";
 import { describeHit } from "./describe.ts";
 import type { PollPlan } from "./poll-policy.ts";
-import { healthText } from "../core/live-health.ts";
+import { healthText, liveAction } from "../core/live-health.ts";
 import { scanNotes } from "../../../backend/src/scan-notes.ts";
 import { createLiveStatus } from "../components/live-status.ts";
 import { createBreadcrumb } from "../components/breadcrumb.ts";
@@ -119,6 +119,11 @@ export function createChrome(deps: ChromeDeps): Chrome {
   const liveStatus = createLiveStatus(el<HTMLElement>("live-status"), liveRetryButton);
   let focusAnnounce = 0;
 
+  function renderLive(next: AppState): void {
+    const plan = deps.pollPlan;
+    liveStatus.render(next.liveHealth, healthText(next.liveHealth, plan.intervalMs, next.liveCadenceMs), liveAction(next.liveHealth, plan.userResumes));
+  }
+
   function sync(next: AppState): void {
     for (const button of colorButtons) {
       button.setAttribute("aria-pressed", String(button.dataset.color === next.settings.colorBy));
@@ -128,7 +133,7 @@ export function createChrome(deps: ChromeDeps): Chrome {
     popover.hydrate(next.settings);
     rescanButton.classList.toggle("busy", next.rescanning);
     rescanButton.disabled = next.rescanning;
-    liveStatus.render(next.liveHealth, healthText(next.liveHealth, deps.pollPlan.intervalMs, next.liveCadenceMs));
+    renderLive(next);
   }
 
   function render(next: AppState, prev: AppState): void {
@@ -136,7 +141,7 @@ export function createChrome(deps: ChromeDeps): Chrome {
     if (plan.message === "show") message.show(next.message!.text, next.message!.isError);
     else if (plan.message === "hide") message.hide();
     if (plan.resetHover) hover.reset();
-    if (plan.liveStatus) liveStatus.render(next.liveHealth, healthText(next.liveHealth, deps.pollPlan.intervalMs, next.liveCadenceMs));
+    if (plan.liveStatus) renderLive(next);
     if (plan.stats) {
       renderStats(next);
     }

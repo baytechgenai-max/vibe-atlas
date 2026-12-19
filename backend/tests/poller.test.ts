@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { createPoller, HELD_CADENCE, HELD_GAP_MS } from "../../frontend/src/app/poll.ts";
-import { pausedNote } from "../../frontend/src/app/live.ts";
+import { createPoller, GATED_REASON, HELD_CADENCE, HELD_GAP_MS, type AutoPoll } from "../../frontend/src/app/poll.ts";
+import { autoPoll, pausedNote } from "../../frontend/src/app/live.ts";
 import type { Store } from "../../frontend/src/app/store.ts";
 import type { Source } from "../../frontend/src/source.ts";
 import type { LiveHealth } from "../../frontend/src/core/live-health.ts";
@@ -358,5 +358,236 @@ describe("held polls (the companion answers when something changes)", () => {
     const gaps = h.gaps().slice(-3);
     expect(gaps.every((gap) => gap >= 2000)).toBe(true);
     expect(h.cadence.at(-1)).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * A host where each poll is a tool call, and the host may ask a person before each one (Open
+ * WebUI 0.14.3 does: a "Tool call … Cancel / Confirm" dialog per call). A call the host holds for
+ * `approveMs` of virtual time is a person approving; `refuse` is a person pressing Cancel.
+ */
+function hostHarness(options: { auto?: AutoPoll; approveMs?: number } = {}) {
+  const time = clock();
+  let auto: AutoPoll = options.auto ?? "yes";
+  let approveMs = options.approveMs ?? 30;
+  let refusal: string | null = null;
+  const list: Highlight[] = [{ path: "a.ts", kind: "changed", at: 1 }];
+  const polls: number[] = [];
+  const shown: Highlight[][] = [];
+  const health: LiveHealth[] = [];
+  const reasons: (string | undefined)[] = [];
+  const source = {
+    kind: "mcp",
+    capabilities: { pollCost: "tool-call" },
+    highlights: () => {
+      polls.push(time.now());
+      return new Promise<Highlight[]>((resolve, reject) => {
+        time.timers.set(() => (refusal ? reject(new Error(refusal)) : resolve(list)), approveMs);
+      });
+    },
+  } as unknown as Source;
+  const store = { get: () => ({ snapshot: { root: "/repo" } }) } as unknown as Store;
+  const poller = createPoller({
+    source,
+    autoPoll: () => auto,
+    store,
+    onHighlights: (l) => shown.push(l),
+    onHealth: (state, reason) => {
+      health.push(state);
+      reasons.push(reason);
+    },
+    timers: time.timers,
+    now: time.now,
+    hidden: () => false,
+  });
+  return {
+    poller,
+    time,
+    polls,
+    shown,
+    health,
+    reasons,
+    gaps: () => polls.slice(1).map((at, i) => at - polls[i]!),
+    setAuto(value: AutoPoll) {
+      auto = value;
+    },
+    approveAfter(ms: number) {
+      approveMs = ms;
+    },
+    refuse(message: string | null) {
+      refusal = message;
+    },
+  };
+}
+
+describe("a host that may ask the person before each tool call", () => {
+  test("nothing changes by itself (server not watching files): it stands by, no call in ten minutes", async () => {
+    const h = hostHarness({ auto: "no" });
+    h.poller.start();
+    h.poller.pollSoon(); // the first map arrived
+    await h.time.advance(600_000);
+    expect(h.polls).toEqual([]);
+    expect(h.health).toEqual(["connecting", "standby"]);
+    expect(h.poller.standingBy()).toBe(true);
+    // Neither a routine restart (a rescan) nor a shown tab starts it.
+    h.poller.restart();
+    await h.time.advance(60_000);
+    expect(h.polls).toEqual([]);
+  });
+
+  test("Turn on (the person opts in) from standby polls at the base cadence", async () => {
+    const h = hostHarness({ auto: "no" });
+    h.poller.start();
+    h.poller.pollSoon();
+    await h.time.advance(10_000);
+    h.poller.resume();
+    await h.time.advance(12_100);
+    expect(h.polls.length).toBe(4); // at once, then every 4 s
+    expect(h.health.slice(-2)).toEqual(["connecting", "live"]);
+  });
+
+  test("a later map that says files are watched ends standby by itself", async () => {
+    const h = hostHarness({ auto: "no" });
+    h.poller.start();
+    h.poller.pollSoon();
+    await h.time.advance(10_000);
+    h.setAuto("yes");
+    h.poller.pollSoon();
+    await h.time.advance(8_100);
+    expect(h.polls.length).toBe(3);
+    expect(h.health.at(-1)).toBe("live");
+  });
+
+  test("a host that answers at once keeps polling: files light up as the agent works", async () => {
+    const h = hostHarness({ approveMs: 40 });
+    h.poller.start();
+    h.poller.pollSoon();
+    await h.time.advance(60_000);
+    expect(h.polls.length).toBeGreaterThan(8);
+    expect(h.health).toEqual(["connecting", "live"]);
+    expect(h.shown.length).toBe(h.polls.length);
+  });
+
+  test("the first refused call pauses at once with the host's reason, and nothing more is asked", async () => {
+    const h = hostHarness();
+    h.refuse("Tool call cancelled");
+    h.poller.start();
+    h.poller.pollSoon();
+    await h.time.advance(600_000);
+    expect(h.polls.length).toBe(1);
+    expect(h.health).toEqual(["connecting", "paused"]);
+    expect(h.reasons.at(-1)).toBe("Tool call cancelled");
+    expect(pausedNote("paused", h.reasons.at(-1))).toBe("Live updates paused. Tool call cancelled");
+    expect(h.poller.waitsForUser()).toBe(true);
+  });
+
+  test("a refused host poller is not resumed by a shown tab or a rescan, only by the person", async () => {
+    const h = hostHarness();
+    h.refuse("Tool call cancelled");
+    h.poller.start();
+    h.poller.pollSoon();
+    await h.time.advance(10_000);
+    h.poller.restart(); // what a shown tab, `online` or a rescan used to do
+    h.poller.pollSoon(); // a pushed map
+    h.poller.nudge(); // pointer activity
+    await h.time.advance(120_000);
+    expect(h.polls.length).toBe(1);
+    h.refuse(null);
+    h.poller.resume();
+    await h.time.advance(100);
+    expect(h.polls.length).toBe(2);
+    expect(h.health.at(-1)).toBe("live");
+  });
+
+  test("an answer that came only after a person approved it is shown, then polling stops: one dialog", async () => {
+    const h = hostHarness({ approveMs: 3000 });
+    h.poller.start();
+    h.poller.pollSoon();
+    await h.time.advance(600_000);
+    expect(h.polls.length).toBe(1);
+    expect(h.shown.length).toBe(1); // the approved answer still lights the map
+    expect(h.health).toEqual(["connecting", "paused"]);
+    expect(h.reasons.at(-1)).toBe(GATED_REASON);
+    expect(h.poller.waitsForUser()).toBe(true);
+  });
+
+  test("an earlier call of the view looked approved: no poll at all on its own", async () => {
+    const h = hostHarness({ auto: "gated" });
+    h.poller.start();
+    h.poller.pollSoon();
+    await h.time.advance(600_000);
+    expect(h.polls).toEqual([]);
+    expect(h.health).toEqual(["connecting", "paused"]);
+    expect(h.reasons.at(-1)).toBe(GATED_REASON);
+  });
+
+  test("after Resume in a host that asks: a check every 15 s (plus the person's time), slow answers keep it going", async () => {
+    const h = hostHarness({ approveMs: 3000 });
+    h.poller.start();
+    h.poller.pollSoon();
+    await h.time.advance(30_000);
+    h.poller.resume();
+    expect(h.poller.plan.intervalMs).toBe(15_000);
+    await h.time.advance(80_000);
+    const after = h.gaps().slice(1);
+    expect(after.length).toBeGreaterThanOrEqual(3);
+    expect(after.slice(0, 3)).toEqual([18_000, 18_000, 18_000]);
+    expect(h.health.at(-1)).toBe("live");
+    // A refusal after that pauses at once again.
+    h.refuse("Tool call cancelled");
+    const before = h.polls.length;
+    await h.time.advance(120_000);
+    expect(h.polls.length).toBe(before + 1);
+    expect(h.health.at(-1)).toBe("paused");
+  });
+
+  test("a slow refusal counts as a host that asks: Resume uses the gentle cadence", async () => {
+    const h = hostHarness({ approveMs: 4000 });
+    h.refuse("Tool call cancelled");
+    h.poller.start();
+    h.poller.pollSoon();
+    await h.time.advance(10_000);
+    h.refuse(null);
+    h.poller.resume();
+    expect(h.poller.plan.intervalMs).toBe(15_000);
+  });
+
+  test("turned on from standby in a host that turns out to ask: the first slow answer moves to the gentle cadence", async () => {
+    const h = hostHarness({ auto: "no", approveMs: 3000 });
+    h.poller.start();
+    h.poller.pollSoon();
+    h.poller.resume();
+    await h.time.advance(60_000);
+    expect(h.poller.plan.intervalMs).toBe(15_000);
+    expect(h.gaps().slice(0, 3)).toEqual([18_000, 18_000, 18_000]);
+    expect(h.health.at(-1)).toBe("live");
+  });
+
+  test("a quick refusal resumes at the normal host cadence", async () => {
+    const h = hostHarness({ approveMs: 40 });
+    h.refuse("Tool call cancelled");
+    h.poller.start();
+    h.poller.pollSoon();
+    await h.time.advance(10_000);
+    h.refuse(null);
+    h.poller.resume();
+    expect(h.poller.plan.intervalMs).toBe(4000);
+  });
+});
+
+describe("autoPoll: may a view poll on its own?", () => {
+  const host = (watcher: string | null, gated = false) =>
+    ({ capabilities: { pollCost: "tool-call" }, liveWatcher: () => watcher, gated: () => gated }) as unknown as Source;
+  test("the local page always may", () => {
+    expect(autoPoll({ capabilities: { pollCost: "request" } } as unknown as Source)).toBe("yes");
+  });
+  test("in a host, only while the server watches files (starting counts) and no call looked approved", () => {
+    expect(autoPoll(host(null))).toBe("no");
+    expect(autoPoll(host("off"))).toBe("no");
+    expect(autoPoll(host("events"))).toBe("yes");
+    expect(autoPoll(host("poll"))).toBe("yes");
+    expect(autoPoll(host("starting"))).toBe("yes");
+    expect(autoPoll(host("events", true))).toBe("gated");
+    expect(autoPoll(host(null, true))).toBe("no");
   });
 });

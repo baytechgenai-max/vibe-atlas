@@ -5,7 +5,7 @@
  */
 import type { Highlight } from "../../../backend/src/types.ts";
 import type { Source } from "../source.ts";
-import { createPoller, type Poller } from "./poll.ts";
+import { createPoller, type AutoPoll, type Poller } from "./poll.ts";
 import type { Store } from "./store.ts";
 
 export interface LiveDeps {
@@ -22,7 +22,10 @@ const ACTIVITY_EVENTS = ["pointerdown", "pointermove", "keydown", "wheel", "focu
 
 export interface Live {
   poller: Poller;
-  /** Re-arms polling after a pause; the chip returns to Connecting until a poll answers. */
+  /**
+   * The person pressed Retry / Resume / Turn on: polling starts again (opted in); the chip returns
+   * to Connecting until a poll answers.
+   */
   retry(): void;
   resumeIfPaused(): void;
   /** A rescan was requested: recover a paused poller, otherwise poll right away. */
@@ -42,6 +45,23 @@ export function pausedNote(health: string, reason: string | undefined): string {
 /** The first-run line: until something pulses, a still map looks broken to a newcomer. */
 export const FIRST_RUN_HINT = "Live: edits in this folder will light up here.";
 
+/** The server watches files (`events`, `poll`): the map changes with no tool call of the agent's. */
+export function watchesFiles(watcher: string | null | undefined): boolean {
+  return watcher === "events" || watcher === "poll" || watcher === "starting";
+}
+
+/**
+ * May a poller poll on its own? A local request always may. A host tool call only when it is
+ * worth asking for and probably asks nobody: the server watches files (otherwise only the agent's
+ * own calls change the map, and their results bring it), and none of this view's calls so far
+ * looked held for a person's approval.
+ */
+export function autoPoll(source: Pick<Source, "capabilities" | "liveWatcher" | "gated">): AutoPoll {
+  if (source.capabilities.pollCost !== "tool-call") return "yes";
+  if (!watchesFiles(source.liveWatcher?.())) return "no";
+  return source.gated?.() ? "gated" : "yes";
+}
+
 /** A highlight that live mode made: a change on disk, or a read the Claude Code hook reported. */
 export function isPulse(highlight: Highlight): boolean {
   return highlight.kind === "changed" || highlight.live === true;
@@ -53,7 +73,7 @@ export function isPulse(highlight: Highlight): boolean {
  * itself. A server that does not say (older, `--no-live`, an MCP host) gets no hint.
  */
 export function firstRunHint(watcher: string | null | undefined, pulsed: boolean): string {
-  return !pulsed && (watcher === "events" || watcher === "poll") ? FIRST_RUN_HINT : "";
+  return !pulsed && watchesFiles(watcher) ? FIRST_RUN_HINT : "";
 }
 
 export function createLive(deps: LiveDeps): Live {
@@ -76,6 +96,7 @@ export function createLive(deps: LiveDeps): Live {
 
   const poller = createPoller({
     source: deps.source,
+    autoPoll: () => autoPoll(deps.source),
     store,
     onHighlights,
     onHealth(health, reason) {
@@ -93,6 +114,12 @@ export function createLive(deps: LiveDeps): Live {
   for (const type of ACTIVITY_EVENTS) target.addEventListener(type, poller.nudge, { passive: true, capture: true });
 
   function retry(): void {
+    poller.resume();
+    announce("Live updates resumed.");
+  }
+
+  /** Recovery that nobody asked for (a shown tab, the network back, a rescan): never in a host. */
+  function recover(): void {
     poller.restart();
     announce("Live updates resumed.");
   }
@@ -101,20 +128,24 @@ export function createLive(deps: LiveDeps): Live {
     poller,
     retry,
     resumeIfPaused() {
-      if (poller.paused()) retry();
+      // A paused host poller waits for the person: coming back to the tab is not a yes.
+      if (poller.paused() && !poller.waitsForUser()) recover();
       else poller.nudge();
     },
     afterRescan() {
-      // A rescan recovers a paused poller too; say so, since the Retry chip disappears with it.
-      if (poller.paused()) retry();
+      // A rescan recovers a paused local poller too; say so, since the Retry chip disappears with it.
+      if (poller.waitsForUser() || poller.standingBy()) return;
+      if (poller.paused()) recover();
       else poller.restart();
     },
     afterSnapshot() {
       // The map read says how files are watched too: the hint lands with the first map, in the
       // same frame, instead of moving the map down a moment later.
       noteHighlights(store.get().snapshot?.highlights ?? []);
-      // Every pushed map is activity; the first one also polls right away instead of waiting.
-      if (seenSnapshot) return poller.nudge();
+      // The first map polls right away instead of waiting; so does a later one while standing
+      // by (it may say the server watches files now; `autoPoll` decides, and asking it is free).
+      // Any other pushed map is activity.
+      if (seenSnapshot && !poller.standingBy()) return poller.nudge();
       seenSnapshot = true;
       poller.pollSoon();
     },

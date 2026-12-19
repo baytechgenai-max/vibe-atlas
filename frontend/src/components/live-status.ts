@@ -6,7 +6,8 @@
 import type { LiveHealth } from "../core/live-health.ts";
 
 export interface LiveStatus {
-  render(health: LiveHealth, text: { label: string; detail: string }): void;
+  /** `action`: the button that takes the chip's place (paused, standby), or null to show the chip. */
+  render(health: LiveHealth, text: { label: string; detail: string }, action?: { text: string; label: string } | null): void;
 }
 
 export function createLiveStatus(root: HTMLElement, retry: HTMLButtonElement): LiveStatus {
@@ -18,13 +19,20 @@ export function createLiveStatus(root: HTMLElement, retry: HTMLButtonElement): L
   root.replaceChildren(dot, label);
 
   return {
-    render(health, text) {
+    render(health, text, action = null) {
       if (root.dataset.health === health && root.title === text.detail) return;
       root.dataset.health = health;
       label.textContent = text.label;
       root.title = text.detail;
-      root.hidden = health === "paused";
-      retry.hidden = health !== "paused";
+      // Paused and standby: the button takes the chip's place, so exactly one of the two shows.
+      const button = action ?? (health === "paused" ? { text: "Live updates paused — Retry", label: "Retry live updates" } : null);
+      root.hidden = button !== null;
+      retry.hidden = button === null;
+      if (button) {
+        retry.textContent = button.text;
+        retry.setAttribute("aria-label", button.label);
+        retry.title = health === "standby" ? text.detail : "";
+      }
     },
   };
 }

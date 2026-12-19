@@ -28,6 +28,12 @@ export interface ServerDeps {
    * tool calls. A host that shows `structuredContent` to the model pays for the whole file list.
    */
   snapshotInResult?: boolean;
+  /**
+   * How the server watches files for live mode (`events`, `poll`, `off`, or `starting` until the
+   * watcher is up), or undefined without `--live`. The view polls on its own only while the server
+   * watches: otherwise the map changes only with the agent's own calls, whose results bring it.
+   */
+  liveMode?: () => string | undefined;
 }
 
 const COLOR_BY = z.enum(["language", "churn", "age"]);
@@ -74,16 +80,19 @@ export function createServer(deps: ServerDeps): McpServer {
     const { snapshot, filesRev, highlightsRev } = await store.revisedSnapshot(root, force);
     const { text, fields } = reply(snapshot, deps.browserUrl?.(root));
     const atlasRev = mapRevision(filesRev, highlightsRev);
-    // The view needs `root` (to read the map when a host strips `_meta`) and `view`.
-    const structured: Record<string, unknown> = { ...fields, root: snapshot.root, view };
+    // The view needs `view`, and `ref` (`root` for older views) to read the map when a host strips
+    // `_meta`: `ref` names the folder in the view's own calls without an absolute path.
+    const structured: Record<string, unknown> = { ...fields, root: snapshot.root, ref: store.refOf(root), view };
     // `--snapshot-in-result`: the view renders from structuredContent when a host drops `_meta`.
     if (deps.snapshotInResult) Object.assign(structured, { snapshot, atlasRev });
+    const live = deps.liveMode?.();
     return {
       content: [{ type: "text", text }],
       // The model reads the compact reply; the full file list rides in `_meta` for the UI,
-      // with its revision so the view's next poll can be "not modified" (old views ignore it).
+      // with its revision so the view's next poll can be "not modified" (old views ignore it),
+      // and whether files are watched (the view polls on its own only then).
       structuredContent: structured,
-      _meta: { atlas: snapshot, atlasRev },
+      _meta: { atlas: snapshot, atlasRev, ...(live ? { atlasLive: live } : {}) },
     };
   }
 
@@ -289,6 +298,8 @@ export function createServer(deps: ServerDeps): McpServer {
       title: "Atlas data",
       description: "Internal: returns map data for the Vibe Atlas view.",
       inputSchema: z.object({
+        // The `ref` of an earlier reply (relative to the workspace root, or an opaque handle);
+        // a path relative to the root or absolute works too.
         path: z.string().max(MAX_PATH).optional(),
         highlights_only: z.boolean().optional(),
         rescan: z.boolean().optional(),
@@ -302,10 +313,13 @@ export function createServer(deps: ServerDeps): McpServer {
     async ({ path, highlights_only, rescan, since }): Promise<CallToolResult> => {
       try {
         const root = await store.resolveDir(path);
+        // How the view names this folder in its next calls, and whether files are watched.
+        const live = deps.liveMode?.();
+        const about = { ref: store.refOf(root), ...(live ? { live } : {}) };
         if (highlights_only) {
           const { highlights, rev } = store.revisedHighlights(root);
-          if (since === rev) return notModified({ root, rev });
-          return { content: [{ type: "text", text: `${highlights.length} highlights` }], structuredContent: { root, highlights, rev } };
+          if (since === rev) return notModified({ root, rev, ...about });
+          return { content: [{ type: "text", text: `${highlights.length} highlights` }], structuredContent: { root, highlights, rev, ...about } };
         }
         const { snapshot, filesRev, highlightsRev } = await store.revisedSnapshot(root, rescan ?? false);
         const rev = mapRevision(filesRev, highlightsRev);
@@ -314,11 +328,11 @@ export function createServer(deps: ServerDeps): McpServer {
           // Same files: send only what moved. Highlights ride along when they changed, so a
           // host that strips `_meta` (and reads the map after every result) stays small too.
           const moved = known.highlights === highlightsRev ? {} : { highlights: snapshot.highlights };
-          return notModified({ root, rev, scannedAt: snapshot.scannedAt, ...moved });
+          return notModified({ root, rev, scannedAt: snapshot.scannedAt, ...moved, ...about });
         }
         return {
           content: [{ type: "text", text: `${snapshot.totals.files} files` }],
-          structuredContent: { snapshot, rev } as Record<string, unknown>,
+          structuredContent: { snapshot, rev, ...about } as Record<string, unknown>,
         };
       } catch (error) {
         return failure(error);

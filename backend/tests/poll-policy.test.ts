@@ -1,35 +1,46 @@
 import { describe, expect, test } from "bun:test";
-import { activityKey, nextDelay, nextIdlePolls, pollPlan, shouldPause, snapDelay } from "../../frontend/src/app/poll-policy.ts";
+import { activityKey, gatedPlan, nextDelay, nextIdlePolls, pollPlan, shouldPause, snapDelay } from "../../frontend/src/app/poll-policy.ts";
 import type { Highlight } from "../../backend/src/types.ts";
-import { healthText, liveHealth } from "../../frontend/src/core/live-health.ts";
-import { describeCapabilities } from "../../frontend/src/core/capabilities.ts";
+import { healthText, liveAction, liveHealth } from "../../frontend/src/core/live-health.ts";
+import { describeCapabilities, GATE_MS } from "../../frontend/src/core/capabilities.ts";
 
 describe("pollPlan", () => {
-  test("a host tool-call poll runs every 4 seconds", () => {
-    expect(pollPlan("tool-call")).toEqual({ intervalMs: 4000, pauseAfter: 3, idleStep: 4, idleMaxMs: 12000 });
+  test("a host tool-call poll runs every 4 seconds, stops at the first failure or a slow answer, and waits for the person", () => {
+    expect(pollPlan("tool-call")).toEqual({ intervalMs: 4000, pauseAfter: 1, idleStep: 4, idleMaxMs: 12000, gateMs: GATE_MS, userResumes: true });
+    expect(GATE_MS).toBe(2500);
   });
 
-  test("a local request poll runs every 2 seconds", () => {
-    expect(pollPlan("request")).toEqual({ intervalMs: 2000, pauseAfter: 3, idleStep: 4, idleMaxMs: 8000 });
+  test("a local request poll runs every 2 seconds, gives up after three failures and comes back by itself", () => {
+    expect(pollPlan("request")).toEqual({ intervalMs: 2000, pauseAfter: 3, idleStep: 4, idleMaxMs: 8000, gateMs: Infinity, userResumes: false });
+  });
+
+  test("after the person resumes in a host that asks, a check every 15 s, easing to a minute; slow answers are fine", () => {
+    const plan = gatedPlan();
+    expect(plan).toEqual({ intervalMs: 15000, pauseAfter: 1, idleStep: 4, idleMaxMs: 60000, gateMs: Infinity, userResumes: true });
+    expect([0, 4, 8, 12].map((idle) => nextDelay(plan, 0, idle))).toEqual([15000, 30000, 60000, 60000]);
   });
 
   test("each call returns a fresh plan, so callers cannot share mutations", () => {
     const first = pollPlan("request");
     first.intervalMs = 1;
-    expect(pollPlan("request")).toEqual({ intervalMs: 2000, pauseAfter: 3, idleStep: 4, idleMaxMs: 8000 });
+    expect(pollPlan("request")).toEqual({ intervalMs: 2000, pauseAfter: 3, idleStep: 4, idleMaxMs: 8000, gateMs: Infinity, userResumes: false });
   });
 });
 
 describe("shouldPause", () => {
-  test("keeps polling below the 3-failure threshold", () => {
-    const plan = pollPlan("tool-call");
+  test("a local poll keeps polling below the 3-failure threshold", () => {
+    const plan = pollPlan("request");
     expect(shouldPause(plan, 0)).toBe(false);
     expect(shouldPause(plan, 2)).toBe(false);
   });
 
-  test("pauses at exactly the third consecutive failure", () => {
-    expect(shouldPause(pollPlan("tool-call"), 3)).toBe(true);
+  test("a local poll pauses at exactly the third consecutive failure", () => {
     expect(shouldPause(pollPlan("request"), 3)).toBe(true);
+  });
+
+  test("a host tool-call poll pauses at the first failure: in a host that asks, that is the person saying no", () => {
+    expect(shouldPause(pollPlan("tool-call"), 0)).toBe(false);
+    expect(shouldPause(pollPlan("tool-call"), 1)).toBe(true);
   });
 
   test("stays paused past the threshold", () => {
@@ -112,7 +123,7 @@ describe("idle easing", () => {
   });
 
   test("a cap below the base interval never shortens the base cadence", () => {
-    expect(nextDelay({ intervalMs: 2000, pauseAfter: 3, idleStep: 1, idleMaxMs: 500 }, 0, 10)).toBe(2000);
+    expect(nextDelay({ intervalMs: 2000, pauseAfter: 3, idleStep: 1, idleMaxMs: 500, gateMs: Infinity, userResumes: false }, 0, 10)).toBe(2000);
   });
 });
 
@@ -168,6 +179,21 @@ describe("liveHealth", () => {
   test("paused wins over everything else", () => {
     expect(liveHealth({ failures: 3, paused: true, answered: true })).toBe("paused");
     expect(liveHealth({ failures: 0, paused: true, answered: false })).toBe("paused");
+  });
+
+  test("standing by reads as standby, below paused only", () => {
+    expect(liveHealth({ failures: 0, paused: false, answered: false, standby: true })).toBe("standby");
+    expect(liveHealth({ failures: 0, paused: true, answered: true, standby: true })).toBe("paused");
+    expect(healthText("standby", 4000).label).toBe("Live off");
+    expect(healthText("standby", 4000).detail).toContain("approve");
+  });
+
+  test("the button that takes the chip's place: Retry on the local page, Resume in a host, Turn on in standby", () => {
+    expect(liveAction("live", true)).toBeNull();
+    expect(liveAction("connecting", false)).toBeNull();
+    expect(liveAction("paused", false)).toEqual({ text: "Live updates paused — Retry", label: "Retry live updates" });
+    expect(liveAction("paused", true)).toEqual({ text: "Live updates paused — Resume", label: "Resume live updates" });
+    expect(liveAction("standby", true)).toEqual({ text: "Live off — Turn on", label: "Turn on live updates" });
   });
 
   test("labels name the state and the detail names the cadence", () => {

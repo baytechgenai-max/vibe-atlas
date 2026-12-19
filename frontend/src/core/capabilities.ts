@@ -7,6 +7,13 @@
 /** Cost of one highlight poll: a host tool call (model-visible, slower) or a local request. */
 export type PollCost = "tool-call" | "request";
 
+/**
+ * Longest a view tool call may take before it reads as approved by a person: some hosts ask the
+ * user before every tool call a view makes. A highlight poll or a cached map read is answered in
+ * milliseconds; a person reading a consent dialog takes seconds.
+ */
+export const GATE_MS = 2500;
+
 /** `embedded` sits in a fixed-height chat frame; `standalone` fills a browser window. */
 export type SourceLayout = "embedded" | "standalone";
 

@@ -7,7 +7,7 @@ import { App, applyDocumentTheme, applyHostFonts, applyHostStyleVariables, type 
 import type { AtlasSnapshot, Highlight } from "../../../backend/src/types.ts";
 import { splitMapRevision } from "../../../backend/src/revision-format.ts";
 import { createHintQueue, toolCallId } from "../core/hints.ts";
-import { describeCapabilities } from "../core/capabilities.ts";
+import { describeCapabilities, GATE_MS } from "../core/capabilities.ts";
 import { isSnapshot, type ErrorListener, type FilePreview, type SnapshotListener, type Source, type ViewHint } from "./types.ts";
 
 interface ToolResult {
@@ -35,6 +35,19 @@ export class McpSource implements Source {
    */
   private readonly lastHighlights = new Map<string, { rev: string; list: Highlight[] }>();
   private readonly lastSnapshot = new Map<string, { rev: string; snapshot: AtlasSnapshot }>();
+  /**
+   * How the server names each mapped folder in the view's own calls (`ref`: relative to its
+   * workspace root, or an opaque handle), by the folder's absolute path. Hosts may show a view's
+   * call arguments to the user (Open WebUI's consent dialog), so no absolute path goes there.
+   * An older server sends no `ref`; its calls take the absolute path as before.
+   */
+  private readonly refs = new Map<string, string>();
+  /** How the server watches files, as its last reply said; null when it did not say. */
+  private live: string | null = null;
+  /** One of this view's calls took so long that a person most likely approved it. */
+  private slow = false;
+  /** Injectable clock for the gate timing. */
+  now: () => number = () => performance.now();
 
   async start(onSnapshot: SnapshotListener, onError: ErrorListener): Promise<void> {
     const app = this.app;
@@ -75,6 +88,7 @@ export class McpSource implements Source {
     // root (or an embedded snapshot); everything else must not become a new snapshot.
     if (!r._meta?.atlas && !isSnapshot(structured.snapshot) && typeof structured.root !== "string") return;
     const view = { ...(hint ?? {}), ...((structured.view as ViewHint | undefined) ?? {}) };
+    this.learn(structured.root, structured.ref, r._meta?.atlasLive);
     // Fast path: the full map rides along in `_meta`. Some hosts strip it, so fall back to asking.
     let snapshot = r._meta?.atlas ?? structured.snapshot;
     // A server run with `--snapshot-in-result` also sends the map and its revision here.
@@ -102,15 +116,35 @@ export class McpSource implements Source {
     }
   }
 
-  private async call(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const result = (await this.app.callServerTool({ name, arguments: args })) as ToolResult;
-    if (result.isError) throw new Error(errorText(result));
-    return result.structuredContent ?? {};
+  /** Records what a reply said about a folder: its `ref` and how files are watched. */
+  private learn(root: unknown, ref: unknown, live: unknown): void {
+    if (typeof root === "string" && typeof ref === "string" && root) this.refs.set(root, ref);
+    if (typeof live === "string") this.live = live;
+  }
+
+  /** The `path` argument for `root`: its ref, or (older server, nothing learned) the path itself. */
+  private pathArg(root: string): string | undefined {
+    return this.refs.get(root) ?? (root || undefined);
+  }
+
+  /**
+   * One view tool call. `timed`: its time to settle counts toward `gated` (a forced rescan may
+   * legitimately take seconds, so it does not).
+   */
+  private async call(name: string, args: Record<string, unknown>, timed = true): Promise<Record<string, unknown>> {
+    const started = this.now();
+    try {
+      const result = (await this.app.callServerTool({ name, arguments: args })) as ToolResult;
+      if (result.isError) throw new Error(errorText(result));
+      return result.structuredContent ?? {};
+    } finally {
+      if (timed && this.now() - started > GATE_MS) this.slow = true;
+    }
   }
 
   private async fetchSnapshot(root: string, rescan: boolean): Promise<AtlasSnapshot> {
     const last = this.lastSnapshot.get(root);
-    const data = await this.call("atlas_data", { path: root || undefined, rescan, since: last?.rev });
+    const data = await this.call("atlas_data", { path: this.pathArg(root), rescan, since: last?.rev }, !rescan);
     const rev = typeof data.rev === "string" ? data.rev : null;
     let snapshot: AtlasSnapshot;
     if (data.notModified === true && last) {
@@ -123,6 +157,7 @@ export class McpSource implements Source {
     } else {
       throw new Error("The server returned no map data.");
     }
+    this.learn(snapshot.root, data.ref, data.live);
     if (rev) {
       this.lastSnapshot.set(root, { rev, snapshot });
       this.remember(snapshot.root, rev, snapshot);
@@ -151,9 +186,18 @@ export class McpSource implements Source {
     return this.fetchSnapshot(root, false);
   }
 
+  liveWatcher(): string | null {
+    return this.live;
+  }
+
+  gated(): boolean {
+    return this.slow;
+  }
+
   async highlights(root: string): Promise<Highlight[]> {
     const last = this.lastHighlights.get(root);
-    const data = await this.call("atlas_data", { path: root, highlights_only: true, since: last?.rev });
+    const data = await this.call("atlas_data", { path: this.pathArg(root), highlights_only: true, since: last?.rev });
+    this.learn(root, data.ref, data.live);
     // The same array as last time, so the poller and controller see "nothing new" at a glance.
     if (data.notModified === true && last) return last.list;
     const list = (data.highlights as Highlight[] | undefined) ?? [];
@@ -162,7 +206,7 @@ export class McpSource implements Source {
   }
 
   async preview(root: string, file: string): Promise<FilePreview> {
-    return (await this.call("file_preview", { path: root, file })) as unknown as FilePreview;
+    return (await this.call("file_preview", { path: this.pathArg(root), file })) as unknown as FilePreview;
   }
 
   async ask(text: string): Promise<boolean> {

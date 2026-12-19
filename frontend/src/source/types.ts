@@ -45,9 +45,15 @@ export interface Source {
   holdsPolls?(): boolean;
   /**
    * How the server watches files for live mode, as its last reply said (`events`, `poll`, `off`),
-   * or null when it does not say. Only the companion page knows; an MCP host never does.
+   * or null when it does not say (an older server; a server without live mode in a host).
    */
   liveWatcher?(): string | null;
+  /**
+   * In a host: true once one of this view's own tool calls took so long to settle that a person
+   * most likely approved it (some hosts ask before every call a view makes). The poller then does
+   * not poll on its own.
+   */
+  gated?(): boolean;
   /** Gives up a held poll in flight (it rejects). The poller calls it when it restarts. */
   release?(): void;
   preview(root: string, file: string): Promise<FilePreview>;
