@@ -318,7 +318,8 @@ export function createServer(deps: ServerDeps): McpServer {
         const about = { ref: store.refOf(root), ...(live ? { live } : {}) };
         if (highlights_only) {
           const { highlights, rev } = store.revisedHighlights(root);
-          if (since === rev) return notModified({ root, rev, ...about });
+          // The view has the ref from the full reply: an idle poll stays as small as it was.
+          if (since === rev) return notModified({ root, rev, ...(live ? { live } : {}) });
           return { content: [{ type: "text", text: `${highlights.length} highlights` }], structuredContent: { root, highlights, rev, ...about } };
         }
         const { snapshot, filesRev, highlightsRev } = await store.revisedSnapshot(root, rescan ?? false);

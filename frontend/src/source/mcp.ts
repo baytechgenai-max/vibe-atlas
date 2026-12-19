@@ -36,18 +36,16 @@ export class McpSource implements Source {
   private readonly lastHighlights = new Map<string, { rev: string; list: Highlight[] }>();
   private readonly lastSnapshot = new Map<string, { rev: string; snapshot: AtlasSnapshot }>();
   /**
-   * How the server names each mapped folder in the view's own calls (`ref`: relative to its
-   * workspace root, or an opaque handle), by the folder's absolute path. Hosts may show a view's
-   * call arguments to the user (Open WebUI's consent dialog), so no absolute path goes there.
-   * An older server sends no `ref`; its calls take the absolute path as before.
+   * The server's name for each mapped folder (`ref`: relative to its root, or an opaque handle),
+   * by absolute path: hosts may show a view's call arguments to the user (Open WebUI's consent
+   * dialog). An older server sends no `ref`; its calls take the absolute path as before.
    */
   private readonly refs = new Map<string, string>();
   /** How the server watches files, as its last reply said; null when it did not say. */
   private live: string | null = null;
   /** One of this view's calls took so long that a person most likely approved it. */
   private slow = false;
-  /** Injectable clock for the gate timing. */
-  now: () => number = () => performance.now();
+  now: () => number = () => performance.now(); // injectable, for the gate timing
 
   async start(onSnapshot: SnapshotListener, onError: ErrorListener): Promise<void> {
     const app = this.app;
@@ -123,14 +121,9 @@ export class McpSource implements Source {
   }
 
   /** The `path` argument for `root`: its ref, or (older server, nothing learned) the path itself. */
-  private pathArg(root: string): string | undefined {
-    return this.refs.get(root) ?? (root || undefined);
-  }
+  private pathArg = (root: string): string | undefined => this.refs.get(root) ?? (root || undefined);
 
-  /**
-   * One view tool call. `timed`: its time to settle counts toward `gated` (a forced rescan may
-   * legitimately take seconds, so it does not).
-   */
+  /** One view tool call; `timed`: its time counts toward `gated` (not a forced rescan's). */
   private async call(name: string, args: Record<string, unknown>, timed = true): Promise<Record<string, unknown>> {
     const started = this.now();
     try {
