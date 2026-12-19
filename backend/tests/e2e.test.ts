@@ -947,6 +947,25 @@ describe("session_recap over MCP", () => {
     }
   });
 
+  test("session: list numbers the folder's sessions (titles, never the prompt); a number picks one", async () => {
+    const listed = (await client.callTool({ name: "session_recap", arguments: { session: "list" } })) as ToolResult;
+    expect(listed.isError).toBeFalsy();
+    const text = textOf(listed);
+    expect(text).toMatch(/#\s+started\s+took\s+agent\s+edited\s+new\s+by cmds\s+flags\s+title/);
+    // One session: an edit under src (+2 -1), a force push flagged.
+    expect(text).toMatch(/\n\s+1\s+2026-12-17 \d\d:\d\d\s+\S+ \S+\s+Claude Code\s+1\s+0\s+\d+\s+1\s+1 file edited in src/);
+    expect(text).toContain("Pick one: session_recap with session: <#>.");
+    expect(text).not.toContain("secret prompt text");
+    expect(text).not.toContain("ghp_");
+    expect(text.length).toBeLessThan(1_500);
+    const first = (await client.callTool({ name: "session_recap", arguments: { session: "1" } })) as ToolResult;
+    expect(first.isError).toBeFalsy();
+    expect(textOf(first)).toContain("Claude Code session e2e00000");
+    const missing = (await client.callTool({ name: "session_recap", arguments: { session: "7" } })) as ToolResult;
+    expect(missing.isError).toBe(true);
+    expect(textOf(missing)).toContain("so there is no #7");
+  });
+
   test("a Codex session: apply_patch edits, and the files its commands changed, from git", async () => {
     // A rollout filed by date, as Codex writes them, for a session that ran over the last 5 minutes.
     const day = path.join(tmp, "codex-home", "sessions", "2026", "12", "19");

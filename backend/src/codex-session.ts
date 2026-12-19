@@ -37,7 +37,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { forEachLine, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLineBytes, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** One file operation of an `apply_patch` envelope. */
 export interface PatchOp {
@@ -221,6 +221,13 @@ function unifiedCounts(diff: string): { added: number; removed: number } {
 
 /** Quick test before JSON.parse: the lines a recap needs carry one of these. */
 const WANTED = ['"session_meta"', '"turn_context"', '"function_call', '"custom_tool_call', '"local_shell_call"', '"FileChange"'];
+const WANTED_BYTES = WANTED.map((w) => Buffer.from(w));
+const B_FUNCTION_OUTPUT = Buffer.from('"function_call_output"');
+const B_CUSTOM_OUTPUT = Buffer.from('"custom_tool_call_output"');
+const B_CALL_ID = Buffer.from('"call_id":"');
+const B_USER_MESSAGE = Buffer.from('"user_message"');
+const B_ROLE_USER = Buffer.from('"role":"user"');
+const B_MESSAGE = Buffer.from('"message"');
 
 /**
  * Parses a Codex rollout one line at a time (rollouts reach hundreds of MB, so the file is never
@@ -259,6 +266,26 @@ export class CodexTranscript {
     // Codex sends the folder's AGENTS.md and an <environment_context> block as user messages first.
     if (!said || said.startsWith("<") || /^#\s*AGENTS\.md\b/i.test(said)) return;
     meta.prompt = said;
+  }
+
+  /**
+   * One line as bytes: decoded only when it can matter (a wanted entry type, or the first prompt
+   * when asked for). A tool's output is skipped from its bytes unless it answers a patch.
+   */
+  bytes(line: Buffer): void {
+    const has = (needle: Buffer) => line.indexOf(needle) >= 0;
+    const prompt = this.meta?.wantPrompt && this.meta.prompt === undefined && (has(B_USER_MESSAGE) || (has(B_ROLE_USER) && has(B_MESSAGE)));
+    if (!prompt) {
+      if (!WANTED_BYTES.some(has)) return;
+      if (has(B_FUNCTION_OUTPUT) || has(B_CUSTOM_OUTPUT)) {
+        const at = line.indexOf(B_CALL_ID);
+        if (at < 0) return;
+        const from = at + B_CALL_ID.length;
+        if (!this.pending.has(line.toString("latin1", from, line.indexOf(34, from)))) return;
+      }
+    }
+    const end = line.length > 0 && line[line.length - 1] === 13 ? line.length - 1 : line.length;
+    this.line(line.toString("utf8", 0, end));
   }
 
   line(text: string): void {
@@ -501,7 +528,7 @@ export async function findCodexSessions(dirs: readonly string[], env: Record<str
 }
 
 async function feed(file: string, parser: CodexTranscript): Promise<void> {
-  await forEachLine(file, (line) => parser.line(line.endsWith("\r") ? line.slice(0, -1) : line));
+  await forEachLineBytes(file, (line) => parser.bytes(line));
 }
 
 /** Reads a Codex session and its sub-agents' rollouts, streaming each file. */

@@ -187,6 +187,18 @@ function promptText(entry: Record<string, unknown>): string | undefined {
 }
 
 const TOOL_USE_ID = /"tool_use_id":"([^"]+)"/g;
+/** Whether `needle` sits in `buf` at `at`. */
+const startsAt = (buf: Buffer, needle: Buffer, at: number) => at + needle.length <= buf.length && buf.compare(needle, 0, needle.length, at, at + needle.length) === 0;
+const B_TOOL_ = Buffer.from('"tool_');
+const B_USE_END = Buffer.from('use"');
+const B_RESULT_END = Buffer.from('result"');
+const B_TOOL_USE_ID = Buffer.from('"tool_use_id":"');
+const B_TIMESTAMP = Buffer.from('"timestamp":"');
+const B_CWD = Buffer.from('"cwd"');
+const B_AI_TITLE = Buffer.from('"ai-title"');
+const B_CUSTOM_TITLE = Buffer.from('"custom-title"');
+const B_SUMMARY = Buffer.from('"type":"summary"');
+const B_USER = Buffer.from('"type":"user"');
 const TIMESTAMP = /"timestamp":"([^"]+)"/;
 
 /**
@@ -213,7 +225,7 @@ export class ClaudeTranscript {
 
   /** Title and prompt lines (cheap tests first: most lines are neither). */
   private metaLine(line: string, meta: TranscriptMeta): void {
-    const titled = line.length < 20_000 && (line.includes('"ai-title"') || line.includes('"custom-title"') || line.includes('"type":"summary"'));
+    const titled = line.length < 4_000 && (line.includes('"ai-title"') || line.includes('"custom-title"') || line.includes('"type":"summary"'));
     const prompted = meta.wantPrompt && meta.prompt === undefined && line.includes('"type":"user"');
     if (!titled && !prompted) return;
     let entry: Record<string, unknown>;
@@ -235,6 +247,54 @@ export class ClaudeTranscript {
     if (prompted) {
       const text = promptText(entry);
       if (text) meta.prompt = text;
+    }
+  }
+
+  /**
+   * One line as bytes: decides from the bytes whether the line is needed and decodes only those
+   * (see {@link forEachLineBytes}). The light parse answers results of reads and commands from
+   * their bytes too: their id, to drop the pending call, and their time.
+   */
+  bytes(line: Buffer): void {
+    const has = (needle: Buffer) => line.indexOf(needle) >= 0;
+    // One scan for `"tool_`, then look at what follows: a call (`"tool_use"`), a result (`"tool_result"`).
+    let use = false;
+    let result = false;
+    for (let at = line.indexOf(B_TOOL_); at >= 0 && !use; at = line.indexOf(B_TOOL_, at + B_TOOL_.length)) {
+      const rest = at + B_TOOL_.length;
+      if (startsAt(line, B_USE_END, rest)) use = true;
+      else if (startsAt(line, B_RESULT_END, rest)) result = true;
+    }
+    if (use) return this.line(line.toString("utf8"));
+    if (result) {
+      if (this.options.light) {
+        let wanted = false;
+        for (let at = line.indexOf(B_TOOL_USE_ID); at >= 0; at = line.indexOf(B_TOOL_USE_ID, at + B_TOOL_USE_ID.length)) {
+          const from = at + B_TOOL_USE_ID.length;
+          const id = line.toString("latin1", from, line.indexOf(34, from));
+          if (this.pending.get(id)?.touch.kind === "edit") wanted = true;
+          else this.pending.delete(id);
+        }
+        if (!wanted) {
+          const at = line.indexOf(B_TIMESTAMP);
+          if (at >= 0) {
+            const from = at + B_TIMESTAMP.length;
+            this.span(time(line.toString("latin1", from, line.indexOf(34, from))));
+          }
+          return;
+        }
+      }
+      return this.line(line.toString("utf8"));
+    }
+    // Neither a call nor a result: needed only for the folder (once), a title, or the first prompt.
+    const meta = this.options.meta;
+    if (
+      (!this.session.cwd && has(B_CWD)) ||
+      // Title lines are short (`{"type":"ai-title","aiTitle":...}`): longer lines are never searched for one.
+      (meta && line.length < 4_000 && (has(B_AI_TITLE) || has(B_CUSTOM_TITLE) || has(B_SUMMARY))) ||
+      (meta?.wantPrompt && meta.prompt === undefined && has(B_USER))
+    ) {
+      this.line(line.toString("utf8"));
     }
   }
 
@@ -561,35 +621,41 @@ export async function pickSession(
 }
 
 /**
- * Calls `onLine` for every line of a file, streaming it in 1 MiB chunks: transcripts reach
- * hundreds of MB, and a line can be several MB on its own (a long file read).
+ * Calls `onLine` with the bytes of every line of a file (no newline), streaming it in 1 MiB
+ * chunks: transcripts reach hundreds of MB, and a line can be several MB on its own (a long file
+ * read). Lines are not decoded here: most of a transcript is never needed as text, and turning
+ * gigabytes into strings is most of the cost of reading it. A line is only valid during the call.
  */
-export async function forEachLine(file: string, onLine: (line: string) => void): Promise<void> {
-  const stream = createReadStream(file, { encoding: "utf8", highWaterMark: 1 << 20 });
-  let carry = "";
-  for await (const chunk of stream as AsyncIterable<string>) {
-    let from = 0;
-    let newline = chunk.indexOf("\n");
+export async function forEachLineBytes(file: string, onLine: (line: Buffer) => void): Promise<void> {
+  const stream = createReadStream(file, { highWaterMark: 1 << 20 });
+  let parts: Buffer[] = [];
+  for await (const chunk of stream as AsyncIterable<Buffer>) {
+    let newline = chunk.indexOf(10);
     if (newline < 0) {
-      carry += chunk;
+      parts.push(chunk);
       continue;
     }
-    onLine(carry + chunk.slice(0, newline));
-    carry = "";
-    from = newline + 1;
-    while ((newline = chunk.indexOf("\n", from)) >= 0) {
-      onLine(chunk.slice(from, newline));
+    onLine(parts.length > 0 ? Buffer.concat([...parts, chunk.subarray(0, newline)]) : chunk.subarray(0, newline));
+    parts = [];
+    let from = newline + 1;
+    while ((newline = chunk.indexOf(10, from)) >= 0) {
+      onLine(chunk.subarray(from, newline));
       from = newline + 1;
     }
-    carry = chunk.slice(from);
+    if (from < chunk.length) parts.push(chunk.subarray(from));
   }
-  if (carry) onLine(carry);
+  if (parts.length > 0) onLine(Buffer.concat(parts));
+}
+
+/** Calls `onLine` for every line of a file, as text (UTF-8; a trailing `\r` kept). */
+export async function forEachLine(file: string, onLine: (line: string) => void): Promise<void> {
+  await forEachLineBytes(file, (line) => onLine(line.toString("utf8")));
 }
 
 /** Reads a session and its sub-agents' transcripts (`<session>/subagents/*.jsonl`), streaming each file. */
 export async function loadClaudeSession(session: SessionFile, fallbackCwd: string, options: ParseOptions = {}): Promise<ParsedSession> {
   const main = new ClaudeTranscript(fallbackCwd, undefined, options);
-  await forEachLine(session.file, (line) => main.line(line));
+  await forEachLineBytes(session.file, (line) => main.bytes(line));
   const parsed = main.session;
   // The file name is the id `--session` matches; a resumed session's entries may carry another.
   parsed.id = session.id;
@@ -604,7 +670,7 @@ export async function loadClaudeSession(session: SessionFile, fallbackCwd: strin
     const before = parsed.toolCalls;
     // Sub-agents' titles and prompts are not the session's: no meta from them.
     const child = new ClaudeTranscript(parsed.cwd ?? fallbackCwd, parsed, { light: options.light });
-    await forEachLine(path.join(subDir, sub), (line) => child.line(line));
+    await forEachLineBytes(path.join(subDir, sub), (line) => child.bytes(line));
     if (parsed.toolCalls > before) parsed.subagents++;
   }
   return parsed;
