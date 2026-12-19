@@ -36,7 +36,8 @@ const files = {
   replay: path.join(ROOT, "infra", "web-demo", "replay.mjs"),
   icon: path.join(ROOT, "docs", "assets", "icon.svg"),
 };
-const repoUrl = args.get("--repo-url") ?? "";
+// The repository is public (2026-12-20), so the demo links to it unless told otherwise.
+const repoUrl = args.get("--repo-url") ?? "https://github.com/baytechgenai-max/vibe-atlas";
 // A flag with no value: the argument loop above pairs it with the next word, so check argv itself
 // (and pass it last).
 const npmPublished = process.argv.includes("--npm-published");
@@ -89,7 +90,9 @@ const command = "npx -y vibe-atlas open .";
 const description = npmPublished
   ? `Live demo: a scripted agent session replayed on a map of the sst/opencode repository. Map your own project with one command: ${command}`
   : "Live demo: a scripted agent session replayed on a map of the sst/opencode repository. Vibe Atlas 0.1.0 is not on npm yet.";
-const ownRepo = npmPublished ? `Map and preview your own project:  ${command}` : "Vibe Atlas is not on npm yet; install it from source when it launches.";
+const ownRepo = npmPublished ? `Map and preview your own project:  ${command}` : repoUrl
+  ? `Vibe Atlas is not on npm yet; install it from source: ${repoUrl}`
+  : "Vibe Atlas is not on npm yet; install it from source when it launches.";
 const icon = `data:image/svg+xml,${encodeURIComponent(fs.readFileSync(files.icon, "utf8").trim())}`;
 
 const data = {
