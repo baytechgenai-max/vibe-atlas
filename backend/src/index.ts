@@ -23,9 +23,9 @@ import { stopGit } from "./scanner.ts";
 import { parseSince, pickSession, recapFocus, recapHighlights, recapText, type SessionFile } from "./session-recap.ts";
 import { AGENT_LABELS, findSessions } from "./sessions.ts";
 import { replayLine } from "./session-timeline.ts";
-import { listSessions, sessionsText, type SessionList } from "./session-list.ts";
+import { codexTitles, listSessions, sessionRow, sessionsText, type SessionList, type SessionRow } from "./session-list.ts";
 import { exportHtml } from "./recap-export.ts";
-import { gitRunner, runRecap } from "./recap-run.ts";
+import { gitRunner, runRecap, type RecapRun } from "./recap-run.ts";
 import { AtlasStore } from "./store.ts";
 
 /** Finds the bundled UI: next to the built server, or in the frontend build when run from source. */
@@ -167,25 +167,32 @@ async function main(): Promise<void> {
     // The replay timeline under the map: the session's touches in time order.
     store.setReplay(first.timeline);
     if (!args.json && args.command === "recap") process.stdout.write(`\n${replayLine(first.timeline, first.reason)}\n`);
-    if (!args.git) {
-      let current = picked?.id;
+    if (!args.git && picked) {
+      /** The row of a session that was just recapped: its number in the list, its title, the recap's counts. */
+      const rowOf = async (session: SessionFile, run: RecapRun, sessions: readonly SessionFile[]): Promise<SessionRow> => {
+        const title = run.session.agent === "codex" ? (await codexTitles()).get(session.id) : run.meta.title;
+        return sessionRow(sessions.findIndex((s) => s.file === session.file) + 1, session, run.session, run.recap, title);
+      };
+      let current = await rowOf(picked, first, found);
       let cached: { at: number; list: SessionList } | undefined;
       sessionsApi = {
+        current: () => current,
         async list() {
           // The view's list: never prompts; at most 100 rows, kept for a minute.
           if (!cached || Date.now() - cached.at > 60_000) {
             const sessions = await findSessions(roots, agent);
             cached = { at: Date.now(), list: await listSessions(roots, { agent, limit: 100, sessions, ...(isRepo ? { git: runGit } : {}) }) };
           }
-          return { ...cached.list, current };
+          return { total: cached.list.total, rows: cached.list.rows, current: current.id, ...(cached.list.byCommandsNote ? { byCommandsNote: cached.list.byCommandsNote } : {}) };
         },
         async pick(id) {
-          const session = await pickSession(await findSessions(roots, agent), id, base, undefined, AGENT_LABELS[agent]);
+          const sessions = await findSessions(roots, agent);
+          const session = await pickSession(sessions, id, base, undefined, AGENT_LABELS[agent]);
           const run = await show(session, false);
           store.setHighlights(store.base, recapHighlights(run.recap), true, run.known);
           store.setReplay(run.timeline);
-          current = session.id;
-          return { session: session.id, agent: run.recap.source, replay: run.timeline, reason: run.reason ?? null, text: recapText(run.recap) };
+          current = await rowOf(session, run, sessions);
+          return { session: session.id, row: current, replay: run.timeline, reason: run.reason ?? null };
         },
       };
       if (!args.json) process.stdout.write("The page lists this folder's sessions: pick one to see its recap and replay.\n");

@@ -12,6 +12,12 @@ It watches the working tree, so files light up as soon as they change on disk. A
 MCP can do more: open the map themselves, mark the files they plan to touch, and point you at
 hotspots.
 
+**Browse, replay and share what your agent sessions did.** `vibe-atlas sessions` lists the Claude
+Code and Codex sessions recorded for a folder (when, how long, what they edited, what their shell
+commands changed, what deserves a look; titles, never your prompts), `recap 3 --open` replays one
+on the map, and `recap 3 --export recap.html` turns it into one self-contained page to share:
+paths, counts, flags and times, secrets masked. [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
+
 **[Try the live demo](https://vibe-atlas.pages.dev/)**: the real map, in your browser, replaying a
 scripted agent session on the [`sst/opencode`](https://github.com/sst/opencode) repository. No
 install, nothing leaves the page.
@@ -95,10 +101,63 @@ later; new files get their own tiles.
 
 How it works, the options and the limits: [`docs/live-mode.md`](docs/live-mode.md).
 
-## What did my agent touch? (recap)
+## Browse, replay and share what your agent sessions did (sessions, recap)
+
+`sessions` lists every Claude Code and Codex session recorded for a folder; `recap` says what one
+of them touched, `--open` replays it on the map, and `--export` turns it into one HTML file you
+can attach to a pull request or a ticket. All of it is read after the fact from the agents' own
+transcripts: no hook, and nothing has to have been running during the session.
+
+```sh
+node <clone>/backend/dist/index.js sessions .               # npx -y vibe-atlas sessions . after the 0.1.0 npm release
+node <clone>/backend/dist/index.js recap . 2                # what session #2 touched
+node <clone>/backend/dist/index.js recap . 2 --open         # on the map, with a replay timeline and the session list
+node <clone>/backend/dist/index.js recap . 2 --export recap.html   # one self-contained file to share
+```
+
+```text
+Sessions in my project: 2, newest first.
+
+  #  started           took   agent        edited  new  by cmds  flags  title
+  1  2026-12-17 16:01  9 min  Claude Code       5    1        0      4  5 files edited in src, (top level)
+  2  2026-12-16 16:00  0 s    Claude Code       1    0        0      0  1 file edited in docs
+
+Titles are the agent's own or made from the edits; --prompts adds each session's first prompt (secrets masked).
+Pick one: vibe-atlas recap <#>  (--open for the map and replay, --export recap.html to share)
+```
+
+_(The scratch project of `infra/scripts/recap-check.mjs`, not a real one.)_ One row per session, newest first: when it
+started, how long it ran, which agent, files edited and how many of them new, files its shell
+commands changed (from git), flags worth a look, and a title.
+
+- **Private by default.** The title is the agent's own (a Claude Code `/rename`, else its AI
+  title; Codex's thread name) or made from the edits ("5 files edited in src"), **never your
+  prompt**. `--prompts` adds each session's first prompt, shortened to 80 characters with secrets
+  masked, for your own terminal. `--json` for scripts; `--limit <n>` (default 20) or `--all`;
+  `--agent claude|codex`.
+- **Pick one** by its number (`recap 3`, `recap <dir> 3`, `--session 3`) or an id prefix
+  (`recap <dir> 1111aaaa`). A folder named only with digits: write `./3`.
+- **Browse them on the map:** `recap --open` and `sessions --open` show a session bar above the
+  replay timeline: the session on the map, and "All sessions" to pick another; its edits become
+  the map's marks and its touches the timeline. The list is read only when you open it, and
+  never carries a prompt.
+- **Share one:** `recap --export recap.html` writes one HTML file with the recap and a playable
+  replay timeline: paths relative to the folder (a home folder written `~`, anything else outside
+  it relative to the folder), line counts, flags and times. No prompt, no title, no file content,
+  no command line (a risky command is named by what it does: "1 command: force push"), secrets
+  masked. The file loads nothing: CSS and script inline, a Content-Security-Policy that allows
+  only those (by hash) and no connection, so it opens the same from disk, a chat or an artifact
+  store. Without JavaScript it is still the whole recap.
+- **Fast on big histories:** transcripts are streamed as bytes and only the lines that matter are
+  decoded; a list skips the results of reads and commands. On this machine (load 60-100, shared):
+  216 sessions (61 MB) listed in 0.2 s (20 rows) and 0.9 s (all); 11 sessions (792 MB with
+  sub-agents) in 1.5 s; 20 sessions (2.4 GB) in about 10 s (4.7 s of CPU; the rest is reading
+  the disk). Files changed by commands come from one pass over git for all rows.
+
+### What a recap says
 
 Left an agent running and walked away? `recap` reads the agent's own session transcript and says
-what it touched, after the fact: no hook, and nothing has to have been running during the session.
+what it touched.
 A diff view (Claude Code's `/diff`, `git diff`) shows the changes in the repository; `recap` adds
 what a diff leaves out: edits outside the folder, risky commands, secret, CI and dependency
 files flagged, sub-agents' edits, the files the agent's **shell commands** changed, a replay
@@ -166,7 +225,7 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 1,039 shell commands; 34 rea
   tool, newlines escaped). Patches Codex refused count as failed. Codex logs no file reads, so a
   Codex recap has edits and commands, not reads.
 - `--open` serves the map with those edits marked (Done, or Issue when worth a look);
-  `--session <id-prefix|file.jsonl>` picks an older session; `--json` gives the data.
+  `recap <n>` or `--session <n|id-prefix|file.jsonl>` picks an older session; `--json` gives the data.
 - **Watch it back:** with `--open`, a timeline under the map holds the session's touches in time
   order (edits on the upper lane, reads and searches on the lower one). Press play (1×, 4×, 16×;
   1× fits the session into a minute and skips the waits) and the map replays it with the live
@@ -350,7 +409,7 @@ node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
 | `show_atlas` | the model | Text summary, compact structured summary (no file list), full map in `_meta` for the view |
 | `highlight_files` | the model | Adds or replaces highlights; a short reply (what it marked, counts, the link), full map in `_meta` for the view |
 | `get_hotspots` | the model | Ranked hotspots as text and structured data |
-| `session_recap` | the model | What a Claude Code or Codex session in this folder touched: edits, files its shell commands changed (from git), edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id or id prefix (never a file path) and `agent` |
+| `session_recap` | the model | What a Claude Code or Codex session in this folder touched: edits, files its shell commands changed (from git), edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id, id prefix or number (never a file path) and `agent`; `session: "list"` lists the folder's sessions, numbered (titles, never prompts) |
 | `atlas_data` | the view only | Full snapshot or current highlights, with optional rescan |
 | `file_preview` | the view only | First lines of a file for the detail panel |
 

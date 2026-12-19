@@ -242,32 +242,47 @@ export async function listSessions(roots: readonly string[], options: ListOption
   }
   const rows = loaded.map(({ session, parsed, meta, recap }, i): SessionRow => {
     const counted = changes ? countFor(changes, parsed, recap.edited.map((f) => f.path)) : undefined;
-    const ownTitle = parsed.agent === "codex" ? titles.get(session.id) : meta.title;
-    const row: SessionRow = {
-      index: i + 1,
-      id: session.id,
-      agent: parsed.agent ?? "claude-code",
-      ...(parsed.start !== undefined ? { start: parsed.start } : {}),
-      ...(parsed.end !== undefined ? { end: parsed.end } : {}),
-      modified: session.modified,
-      toolCalls: parsed.toolCalls,
-      subagents: parsed.subagents,
-      edited: recap.edited.length,
-      created: recap.edited.filter((f) => f.created).length,
-      outside: recap.outside.length,
-      added: recap.edited.reduce((n, f) => n + f.added, 0),
-      removed: recap.edited.reduce((n, f) => n + f.removed, 0),
-      ...(counted ? { byCommands: counted.files } : {}),
-      flags: recap.attention.length + (counted?.risky ?? 0),
-      commands: recap.commands,
-      areas: recap.areas.slice(0, 3).map((a) => a.area),
-      title: ownTitle ? shortText(ownTitle, TITLE_MAX) : editsTitle(recap),
-      titleFrom: ownTitle ? "agent" : "edits",
-    };
+    const row = sessionRow(i + 1, session, parsed, recap, parsed.agent === "codex" ? titles.get(session.id) : meta.title, counted);
     if (options.prompts && meta.prompt) row.prompt = shortText(meta.prompt, PROMPT_MAX);
     return row;
   });
   return { root, total: sessions.length, rows, ...(byCommandsNote ? { byCommandsNote } : {}), ms: Math.round(performance.now() - t0) };
+}
+
+/**
+ * One row from a parsed session and its recap. `counted`: files changed by commands and how many
+ * are flagged, when not already in the recap (`byCommands`, whose flags are in `attention`).
+ */
+export function sessionRow(
+  index: number,
+  session: SessionFile,
+  parsed: ParsedSession,
+  recap: Recap,
+  ownTitle: string | undefined,
+  counted?: { files: number; risky: number },
+): SessionRow {
+  const byCommands = counted?.files ?? (recap.byCommands && !recap.byCommands.reason ? recap.byCommands.files.length : undefined);
+  return {
+    index,
+    id: session.id,
+    agent: parsed.agent ?? "claude-code",
+    ...(parsed.start !== undefined ? { start: parsed.start } : {}),
+    ...(parsed.end !== undefined ? { end: parsed.end } : {}),
+    modified: session.modified,
+    toolCalls: parsed.toolCalls,
+    subagents: parsed.subagents,
+    edited: recap.edited.length,
+    created: recap.edited.filter((f) => f.created).length,
+    outside: recap.outside.length,
+    added: recap.edited.reduce((n, f) => n + f.added, 0),
+    removed: recap.edited.reduce((n, f) => n + f.removed, 0),
+    ...(byCommands !== undefined ? { byCommands } : {}),
+    flags: recap.attention.length + (counted?.risky ?? 0),
+    commands: recap.commands,
+    areas: recap.areas.slice(0, 3).map((a) => a.area),
+    title: ownTitle ? shortText(ownTitle, TITLE_MAX) : editsTitle(recap),
+    titleFrom: ownTitle ? "agent" : "edits",
+  };
 }
 
 const AGENT_SHORT: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex" };

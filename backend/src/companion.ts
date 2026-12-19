@@ -5,6 +5,7 @@ import path from "node:path";
 import { removeHookState, writeHookState } from "./live-hook.ts";
 import { etagMatches, etagOf, mapRevision } from "./revision.ts";
 import { isInside, MAX_READ_PULSES, READ_TOOLS, type AtlasStore } from "./store.ts";
+import type { SessionRow } from "./types.ts";
 
 export interface Companion {
   port: number;
@@ -42,6 +43,8 @@ export interface CompanionDeps {
 
 /** What the view may ask about the folder's sessions (`/api/sessions`, `/api/session?id=`). */
 export interface SessionsApi {
+  /** The row of the session on the map: rides with the first map read, so the view names it without a request. */
+  current(): SessionRow;
   /** The rows of `vibe-atlas sessions` (never prompts), and which one the map shows now. */
   list(): Promise<unknown>;
   /** Shows session `id` on the map: its marks and its replay timeline, which the reply carries. */
@@ -177,10 +180,10 @@ export async function startCompanion(deps: CompanionDeps): Promise<Companion> {
           // only refreshes the map), so the tab never asks for it separately.
           const first = url.searchParams.get("rescan") !== "1";
           const replay = first ? deps.store.replay(root) : null;
-          // `sessions: true`: the view may list the folder's sessions (`/api/sessions`); a plain
-          // `open` says nothing, so its tab never asks.
-          const sessions = first && deps.sessions && root === deps.store.base;
-          return sendRevised(req, res, rev, () => JSON.stringify({ snapshot: read.snapshot, ...(replay ? { replay } : {}), ...(sessions ? { sessions: true } : {}) }), liveHeader(deps));
+          // `sessions`: the session on the map; the view may list the others (`/api/sessions`, read
+          // only when the person opens the list). A plain `open` says nothing.
+          const sessions = first && deps.sessions && root === deps.store.base ? { current: deps.sessions.current() } : null;
+          return sendRevised(req, res, rev, () => JSON.stringify({ snapshot: read.snapshot, ...(replay ? { replay } : {}), ...(sessions ? { sessions } : {}) }), liveHeader(deps));
         }
         if (url.pathname === "/api/highlights") {
           const root = await deps.store.resolveDir(dir);

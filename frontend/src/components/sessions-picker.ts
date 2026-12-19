@@ -13,9 +13,11 @@ import type { SessionRow } from "../../../backend/src/types.ts";
 export type SessionsEvent = { type: "pick"; id: string } | { type: "open" };
 
 export interface SessionsProps {
+  /** The list, once read (it is read when the person first opens it). */
   rows: SessionRow[] | null;
   total: number;
-  current?: string;
+  /** The session on the map. */
+  current: SessionRow | null;
   /** A session is being loaded, or the list is. */
   busy?: "list" | "pick" | null;
   error?: string | null;
@@ -82,7 +84,7 @@ export function createSessionsPicker(host: HTMLElement, before: Element | null, 
   root.append(row, list, note);
   host.insertBefore(root, before);
 
-  let props: SessionsProps = { rows: null, total: 0 };
+  let props: SessionsProps = { rows: null, total: 0, current: null };
   let open = false;
 
   function setOpen(next: boolean): void {
@@ -103,8 +105,8 @@ export function createSessionsPicker(host: HTMLElement, before: Element | null, 
 
   function paint(): void {
     const rows = props.rows;
-    const shown = rows?.find((r) => r.id === props.current);
-    current.textContent = props.busy === "pick" ? "Loading the session…" : shown ? `${rowHeading(shown)} — ${shown.title}` : props.current ? `Session ${props.current.slice(0, 8)}` : "";
+    const shown = props.current;
+    current.textContent = props.busy === "pick" ? "Loading the session…" : shown ? `${rowHeading(shown)} — ${shown.title}` : "";
     current.title = shown ? `${rowCounts(shown)}\n${shown.title}` : "";
     toggle.textContent = props.busy === "list" ? "Reading sessions…" : `${open ? "Hide" : "All"} sessions${rows ? ` (${props.total})` : ""}`;
     toggle.disabled = props.busy === "pick";
@@ -120,7 +122,7 @@ export function createSessionsPicker(host: HTMLElement, before: Element | null, 
         const b = document.createElement("button");
         b.type = "button";
         b.dataset.id = r.id;
-        if (r.id === props.current) b.setAttribute("aria-current", "true");
+        if (r.id === shown?.id) b.setAttribute("aria-current", "true");
         b.disabled = props.busy === "pick";
         const head = document.createElement("span");
         head.className = "sessions-when";
@@ -133,7 +135,7 @@ export function createSessionsPicker(host: HTMLElement, before: Element | null, 
         title.textContent = r.title;
         b.append(head, counts, title);
         b.addEventListener("click", () => {
-          if (r.id !== props.current) emit({ type: "pick", id: r.id });
+          if (r.id !== props.current?.id) emit({ type: "pick", id: r.id });
         });
         li.append(b);
         return li;

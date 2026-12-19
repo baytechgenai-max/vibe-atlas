@@ -3,7 +3,7 @@
  * own module (`mcp.ts` for an MCP Apps host, `http.ts` for the local companion page), and
  * features read `capabilities` instead of asking which one they got.
  */
-import type { AtlasSnapshot, Highlight, SessionListReply, SessionTimeline } from "../../../backend/src/types.ts";
+import type { AtlasSnapshot, Highlight, SessionListReply, SessionRow, SessionTimeline } from "../../../backend/src/types.ts";
 import type { SourceCapabilities } from "../core/capabilities.ts";
 
 export interface FilePreview {
@@ -61,9 +61,12 @@ export interface Source {
    * listed. Then {@link sessions} lists them and {@link pickSession} puts one on the map.
    */
   hasSessions?(): boolean;
+  /** The row of the session the map shows, as the first map read (or the last pick) said. */
+  currentSession?(): SessionRow | null;
+  /** Reads the list: only when the person opens it. */
   sessions?(): Promise<SessionListReply>;
-  /** Shows session `id` on the map (its marks); resolves with its replay timeline. */
-  pickSession?(id: string): Promise<{ session: string; replay: SessionTimeline | null; reason: string | null }>;
+  /** Shows session `id` on the map (its marks); resolves with its row and replay timeline. */
+  pickSession?(id: string): Promise<SessionPick>;
   /** Sends a message into the conversation on the user's behalf. Only hosts can do this. */
   ask?(text: string): Promise<boolean>;
   /** Offers an image to the user as a download. Returns false when the host or browser declines. */
@@ -73,6 +76,13 @@ export interface Source {
   /** The theme the host currently asks for, when it has an opinion. `auto` follows it. */
   hostTheme?(): "light" | "dark" | null;
   toggleFullscreen?(): Promise<boolean>;
+}
+
+export interface SessionPick {
+  session: string;
+  row: SessionRow;
+  replay: SessionTimeline | null;
+  reason: string | null;
 }
 
 /** True for anything shaped like a snapshot; tool results and pushes are checked with it. */

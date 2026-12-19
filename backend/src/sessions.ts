@@ -3,7 +3,7 @@
  * (the newest session of either wins).
  */
 import { findCodexSessions, loadCodexSession, readCodexHead } from "./codex-session.ts";
-import { findClaudeSessions, loadClaudeSession, type Agent, type ParsedSession, type SessionFile } from "./session-recap.ts";
+import { findClaudeSessions, loadClaudeSession, type Agent, type ParsedSession, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
 
 /** `auto`: both agents' sessions for the folder, newest first. */
 export type AgentChoice = Agent | "auto";
@@ -19,8 +19,13 @@ export async function findSessions(dirs: readonly string[], agent: AgentChoice =
   return [...claude, ...codex].sort((a, b) => b.modified - a.modified);
 }
 
-/** Reads a session with the parser for its agent; a file given by path is recognized by its first line. */
-export async function loadSession(session: SessionFile, fallbackCwd: string): Promise<ParsedSession> {
+/**
+ * Reads a session with the parser for its agent; a file given by path is recognized by its first
+ * line. `meta` collects the agent's title (Claude Code) and, when it asks, the first prompt.
+ */
+export async function loadSession(session: SessionFile, fallbackCwd: string, meta?: TranscriptMeta): Promise<ParsedSession> {
   const agent = session.agent ?? ((await readCodexHead(session.file)) ? "codex" : "claude-code");
-  return agent === "codex" ? loadCodexSession(session, fallbackCwd) : loadClaudeSession(session, fallbackCwd);
+  const parsed = agent === "codex" ? await loadCodexSession(session, fallbackCwd, meta) : await loadClaudeSession(session, fallbackCwd, meta ? { meta } : {});
+  parsed.agent = agent;
+  return parsed;
 }

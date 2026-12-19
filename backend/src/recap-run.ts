@@ -6,7 +6,7 @@
  */
 import { execFile } from "node:child_process";
 import { attachCommandChanges, noGitCommandChanges } from "./command-changes.ts";
-import { buildRecap, gitSession, type GitRunner, type ParsedSession, type Recap, type SessionFile } from "./session-recap.ts";
+import { buildRecap, gitSession, type GitRunner, type ParsedSession, type Recap, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
 import { loadSession } from "./sessions.ts";
 import { caseMapper, gitTimeline, sessionTimeline } from "./session-timeline.ts";
 import { FLAG_DIRTY, type SessionTimeline } from "./types.ts";
@@ -20,6 +20,8 @@ export interface RecapRun {
   reason?: string;
   /** The scan's paths, for the map's marks. */
   known: string[];
+  /** What the transcript says besides its tool calls (the agent's title); never a prompt here. */
+  meta: TranscriptMeta;
 }
 
 /** Runs git in `dir`, the output as text. */
@@ -52,13 +54,14 @@ export async function runRecap(
     const session = await gitSession(store.base, run, since !== undefined ? { since } : {});
     const recap = buildRecap(session, roots, dirty);
     const replay = withTimeline ? await gitTimeline(run, { since, canonical }) : { timeline: null, reason: "not asked for." };
-    return { session, recap, timeline: replay.timeline, ...(replay.reason ? { reason: replay.reason } : {}), known };
+    return { session, recap, timeline: replay.timeline, ...(replay.reason ? { reason: replay.reason } : {}), known, meta: {} };
   }
-  const session = await loadSession(source.session, store.base);
+  const meta: TranscriptMeta = {};
+  const session = await loadSession(source.session, store.base, meta);
   const recap = buildRecap(session, roots, dirty);
   // Files the session's shell commands changed: git's changes in the session's window, less the edits.
   if (snapshot.git.isRepo) await attachCommandChanges(recap, session, store.base, run);
   else noGitCommandChanges(recap);
   const timeline = withTimeline ? sessionTimeline(session, roots, { canonical }) : null;
-  return { session, recap, timeline, ...(timeline ? {} : { reason: "nothing in this folder has a time in the transcript." }), known };
+  return { session, recap, timeline, ...(timeline ? {} : { reason: "nothing in this folder has a time in the transcript." }), known, meta };
 }

@@ -2,10 +2,10 @@
  * The local companion page: a normal browser tab served by `vibe-atlas open` on 127.0.0.1. Every
  * call is a token-guarded GET against the companion's JSON endpoints.
  */
-import type { AtlasSnapshot, Highlight, SessionListReply, SessionTimeline } from "../../../backend/src/types.ts";
+import type { AtlasSnapshot, Highlight, SessionListReply, SessionRow, SessionTimeline } from "../../../backend/src/types.ts";
 import { splitMapRevision } from "../../../backend/src/revision-format.ts";
 import { describeCapabilities } from "../core/capabilities.ts";
-import type { ErrorListener, FilePreview, SnapshotListener, Source, ViewHint } from "./types.ts";
+import type { ErrorListener, FilePreview, SessionPick, SnapshotListener, Source, ViewHint } from "./types.ts";
 
 export class HttpSource implements Source {
   readonly kind = "http" as const;
@@ -30,8 +30,8 @@ export class HttpSource implements Source {
   private held: AbortController | null = null;
   /** `recap --open`: the replay timeline the first map read carried. */
   private timeline: SessionTimeline | null = null;
-  /** The first map read said the folder's sessions can be listed. */
-  private listable = false;
+  /** The session on the map, when the companion can list the folder's sessions (first map read, then picks). */
+  private shown: SessionRow | null = null;
 
   constructor(search: string) {
     const params = new URLSearchParams(search);
@@ -93,9 +93,9 @@ export class HttpSource implements Source {
 
   async start(onSnapshot: SnapshotListener, onError: ErrorListener): Promise<void> {
     try {
-      const { snapshot, replay, sessions } = await this.get<{ snapshot: AtlasSnapshot; replay?: SessionTimeline; sessions?: boolean }>("/api/atlas");
+      const { snapshot, replay, sessions } = await this.get<{ snapshot: AtlasSnapshot; replay?: SessionTimeline; sessions?: { current?: SessionRow } }>("/api/atlas");
       this.timeline = replay?.version === 1 && Array.isArray(replay.events) ? replay : null;
-      this.listable = sessions === true;
+      this.shown = sessions?.current && typeof sessions.current.id === "string" ? sessions.current : null;
       onSnapshot(snapshot, this.view);
     } catch (error) {
       onError(error instanceof Error ? error.message : String(error));
@@ -118,17 +118,22 @@ export class HttpSource implements Source {
   }
 
   hasSessions(): boolean {
-    return this.listable;
+    return this.shown !== null;
+  }
+
+  currentSession(): SessionRow | null {
+    return this.shown;
   }
 
   async sessions(): Promise<SessionListReply> {
     return this.get<SessionListReply>("/api/sessions");
   }
 
-  async pickSession(id: string): Promise<{ session: string; replay: SessionTimeline | null; reason: string | null }> {
-    const reply = await this.get<{ session: string; replay: SessionTimeline | null; reason: string | null }>("/api/session", { id });
+  async pickSession(id: string): Promise<SessionPick> {
+    const reply = await this.get<SessionPick>("/api/session", { id });
     const replay = reply.replay?.version === 1 && Array.isArray(reply.replay.events) ? reply.replay : null;
     this.timeline = replay;
+    this.shown = reply.row;
     return { ...reply, replay };
   }
 
