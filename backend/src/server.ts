@@ -308,15 +308,18 @@ export function createServer(deps: ServerDeps): McpServer {
         const root = await store.resolveDir(path);
         // How the view names this folder in its next calls, and whether files are watched.
         const live = deps.liveMode?.();
-        const about = { ref: store.refOf(root), ...(live ? { live } : {}) };
+        const about: Record<string, unknown> = { ref: store.refOf(root), ...(live ? { live } : {}) };
         if (highlights_only) {
           const { highlights, rev } = store.revisedHighlights(root);
           // The view has the ref from the full reply: an idle poll stays as small as it was.
           if (since === rev) return notModified({ root, rev, ...(live ? { live } : {}) });
           return { content: [{ type: "text", text: `${highlights.length} highlights` }], structuredContent: { root, highlights, rev, ...about } };
         }
+        const started = performance.now();
         const { snapshot, filesRev, highlightsRev } = await store.revisedSnapshot(root, rescan ?? false);
         const rev = mapRevision(filesRev, highlightsRev);
+        // The server's own time (a scan): the view does not take it for a person approving the call.
+        about.ms = Math.round(performance.now() - started);
         const known = splitMapRevision(since);
         if (known.files === filesRev) {
           // Same files: send only what moved. Highlights ride along when they changed, so a

@@ -123,15 +123,16 @@ export class McpSource implements Source {
   /** The `path` argument for `root`: its ref, or (older server, nothing learned) the path itself. */
   private pathArg = (root: string): string | undefined => this.refs.get(root) ?? (root || undefined);
 
-  /** One view tool call; `timed`: its time counts toward `gated` (not a forced rescan's). */
+  /** One view tool call; `timed`: its time, less the server's own (`ms`, a scan), counts toward `gated`. */
   private async call(name: string, args: Record<string, unknown>, timed = true): Promise<Record<string, unknown>> {
     const started = this.now();
+    let out: Record<string, unknown> = {};
     try {
       const result = (await this.app.callServerTool({ name, arguments: args })) as ToolResult;
       if (result.isError) throw new Error(errorText(result));
-      return result.structuredContent ?? {};
+      return (out = result.structuredContent ?? {});
     } finally {
-      if (timed && this.now() - started > GATE_MS) this.slow = true;
+      if (timed && this.now() - started - (typeof out.ms === "number" ? out.ms : 0) > GATE_MS) this.slow = true;
     }
   }
 

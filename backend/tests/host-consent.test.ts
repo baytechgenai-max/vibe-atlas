@@ -226,6 +226,29 @@ describe("a call that a person approved", () => {
     }
   });
 
+  test("a map read slow because the server scanned (its reply's ms) is not taken for a person approving", async () => {
+    const w = await wire();
+    try {
+      const shown = (await w.client.callTool({ name: "show_atlas", arguments: {} })) as Record<string, unknown>;
+      const app = (w.source as unknown as { app: { callServerTool: (p: unknown) => Promise<Record<string, unknown>> } }).app;
+      const forward = app.callServerTool;
+      let clock = 0;
+      w.source.now = () => clock;
+      app.callServerTool = async (params) => {
+        const result = await forward(params);
+        const structured = result.structuredContent as Record<string, unknown>;
+        expect(typeof structured.ms).toBe("number"); // the server says how long it worked
+        clock += GATE_MS + 2000; // a scan on a loaded machine...
+        structured.ms = (structured.ms as number) + GATE_MS + 1900; // ...that the server timed
+        return result;
+      };
+      await w.push(w.strip(shown));
+      expect(w.source.gated()).toBe(false);
+    } finally {
+      await w.close();
+    }
+  });
+
   test("a slow forced rescan (the Rescan button) is not taken for a person approving", async () => {
     const w = await wire();
     try {
