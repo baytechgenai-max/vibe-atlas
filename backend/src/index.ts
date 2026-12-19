@@ -6,24 +6,26 @@
  *                              no browser origin may call it unless --allow-origin names it
  *   vibe-atlas scan [dir]      print a text summary and exit (add --json for the full snapshot)
  *   vibe-atlas open [dir]      serve the map to a browser tab and print its URL
- *   vibe-atlas recap [dir]     what the last Claude Code session there touched (--open: on the map)
+ *   vibe-atlas recap [dir] [n] what a Claude Code or Codex session there touched (--open: on the map;
+ *                              --export: one HTML file to share)
+ *   vibe-atlas sessions [dir]  the folder's agent sessions, newest first (--open: browse them on the map)
  */
-import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { HELP, parseArgs, UsageError } from "./cli.ts";
-import { openHints, startCompanion, type Companion, type LiveModeName } from "./companion.ts";
+import { openHints, startCompanion, type Companion, type LiveModeName, type SessionsApi } from "./companion.ts";
 import { summarize, summaryText } from "./insights.ts";
 import { liveOff, startLiveWatch, type LiveWatch } from "./live-watch.ts";
 import { installHttpAccess, resolveToken } from "./http-access.ts";
 import { createServer, VERSION } from "./server.ts";
 import { stopGit } from "./scanner.ts";
-import { attachCommandChanges, noGitCommandChanges } from "./command-changes.ts";
-import { buildRecap, gitSession, parseSince, pickSession, recapFocus, recapHighlights, recapText } from "./session-recap.ts";
-import { AGENT_LABELS, findSessions, loadSession } from "./sessions.ts";
-import { caseMapper, gitTimeline, replayLine, sessionTimeline } from "./session-timeline.ts";
-import { FLAG_DIRTY } from "./types.ts";
+import { parseSince, pickSession, recapFocus, recapHighlights, recapText, type SessionFile } from "./session-recap.ts";
+import { AGENT_LABELS, findSessions } from "./sessions.ts";
+import { replayLine } from "./session-timeline.ts";
+import { listSessions, sessionsText, type SessionList } from "./session-list.ts";
+import { exportHtml } from "./recap-export.ts";
+import { gitRunner, runRecap } from "./recap-run.ts";
 import { AtlasStore } from "./store.ts";
 
 /** Finds the bundled UI: next to the built server, or in the frontend build when run from source. */
@@ -92,7 +94,14 @@ async function main(): Promise<void> {
   const scan = { maxFiles: args.maxFiles, churnDays: args.churnDays };
   for (const key of Object.keys(scan) as (keyof typeof scan)[]) if (scan[key] === undefined) delete scan[key];
 
-  // `scan`, `open` and `recap` take the directory itself as the workspace root.
+  // `recap <id prefix>`: a session id, when no folder of that name is here.
+  if (args.command === "recap" && args.dir && args.session === undefined && /^[0-9a-f][0-9a-f-]{3,63}$/i.test(args.dir)) {
+    if (!(await fs.stat(args.dir).catch(() => null))) {
+      args.session = args.dir;
+      args.dir = undefined;
+    }
+  }
+  // `scan`, `open`, `recap` and `sessions` take the directory itself as the workspace root.
   const base = args.command === "serve" ? args.root : path.resolve(args.dir ?? args.root);
   const store = await AtlasStore.create(base, { allowAnyPath: args.allowAnyPath, scan });
   // A scan's git processes must not outlive the server (nothing would read them, and the 30 s
@@ -108,45 +117,79 @@ async function main(): Promise<void> {
 
   /** `recap --open`: the link zooms to the folder the session's edits share. */
   let linkFocus: string | undefined;
-  if (args.command === "recap") {
+  /** `recap --open`, `sessions --open`: the view lists the folder's sessions and can show any of them. */
+  let sessionsApi: SessionsApi | undefined;
+  if (args.command === "recap" || args.command === "sessions") {
     // The transcript folder is named after the path Claude Code ran in: try the folder as given
     // and its real path (they differ under symlinks, such as macOS's /tmp).
     const roots = [...new Set([base, store.base])];
-    const runGit = (gitArgs: string[]) =>
-      new Promise<string>((resolve, reject) =>
-        execFile("git", ["-C", store.base, ...gitArgs], { maxBuffer: 64 * 1024 * 1024, encoding: "utf8" }, (err, out) => (err ? reject(err) : resolve(out))),
-      );
-    const since = args.since !== undefined ? parseSince(args.since) : undefined;
-    const snapshot = await store.snapshot(store.base, true);
-    if (args.git && !snapshot.git.isRepo) throw new Error(`${store.base} is not a git repository; recap --git needs git.`);
-    const session = args.git
-      ? await gitSession(store.base, runGit, since !== undefined ? { since } : {})
-      : await loadSession(
-          await pickSession(await findSessions(roots, args.agent ?? "auto"), args.session, base, undefined, AGENT_LABELS[args.agent ?? "auto"]),
-          store.base,
-        );
-    const dirty = snapshot.git.isRepo ? new Map(snapshot.files.map((f) => [f[0], (f[6] & FLAG_DIRTY) !== 0])) : undefined;
-    const recap = buildRecap(session, roots, dirty);
-    // Files the session's shell commands changed: git's changes in the session's window, less the edits.
-    if (!args.git) {
-      if (snapshot.git.isRepo) await attachCommandChanges(recap, session, store.base, runGit);
-      else noGitCommandChanges(recap);
+    const agent = args.agent ?? "auto";
+    const runGit = gitRunner(store.base);
+    const isRepo = (await runGit(["rev-parse", "--is-inside-work-tree"]).catch(() => "")).trim() === "true";
+    const found = args.git ? [] : await findSessions(roots, agent);
+
+    if (args.command === "sessions") {
+      const list = await listSessions(roots, {
+        agent,
+        limit: args.limit,
+        prompts: args.prompts,
+        sessions: found,
+        ...(isRepo ? { git: runGit } : { noGitReason: "this folder is not a git repository, and only git can show them." }),
+      });
+      process.stdout.write(args.json ? `${JSON.stringify(list)}\n` : `${sessionsText(list, path.basename(store.base))}\n`);
+      if (!args.openMap) return;
+      if (found.length === 0) throw new Error(`No ${AGENT_LABELS[agent]} session found for ${base}; nothing to open.`);
     }
-    process.stdout.write(args.json ? `${JSON.stringify(recap)}\n` : `${recapText(recap)}\n`);
+
+    // `recap 3`, `recap --session 3`: a number from `vibe-atlas sessions`. `recap <id prefix>`
+    // in a folder with no such subfolder: the session, not the folder.
+    const wanted = args.session;
+    const show = async (picked: SessionFile | null, print: boolean) => {
+      const since = args.since !== undefined ? parseSince(args.since) : undefined;
+      const run = await runRecap(store, roots, picked ? { session: picked } : { git: since !== undefined ? { since } : {} }, args.openMap || args.exportFile !== undefined);
+      if (print) process.stdout.write(args.json ? `${JSON.stringify(run.recap)}\n` : `${recapText(run.recap)}\n`);
+      return run;
+    };
+    const picked = args.git ? null : await pickSession(found, wanted, base, undefined, AGENT_LABELS[agent]);
+    const first = await show(picked, args.command === "recap");
+    if (args.exportFile) {
+      const file = path.resolve(args.exportFile);
+      const html = exportHtml(first.recap, first.timeline, { version: VERSION });
+      await fs.writeFile(file, html);
+      process.stdout.write(`\nWrote ${file} (${Math.round(html.length / 1024)} KB): the recap and its replay in one file to share. Paths, counts, flags and times only; no prompts, file contents or command lines; secrets masked.\n`);
+    }
     if (!args.openMap) {
-      if (!args.json && recap.edited.length + (recap.byCommands?.files.length ?? 0) > 0) process.stdout.write("Add --open to see these edits on the map.\n");
+      if (!args.json && args.command === "recap" && first.recap.edited.length + (first.recap.byCommands?.files.length ?? 0) > 0) process.stdout.write("Add --open to see these edits on the map.\n");
       return;
     }
-    const known = snapshot.files.map((f) => f[0]);
-    store.setHighlights(store.base, recapHighlights(recap), true, known);
-    linkFocus = recapFocus(recap);
+    store.setHighlights(store.base, recapHighlights(first.recap), true, first.known);
+    linkFocus = args.command === "recap" ? recapFocus(first.recap) : undefined;
     // The replay timeline under the map: the session's touches in time order.
-    const canonical = caseMapper(known);
-    const replay = args.git
-      ? await gitTimeline(runGit, { since, canonical })
-      : { timeline: sessionTimeline(session, roots, { canonical }), reason: "nothing in this folder has a time in the transcript." };
-    store.setReplay(replay.timeline);
-    if (!args.json) process.stdout.write(`\n${replayLine(replay.timeline, replay.reason)}\n`);
+    store.setReplay(first.timeline);
+    if (!args.json && args.command === "recap") process.stdout.write(`\n${replayLine(first.timeline, first.reason)}\n`);
+    if (!args.git) {
+      let current = picked?.id;
+      let cached: { at: number; list: SessionList } | undefined;
+      sessionsApi = {
+        async list() {
+          // The view's list: never prompts; at most 100 rows, kept for a minute.
+          if (!cached || Date.now() - cached.at > 60_000) {
+            const sessions = await findSessions(roots, agent);
+            cached = { at: Date.now(), list: await listSessions(roots, { agent, limit: 100, sessions, ...(isRepo ? { git: runGit } : {}) }) };
+          }
+          return { ...cached.list, current };
+        },
+        async pick(id) {
+          const session = await pickSession(await findSessions(roots, agent), id, base, undefined, AGENT_LABELS[agent]);
+          const run = await show(session, false);
+          store.setHighlights(store.base, recapHighlights(run.recap), true, run.known);
+          store.setReplay(run.timeline);
+          current = session.id;
+          return { session: session.id, agent: run.recap.source, replay: run.timeline, reason: run.reason ?? null, text: recapText(run.recap) };
+        },
+      };
+      if (!args.json) process.stdout.write("The page lists this folder's sessions: pick one to see its recap and replay.\n");
+    }
   }
 
   // Started beside the server, not before it: the watcher's first `git status` must not delay
@@ -158,9 +201,9 @@ async function main(): Promise<void> {
   void liveReady?.then((watch) => { liveMode = watch.mode; });
   const companionLive = args.live ? { hookState: true, liveMode: () => liveMode } : {};
 
-  if (args.command === "open" || args.command === "recap") {
+  if (args.command === "open" || args.command === "recap" || args.command === "sessions") {
     await loadUi();
-    const companion = await startCompanion({ store, loadUi, port: args.companionPort, ...companionLive });
+    const companion = await startCompanion({ store, loadUi, port: args.companionPort, ...companionLive, ...(sessionsApi ? { sessions: sessionsApi } : {}) });
     // The link first: the tab's first map read runs while the watcher's first `git status` does
     // (0.7 s on a 63k-file repository).
     // Stop on Ctrl+C or SIGTERM from here on, also while the watcher is still starting: a signal

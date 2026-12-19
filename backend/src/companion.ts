@@ -33,6 +33,19 @@ export interface CompanionDeps {
    * `X-Atlas-Live` on map and highlight reads, so a fresh tab can say it waits for changes.
    */
   liveMode?: () => LiveModeName | undefined;
+  /**
+   * `sessions --open` and `recap --open`: the folder's agent sessions, and picking one (its recap
+   * becomes the map's marks and its timeline the replay). Without it, `/api/sessions` is a 404.
+   */
+  sessions?: SessionsApi;
+}
+
+/** What the view may ask about the folder's sessions (`/api/sessions`, `/api/session?id=`). */
+export interface SessionsApi {
+  /** The rows of `vibe-atlas sessions` (never prompts), and which one the map shows now. */
+  list(): Promise<unknown>;
+  /** Shows session `id` on the map: its marks and its replay timeline, which the reply carries. */
+  pick(id: string): Promise<unknown>;
 }
 
 /** What `X-Atlas-Live` says: the watcher kind, or `off`. Absent when live mode was not asked for. */
@@ -162,8 +175,12 @@ export async function startCompanion(deps: CompanionDeps): Promise<Companion> {
           const rev = mapRevision(read.filesRev, read.highlightsRev);
           // `recap --open`: the replay timeline rides along with the first map read (a rescan
           // only refreshes the map), so the tab never asks for it separately.
-          const replay = url.searchParams.get("rescan") === "1" ? null : deps.store.replay(root);
-          return sendRevised(req, res, rev, () => JSON.stringify(replay ? { snapshot: read.snapshot, replay } : { snapshot: read.snapshot }), liveHeader(deps));
+          const first = url.searchParams.get("rescan") !== "1";
+          const replay = first ? deps.store.replay(root) : null;
+          // `sessions: true`: the view may list the folder's sessions (`/api/sessions`); a plain
+          // `open` says nothing, so its tab never asks.
+          const sessions = first && deps.sessions && root === deps.store.base;
+          return sendRevised(req, res, rev, () => JSON.stringify({ snapshot: read.snapshot, ...(replay ? { replay } : {}), ...(sessions ? { sessions: true } : {}) }), liveHeader(deps));
         }
         if (url.pathname === "/api/highlights") {
           const root = await deps.store.resolveDir(dir);
@@ -197,6 +214,14 @@ export async function startCompanion(deps: CompanionDeps): Promise<Companion> {
           if (READ_TOOLS.has(tool)) deps.store.noteRead(inside.filter((real) => real !== deps.store.base), tool);
           else for (const real of inside) deps.store.noteTool(real, tool);
           return send(res, 204, "text/plain", "");
+        }
+        if (deps.sessions && url.pathname === "/api/sessions") {
+          return send(res, 200, "application/json", JSON.stringify(await deps.sessions.list()));
+        }
+        if (deps.sessions && url.pathname === "/api/session") {
+          const id = url.searchParams.get("id") ?? "";
+          if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/.test(id)) return send(res, 400, "application/json", JSON.stringify({ error: "id must be a session id or number" }));
+          return send(res, 200, "application/json", JSON.stringify(await deps.sessions.pick(id)));
         }
         if (url.pathname === "/api/preview") {
           const root = await deps.store.resolveDir(dir);

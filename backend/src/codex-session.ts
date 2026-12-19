@@ -34,12 +34,10 @@
  * the risk rules. Parsing is pure ({@link CodexTranscript}); the disk is touched only by
  * {@link findCodexSessions} and {@link loadCodexSession}.
  */
-import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createInterface } from "node:readline";
-import type { ParsedSession, SessionFile, Touch } from "./session-recap.ts";
+import { forEachLine, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** One file operation of an `apply_patch` envelope. */
 export interface PatchOp {
@@ -238,12 +236,33 @@ export class CodexTranscript {
   /** `session_meta.parent_thread_id`: this rollout is a sub-agent's. */
   parent?: string;
 
-  constructor(private readonly fallbackCwd: string, into?: ParsedSession) {
+  /** @param meta - collects the first prompt when it asks for one (`wantPrompt`); Codex's titles live in its session index. */
+  constructor(private readonly fallbackCwd: string, into?: ParsedSession, private readonly meta?: TranscriptMeta) {
     this.session = into ?? { id: "", agent: "codex", toolCalls: 0, subagents: 0, touches: [] };
     this.session.agent = "codex";
   }
 
+  /** The first prompt: a `user_message` event, or a user message item that is not the injected context. */
+  private promptLine(text: string, meta: TranscriptMeta): void {
+    if (!text.includes('"user_message"') && !(text.includes('"role":"user"') && text.includes('"message"'))) return;
+    let entry: { type?: unknown; payload?: Record<string, unknown> };
+    try {
+      entry = JSON.parse(text);
+    } catch {
+      return;
+    }
+    const payload = entry?.payload ?? {};
+    let said: string | undefined;
+    if (entry.type === "event_msg" && payload.type === "user_message") said = str(payload.message);
+    else if (entry.type === "response_item" && payload.type === "message" && payload.role === "user") said = outputText(payload.content);
+    said = said?.trim();
+    // Codex sends the folder's AGENTS.md and an <environment_context> block as user messages first.
+    if (!said || said.startsWith("<") || /^#\s*AGENTS\.md\b/i.test(said)) return;
+    meta.prompt = said;
+  }
+
   line(text: string): void {
+    if (this.meta?.wantPrompt && this.meta.prompt === undefined) this.promptLine(text, this.meta);
     if (!WANTED.some((w) => text.includes(w))) return;
     let entry: Record<string, unknown>;
     try {
@@ -482,13 +501,12 @@ export async function findCodexSessions(dirs: readonly string[], env: Record<str
 }
 
 async function feed(file: string, parser: CodexTranscript): Promise<void> {
-  const lines = createInterface({ input: createReadStream(file, { encoding: "utf8" }), crlfDelay: Infinity });
-  for await (const line of lines) parser.line(line);
+  await forEachLine(file, (line) => parser.line(line.endsWith("\r") ? line.slice(0, -1) : line));
 }
 
 /** Reads a Codex session and its sub-agents' rollouts, streaming each file. */
-export async function loadCodexSession(session: SessionFile, fallbackCwd: string): Promise<ParsedSession> {
-  const main = new CodexTranscript(fallbackCwd);
+export async function loadCodexSession(session: SessionFile, fallbackCwd: string, meta?: TranscriptMeta): Promise<ParsedSession> {
+  const main = new CodexTranscript(fallbackCwd, undefined, meta);
   await feed(session.file, main);
   const parsed = main.finish();
   parsed.id = session.id;

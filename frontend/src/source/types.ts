@@ -3,7 +3,7 @@
  * own module (`mcp.ts` for an MCP Apps host, `http.ts` for the local companion page), and
  * features read `capabilities` instead of asking which one they got.
  */
-import type { AtlasSnapshot, Highlight, SessionTimeline } from "../../../backend/src/types.ts";
+import type { AtlasSnapshot, Highlight, SessionListReply, SessionTimeline } from "../../../backend/src/types.ts";
 import type { SourceCapabilities } from "../core/capabilities.ts";
 
 export interface FilePreview {
@@ -56,6 +56,14 @@ export interface Source {
    * that arrived with the map: calling it makes no request.
    */
   replay?(): SessionTimeline | null;
+  /**
+   * `recap --open`, `sessions --open`: the first map said the folder's agent sessions can be
+   * listed. Then {@link sessions} lists them and {@link pickSession} puts one on the map.
+   */
+  hasSessions?(): boolean;
+  sessions?(): Promise<SessionListReply>;
+  /** Shows session `id` on the map (its marks); resolves with its replay timeline. */
+  pickSession?(id: string): Promise<{ session: string; replay: SessionTimeline | null; reason: string | null }>;
   /** Sends a message into the conversation on the user's behalf. Only hosts can do this. */
   ask?(text: string): Promise<boolean>;
   /** Offers an image to the user as a download. Returns false when the host or browser declines. */

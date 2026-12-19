@@ -156,3 +156,49 @@ export interface SessionTimeline {
   /** Set when the events were capped: the most the timeline holds. */
   cap?: number;
 }
+
+/**
+ * One agent session in a folder (`vibe-atlas sessions`, the `--open` view's session list). Counts,
+ * times and a title only: the title is the agent's own or made from the edits, never a prompt;
+ * `prompt` is set only when the person asked for it (`--prompts`), and never in the view.
+ */
+export interface SessionRow {
+  /** 1-based position in the folder's sessions, newest first: what `recap <n>` takes. */
+  index: number;
+  id: string;
+  agent: "claude-code" | "codex";
+  /** Unix ms of the first and last entry with a time. */
+  start?: number;
+  end?: number;
+  /** Unix ms of the transcript's last write. */
+  modified: number;
+  toolCalls: number;
+  subagents: number;
+  /** Files edited inside the folder (created ones included), and how many of them are new. */
+  edited: number;
+  created: number;
+  /** Files edited outside the folder. */
+  outside: number;
+  added: number;
+  removed: number;
+  /** Files git saw change during the session that no edit tool touched; absent outside git. */
+  byCommands?: number;
+  /** Things worth a second look: risky files and commands (outside edits included). */
+  flags: number;
+  commands: number;
+  /** The folders most edits landed in (at most 3). */
+  areas: string[];
+  title: string;
+  /** Where the title came from: the agent's own (`agent`) or the edits (`edits`). */
+  titleFrom: "agent" | "edits";
+  /** The first prompt, shortened and masked: only with `--prompts`. */
+  prompt?: string;
+}
+
+/** `/api/sessions`: the rows, how many sessions there are in all, and which one the map shows. */
+export interface SessionListReply {
+  total: number;
+  rows: SessionRow[];
+  current?: string;
+  byCommandsNote?: string;
+}

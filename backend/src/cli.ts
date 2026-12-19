@@ -3,9 +3,15 @@
  */
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open" | "recap";
-  /** `recap`: which session (`latest`, an id or id prefix, or a transcript path). */
+  command: "serve" | "scan" | "open" | "recap" | "sessions";
+  /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). */
   session?: string;
+  /** `recap --export <file>`: also write the recap and its replay as one self-contained HTML file. */
+  exportFile?: string;
+  /** `sessions --prompts`: show each session's first prompt (masked, shortened). Off by default. */
+  prompts?: boolean;
+  /** `sessions --limit <n>` / `--all` (Infinity): how many rows. */
+  limit?: number;
   /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's and Codex's). */
   agent?: "claude-code" | "codex";
   /** `recap --open`: also serve the map with the session's edits marked. */
@@ -56,6 +62,15 @@ Usage:
                                   commands changed (from git), edits outside the folder, and edits
                                   and commands worth a second look (--agent claude|codex,
                                   --session <id|file>, --json, --open to mark them on the map)
+  vibe-atlas sessions [dir]       the Claude Code and Codex sessions recorded for a folder, newest
+                                  first: when, how long, files edited and new, files changed by
+                                  commands, flags, and the agent's own title (never your prompt
+                                  unless --prompts); --limit <n> (default 20) or --all, --json,
+                                  --agent claude|codex, --open to browse them on the map
+  vibe-atlas recap [dir] <n|id>   recap session number n from that list (or an id prefix)
+  vibe-atlas recap --export <file.html>
+                                  also write the recap and its replay as one HTML file to share:
+                                  paths, counts, flags and times only, secrets masked
   vibe-atlas recap --git [--since 2h]
                                   the same from git, for any agent (Cursor, Aider, ...): uncommitted
                                   work, plus commits since --since (90m, 2h, 1d or a date)
@@ -178,6 +193,21 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--snapshot-in-result": options.snapshotInResult = true; break;
       case "--live": live = true; break;
       case "--open": options.openMap = true; break;
+      case "--prompts": options.prompts = true; break;
+      case "--all": options.limit = Infinity; break;
+      case "--limit": {
+        const value = argv[++i];
+        const parsed = Number(value);
+        if (!value || !Number.isInteger(parsed) || parsed < 1) throw new UsageError("--limit needs a whole number of sessions (1 or more).");
+        options.limit = parsed;
+        break;
+      }
+      case "--export": {
+        const value = argv[++i];
+        if (!value || value.startsWith("--")) throw new UsageError("--export needs a file name, such as recap.html.");
+        options.exportFile = value;
+        break;
+      }
       case "--git": options.git = true; break;
       case "--since": {
         const value = argv[++i];
@@ -230,15 +260,34 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     options.help = true;
     return options;
   }
-  if (command === "scan" || command === "open" || command === "recap") {
+  if (command === "recap") {
+    // `recap [dir] [n|id]`: a number of 1-3 digits picks a session from `vibe-atlas sessions`
+    // (write ./3 for a folder named 3); a second argument is always the session.
+    options.command = command;
+    const rest = positional.slice(1);
+    if (rest.length > 2) throw new UsageError(`unexpected argument ${rest[2]}.`);
+    const picked = rest.length === 2 ? rest[1] : rest.length === 1 && /^[1-9]\d{0,2}$/.test(rest[0]!) ? rest[0] : undefined;
+    if (picked !== undefined) {
+      if (options.session !== undefined) throw new UsageError("give the session once: as an argument or with --session.");
+      options.session = picked;
+    }
+    options.dir = rest.length === 2 || picked === undefined ? rest[0] : undefined;
+  } else if (command === "scan" || command === "open" || command === "sessions") {
     options.command = command;
     options.dir = positional[1];
     if (positional.length > 2) throw new UsageError(`unexpected argument ${positional[2]}.`);
   } else if (command !== undefined) {
     throw new UsageError(`unknown command ${command}.`);
   }
-  if ((options.session !== undefined || options.openMap || options.git || options.agent) && options.command !== "recap") {
-    throw new UsageError("--session, --agent, --git, --since and --open apply only to recap.");
+  const listing = options.command === "sessions";
+  if ((options.session !== undefined || options.git || options.exportFile !== undefined) && options.command !== "recap") {
+    throw new UsageError("--session, --git, --since and --export apply only to recap.");
+  }
+  if ((options.openMap || options.agent) && options.command !== "recap" && !listing) {
+    throw new UsageError("--open and --agent apply only to recap and sessions.");
+  }
+  if ((options.prompts || options.limit !== undefined) && !listing) {
+    throw new UsageError("--prompts, --limit and --all apply only to sessions.");
   }
   if (options.git && options.agent) {
     throw new UsageError("--agent picks whose transcripts to read; --git and --since read git. Use one or the other.");
@@ -265,7 +314,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   // `open` is the browser view a person starts to watch an agent work: live by default.
   // `scan` exits at once, so there is nothing to watch.
   // `recap --open` serves the map like `open`; a plain recap prints and exits.
-  const serves = options.command === "open" || (options.command === "recap" && options.openMap);
-  options.live = options.command === "scan" || (options.command === "recap" && !options.openMap) ? false : (live ?? serves);
+  const serves = options.command === "open" || ((options.command === "recap" || listing) && options.openMap);
+  options.live = options.command === "scan" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
   return options;
 }

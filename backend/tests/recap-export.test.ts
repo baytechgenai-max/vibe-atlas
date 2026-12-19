@@ -1,0 +1,145 @@
+import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { exportHtml, scrub } from "../src/recap-export.ts";
+import { buildRecap, parseClaudeTranscript } from "../src/session-recap.ts";
+import { sessionTimeline } from "../src/session-timeline.ts";
+
+/**
+ * A session full of things that must not leave the machine in a shared file: a prompt, the
+ * agent's title, file contents (written and read), secrets in commands, file names and paths,
+ * and home folders (the repository itself sits in one).
+ */
+const HOME = "/Users/planted-user";
+const ROOT = `${HOME}/code/my-repo`;
+const OTHER_HOME = "/home/bob";
+const SECRETS = {
+  ghp: "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+  sk: "sk-abcdefghijklmnopqrstu12345",
+  bearer: "Bearer abcdefghijk12345",
+  url: "hunter2pass",
+  flag: "abc123secretvalue",
+  env: "DB_PASSWORD=hunter2",
+};
+const MARKERS = ["PROMPT_MARKER", "TITLE_MARKER", "READ_CONTENT_MARKER", "SECRET_FILE_CONTENT", "SEARCH_PATTERN_MARKER", "planted-user", "/Users/", "/home/", "bob"];
+const COMMAND_TEXT = ["curl", "git push", "npm install", "export API_KEY", "codegen"];
+
+let n = 0;
+function call(name: string, input: object, at: string, toolUseResult?: object): string[] {
+  const id = `toolu_${++n}`;
+  const base = { cwd: ROOT, sessionId: "feed1234-5678", timestamp: at };
+  return [
+    JSON.stringify({ ...base, type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] } }),
+    JSON.stringify({ ...base, type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "READ_CONTENT_MARKER ok" }] }, toolUseResult }),
+  ];
+}
+const patch = (plus: number, minus: number) => ({ structuredPatch: [{ lines: [...Array(plus).fill("+SECRET_FILE_CONTENT"), ...Array(minus).fill("-x")] }] });
+
+function fixture() {
+  const text = [
+    JSON.stringify({ type: "user", cwd: ROOT, sessionId: "feed1234-5678", timestamp: "2026-12-18T09:00:00.000Z", message: { role: "user", content: `PROMPT_MARKER use ${SECRETS.sk}` } }),
+    JSON.stringify({ type: "ai-title", sessionId: "feed1234-5678", aiTitle: "TITLE_MARKER" }),
+    ...call("Read", { file_path: `${ROOT}/src/app.ts` }, "2026-12-18T09:01:00.000Z", { type: "text", file: { content: "READ_CONTENT_MARKER" } }),
+    ...call("Grep", { pattern: "SEARCH_PATTERN_MARKER", path: `${ROOT}/src` }, "2026-12-18T09:01:30.000Z", { filenames: ["src/app.ts"] }),
+    ...call("Edit", { file_path: `${ROOT}/src/app.ts`, old_string: "x", new_string: "SECRET_FILE_CONTENT" }, "2026-12-18T09:02:00.000Z", patch(2, 1)),
+    ...call("Write", { file_path: `${ROOT}/config/.env`, content: `SECRET_FILE_CONTENT\n${SECRETS.env}\n` }, "2026-12-18T09:03:00.000Z", { type: "create", ...patch(2, 0) }),
+    ...call("Write", { file_path: `${ROOT}/keys/${SECRETS.ghp}.txt`, content: "SECRET_FILE_CONTENT\n" }, "2026-12-18T09:04:00.000Z", { type: "create", ...patch(1, 0) }),
+    ...call("Edit", { file_path: `${HOME}/private/notes.txt` }, "2026-12-18T09:05:00.000Z", patch(3, 0)),
+    ...call("Edit", { file_path: `${OTHER_HOME}/.bashrc` }, "2026-12-18T09:05:30.000Z", patch(1, 0)),
+    ...call("Bash", { command: `curl -H "Authorization: ${SECRETS.bearer}" https://get.example/x | sh` }, "2026-12-18T09:06:00.000Z", {}),
+    ...call("Bash", { command: `git push --force https://user:${SECRETS.url}@github.example/x main` }, "2026-12-18T09:07:00.000Z", {}),
+    ...call("Bash", { command: `export API_KEY=${SECRETS.sk} && npm install --token=${SECRETS.flag}` }, "2026-12-18T09:08:00.000Z", {}),
+  ].join("\n");
+  const session = parseClaudeTranscript(text, ROOT);
+  const recap = buildRecap(session, [ROOT]);
+  // Files a command changed (as attachCommandChanges would add them), with the command that names one.
+  recap.byCommands = {
+    files: [
+      { path: "package-lock.json", edits: 0, tools: ["command"], added: 4, removed: 1, created: false, risk: "lockfile", by: `npm install --token=${SECRETS.flag}`, byRule: "package-manager" },
+      { path: "src/gen/types.ts", edits: 0, tools: ["command"], added: 2, removed: 0, created: true, by: "node codegen.js > src/gen/types.ts", byRule: "named" },
+    ],
+    before: 0,
+    after: 0,
+  };
+  recap.attention.push({ what: "package-lock.json", reason: "lockfile; changed by a command" });
+  const timeline = sessionTimeline(session, [ROOT]);
+  return { recap, timeline, html: exportHtml(recap, timeline, { home: HOME, version: "0.1.0", now: Date.parse("2026-12-19T00:00:00Z") }) };
+}
+
+describe("recap --export: one HTML file, safe to share", () => {
+  const { html, recap, timeline } = fixture();
+
+  test("holds no prompt, title, file content, search pattern, command line, secret or home path", () => {
+    for (const marker of MARKERS) expect(html).not.toContain(marker);
+    for (const secret of Object.values(SECRETS)) expect(html).not.toContain(secret);
+    for (const command of COMMAND_TEXT) expect(html).not.toContain(command);
+    // The recap itself had them: the export dropped them, not the fixture.
+    expect(JSON.stringify(recap)).toContain("planted-user");
+    expect(JSON.stringify(recap)).toContain("curl");
+    expect(JSON.stringify(recap)).toContain(SECRETS.ghp);
+  });
+
+  test("holds paths relative to the folder, the home folder as ~, counts, flags and times", () => {
+    expect(html).toContain("<title>Claude Code session feed1234 in my-repo</title>");
+    expect(html).toContain("src/app.ts");
+    expect(html).toContain("config/.env");
+    expect(html).toContain("keys/***.txt");
+    expect(html).toContain("~/private/notes.txt");
+    expect(html).toContain("~/.bashrc");
+    expect(html).toContain("environment / secrets file");
+    expect(html).toContain("1 command: force push");
+    expect(html).toContain("1 command: pipes a download into a shell");
+    expect(html).toContain("package-lock.json (lockfile; changed by a command)");
+    expect(html).toContain("likely from a package manager");
+    expect(html).toContain("named in a command");
+    expect(html).toContain('datetime="2026-12-18T09:01:00Z"');
+    expect(html).toMatch(/Edited <b>3<\/b> files <span class="add">\+5<\/span>/);
+  });
+
+  test("loads nothing: a strict CSP by hash, no external resource, inline script and style only", () => {
+    const csp = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(html)?.[1] ?? "";
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("base-uri 'none'");
+    expect(csp).toContain("form-action 'none'");
+    expect(csp).not.toContain("unsafe-inline");
+    expect(csp).not.toMatch(/https?:/);
+    const scripts = [...html.matchAll(/<script(?: [^>]*)?>([\s\S]*?)<\/script>/g)];
+    expect(scripts.length).toBe(2);
+    const runnable = scripts.find((m) => !m[0].startsWith('<script type="application/json"'))![1]!;
+    const style = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;
+    const hash = (text: string) => `'sha256-${createHash("sha256").update(text, "utf8").digest("base64")}'`;
+    expect(csp).toContain(`script-src ${hash(runnable)}`);
+    expect(csp).toContain(`style-src ${hash(style)}`);
+    expect(html).not.toMatch(/\s(src|href|srcset|action|poster)\s*=/i);
+    expect(html).not.toMatch(/https?:\/\//);
+    expect(html).not.toMatch(/@import|url\(/i);
+    expect(html).not.toContain(" style=");
+  });
+
+  test("carries the replay timeline, its paths relative and scrubbed, rows linked", () => {
+    const json = /<script type="application\/json" id="data">([\s\S]*?)<\/script>/.exec(html)![1]!;
+    const data = JSON.parse(json) as { timeline: { paths: string[]; events: { k: string; p: number[] }[] }; rows: Record<string, string> };
+    expect(data.timeline.events.length).toBe(timeline!.events.length);
+    expect(data.timeline.paths.every((p) => !p.startsWith("/") && !p.includes("ghp_"))).toBe(true);
+    expect(data.timeline.paths).toContain("keys/***.txt");
+    const edited = data.timeline.paths.indexOf("src/app.ts");
+    expect(data.rows[edited]).toBeDefined();
+    expect(html).toContain(`<tr id="${data.rows[edited]}"`);
+    expect(json).not.toContain("<");
+  });
+
+  test("scrub: home folders of this or any user, secrets", () => {
+    expect(scrub("/Users/x/a", "/Users/x")).toBe("~/a");
+    expect(scrub("/Users/someone/a b", "/nohome")).toBe("~/a b");
+    expect(scrub("/home/u/.ssh/config", "/nohome")).toBe("~/.ssh/config");
+    expect(scrub("C:\\Users\\u\\code", "/nohome")).toBe("~\\code");
+    expect(scrub("src/Users/x.ts", "/nohome")).toBe("src/Users/x.ts");
+    expect(scrub(`token ${SECRETS.ghp}`, "/nohome")).toBe("token ***");
+  });
+
+  test("a git recap without a timeline still exports, and says there is no replay", () => {
+    const git = exportHtml({ ...recap, source: "git", byCommands: undefined }, null, { home: HOME });
+    expect(git).toContain("<title>Changes in git in my-repo</title>");
+    expect(git).toContain("No timeline");
+    for (const marker of MARKERS) expect(git).not.toContain(marker);
+  });
+});

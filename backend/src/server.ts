@@ -7,6 +7,8 @@ import { execFile } from "node:child_process";
 import { attachCommandChanges, noGitCommandChanges } from "./command-changes.ts";
 import { buildRecap, gitSession, parseSince, pickSession, recapText } from "./session-recap.ts";
 import { AGENT_LABELS, findSessions, loadSession } from "./sessions.ts";
+import { listSessions, sessionsText } from "./session-list.ts";
+import { gitRunner } from "./recap-run.ts";
 import { FLAG_DIRTY } from "./types.ts";
 import type { AtlasStore } from "./store.ts";
 import type { AtlasSnapshot } from "./types.ts";
@@ -219,9 +221,9 @@ export function createServer(deps: ServerDeps): McpServer {
         session: z
           .string()
           .max(64)
-          .regex(/^(latest|[A-Za-z0-9][A-Za-z0-9-]{3,63})$/, "a session id, an id prefix of 4+ characters, or latest")
+          .regex(/^(latest|list|[1-9]\d{0,2}|[A-Za-z0-9][A-Za-z0-9-]{3,63})$/, "latest, list, a number from the list, a session id, or an id prefix of 4+ characters")
           .optional()
-          .describe("Which session: latest (default), a session id or an id prefix of at least 4 characters."),
+          .describe("Which session: latest (default), a number from the list, a session id or an id prefix of 4+ characters; list = the folder's sessions, numbered, newest first."),
         agent: z
           .enum(["claude-code", "codex"])
           .optional()
@@ -255,6 +257,12 @@ export function createServer(deps: ServerDeps): McpServer {
         }
         // Transcripts are filed under the folder Claude Code ran in; try the folder as given and its real path.
         const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
+        if (session === "list") {
+          // Titles are the agents' own or made from the edits; prompts are never listed here.
+          const snapshot = await store.snapshot(root);
+          const list = await listSessions(roots, { agent: agent ?? "auto", limit: 10, ...(snapshot.git.isRepo ? { git: gitRunner(root) } : {}) });
+          return { content: [{ type: "text", text: sessionsText(list).replace(/\nPick one: .*$/, "\nPick one: session_recap with session: <#>.") }] };
+        }
         // Only ids here, never file paths: a model may not point this tool at arbitrary files.
         const picked = await pickSession(await findSessions(roots, agent ?? "auto"), session, root, 'session_recap with from_git: true (and since: "2h")', AGENT_LABELS[agent ?? "auto"]);
         const [parsed, snapshot] = await Promise.all([loadSession(picked, root), store.snapshot(root)]);

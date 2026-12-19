@@ -1,0 +1,159 @@
+/**
+ * The session list above the replay bar (`recap --open`, `sessions --open`): which agent session
+ * the map shows, and a list of the folder's sessions to pick another. Props in, events out; the
+ * requests live in `app/sessions.ts`.
+ *
+ * Each row: number, when, agent, how long, files edited and new, files changed by commands,
+ * flags, and the title (the agent's own, or made from the edits; never a prompt). The list is a
+ * disclosure: the toggle's `aria-expanded` says whether it is open, Escape closes it, and each
+ * row is a button; the one on the map carries `aria-current`.
+ */
+import type { SessionRow } from "../../../backend/src/types.ts";
+
+export type SessionsEvent = { type: "pick"; id: string } | { type: "open" };
+
+export interface SessionsProps {
+  rows: SessionRow[] | null;
+  total: number;
+  current?: string;
+  /** A session is being loaded, or the list is. */
+  busy?: "list" | "pick" | null;
+  error?: string | null;
+}
+
+export interface SessionsPicker {
+  render(props: SessionsProps): void;
+  dispose(): void;
+}
+
+const AGENT: Record<SessionRow["agent"], string> = { "claude-code": "Claude Code", codex: "Codex" };
+
+function when(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function took(row: SessionRow): string {
+  if (row.start === undefined || row.end === undefined) return "";
+  const minutes = Math.round((row.end - row.start) / 60_000);
+  return minutes < 1 ? "<1 min" : minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/** The counts of a row as one short phrase. */
+export function rowCounts(row: SessionRow): string {
+  return [
+    `${row.edited} edited${row.created ? ` (${row.created} new)` : ""}`,
+    row.byCommands ? `${row.byCommands} by commands` : "",
+    row.flags ? `${row.flags} ${row.flags === 1 ? "flag" : "flags"}` : "",
+  ].filter(Boolean).join(" · ");
+}
+
+/** One line for a row: `#2 · Claude Code · 2026-12-17 08:00 · 10 min`. */
+export function rowHeading(row: SessionRow): string {
+  return [`#${row.index}`, AGENT[row.agent], when(row.start ?? row.modified), took(row)].filter(Boolean).join(" · ");
+}
+
+export function createSessionsPicker(host: HTMLElement, before: Element | null, emit: (event: SessionsEvent) => void): SessionsPicker {
+  const root = document.createElement("section");
+  root.className = "sessions";
+  root.setAttribute("aria-label", "Agent sessions");
+  root.dataset.testid = "sessions";
+  const row = document.createElement("div");
+  row.className = "sessions-row";
+  const label = document.createElement("span");
+  label.className = "sessions-label";
+  label.textContent = "Session";
+  const current = document.createElement("span");
+  current.className = "sessions-current";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "sessions-toggle";
+  toggle.setAttribute("aria-expanded", "false");
+  const list = document.createElement("ol");
+  list.className = "sessions-list";
+  list.id = `sessions-list-${Math.random().toString(36).slice(2, 8)}`;
+  list.hidden = true;
+  toggle.setAttribute("aria-controls", list.id);
+  const note = document.createElement("p");
+  note.className = "sessions-note";
+  note.hidden = true;
+  row.append(label, current, toggle);
+  root.append(row, list, note);
+  host.insertBefore(root, before);
+
+  let props: SessionsProps = { rows: null, total: 0 };
+  let open = false;
+
+  function setOpen(next: boolean): void {
+    open = next;
+    toggle.setAttribute("aria-expanded", String(open));
+    list.hidden = !open;
+    if (open && !props.rows) emit({ type: "open" });
+    paint();
+  }
+  toggle.addEventListener("click", () => setOpen(!open));
+  root.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && open) {
+      event.stopPropagation();
+      setOpen(false);
+      toggle.focus();
+    }
+  });
+
+  function paint(): void {
+    const rows = props.rows;
+    const shown = rows?.find((r) => r.id === props.current);
+    current.textContent = props.busy === "pick" ? "Loading the session…" : shown ? `${rowHeading(shown)} — ${shown.title}` : props.current ? `Session ${props.current.slice(0, 8)}` : "";
+    current.title = shown ? `${rowCounts(shown)}\n${shown.title}` : "";
+    toggle.textContent = props.busy === "list" ? "Reading sessions…" : `${open ? "Hide" : "All"} sessions${rows ? ` (${props.total})` : ""}`;
+    toggle.disabled = props.busy === "pick";
+    note.hidden = !props.error;
+    note.textContent = props.error ?? "";
+    if (!open || !rows) {
+      list.replaceChildren();
+      return;
+    }
+    list.replaceChildren(
+      ...rows.map((r) => {
+        const li = document.createElement("li");
+        const b = document.createElement("button");
+        b.type = "button";
+        b.dataset.id = r.id;
+        if (r.id === props.current) b.setAttribute("aria-current", "true");
+        b.disabled = props.busy === "pick";
+        const head = document.createElement("span");
+        head.className = "sessions-when";
+        head.textContent = rowHeading(r);
+        const counts = document.createElement("span");
+        counts.className = "sessions-counts";
+        counts.textContent = rowCounts(r);
+        const title = document.createElement("span");
+        title.className = "sessions-title";
+        title.textContent = r.title;
+        b.append(head, counts, title);
+        b.addEventListener("click", () => {
+          if (r.id !== props.current) emit({ type: "pick", id: r.id });
+        });
+        li.append(b);
+        return li;
+      }),
+    );
+    if (rows.length < props.total) {
+      const more = document.createElement("li");
+      more.className = "sessions-more";
+      more.textContent = `${props.total - rows.length} older: vibe-atlas sessions --all lists them.`;
+      list.append(more);
+    }
+  }
+
+  return {
+    render(next) {
+      props = next;
+      paint();
+    },
+    dispose() {
+      root.remove();
+    },
+  };
+}

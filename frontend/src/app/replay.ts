@@ -23,6 +23,8 @@ export interface ReplayDeps {
 export interface Replay {
   /** A map arrived: the first one may carry a timeline, which brings up the bar. */
   afterSnapshot(): void;
+  /** Another session was picked: its timeline replaces the bar (none: the bar goes). */
+  show(next: SessionTimeline | null): void;
 }
 
 /** Longest step the playhead takes in one frame (a tab coming back must not jump the session). */
@@ -113,17 +115,28 @@ export function createReplay(deps: ReplayDeps): Replay {
     update();
   }
 
+  function mount(next: SessionTimeline | null): void {
+    timeline = next && next.events.length > 0 ? next : null;
+    if (!timeline) return;
+    pos = span(timeline);
+    bar = createReplayBar(timeline, deps.host, deps.before, handle);
+    update();
+  }
+
   return {
     afterSnapshot() {
       if (bar) return;
-      timeline = deps.source.replay?.() ?? null;
-      if (!timeline || timeline.events.length === 0) {
-        timeline = null;
-        return;
-      }
-      pos = span(timeline);
-      bar = createReplayBar(timeline, deps.host, deps.before, handle);
-      update();
+      mount(deps.source.replay?.() ?? null);
+    },
+    show(next) {
+      stop();
+      engaged = false;
+      arrivals.clear();
+      signature = "";
+      bar?.dispose();
+      bar = null;
+      if (deps.store.get().replayHighlights) deps.store.set({ replayHighlights: null });
+      mount(next);
     },
   };
 }

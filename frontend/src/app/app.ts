@@ -11,6 +11,7 @@ import { createChrome } from "./chrome.ts";
 import { createStage } from "./stage.ts";
 import { createLive } from "./live.ts";
 import { createReplay } from "./replay.ts";
+import { createSessions } from "./sessions.ts";
 import { watchEnvironment } from "./environment.ts";
 import { installKeyboard } from "./keyboard.ts";
 import { createAnnouncer, el } from "./dom.ts";
@@ -109,6 +110,9 @@ export function createApp(options: AppOptions): App {
     announce,
   });
 
+  // `recap --open`, `sessions --open`: the folder's sessions above the replay bar.
+  const sessions = createSessions({ source, replay, host: legendRoot.parentElement ?? document.body, before: legendRoot, announce });
+
   function toggleFullscreen(): void {
     if (!source.toggleFullscreen) return;
     void source.toggleFullscreen().then((ok) => {
@@ -204,6 +208,8 @@ export function createApp(options: AppOptions): App {
           (snapshot, hint) => {
             controller.setSnapshot(snapshot, hint);
             live.afterSnapshot();
+            // The list first: the replay bar goes between it and the legend.
+            sessions.afterSnapshot();
             replay.afterSnapshot();
           },
           (text) => {

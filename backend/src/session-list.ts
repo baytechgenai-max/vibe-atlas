@@ -1,0 +1,327 @@
+/**
+ * `vibe-atlas sessions`: the agent sessions recorded for a folder (Claude Code and Codex), newest
+ * first, one row each: when, how long, which agent, files edited and created, files changed by
+ * shell commands (from git), flags worth a look, and a short title.
+ *
+ * Privacy by default: the title is the agent's own (Claude Code's rename or AI title, Codex's
+ * thread name) or made from the edits ("3 files edited in src/api"), never the person's prompt.
+ * The first prompt is shown only when asked for (`--prompts`), shortened and secrets masked.
+ *
+ * Speed: rows are built for the newest sessions only (`limit`, 20 by default), each transcript
+ * streamed once with the light parse (results of reads and commands are not parsed), a few files
+ * at a time. Files changed by commands come from one pass over git for all rows (one `git log`
+ * over the oldest row's window, one `git diff`, one `stat` per uncommitted file), not one per row.
+ */
+import fs from "node:fs/promises";
+import path from "node:path";
+import { codexHome, loadCodexSession, readCodexHead } from "./codex-session.ts";
+import { WINDOW_AFTER_MS, WINDOW_BEFORE_MS } from "./command-changes.ts";
+import {
+  buildRecap,
+  forEachLine,
+  loadClaudeSession,
+  parseNumstat,
+  redactSecrets,
+  riskOf,
+  type Agent,
+  type GitRunner,
+  type ParsedSession,
+  type ParseOptions,
+  type Recap,
+  type SessionFile,
+  type TranscriptMeta,
+} from "./session-recap.ts";
+import { findSessions, type AgentChoice } from "./sessions.ts";
+import type { SessionRow } from "./types.ts";
+
+export type { SessionRow };
+
+/** Rows built by default; `--all` or `--limit` asks for more. */
+export const DEFAULT_LIMIT = 20;
+/** Sessions read at once (I/O overlaps; parsing is one thread anyway). */
+const CONCURRENCY = 3;
+/** Longest title or prompt shown. */
+export const TITLE_MAX = 60;
+export const PROMPT_MAX = 80;
+
+export interface SessionList {
+  root: string;
+  /** Sessions recorded for the folder in all. */
+  total: number;
+  rows: SessionRow[];
+  /** Why files changed by commands are not counted, when they are not. */
+  byCommandsNote?: string;
+  /** Milliseconds the list took to build. */
+  ms: number;
+}
+
+/** Collapses whitespace, masks secrets, shortens to `max` characters (an ellipsis marks the cut). */
+export function shortText(text: string, max: number): string {
+  const line = redactSecrets(text.replace(/\s+/g, " ").trim());
+  return line.length <= max ? line : `${line.slice(0, max - 1).trimEnd()}…`;
+}
+
+/** The title made from the edits, for a session whose agent gave it none. */
+export function editsTitle(recap: Pick<Recap, "edited" | "areas" | "commands" | "reads">): string {
+  const n = recap.edited.length;
+  if (n > 0) {
+    const areas = recap.areas.slice(0, 2).map((a) => a.area);
+    const more = recap.areas.length > 2 ? ` +${recap.areas.length - 2}` : "";
+    return `${n} ${n === 1 ? "file" : "files"} edited in ${areas.join(", ")}${more}`;
+  }
+  if (recap.commands > 0) return `no edits; ${recap.commands} ${recap.commands === 1 ? "command" : "commands"}`;
+  return `no edits; ${recap.reads.files} ${recap.reads.files === 1 ? "file" : "files"} read`;
+}
+
+/** Codex's own names for its threads (`$CODEX_HOME/session_index.jsonl`, the last line per id wins). */
+export async function codexTitles(env: Record<string, string | undefined> = process.env): Promise<Map<string, string>> {
+  const titles = new Map<string, string>();
+  const file = path.join(codexHome(env), "session_index.jsonl");
+  try {
+    await fs.access(file);
+  } catch {
+    return titles;
+  }
+  await forEachLine(file, (line) => {
+    if (!line.includes('"thread_name"')) return;
+    try {
+      const entry = JSON.parse(line) as { id?: unknown; thread_name?: unknown };
+      if (typeof entry.id === "string" && typeof entry.thread_name === "string" && entry.thread_name.trim()) titles.set(entry.id, entry.thread_name.trim());
+    } catch {
+      // not JSON
+    }
+  });
+  return titles;
+}
+
+/** Reads one session for a row: the light parse, plus its title (and first prompt when asked for). */
+export async function loadForRow(session: SessionFile, fallbackCwd: string, wantPrompt: boolean): Promise<{ parsed: ParsedSession; meta: TranscriptMeta }> {
+  const meta: TranscriptMeta = { wantPrompt };
+  const agent = session.agent ?? ((await readCodexHead(session.file)) ? "codex" : "claude-code");
+  const options: ParseOptions = { light: true, meta };
+  const parsed = agent === "codex" ? await loadCodexSession(session, fallbackCwd, meta) : await loadClaudeSession(session, fallbackCwd, options);
+  parsed.agent = agent;
+  return { parsed, meta };
+}
+
+/**
+ * What git saw change, once for many sessions: commits (time and files) since the oldest window,
+ * and the uncommitted files with their file times. {@link countFor} then answers each session's
+ * window the way `commandChanges` does, without a git call per session.
+ */
+export interface GitChanges {
+  commits: { at: number; files: string[] }[];
+  uncommitted: { path: string; at?: number }[];
+}
+
+/** `git log --format=%x1e%ct --name-only` output → commits with their files. */
+export function parseCommitFiles(text: string): GitChanges["commits"] {
+  const commits: GitChanges["commits"] = [];
+  for (const chunk of text.split("\x1e")) {
+    const lines = chunk.split("\n");
+    const head = lines[0]!.trim();
+    if (!/^\d+$/.test(head)) continue;
+    commits.push({ at: Number(head) * 1000, files: lines.slice(1).map((l) => l.trim()).filter(Boolean) });
+  }
+  return commits;
+}
+
+/** Reads {@link GitChanges} for windows starting at `from` (Unix ms) in `root`. */
+export async function readGitChanges(root: string, run: GitRunner, from: number, mtime = async (file: string) => (await fs.stat(file).catch(() => null))?.mtimeMs): Promise<GitChanges> {
+  const hasHead = (await run(["rev-parse", "--verify", "--quiet", "HEAD"]).catch(() => "")).trim() !== "";
+  const commits = hasHead
+    ? parseCommitFiles(await run(["log", `--since=@${Math.floor(from / 1000)}`, "--format=%x1e%ct", "--name-only", "--no-renames", "--relative"]))
+    : [];
+  const files = new Map<string, boolean>();
+  if (hasHead) {
+    for (const f of parseNumstat(await run(["diff", "HEAD", "--numstat", "--no-renames", "--relative"]))) files.set(f.path, false);
+    for (const line of (await run(["diff", "HEAD", "--name-status", "--no-renames", "--relative"])).split("\n")) {
+      const m = /^D\t(.+)$/.exec(line);
+      if (m) files.set(m[1]!, true);
+    }
+  } else {
+    for (const rel of (await run(["ls-files", "--cached", "-z"])).split("\0").filter(Boolean)) files.set(rel, false);
+  }
+  for (const rel of (await run(["ls-files", "--others", "--exclude-standard", "-z"])).split("\0").filter(Boolean)) files.set(rel, false);
+  const uncommitted: GitChanges["uncommitted"] = [];
+  for (const [rel, deleted] of files) {
+    // As in `commandChanges`: a deleted file has no time; its folder's last change stands in.
+    uncommitted.push({ path: rel, at: await mtime(deleted ? path.dirname(path.join(root, rel)) : path.join(root, rel)) });
+  }
+  return { commits, uncommitted };
+}
+
+/**
+ * Files changed in a session's window that no edit tool touched, and how many of them are worth a
+ * look, by the rules of `commandChanges` (the same window, case folding and `.git/` exclusion).
+ */
+export function countFor(changes: GitChanges, session: Pick<ParsedSession, "start" | "end">, editedPaths: readonly string[], ignoreCase = process.platform === "darwin" || process.platform === "win32"): { files: number; risky: number } | undefined {
+  if (session.start === undefined || session.end === undefined) return undefined;
+  const from = session.start - WINDOW_BEFORE_MS;
+  const to = session.end + WINDOW_AFTER_MS;
+  // `git log --since/--until` work in whole seconds.
+  const since = Math.floor(from / 1000) * 1000;
+  const until = Math.ceil(to / 1000) * 1000;
+  const key = (rel: string) => (ignoreCase ? rel.toLowerCase() : rel);
+  const byTools = new Set(editedPaths.map(key));
+  const seen = new Map<string, string>();
+  for (const commit of changes.commits) {
+    if (commit.at < since || commit.at > until) continue;
+    for (const file of commit.files) seen.set(key(file), file);
+  }
+  for (const file of changes.uncommitted) {
+    if (byTools.has(key(file.path))) continue;
+    if (file.at !== undefined && (file.at < from || file.at > to)) continue;
+    seen.set(key(file.path), file.path);
+  }
+  let files = 0;
+  let risky = 0;
+  for (const [k, rel] of seen) {
+    if (byTools.has(k) || rel.startsWith(".git/")) continue;
+    files++;
+    if (riskOf(rel)) risky++;
+  }
+  return { files, risky };
+}
+
+/** Runs `work` over `items`, at most `limit` at a time, keeping their order. */
+async function pool<T, R>(items: readonly T[], limit: number, work: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await work(items[i]!, i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
+  return out;
+}
+
+export interface ListOptions {
+  agent?: AgentChoice;
+  /** Most rows (default {@link DEFAULT_LIMIT}); Infinity for all. */
+  limit?: number;
+  /** Show the first prompt of each session (masked, shortened). Off by default. */
+  prompts?: boolean;
+  /** Runs git in the folder; without it, files changed by commands are not counted. */
+  git?: GitRunner;
+  /** Why there is no `git` (not a repository), for the note. */
+  noGitReason?: string;
+  env?: Record<string, string | undefined>;
+  /** Sessions already found (`findSessions`), to skip looking again. */
+  sessions?: SessionFile[];
+  mtime?: (file: string) => Promise<number | undefined>;
+}
+
+/**
+ * The sessions recorded for `roots` (the folder as given and its real path; the first is the
+ * folder the rows' paths are relative to), newest first.
+ */
+export async function listSessions(roots: readonly string[], options: ListOptions = {}): Promise<SessionList> {
+  const t0 = performance.now();
+  const env = options.env ?? process.env;
+  const root = roots[0] ?? process.cwd();
+  const sessions = options.sessions ?? (await findSessions(roots, options.agent ?? "auto", env));
+  const limit = options.limit ?? DEFAULT_LIMIT;
+  const picked = sessions.slice(0, Number.isFinite(limit) ? Math.max(0, limit) : sessions.length);
+  const titles = picked.some((s) => s.agent === "codex") ? await codexTitles(env) : new Map<string, string>();
+  const loaded = await pool(picked, CONCURRENCY, async (session) => {
+    const { parsed, meta } = await loadForRow(session, root, options.prompts === true);
+    return { session, parsed, meta, recap: buildRecap(parsed, roots) };
+  });
+  let changes: GitChanges | undefined;
+  let byCommandsNote = options.noGitReason;
+  if (options.git && loaded.length > 0) {
+    const from = Math.min(...loaded.map((l) => l.parsed.start ?? l.session.modified)) - WINDOW_BEFORE_MS;
+    try {
+      changes = await readGitChanges(root, options.git, from, options.mtime);
+    } catch (error) {
+      byCommandsNote = `git could not be read (${(error as Error).message.split("\n")[0]}).`;
+    }
+  }
+  const rows = loaded.map(({ session, parsed, meta, recap }, i): SessionRow => {
+    const counted = changes ? countFor(changes, parsed, recap.edited.map((f) => f.path)) : undefined;
+    const ownTitle = parsed.agent === "codex" ? titles.get(session.id) : meta.title;
+    const row: SessionRow = {
+      index: i + 1,
+      id: session.id,
+      agent: parsed.agent ?? "claude-code",
+      ...(parsed.start !== undefined ? { start: parsed.start } : {}),
+      ...(parsed.end !== undefined ? { end: parsed.end } : {}),
+      modified: session.modified,
+      toolCalls: parsed.toolCalls,
+      subagents: parsed.subagents,
+      edited: recap.edited.length,
+      created: recap.edited.filter((f) => f.created).length,
+      outside: recap.outside.length,
+      added: recap.edited.reduce((n, f) => n + f.added, 0),
+      removed: recap.edited.reduce((n, f) => n + f.removed, 0),
+      ...(counted ? { byCommands: counted.files } : {}),
+      flags: recap.attention.length + (counted?.risky ?? 0),
+      commands: recap.commands,
+      areas: recap.areas.slice(0, 3).map((a) => a.area),
+      title: ownTitle ? shortText(ownTitle, TITLE_MAX) : editsTitle(recap),
+      titleFrom: ownTitle ? "agent" : "edits",
+    };
+    if (options.prompts && meta.prompt) row.prompt = shortText(meta.prompt, PROMPT_MAX);
+    return row;
+  });
+  return { root, total: sessions.length, rows, ...(byCommandsNote ? { byCommandsNote } : {}), ms: Math.round(performance.now() - t0) };
+}
+
+const AGENT_SHORT: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex" };
+
+function clock(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** A duration as a short cell: `45 s`, `12 min`, `3 h 05`. */
+export function took(ms: number | undefined): string {
+  if (ms === undefined || ms < 0) return "-";
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} s`;
+  const m = Math.round(ms / 60_000);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
+}
+
+/** The list as a table for a terminal. */
+export function sessionsText(list: SessionList, folderName = path.basename(list.root) || list.root): string {
+  const out: string[] = [];
+  if (list.total === 0) return `No Claude Code or Codex session found for ${folderName}.`;
+  const shown = list.rows.length;
+  out.push(`Sessions in ${folderName}: ${shown === list.total ? list.total : `newest ${shown} of ${list.total}`}, newest first.`);
+  out.push("");
+  const header = ["#", "started", "took", "agent", "edited", "new", "by cmds", "flags", "title"];
+  const cells = list.rows.map((r) => [
+    String(r.index),
+    clock(r.start ?? r.modified),
+    took(r.start !== undefined && r.end !== undefined ? r.end - r.start : undefined),
+    AGENT_SHORT[r.agent],
+    String(r.edited),
+    String(r.created),
+    r.byCommands === undefined ? "-" : String(r.byCommands),
+    String(r.flags),
+    r.title,
+  ]);
+  const widths = header.map((h, c) => Math.max(h.length, ...cells.map((row) => row[c]!.length)));
+  const right = new Set([0, 4, 5, 6, 7]);
+  const fmt = (row: string[]) =>
+    row.map((cell, c) => (c === row.length - 1 ? cell : right.has(c) ? cell.padStart(widths[c]!) : cell.padEnd(widths[c]!))).join("  ").trimEnd();
+  out.push(`  ${fmt(header)}`);
+  const rowsById = new Map(list.rows.map((r) => [r.index, r]));
+  for (const row of cells) {
+    out.push(`  ${fmt(row)}`);
+    const prompt = rowsById.get(Number(row[0]))?.prompt;
+    if (prompt) out.push(`  ${" ".repeat(widths[0]!)}  prompt: ${prompt}`);
+  }
+  out.push("");
+  if (shown < list.total) out.push(`${list.total - shown} older not shown (--all, or --limit <n>).`);
+  if (list.byCommandsNote) out.push(`"by cmds" (files changed by shell commands) is not counted: ${list.byCommandsNote}`);
+  out.push("Titles are the agent's own or made from the edits; --prompts adds each session's first prompt (secrets masked).");
+  out.push("Pick one: vibe-atlas recap <#>  (--open for the map and replay, --export recap.html to share)");
+  return out.join("\n");
+}

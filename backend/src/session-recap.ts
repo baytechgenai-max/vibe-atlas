@@ -15,6 +15,7 @@
  * `filenames`). Unknown lines are skipped. Parsing is pure; the file system is touched only by
  * {@link findClaudeSessions} and {@link loadClaudeSession}.
  */
+import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -143,36 +144,133 @@ export function inputCounts(tool: string, input: unknown): { added: number; remo
 }
 
 /**
- * Parses one transcript (a main session or a sub-agent's). Lines that are not JSON, or carry no
- * tool call or result, are skipped without a word: transcripts mix many entry types.
- * @param text - the JSONL text.
- * @param fallbackCwd - folder relative paths resolve against when an entry carries no `cwd`.
+ * What a transcript says about the session besides its tool calls: the title the agent gave it
+ * and, only when asked for (`wantPrompt`), the first prompt. Filled by {@link ClaudeTranscript} and
+ * `CodexTranscript` when passed one; the recap itself never reads either.
  */
-export function parseClaudeTranscript(text: string, fallbackCwd: string, into?: ParsedSession): ParsedSession {
-  const session: ParsedSession = into ?? { id: "", toolCalls: 0, subagents: 0, touches: [] };
-  const pending = new Map<string, PendingCall>();
-  for (const line of text.split("\n")) {
+export interface TranscriptMeta {
+  /** Collect {@link prompt} (off by default: a prompt is the user's own words). */
+  wantPrompt?: boolean;
+  /** The agent's own title for the session: Claude Code's `/rename`, its AI title, an old summary line; Codex's thread name. */
+  title?: string;
+  titleKind?: "custom" | "ai" | "summary";
+  /** The first prompt typed in the session, as written (mask and shorten before showing it). */
+  prompt?: string;
+}
+
+export interface ParseOptions {
+  /**
+   * Skip what a session list does not need: the results of reads, searches and commands are not
+   * parsed (only their time is taken), so a read's file content never goes through `JSON.parse`.
+   * Edits, failures of edits, commands and times are the same as a full parse; searches do not
+   * list the files they found.
+   */
+  light?: boolean;
+  meta?: TranscriptMeta;
+}
+
+const TITLE_RANK = { summary: 0, ai: 1, custom: 2 } as const;
+
+/** A prompt typed by the person: not a tool result, not a command's echo or a system note. */
+function promptText(entry: Record<string, unknown>): string | undefined {
+  if (entry.type !== "user" || entry.isMeta === true || entry.isSidechain === true || entry.isCompactSummary === true) return undefined;
+  const content = (entry.message as { content?: unknown } | undefined)?.content;
+  let text: string | undefined;
+  if (typeof content === "string") text = content;
+  else if (Array.isArray(content)) {
+    if (content.some((b) => (b as { type?: unknown })?.type === "tool_result")) return undefined;
+    text = content.map((b) => ((b as { type?: unknown })?.type === "text" ? str((b as { text?: unknown }).text) ?? "" : "")).join(" ");
+  }
+  text = text?.trim();
+  if (!text || text.startsWith("<") || text.startsWith("Caveat:") || text.startsWith("[Request interrupted")) return undefined;
+  return text;
+}
+
+const TOOL_USE_ID = /"tool_use_id":"([^"]+)"/g;
+const TIMESTAMP = /"timestamp":"([^"]+)"/;
+
+/**
+ * Parses a Claude Code transcript one line at a time (a main session or a sub-agent's; main
+ * sessions reach hundreds of MB, so the file is never held whole). Feed every line to
+ * {@link line}, then take {@link session}. Lines that are not JSON, or carry no tool call or
+ * result, are skipped without a word: transcripts mix many entry types.
+ */
+export class ClaudeTranscript {
+  readonly session: ParsedSession;
+  private readonly pending = new Map<string, PendingCall>();
+
+  /** @param fallbackCwd - folder relative paths resolve against when an entry carries no `cwd`. */
+  constructor(private readonly fallbackCwd: string, into?: ParsedSession, private readonly options: ParseOptions = {}) {
+    this.session = into ?? { id: "", toolCalls: 0, subagents: 0, touches: [] };
+  }
+
+  private span(at: number | undefined): void {
+    if (at === undefined) return;
+    const session = this.session;
+    session.start = session.start === undefined ? at : Math.min(session.start, at);
+    session.end = session.end === undefined ? at : Math.max(session.end, at);
+  }
+
+  /** Title and prompt lines (cheap tests first: most lines are neither). */
+  private metaLine(line: string, meta: TranscriptMeta): void {
+    const titled = line.length < 20_000 && (line.includes('"ai-title"') || line.includes('"custom-title"') || line.includes('"type":"summary"'));
+    const prompted = meta.wantPrompt && meta.prompt === undefined && line.includes('"type":"user"');
+    if (!titled && !prompted) return;
+    let entry: Record<string, unknown>;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (!entry || typeof entry !== "object") return;
+    const found: [keyof typeof TITLE_RANK, unknown] | undefined =
+      entry.type === "custom-title" ? ["custom", entry.customTitle] : entry.type === "ai-title" ? ["ai", entry.aiTitle] : entry.type === "summary" ? ["summary", entry.summary] : undefined;
+    if (found && str(found[1])) {
+      // The newest title of the best kind wins: a rename beats the AI title, which beats a summary.
+      if (meta.titleKind === undefined || TITLE_RANK[found[0]] >= TITLE_RANK[meta.titleKind]) {
+        meta.title = str(found[1])!.trim();
+        meta.titleKind = found[0];
+      }
+    }
+    if (prompted) {
+      const text = promptText(entry);
+      if (text) meta.prompt = text;
+    }
+  }
+
+  line(line: string): void {
+    const session = this.session;
     // Most lines are messages, attachments and bookkeeping: skip them before paying for JSON.parse.
     if (!line.includes('"tool_use"') && !line.includes('"tool_result"')) {
       if (!session.cwd && line.includes('"cwd"')) {
         try { session.cwd = str(JSON.parse(line).cwd) ?? session.cwd; } catch { /* not JSON */ }
       }
-      continue;
+      if (this.options.meta) this.metaLine(line, this.options.meta);
+      return;
+    }
+    if (this.options.light && !line.includes('"tool_use"')) {
+      // Results only: parse the line only when it answers an edit (its patch, or its failure).
+      let wanted = false;
+      for (const m of line.matchAll(TOOL_USE_ID)) {
+        if (this.pending.get(m[1]!)?.touch.kind === "edit") wanted = true;
+        else this.pending.delete(m[1]!);
+      }
+      if (!wanted) {
+        this.span(time(TIMESTAMP.exec(line)?.[1]));
+        return;
+      }
     }
     let entry: Record<string, unknown>;
     try {
       entry = JSON.parse(line);
     } catch {
-      continue;
+      return;
     }
-    if (!entry || typeof entry !== "object") continue;
+    if (!entry || typeof entry !== "object") return;
     const at = time(entry.timestamp);
-    if (at !== undefined) {
-      session.start = session.start === undefined ? at : Math.min(session.start, at);
-      session.end = session.end === undefined ? at : Math.max(session.end, at);
-    }
+    this.span(at);
     if (!session.id) session.id = str(entry.sessionId) ?? "";
-    const cwd = str(entry.cwd) ?? session.cwd ?? fallbackCwd;
+    const cwd = str(entry.cwd) ?? session.cwd ?? this.fallbackCwd;
     if (!session.cwd && str(entry.cwd)) session.cwd = str(entry.cwd);
     const message = entry.message as { content?: unknown } | undefined;
     const blocks = Array.isArray(message?.content) ? (message!.content as Record<string, unknown>[]) : [];
@@ -185,12 +283,12 @@ export function parseClaudeTranscript(text: string, fallbackCwd: string, into?: 
         touch.at = at;
         session.touches.push(touch);
         const id = str(block.id);
-        if (id) pending.set(id, { touch, input: block.input });
+        if (id) this.pending.set(id, { touch, input: this.options.light && touch.kind !== "edit" ? undefined : block.input });
       } else if (block.type === "tool_result") {
         const id = str(block.tool_use_id);
-        const call = id ? pending.get(id) : undefined;
+        const call = id ? this.pending.get(id) : undefined;
         if (!call) continue;
-        pending.delete(id!);
+        this.pending.delete(id!);
         if (at !== undefined) call.touch.at = at;
         if (block.is_error === true) {
           call.touch.failed = true;
@@ -213,7 +311,17 @@ export function parseClaudeTranscript(text: string, fallbackCwd: string, into?: 
       }
     }
   }
-  return session;
+}
+
+/**
+ * Parses a whole transcript held in memory (tests, small files). See {@link ClaudeTranscript}.
+ * @param text - the JSONL text.
+ * @param fallbackCwd - folder relative paths resolve against when an entry carries no `cwd`.
+ */
+export function parseClaudeTranscript(text: string, fallbackCwd: string, into?: ParsedSession, options: ParseOptions = {}): ParsedSession {
+  const parser = new ClaudeTranscript(fallbackCwd, into, options);
+  for (const line of text.split("\n")) parser.line(line);
+  return parser.session;
 }
 
 function touchFor(tool: string, input: unknown, cwd: string): Touch | null {
@@ -405,9 +513,15 @@ export async function findClaudeSessions(dirs: readonly string[], env: Record<st
   return [...found.values()].sort((a, b) => b.modified - a.modified);
 }
 
+/** A session picked by its number in `vibe-atlas sessions` (1 = the newest): one to three digits. */
+export function isSessionIndex(wanted: string): boolean {
+  return /^[1-9]\d{0,2}$/.test(wanted);
+}
+
 /**
- * Picks a session: `undefined` or `latest` = the newest; otherwise an id, an id prefix of at
- * least 4 characters, or a path to a `.jsonl` file. Throws with the newest few listed when
+ * Picks a session: `undefined` or `latest` = the newest; `1`-`999` = that one in the newest-first
+ * list `vibe-atlas sessions` prints; otherwise an id, an id prefix of at least 4 characters, or a
+ * path to a `.jsonl` file. Throws with the newest few listed when
  * nothing matches.
  */
 export async function pickSession(
@@ -434,15 +548,49 @@ export async function pickSession(
     );
   }
   if (!wanted || wanted === "latest") return sessions[0]!;
+  // `3`: the third newest, as `vibe-atlas sessions` numbers them (ids need 4+ characters).
+  if (isSessionIndex(wanted)) {
+    const picked = sessions[Number(wanted) - 1];
+    if (picked) return picked;
+    throw new Error(`There ${sessions.length === 1 ? "is 1 session" : `are ${sessions.length} sessions`} for ${dir}, so there is no #${Number(wanted)}. Run vibe-atlas sessions to list them.`);
+  }
   const matches = wanted.length >= 4 ? sessions.filter((s) => s.id.startsWith(wanted)) : [];
   if (matches.length === 1) return matches[0]!;
   const list = sessions.slice(0, 5).map((s) => `  ${s.id.slice(0, 8)}  ${new Date(s.modified).toISOString().slice(0, 16).replace("T", " ")}`).join("\n");
   throw new Error(`${matches.length > 1 ? "More than one session starts with" : "No session matches"} "${wanted}". Newest sessions here:\n${list}`);
 }
 
-/** Reads a session and its sub-agents' transcripts (`<session>/subagents/*.jsonl`). */
-export async function loadClaudeSession(session: SessionFile, fallbackCwd: string): Promise<ParsedSession> {
-  const parsed = parseClaudeTranscript(await fs.readFile(session.file, "utf8"), fallbackCwd);
+/**
+ * Calls `onLine` for every line of a file, streaming it in 1 MiB chunks: transcripts reach
+ * hundreds of MB, and a line can be several MB on its own (a long file read).
+ */
+export async function forEachLine(file: string, onLine: (line: string) => void): Promise<void> {
+  const stream = createReadStream(file, { encoding: "utf8", highWaterMark: 1 << 20 });
+  let carry = "";
+  for await (const chunk of stream as AsyncIterable<string>) {
+    let from = 0;
+    let newline = chunk.indexOf("\n");
+    if (newline < 0) {
+      carry += chunk;
+      continue;
+    }
+    onLine(carry + chunk.slice(0, newline));
+    carry = "";
+    from = newline + 1;
+    while ((newline = chunk.indexOf("\n", from)) >= 0) {
+      onLine(chunk.slice(from, newline));
+      from = newline + 1;
+    }
+    carry = chunk.slice(from);
+  }
+  if (carry) onLine(carry);
+}
+
+/** Reads a session and its sub-agents' transcripts (`<session>/subagents/*.jsonl`), streaming each file. */
+export async function loadClaudeSession(session: SessionFile, fallbackCwd: string, options: ParseOptions = {}): Promise<ParsedSession> {
+  const main = new ClaudeTranscript(fallbackCwd, undefined, options);
+  await forEachLine(session.file, (line) => main.line(line));
+  const parsed = main.session;
   // The file name is the id `--session` matches; a resumed session's entries may carry another.
   parsed.id = session.id;
   const subDir = path.join(session.file.slice(0, -".jsonl".length), "subagents");
@@ -454,7 +602,9 @@ export async function loadClaudeSession(session: SessionFile, fallbackCwd: strin
   }
   for (const sub of subs) {
     const before = parsed.toolCalls;
-    parseClaudeTranscript(await fs.readFile(path.join(subDir, sub), "utf8"), parsed.cwd ?? fallbackCwd, parsed);
+    // Sub-agents' titles and prompts are not the session's: no meta from them.
+    const child = new ClaudeTranscript(parsed.cwd ?? fallbackCwd, parsed, { light: options.light });
+    await forEachLine(path.join(subDir, sub), (line) => child.line(line));
     if (parsed.toolCalls > before) parsed.subagents++;
   }
   return parsed;
