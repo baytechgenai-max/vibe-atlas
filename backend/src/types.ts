@@ -193,6 +193,19 @@ export interface SessionRow {
   titleFrom: "agent" | "edits";
   /** The first prompt, shortened and masked: only with `--prompts`. */
   prompt?: string;
+  /**
+   * The review checklist of the session on the map (`recap --open`, a pick in the view): only on
+   * the row of a session that was recapped in full, never in the list. No command lines.
+   */
+  review?: SessionReview;
+}
+
+/** "Before you trust it" for the view: each question's status and answer (see `session-review.ts`). */
+export interface SessionReview {
+  look: number;
+  ok: number;
+  unknown: number;
+  items: { status: "look" | "ok" | "unknown" | "note"; label: string; detail: string; files: string[] }[];
 }
 
 /** `/api/sessions`: the rows, how many sessions there are in all, and which one the map shows. */

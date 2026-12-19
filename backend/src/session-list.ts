@@ -35,7 +35,9 @@ import {
   type TranscriptMeta,
 } from "./session-recap.ts";
 import { findSessions, type AgentChoice } from "./sessions.ts";
-import type { SessionRow } from "./types.ts";
+import type { SessionReview, SessionRow } from "./types.ts";
+import { reviewOf } from "./session-review.ts";
+import { scrub } from "./recap-export.ts";
 
 export type { SessionRow };
 
@@ -274,6 +276,8 @@ export function sessionRow(
   recap: Recap,
   ownTitle: string | undefined,
   counted?: { files: number; risky: number },
+  /** Add the review checklist (the session on the map, recapped in full). */
+  withReview = false,
 ): SessionRow {
   const byCommands = counted?.files ?? (recap.byCommands && !recap.byCommands.reason ? recap.byCommands.files.length : undefined);
   return {
@@ -296,6 +300,19 @@ export function sessionRow(
     areas: recap.areas.slice(0, 3).map((a) => a.area),
     title: ownTitle ? shortText(ownTitle, TITLE_MAX) : editsTitle(recap),
     titleFrom: ownTitle ? "agent" : "edits",
+    ...(withReview ? { review: viewReview(recap) } : {}),
+  };
+}
+
+/** The checklist for the map's session bar: status, question, answer and files; never a command. */
+export function viewReview(recap: Recap): SessionReview {
+  const review = recap.review ?? reviewOf(recap);
+  return {
+    look: review.look,
+    ok: review.ok,
+    unknown: review.unknown,
+    // Secrets masked and the home folder written ~, path segment by path segment (as in the export).
+    items: review.items.map((i) => ({ status: i.status, label: i.label, detail: scrub(i.detail), files: (i.files ?? []).slice(0, 8).map((f) => scrub(f)) })),
   };
 }
 

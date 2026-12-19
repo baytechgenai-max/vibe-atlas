@@ -188,7 +188,7 @@ async function main(): Promise<void> {
       /** The row of a session that was just recapped: its number in the list, its title, the recap's counts. */
       const rowOf = async (session: SessionFile, run: RecapRun, sessions: readonly SessionFile[]): Promise<SessionRow> => {
         const title = run.session.agent === "codex" ? (await codexTitles()).get(session.id) : run.meta.title;
-        return sessionRow(sessions.findIndex((s) => s.file === session.file) + 1, session, run.session, run.recap, title);
+        return sessionRow(sessions.findIndex((s) => s.file === session.file) + 1, session, run.session, run.recap, title, undefined, true);
       };
       let current = await rowOf(picked, first, found);
       let cached: { at: number; list: SessionList } | undefined;

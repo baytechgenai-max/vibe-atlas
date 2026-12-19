@@ -7,6 +7,10 @@
  * flags, and the title (the agent's own, or made from the edits; never a prompt). The list is a
  * disclosure: the toggle's `aria-expanded` says whether it is open, Escape closes it, and each
  * row is a button; the one on the map carries `aria-current`.
+ *
+ * Under the row, "Before you trust it": the review checklist of the session on the map (see
+ * `backend/src/session-review.ts`), a second disclosure with one line per question: its status in
+ * words (Look, OK, Unknown, Note), the question, the answer and the files it names.
  */
 import type { SessionRow } from "../../../backend/src/types.ts";
 
@@ -29,6 +33,15 @@ export interface SessionsPicker {
 }
 
 const AGENT: Record<SessionRow["agent"], string> = { "claude-code": "Claude Code", codex: "Codex" };
+
+const STATUS: Record<NonNullable<SessionRow["review"]>["items"][number]["status"], string> = { look: "Look", ok: "OK", unknown: "Unknown", note: "Note" };
+
+/** The checklist's counts: "2 to look at, 4 fine, 1 unknown". */
+export function reviewSummary(review: NonNullable<SessionRow["review"]>): string {
+  return [review.look > 0 ? `${review.look} to look at` : "nothing to look at", review.ok > 0 ? `${review.ok} fine` : "", review.unknown > 0 ? `${review.unknown} unknown` : ""]
+    .filter(Boolean)
+    .join(", ");
+}
 
 function when(ms: number): string {
   const d = new Date(ms);
@@ -80,12 +93,26 @@ export function createSessionsPicker(host: HTMLElement, before: Element | null, 
   const note = document.createElement("p");
   note.className = "sessions-note";
   note.hidden = true;
-  row.append(label, current, toggle);
-  root.append(row, list, note);
+  const reviewToggle = document.createElement("button");
+  reviewToggle.type = "button";
+  reviewToggle.className = "sessions-review-toggle";
+  reviewToggle.setAttribute("aria-expanded", "false");
+  const reviewList = document.createElement("ul");
+  reviewList.className = "sessions-review";
+  reviewList.id = `sessions-review-${Math.random().toString(36).slice(2, 8)}`;
+  reviewList.hidden = true;
+  reviewToggle.setAttribute("aria-controls", reviewList.id);
+  row.append(label, current, reviewToggle, toggle);
+  root.append(row, reviewList, list, note);
   host.insertBefore(root, before);
 
   let props: SessionsProps = { rows: null, total: 0, current: null };
   let open = false;
+  let reviewOpen = false;
+  reviewToggle.addEventListener("click", () => {
+    reviewOpen = !reviewOpen;
+    paint();
+  });
 
   function setOpen(next: boolean): void {
     open = next;
@@ -100,6 +127,11 @@ export function createSessionsPicker(host: HTMLElement, before: Element | null, 
       event.stopPropagation();
       setOpen(false);
       toggle.focus();
+    } else if (event.key === "Escape" && reviewOpen) {
+      event.stopPropagation();
+      reviewOpen = false;
+      paint();
+      reviewToggle.focus();
     }
   });
 
@@ -112,6 +144,37 @@ export function createSessionsPicker(host: HTMLElement, before: Element | null, 
     toggle.disabled = props.busy === "pick";
     note.hidden = !props.error;
     note.textContent = props.error ?? "";
+    const review = props.busy === "pick" ? undefined : shown?.review;
+    reviewToggle.hidden = !review;
+    reviewToggle.classList.toggle("has-look", !!review && review.look > 0);
+    reviewToggle.textContent = review ? `Before you trust it: ${reviewSummary(review)}` : "";
+    reviewToggle.setAttribute("aria-expanded", String(!!review && reviewOpen));
+    reviewList.hidden = !review || !reviewOpen;
+    reviewList.replaceChildren(
+      ...(review && reviewOpen
+        ? review.items.map((item) => {
+            const li = document.createElement("li");
+            li.className = `review-${item.status}`;
+            const status = document.createElement("span");
+            status.className = "review-status";
+            status.textContent = STATUS[item.status];
+            const q = document.createElement("b");
+            q.textContent = item.label;
+            const a = document.createElement("span");
+            a.className = "review-detail";
+            a.textContent = item.detail;
+            li.append(status, q, document.createTextNode(": "), a);
+            const files = item.files.filter((f) => !item.detail.includes(f));
+            if (files.length > 0) {
+              const f = document.createElement("span");
+              f.className = "review-files";
+              f.textContent = files.join(", ");
+              li.append(f);
+            }
+            return li;
+          })
+        : []),
+    );
     if (!open || !rows) {
       list.replaceChildren();
       return;

@@ -436,3 +436,20 @@ button:focus-visible, input:focus-visible, .preview:focus-visible { outline: 2px
   .sessions-list button { grid-template-columns: minmax(0, 1fr); }
   .sessions-counts, .sessions-title { white-space: normal; }
 }
+/* "Before you trust it": the shown session's review checklist (components/sessions-picker.ts). */
+.sessions-review-toggle { flex: none; }
+.sessions-review-toggle[hidden] { display: none; }
+.sessions-review-toggle.has-look { border-color: var(--danger); }
+.sessions-review { list-style: none; margin: 4px 0 2px; padding: 0; max-height: 34vh; overflow: auto; display: grid; gap: 2px; }
+.sessions-review[hidden] { display: none; }
+.sessions-review li { padding: 3px 8px; border-left: 3px solid var(--border); line-height: 1.4; }
+.sessions-review li.review-look { border-left-color: var(--danger); }
+.sessions-review li.review-ok { border-left-color: var(--accent); }
+.review-status { display: inline-block; min-width: 5.5em; font-weight: 600; color: var(--muted); }
+.review-look .review-status { color: var(--danger); }
+.review-files { display: block; margin-left: 5.5em; font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .sessions-row { flex-wrap: wrap; }
+  .sessions-review-toggle { order: 3; }
+  .review-files { margin-left: 0; }
+}

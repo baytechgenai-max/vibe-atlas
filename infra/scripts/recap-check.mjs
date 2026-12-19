@@ -407,7 +407,14 @@ try {
     const api = async (p) => (await fetch(`${url.origin}${p}${p.includes("?") ? "&" : "?"}t=${url.searchParams.get("t")}`)).json();
     const atlas = await api("/api/atlas");
     check("/api/atlas names the session on the map (its row, no prompt) and carries its replay", atlas.sessions?.current?.id === "1111aaaa-main" && atlas.sessions.current.index === 1 && atlas.sessions.current.flags === 4 && !("prompt" in atlas.sessions.current) && atlas.replay?.events?.length > 0, atlas.sessions);
+    const shownReview = atlas.sessions?.current?.review;
+    check(
+      "/api/atlas: the shown session's row carries its checklist (no command line); list rows do not",
+      shownReview?.items?.length > 0 && shownReview.look > 0 && !JSON.stringify(shownReview).includes("git push"),
+      shownReview,
+    );
     const rows = await api("/api/sessions");
+    check("/api/sessions: list rows carry no checklist", Array.isArray(rows.rows) && rows.rows.every((r) => !("review" in r)), rows.rows?.map((r) => Object.keys(r)));
     check("/api/sessions: both rows, the newest shown, no prompt", rows.rows?.length === 2 && rows.current === "1111aaaa-main" && !JSON.stringify(rows).includes("add a thing") && !JSON.stringify(rows).includes('"prompt"'), rows);
     const before = (await api("/api/highlights")).highlights.map((h) => h.path).sort().join(",");
     const picked = await api("/api/session?id=0000bbbb-old");
@@ -444,6 +451,41 @@ try {
           await page.waitForSelector("[data-testid=sessions] .sessions-toggle:not(:disabled)", { timeout: 20_000 });
           const current = await page.textContent(".sessions-current");
           check("page: names the session on the map, from the first map read", /#1 · Claude Code · 2026-12-17/.test(current ?? "") && /5 files edited in src/.test(current ?? ""), current);
+          // "Before you trust it": the shown session's checklist, collapsed until asked for.
+          const reviewButton = (await page.textContent(".sessions-review-toggle")) ?? "";
+          check("page: the session bar says what to look at before trusting the session", reviewButton === "Before you trust it: 5 to look at", reviewButton);
+          await page.click(".sessions-review-toggle");
+          const reviewItems = await page.$$eval(".sessions-review li", (lis) => lis.map((li) => li.textContent ?? ""));
+          check(
+            "page: the checklist lists each question with its status, and no command line",
+            reviewItems.length === 6 && reviewItems[5].startsWith("NoteWhere it struggled") && reviewItems.some((t) => t.startsWith("LookNo risky commands: force push (1).")) && reviewItems.some((t) => t.startsWith("LookStayed in the folder")) && !reviewItems.join(" ").includes("git push"),
+            reviewItems,
+          );
+          await page.screenshot({ path: shot.replace(/\.png$/, "-review.png") });
+          // Accessibility of the open checklist (WCAG A/AA, as ui-check-views), light and dark; then a phone.
+          const axeSource = fs.readFileSync(fileURLToPath(new URL("../../node_modules/axe-core/axe.min.js", import.meta.url)), "utf8");
+          await page.addScriptTag({ content: axeSource });
+          const axeRun = () =>
+            page.evaluate(async () => {
+              const results = await globalThis.axe.run(document.querySelector("[data-testid=sessions]"), { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa"] }, resultTypes: ["violations"] });
+              return results.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes[0]?.target?.join(" ") ?? ""}`);
+            });
+          const axeLight = await axeRun();
+          check("page: axe finds no WCAG A/AA violation in the session bar with the checklist open (light)", axeLight.length === 0, axeLight);
+          await page.emulateMedia({ colorScheme: "dark" });
+          await page.waitForTimeout(300);
+          const axeDark = await axeRun();
+          check("page: ... and in the dark theme", axeDark.length === 0, axeDark);
+          await page.screenshot({ path: shot.replace(/\.png$/, "-review-dark.png") });
+          await page.setViewportSize({ width: 390, height: 844 });
+          await page.waitForTimeout(300);
+          const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+          check("page: at 390 px the session bar and checklist fit the width", fits);
+          await page.screenshot({ path: shot.replace(/\.png$/, "-review-phone.png") });
+          await page.setViewportSize({ width: 1280, height: 800 });
+          await page.emulateMedia({ colorScheme: "light" });
+          await page.keyboard.press("Escape");
+          check("page: Escape closes the checklist", (await page.getAttribute(".sessions-review-toggle", "aria-expanded")) === "false");
           await page.waitForTimeout(1500);
           check("page: the list is not read until it is opened", !asked.includes("/api/sessions"), asked);
           await page.click(".sessions-toggle");
