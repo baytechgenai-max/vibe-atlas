@@ -79,7 +79,15 @@ function testsItem(recap: Recap, code: RecapFile[]): ReviewItem | undefined {
   const before = known
     ? ` The last run with a known outcome ${known.outcome === "pass" ? "passed" : "failed"} (${known.why})${after(known).length > 0 ? `, and ${plural(after(known).length, "code file")} changed after it` : ""}.`
     : "";
-  return { id: "tests", status: known?.outcome === "fail" ? "look" : "unknown", label, detail: `How the last test run ended is unknown: ${last.why}${times}.${before}`, command: last.command };
+  const later = known ? after(known) : [];
+  return {
+    id: "tests",
+    status: known?.outcome === "fail" ? "look" : "unknown",
+    label,
+    detail: `How the last test run ended is unknown: ${last.why}${times}.${before}`,
+    ...(later.length > 0 ? { files: later } : {}),
+    command: last.command,
+  };
 }
 
 function checksItem(recap: Recap): ReviewItem | undefined {

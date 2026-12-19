@@ -581,7 +581,7 @@ try {
   check("review: recap in a subfolder uses the nearest folder above with sessions, and says so", sub.status === 0 && sub.stderr.includes("using the nearest folder above with sessions") && sub.stdout.includes("Claude Code session 4444eeee"), sub.stderr.trim() || sub.stdout.split("\n")[0]);
   for (const want of [
     "Before you trust it (2 to look at, 4 fine):",
-    "  ! Tests passed after the last code edit: How the last test run ended is unknown: a pipe, ; or || after it hides its exit code (2 test runs in all). The last run with a known outcome failed (the test runner's summary), and 1 code file changed after it.  [npm test 2>&1 | tail -5]",
+    "  ! Tests passed after the last code edit: How the last test run ended is unknown: a pipe, ; or || after it hides its exit code (2 test runs in all). The last run with a known outcome failed (the test runner's summary), and 1 code file changed after it. src/app.ts.  [npm test 2>&1 | tail -5]",
     "  ✓ Tests changed along with the code: 1 code file and 1 test file changed.",
     "  ! Tests not weakened: tests/app.test.ts: 1 skip added.",
     "src/app.ts",

@@ -12,7 +12,7 @@ Each post is under 280 characters.
 
 ---
 
-**1/6** (with the clip)
+**1/7** (with the clip)
 
 > Watch your AI agent work on a live map of your codebase.
 >
@@ -22,31 +22,37 @@ Each post is under 280 characters.
 >
 > Try it in your browser, no install: https://vibe-atlas.pages.dev
 
-**2/6**
+**2/7**
 
 > It works with any agent because it watches the working tree, not the agent. Files pulse as they
 > change on disk and fade after a few seconds. Ignored files, node_modules and build output stay
 > quiet, and a branch checkout doesn't turn the map into a disco.
 
-**3/6** (with `docs/assets/atlas-churn.png`)
+**3/7** (with `docs/assets/atlas-churn.png`)
 
 > Color the map by git churn and the hotspots jump out: big files that change every week. That's
 > where an agent's edit is most likely to hurt, and where you should read first.
 
-**4/6**
+**4/7**
+
+> Walked away while it ran? `vibe-atlas recap` reads the transcript (Claude Code or Codex) and asks
+> what /diff can't: did tests pass after the last edit, was a test skipped to get there, did it
+> touch CI, deps or .env, force-push, rm -rf? Evidence per line, no score.
+
+**5/7**
 
 > Agents that speak MCP can draw on it themselves: open the map, mark files as reading / editing /
 > done / failing with a note, ask for hotspots.
 >
 > The model only sees a few hundred tokens. 200 highlights cost ~700 tokens, not ~21k (estimated).
 
-**5/6** (with `docs/assets/atlas-inline-host.png`)
+**6/7** (with `docs/assets/atlas-inline-host.png`)
 
 > It's also built as an MCP App, so a host that supports MCP Apps can show it inline in the chat;
 > so far tested only in our own test host. One ~310 KB HTML file, nothing loaded from the network;
 > the local page is loopback-only with a token.
 
-**6/6**
+**7/7**
 
 > MIT, no telemetry. Repo: https://github.com/<org>/vibe-atlas
 >

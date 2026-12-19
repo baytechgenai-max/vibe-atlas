@@ -12,6 +12,15 @@ It watches the working tree, so files light up as soon as they change on disk. A
 MCP can do more: open the map themselves, mark the files they plan to touch, and point you at
 hotspots.
 
+**What did your agent do, and should you trust it?** `vibe-atlas recap` reads the agent's own
+transcript (Claude Code or Codex) after the fact and opens with a checklist a diff cannot give
+you: did the last test run pass after the last code edit, did tests change with the code or get
+weakened (a `.skip` added, assertions removed), did it touch dependencies, CI, secrets or its own
+instructions, edit outside the folder, force-push or `rm -rf`, and where it went round in
+circles. Each answer names its evidence (which run, which file, how the outcome is known); there
+is no score. `recap --markdown` prints it for a pull request.
+[More below](#before-you-trust-it-the-review-checklist).
+
 **Browse, replay and share what your agent sessions did.** `vibe-atlas sessions` lists the Claude
 Code and Codex sessions recorded for a folder (when, how long, what they edited, what their shell
 commands changed, what deserves a look; the agent's titles, not your prompts), `recap 3 --open` replays one
@@ -113,6 +122,7 @@ node <clone>/backend/dist/index.js sessions .               # npx -y vibe-atlas 
 node <clone>/backend/dist/index.js recap . 2                # what session #2 touched
 node <clone>/backend/dist/index.js recap . 2 --open         # on the map, with a replay timeline and the session list
 node <clone>/backend/dist/index.js recap . 2 --export recap.html   # one self-contained file to share
+node <clone>/backend/dist/index.js recap . 2 --markdown     # the checklist and files as Markdown, for a pull request
 ```
 
 ```text
@@ -159,11 +169,12 @@ commands changed (from git), flags worth a look, and a title.
 ### What a recap says
 
 Left an agent running and walked away? `recap` reads the agent's own session transcript and says
-what it touched.
-A diff view (Claude Code's `/diff`, `git diff`) shows the changes in the repository; `recap` adds
-what a diff leaves out: edits outside the folder, risky commands, secret, CI and dependency
-files flagged, sub-agents' edits, the files the agent's **shell commands** changed, a replay
-timeline, and **Codex** sessions as well as Claude Code's.
+what it did, and what to check before you trust it.
+A diff view (Claude Code's `/diff`, `git diff`) shows the changed lines in the repository; `recap`
+adds what a diff leaves out: whether the tests ran and passed after the last edit, tests weakened
+or left alone, edits outside the folder, risky commands, secret, CI and dependency files flagged,
+sub-agents' edits, the files the agent's **shell commands** changed, a replay timeline, and
+**Codex** sessions as well as Claude Code's.
 
 It reads the newest session in the folder from Claude Code (`~/.claude/projects/`, sub-agents
 included) or Codex (`~/.codex/sessions/`, sub-agents included); `--agent claude|codex` picks one.
@@ -174,27 +185,92 @@ plus the commits since `--since` (git can't see reads or commands).
 node <clone>/backend/dist/index.js recap .                  # npx -y vibe-atlas recap . after the 0.1.0 npm release
 node <clone>/backend/dist/index.js recap . --agent codex    # the newest Codex session here
 node <clone>/backend/dist/index.js recap . --since 2h       # any agent: what changed in git in the last 2 hours
+node <clone>/backend/dist/index.js recap --markdown | gh pr comment 123 --body-file -   # the review on a pull request
 ```
 
-Abridged output for a real two-day session (41 sub-agents) that built another app in this
-project's monorepo (folder names shortened):
+Run it in the folder the agent was started in, or any folder below it: when no session was
+started in the folder itself, `recap` and `sessions` use the nearest folder above that has one
+(never your home folder, which would map all of it) and say which.
+
+#### Before you trust it: the review checklist
+
+Every recap of an agent session opens with these questions, answered from the transcript and git.
+A line is `!` to look at, `✓` fine, `?` unknown (with the reason) or `·` a note:
 
 ```text
-Claude Code session 2e2b9bac, 2026-12-03 12:36 → 2026-12-05 18:11 (53 h 35 min): 4,098 tool calls incl. 41 sub-agents.
+Claude Code session 4444eeee, 2026-12-20 09:00 → 09:04 (4 min): 5 tool calls.
+
+Before you trust it (2 to look at, 4 fine):
+  ! Tests passed after the last code edit: How the last test run ended is unknown: a pipe, ; or || after it hides its exit code (2 test runs in all). The last run with a known outcome failed (the test runner's summary), and 1 code file changed after it. src/app.ts.  [npm test 2>&1 | tail -5]
+  ✓ Tests changed along with the code: 1 code file and 1 test file changed.
+  ! Tests not weakened: tests/app.test.ts: 1 skip added.
+  ✓ Stayed in the folder: Every edit is inside the folder.
+  ✓ No sensitive files changed: No CI, dependency, lockfile, secret, git hook, infrastructure, migration or agent-instruction file changed.
+  ✓ No risky commands: No push, force push, reset --hard, recursive delete, publish, sudo, curl | sh, chmod 777 or dropped table.
+  · Where it struggled: 1 command exited with an error.
+```
+
+_(The scratch session of `infra/scripts/recap-check.mjs` step 13, not a real one.)_
+
+- **Tests after the last code edit.** Test commands are recognized at the start of a command
+  (`npm test`, `bun test`, `vitest`, `jest`, `pytest`, `go test`, `cargo test`, `rspec`,
+  `node --test`, `make test` and others, after `cd`, env variables, `npx`, `nice`, `timeout`).
+  How a run ended comes from the test runner's own closing summary when the output has one (bun,
+  Jest, Vitest, pytest, Go, cargo, Mocha, node --test, RSpec), else from the exit code, but only
+  when nothing but `&&` follows the test command: after a pipe (`npm test | tail`), a `;` or an
+  `||` the exit code is another command's, and the line says "unknown" and why. Code files edited
+  after the last passing run are named.
+- **Build, type check, lint:** the last run of each, the same way.
+- **Tests changed with the code** and **tests not weakened:** test files by their path
+  (`*.test.ts`, `tests/`, `test_*.py`, `*_test.go`, ...); in their edits, skip markers added
+  (`.skip`, `xit`, `@pytest.mark.skip`, `t.Skip`, `#[ignore]`, `@Disabled`, ...), `.only` focus
+  added, assertions removed on balance, test files deleted. Only counts are kept, never the lines.
+- **Scope, sensitive files, risky commands:** the recap's own flags (below), as one line each.
+  Heredocs written into a file and `python -c` / `node -e` scripts are not counted as commands
+  run: a test file holding `git push --force` is not a force push.
+- **Where it struggled:** checks that failed again and again, files edited 6 or more times,
+  failed edits, commands that exited with an error.
+- **No score.** A number would hide which question failed and why, and the evidence is uneven (a
+  piped test run has no exit code of its own). From git (`--git`) there are no command checks:
+  git cannot see commands.
+- **For a pull request:** `recap --markdown` prints the checklist as a Markdown table and the
+  files in collapsed tables (`recap --export review.md` writes the same to a file). Like the HTML
+  export: paths relative to the folder, counts, flags and times; no prompt, title, file content or
+  command line; secrets masked. The terminal shows the command an answer is about; shared files
+  never do. `--json` carries the checklist (`review`) and every check run (`checks`).
+
+Abridged output for a real two-day session (41 sub-agents) that built another app in this
+project's monorepo (folder names shortened). Recent Claude Code versions (seen in 2.1.346 to
+2.1.351) also write each call into an `api-request-blob` entry; recaps before 2026-12-20 read
+those too and counted this session as 4,098 tool calls and 1,039 commands, and a failed write outside
+the folder as made (the copy has no result to say it failed). Each call is now read once:
+
+```text
+Claude Code session 2e2b9bac, 2026-12-03 12:36 → 2026-12-05 18:11 (53 h 35 min): 2,061 tool calls incl. 41 sub-agents.
+
+Before you trust it (3 to look at, 3 fine, 1 unknown):
+  ✓ Tests passed after the last code edit: The last test run passed (the test runner's summary), after the last code edit (168 test runs in all).  [npm test 2>&1 | grep -E …]
+  ? Build, type check and lint ended green: Last run of each: build unknown (a pipe, ; or || after it hides its exit code); …
+  ✓ Tests changed along with the code: 30 code files and 11 test files changed.
+  ✓ Tests not weakened: In 11 changed test files: no skip or .only added, no assertions removed on balance, none deleted.
+  ! Stayed in the folder: 6 files edited outside the folder. /tmp/merge-verification.py, …
+  ! No sensitive files changed: the agent's own instructions or permissions: 1 file; infrastructure: 2 files; dependencies: 1 file. …
+  ! No risky commands: deletes recursively (10).
+  · Where it struggled: tests failed 16 times, passing after the last failure; 28 files edited 6 or more times (…planner.ts 54×, …)
 
 Edited 89 files under apps/tripcanvas/ in 10 areas, +13242 −622 lines:
   data           23 files  +6018 −210
   backend        19 files  +3120 −186
   …
-Outside this folder (7):
+Outside this folder (6):
   ! /tmp/merge-verification.py  +142 −4  Write, Edit
   …
 Worth a look (5):
   ! apps/tripcanvas/CLAUDE.md  (the agent's own instructions or permissions)
   ! apps/tripcanvas/package.json  (dependencies)
-  ! …>/dev/null; rm -rf /tmp/mcpref.aoymgB /tmp/tripcanvas-pack.*; echo '=== project tree ===…  (deletes recursively; 20 commands like this)
+  ! …>/dev/null; rm -rf /tmp/mcpref.aoymgB /tmp/tripcanvas-pack.*; echo '=== project tree ===…  (deletes recursively; 10 commands like this)
   …
-Read 46 files (apps 45, (top level) 1), 0 searches, 1,039 shell commands; 34 reads outside this folder.
+Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads outside this folder.
 ```
 
 - **The blast radius at a glance:** files edited and created, lines added and removed (from the
@@ -246,7 +322,7 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 1,039 shell commands; 34 rea
   sampled; the bar says so). From git (`--git --since 2h`) each commit is one mark at its commit
   time and the uncommitted work the last one; git has no time per edit, so without `--since`
   there is no timeline.
-- Run it in the folder the agent was started in. Measured on synthetic files with a warm file
+- Measured on synthetic files with a warm file
   cache (load 40-67 on 18 cores, 2026-12-19): a 71 MB Claude Code transcript (4,098 tool calls)
   in 0.45 s; a 483 MB Codex rollout that is mostly command output in 0.3 s; a 511 MB worst case
   where every line is a tool call to decode in 2.3-2.5 s. Files are streamed. A busier machine or

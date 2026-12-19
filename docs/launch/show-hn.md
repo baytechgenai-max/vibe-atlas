@@ -44,12 +44,15 @@ This note is not part of the comment.]
 > every file that changes on disk pulses and fades, so it works with any agent (Claude Code,
 > Cursor, Codex, Aider, or a person) without the agent knowing it exists.
 >
-> If you walked away while it ran, `vibe-atlas recap .` reads Claude Code's own session transcript
-> afterwards and prints the blast radius: files edited and created with lines changed, grouped by
-> folder, edits outside the repo, edits worth a second look (CI config, dependencies, `.env`, the
-> agent's own CLAUDE.md or settings) and commands like `git push --force` or `rm -rf`.
-> `--open` marks those edits on the map. Nothing has to be running during the session.
-> **[after the 0.1.0 npm release, like the npx line above]**
+> If you walked away while it ran, `vibe-atlas recap .` reads the agent's own session transcript
+> afterwards (Claude Code or Codex) and starts with a checklist before you trust the work: did the
+> last test run pass after the last code edit (from the test runner's summary or an exit code that
+> is really the test's, else "unknown" and why), did tests change with the code or get weakened (a
+> `.skip` added, assertions removed), did it touch CI, dependencies, `.env` or its own CLAUDE.md,
+> edit outside the repo, run `git push --force` or `rm -rf`. Then the files, lines and the files
+> its shell commands changed. No score: each line names its evidence. `recap --markdown` prints it
+> for a pull request; `--open` replays the session on the map. Nothing has to be running during
+> the session. **[after the 0.1.0 npm release, like the npx line above]**
 >
 > If your agent speaks MCP, it can do more: `show_atlas` opens the map, `highlight_files` marks
 > files as reading / editing / planned / done / issue with a one-line note, and `get_hotspots`
@@ -83,6 +86,10 @@ This note is not part of the comment.]
 - **"Isn't this just `git status`?"** For one file, yes. The map shows where the change sits in
   the whole repo, how far it spreads, and which of the touched files are the risky ones (big and
   frequently changed). It's for watching, not for reviewing a diff.
+- **"Doesn't Claude Code's `/diff` do this?"** `/diff` shows the changed lines. It doesn't say
+  whether the tests passed after the last edit, whether a test was skipped to get there, what the
+  agent did outside the repo or with its shell (a force push, an `rm -rf`, an `npm install` that
+  rewrote the lockfile), or what a Codex session did. `recap` reads that from the transcript.
 - **"Why not a VS Code extension?"** It runs beside any agent, including terminal ones, and the
   same server is built to render inside MCP Apps hosts (tested so far only in our own test host).
   An editor extension would tie it to one editor.

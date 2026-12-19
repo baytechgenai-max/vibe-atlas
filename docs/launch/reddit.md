@@ -42,6 +42,12 @@ describe what actually happened. This note is not part of the post.]
 > that change often). The model only sees a summary of a few hundred tokens, so it doesn't eat
 > your context.
 >
+> When I come back to a finished session, `npx -y vibe-atlas recap` **[after the 0.1.0 npm
+> release]** reads Claude Code's transcript and starts with a checklist: did the last test run pass
+> after the last edit, did Claude skip a test or delete assertions, touch package.json, CI, .env or
+> its own CLAUDE.md, edit outside the repo, force-push or `rm -rf`? `recap --markdown` pastes it
+> into the PR.
+>
 > Browser demo, no install: https://vibe-atlas.pages.dev/
 >
 > How Claude helped: most of the code, tests and the scan optimizations were written with Claude
