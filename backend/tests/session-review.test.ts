@@ -333,3 +333,24 @@ describe("first run: recap from a subfolder, Markdown from the command line", ()
     expect(() => parseArgs(["recap", "--markdown", "--json"])).toThrow(UsageError);
   });
 });
+
+describe("the checklist in the map's session bar", () => {
+  test("only the shown session's row carries it, without command lines, secrets masked", async () => {
+    const { sessionRow } = await import("../src/session-list.ts");
+    const { reviewSummary } = await import("../../frontend/src/components/sessions-picker.ts");
+    const recap = recapOf([
+      ...edit("e1", "src/a.ts", t(1), ["x"]),
+      ...bash("r1", "API_TOKEN=abcdefghijklmnop1234 npm test", t(2), { error: true, content: "Exit code 1" }),
+    ]);
+    const session = { id: "rev00001", file: "/x/rev00001.jsonl", modified: 0 };
+    const parsed = parseClaudeTranscript("", ROOT);
+    const listed = sessionRow(1, session, parsed, recap, undefined);
+    expect("review" in listed).toBe(false);
+    const shown = sessionRow(1, session, parsed, recap, undefined, undefined, true);
+    expect(shown.review!.items[0]).toEqual({ status: "look", label: "Tests passed after the last code edit", detail: "The last test run failed (exit code 1).", files: [] });
+    expect(JSON.stringify(shown.review)).not.toContain("npm test");
+    expect(JSON.stringify(shown.review)).not.toContain("abcdefghijklmnop1234");
+    expect(reviewSummary(shown.review!)).toBe("2 to look at, 3 fine");
+    expect(reviewSummary({ look: 0, ok: 3, unknown: 1, items: [] })).toBe("nothing to look at, 3 fine, 1 unknown");
+  });
+});
