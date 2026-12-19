@@ -583,7 +583,12 @@ const within = (dir: string, roots: readonly string[]) =>
  * The Codex sessions that ran in `dirs` (or a folder inside them), newest first, each with its
  * sub-agents' rollouts in `children`. Sub-agent rollouts are not listed on their own.
  */
-export async function findCodexSessions(dirs: readonly string[], env: Record<string, string | undefined> = process.env): Promise<SessionFile[]> {
+export async function findCodexSessions(
+  dirs: readonly string[],
+  env: Record<string, string | undefined> = process.env,
+  /** Only sessions that ran in one of `dirs` itself, not in a folder inside it. */
+  exact = false,
+): Promise<SessionFile[]> {
   const files = await rolloutFiles(path.join(codexHome(env), "sessions"));
   const stats = (
     await Promise.all(files.map(async (file) => ({ file, stat: await fs.stat(file).catch(() => null) })))
@@ -598,9 +603,9 @@ export async function findCodexSessions(dirs: readonly string[], env: Record<str
       children.set(head.parent, [...(children.get(head.parent) ?? []), file]);
       continue;
     }
-    if (!head.cwd || !within(head.cwd, dirs)) continue;
+    if (!head.cwd || !(exact ? dirs.some((d) => path.resolve(d) === path.resolve(head.cwd!)) : within(head.cwd, dirs))) continue;
     const id = head.id ?? /([0-9a-f]{8}-[0-9a-f-]{27})\.jsonl$/i.exec(file)?.[1] ?? path.basename(file, ".jsonl");
-    sessions.push({ id, file, modified: stat.mtimeMs, agent: "codex" });
+    sessions.push({ id, file, modified: stat.mtimeMs, agent: "codex", cwd: head.cwd });
   }
   for (const session of sessions) {
     const kids = children.get(session.id);

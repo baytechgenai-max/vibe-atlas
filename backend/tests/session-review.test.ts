@@ -289,3 +289,47 @@ describe("Codex rollouts: command outcomes and test signals", () => {
     expect(reviewOf(recap).items.find((i) => i.id === "tests-weakened")!.detail).toBe("tests/a.test.ts: 1 skip added; tests/old.test.ts: deleted.");
   });
 });
+
+describe("first run: recap from a subfolder, Markdown from the command line", () => {
+  test("nearestSessionFolder: the closest folder above with a Claude Code or Codex session, never the home folder", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const { nearestSessionFolder } = await import("../src/sessions.ts");
+    const { projectFolderName } = await import("../src/session-recap.ts");
+    const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-nearest-")));
+    try {
+      const repo = path.join(tmp, "home", "me", "repo");
+      const deep = path.join(repo, "packages", "api", "src");
+      fs.mkdirSync(deep, { recursive: true });
+      const config = path.join(tmp, "claude");
+      const env = { CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(tmp, "codex") };
+      const home = path.join(tmp, "home", "me");
+      expect(await nearestSessionFolder(deep, "auto", env, home)).toBeUndefined();
+      fs.mkdirSync(path.join(config, "projects", projectFolderName(repo)), { recursive: true });
+      fs.writeFileSync(path.join(config, "projects", projectFolderName(repo), "s1.jsonl"), "{}\n");
+      expect(await nearestSessionFolder(deep, "auto", env, home)).toBe(repo);
+      expect(await nearestSessionFolder(deep, "codex", env, home)).toBeUndefined();
+      // A session filed under the home folder itself is never used: it would map all of it.
+      fs.mkdirSync(path.join(config, "projects", projectFolderName(home)), { recursive: true });
+      fs.writeFileSync(path.join(config, "projects", projectFolderName(home), "s2.jsonl"), "{}\n");
+      expect(await nearestSessionFolder(path.join(home, "other", "x"), "auto", env, home)).toBeUndefined();
+      // Codex: a rollout whose session ran in a folder above.
+      const day = path.join(tmp, "codex", "sessions", "2026", "12", "20");
+      fs.mkdirSync(day, { recursive: true });
+      const other = path.join(tmp, "home", "me", "other");
+      fs.mkdirSync(path.join(other, "lib"), { recursive: true });
+      fs.writeFileSync(path.join(day, "rollout-2026-12-20T09-00-00-11111111-2222-3333-4444-555555555555.jsonl"), `${JSON.stringify({ timestamp: t(0), type: "session_meta", payload: { id: "11111111-2222-3333-4444-555555555555", cwd: other, timestamp: t(0) } })}\n`);
+      expect(await nearestSessionFolder(path.join(other, "lib"), "auto", env, home)).toBe(other);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("--markdown prints the review for a pull request; it goes with recap only, not with --json", async () => {
+    const { parseArgs, UsageError } = await import("../src/cli.ts");
+    expect(parseArgs(["recap", "--markdown"]).markdown).toBe(true);
+    expect(parseArgs(["recap", ".", "2", "--export", "review.md"]).exportFile).toBe("review.md");
+    expect(() => parseArgs(["sessions", "--markdown"])).toThrow(UsageError);
+    expect(() => parseArgs(["recap", "--markdown", "--json"])).toThrow(UsageError);
+  });
+});

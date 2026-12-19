@@ -6,8 +6,10 @@ export interface CliOptions {
   command: "serve" | "scan" | "open" | "recap" | "sessions";
   /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). */
   session?: string;
-  /** `recap --export <file>`: also write the recap and its replay as one self-contained HTML file. */
+  /** `recap --export <file>`: also write the recap as one self-contained HTML file (`.md`: GitHub Markdown). */
   exportFile?: string;
+  /** `recap --markdown`: print the review as GitHub Markdown (for a pull request) instead of the text recap. */
+  markdown?: boolean;
   /** `sessions --prompts`: show each session's first prompt (masked, shortened). Off by default. */
   prompts?: boolean;
   /** `sessions --limit <n>` / `--all` (Infinity): how many rows. */
@@ -57,11 +59,14 @@ Usage:
   vibe-atlas scan [dir] [--json]  print a summary of a directory and exit
   vibe-atlas open [dir]           serve the interactive map to your browser (default dir: the
                                   current directory); prints a private link, Ctrl+C stops it
-  vibe-atlas recap [dir]          what the last Claude Code or Codex session in a folder touched:
-                                  files edited and created, where, lines changed, files its shell
-                                  commands changed (from git), edits outside the folder, and edits
-                                  and commands worth a second look (--agent claude|codex,
-                                  --session <id|file>, --json, --open to mark them on the map)
+  vibe-atlas recap [dir]          what the last Claude Code or Codex session in a folder did, and a
+                                  checklist before you trust it: did the last test run pass after
+                                  the last code edit, did tests change or get weakened, sensitive
+                                  files, risky commands; then files edited and created, lines,
+                                  files its shell commands changed (from git), edits outside the
+                                  folder (--agent claude|codex, --session <id|file>, --json,
+                                  --open to mark them on the map). Run in a subfolder, it uses the
+                                  nearest folder above that has sessions
   vibe-atlas sessions [dir]       the Claude Code and Codex sessions recorded for a folder, newest
                                   first: when, how long, files edited and new, files changed by
                                   commands, flags, and the agent's own title (it may paraphrase
@@ -69,9 +74,11 @@ Usage:
                                   (default 20) or --all, --json,
                                   --agent claude|codex, --open to browse them on the map
   vibe-atlas recap [dir] <n|id>   recap session number n from that list (or an id prefix)
-  vibe-atlas recap --export <file.html>
-                                  also write the recap and its replay as one HTML file to share:
+  vibe-atlas recap --export <file.html|file.md>
+                                  also write the recap and its replay as one HTML file to share,
+                                  or (.md) the checklist and files as Markdown for a pull request:
                                   paths, counts, flags and times only, secrets masked
+  vibe-atlas recap --markdown     print that Markdown instead (gh pr comment --body-file -)
   vibe-atlas recap --git [--since 2h]
                                   the same from git, for any agent (Cursor, Aider, ...): uncommitted
                                   work, plus commits since --since (90m, 2h, 1d or a date)
@@ -209,6 +216,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         options.exportFile = value;
         break;
       }
+      case "--markdown": options.markdown = true; break;
       case "--git": options.git = true; break;
       case "--since": {
         const value = argv[++i];
@@ -281,9 +289,10 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     throw new UsageError(`unknown command ${command}.`);
   }
   const listing = options.command === "sessions";
-  if ((options.session !== undefined || options.git || options.exportFile !== undefined) && options.command !== "recap") {
-    throw new UsageError("--session, --git, --since and --export apply only to recap.");
+  if ((options.session !== undefined || options.git || options.exportFile !== undefined || options.markdown) && options.command !== "recap") {
+    throw new UsageError("--session, --git, --since, --export and --markdown apply only to recap.");
   }
+  if (options.markdown && options.json) throw new UsageError("--markdown and --json each print the whole recap; use one.");
   if ((options.openMap || options.agent) && options.command !== "recap" && !listing) {
     throw new UsageError("--open and --agent apply only to recap and sessions.");
   }

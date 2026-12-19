@@ -21,10 +21,11 @@ import { installHttpAccess, resolveToken } from "./http-access.ts";
 import { createServer, VERSION } from "./server.ts";
 import { stopGit } from "./scanner.ts";
 import { parseSince, pickSession, recapFocus, recapHighlights, recapText, type SessionFile } from "./session-recap.ts";
-import { AGENT_LABELS, findSessions } from "./sessions.ts";
+import { AGENT_LABELS, findSessions, nearestSessionFolder } from "./sessions.ts";
 import { replayLine } from "./session-timeline.ts";
 import { codexTitles, listSessions, sessionRow, sessionsText, type SessionList, type SessionRow } from "./session-list.ts";
 import { exportHtml } from "./recap-export.ts";
+import { exportMarkdown } from "./recap-markdown.ts";
 import { gitRunner, runRecap, type RecapRun } from "./recap-run.ts";
 import { AtlasStore } from "./store.ts";
 
@@ -102,7 +103,20 @@ async function main(): Promise<void> {
     }
   }
   // `scan`, `open`, `recap` and `sessions` take the directory itself as the workspace root.
-  const base = args.command === "serve" ? args.root : path.resolve(args.dir ?? args.root);
+  let base = args.command === "serve" ? args.root : path.resolve(args.dir ?? args.root);
+  // `recap` or `sessions` in a subfolder of where the agent was started: no session is filed under
+  // the subfolder itself, so use the nearest folder above that has one, and say so.
+  const sessionPath = args.session !== undefined && (args.session.endsWith(".jsonl") || args.session.includes(path.sep));
+  if ((args.command === "recap" || args.command === "sessions") && !args.git && !sessionPath) {
+    const real = await fs.realpath(base).catch(() => base);
+    if ((await findSessions([...new Set([base, real])], args.agent ?? "auto")).length === 0) {
+      const above = await nearestSessionFolder(base, args.agent ?? "auto");
+      if (above) {
+        process.stderr.write(`No session was started in ${path.basename(base)}; using the nearest folder above with sessions: ${above}\n`);
+        base = above;
+      }
+    }
+  }
   const store = await AtlasStore.create(base, { allowAnyPath: args.allowAnyPath, scan });
   // A scan's git processes must not outlive the server (nothing would read them, and the 30 s
   // timeout dies with it): every exit path stops them, and so does each mode's shutdown below.
@@ -147,27 +161,29 @@ async function main(): Promise<void> {
     const show = async (picked: SessionFile | null, print: boolean) => {
       const since = args.since !== undefined ? parseSince(args.since) : undefined;
       const run = await runRecap(store, roots, picked ? { session: picked } : { git: since !== undefined ? { since } : {} }, args.openMap || args.exportFile !== undefined);
-      if (print) process.stdout.write(args.json ? `${JSON.stringify(run.recap)}\n` : `${recapText(run.recap)}\n`);
+      if (print) process.stdout.write(args.json ? `${JSON.stringify(run.recap)}\n` : args.markdown ? exportMarkdown(run.recap, { version: VERSION }) : `${recapText(run.recap)}\n`);
       return run;
     };
     const picked = args.git ? null : await pickSession(found, wanted, base, undefined, AGENT_LABELS[agent]);
     const first = await show(picked, args.command === "recap");
     if (args.exportFile) {
       const file = path.resolve(args.exportFile);
-      const html = exportHtml(first.recap, first.timeline, { version: VERSION });
-      await fs.writeFile(file, html);
-      // With --json, stdout stays one JSON document: the note goes to stderr.
-      (args.json ? process.stderr : process.stdout).write(`${args.json ? "" : "\n"}Wrote ${file} (${Math.round(html.length / 1024)} KB): the recap and its replay in one file to share. Paths, counts, flags and times only; no prompts, file contents or command lines; secrets masked.\n`);
+      const markdown = /\.(md|markdown)$/i.test(file);
+      const body = markdown ? exportMarkdown(first.recap, { version: VERSION }) : exportHtml(first.recap, first.timeline, { version: VERSION });
+      await fs.writeFile(file, body);
+      // With --json or --markdown, stdout stays one document: the note goes to stderr.
+      const what = markdown ? "the checklist and files as Markdown for a pull request" : "the recap and its replay in one file to share";
+      (args.json || args.markdown ? process.stderr : process.stdout).write(`${args.json || args.markdown ? "" : "\n"}Wrote ${file} (${Math.max(1, Math.round(body.length / 1024))} KB): ${what}. Paths, counts, flags and times only; no prompts, file contents or command lines; secrets masked.\n`);
     }
     if (!args.openMap) {
-      if (!args.json && args.command === "recap" && first.recap.edited.length + (first.recap.byCommands?.files.length ?? 0) > 0) process.stdout.write("Add --open to see these edits on the map.\n");
+      if (!args.json && !args.markdown && args.command === "recap" && first.recap.edited.length + (first.recap.byCommands?.files.length ?? 0) > 0) process.stdout.write("Add --open to see these edits on the map.\n");
       return;
     }
     store.setHighlights(store.base, recapHighlights(first.recap), true, first.known);
     linkFocus = args.command === "recap" ? recapFocus(first.recap) : undefined;
     // The replay timeline under the map: the session's touches in time order.
     store.setReplay(first.timeline);
-    if (!args.json && args.command === "recap") process.stdout.write(`\n${replayLine(first.timeline, first.reason)}\n`);
+    if (!args.json && !args.markdown && args.command === "recap") process.stdout.write(`\n${replayLine(first.timeline, first.reason)}\n`);
     if (!args.git && picked) {
       /** The row of a session that was just recapped: its number in the list, its title, the recap's counts. */
       const rowOf = async (session: SessionFile, run: RecapRun, sessions: readonly SessionFile[]): Promise<SessionRow> => {

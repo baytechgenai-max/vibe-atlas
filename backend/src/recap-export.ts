@@ -17,6 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import type { SessionTimeline, TimelineKind } from "./types.ts";
 import { redactSecrets, type Recap, type RecapFile } from "./session-recap.ts";
+import { reviewCounts, reviewOf, type Review, type ReviewStatus } from "./session-review.ts";
 
 export interface ExportOptions {
   /** The home folder to write as `~` (default: this user's). */
@@ -51,7 +52,45 @@ export function scrub(text: string, home = os.homedir()): string {
   return out.split(/([\\/])/).map((part) => (part === "/" || part === "\\" ? part : redactSecrets(part))).join("");
 }
 
-const AGENT: Record<Recap["source"], string> = { "claude-code": "Claude Code", codex: "Codex", git: "Git" };
+export const AGENT: Record<Recap["source"], string> = { "claude-code": "Claude Code", codex: "Codex", git: "Git" };
+
+/**
+ * Every path the recap names, as a shared file writes it: inside the folder relative, in a home
+ * folder `~/...`, anywhere else relative to the folder (`../other/x`), secrets masked. No
+ * absolute path leaves the machine.
+ */
+export function sharedPaths(recap: Recap, home = os.homedir()): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const f of [...recap.edited, ...(recap.byCommands?.files ?? [])]) out.set(f.path, scrub(f.path, home));
+  for (const f of recap.outside) {
+    const p = scrub(f.path, home);
+    out.set(f.path, path.isAbsolute(p) || /^[A-Za-z]:[\\/]/.test(p) ? scrub(path.relative(recap.root, f.path), home) : p);
+  }
+  return out;
+}
+
+/** The review as a shared file shows it: no command, every path shareable. */
+export interface SharedReviewItem {
+  status: ReviewStatus;
+  label: string;
+  detail: string;
+  files: string[];
+}
+
+export const STATUS_WORDS: Record<ReviewStatus, string> = { look: "Look", ok: "OK", unknown: "Unknown", note: "Note" };
+
+export function sharedReview(recap: Recap, home = os.homedir()): { review: Review; items: SharedReviewItem[] } {
+  const review = recap.review ?? reviewOf(recap);
+  const paths = sharedPaths(recap, home);
+  const items = review.items.map((item) => ({
+    status: item.status,
+    label: item.label,
+    detail: scrub(item.detail, home),
+    // The command (item.command) is never shared: a command line can carry anything.
+    files: (item.files ?? []).map((f) => paths.get(f) ?? scrub(f, home)),
+  }));
+  return { review, items };
+}
 
 interface ExportFile {
   p: string;
@@ -117,6 +156,8 @@ th,td{text-align:left;padding:6px 10px;border-top:1px solid var(--line);vertical
 .path{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em;word-break:break-all}
 tr.risk td:first-child{box-shadow:inset 3px 0 var(--risk)}tr.done td{background:color-mix(in srgb,var(--edit) 10%,transparent)}tr.now td{background:color-mix(in srgb,var(--now) 30%,transparent)}
 ul.flags{padding-left:20px}ul.flags li::marker{color:var(--risk)}
+ul.review{list-style:none;padding:0;margin:0;background:var(--card);border:1px solid var(--line);border-radius:8px}ul.review li{padding:8px 12px;border-top:1px solid var(--line)}ul.review li:first-child{border-top:0}
+.st{display:inline-block;min-width:5.2em;font-weight:600;font-size:.85em}.st-look{color:var(--risk)}.st-ok{color:var(--add)}.st-unknown,.st-note{color:var(--muted)}ul.review .files{display:block;margin-top:2px}
 .replay{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px}
 .controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}.controls button{font:inherit;padding:4px 12px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
 .controls input[type=range]{flex:1 1 200px}svg.track{width:100%;height:56px;display:block}svg .e{fill:var(--edit)}svg .r{fill:var(--read)}svg .x{fill:var(--risk)}svg .head{stroke:var(--now);stroke-width:2}svg .base{stroke:var(--line)}
@@ -230,6 +271,12 @@ export function exportHtml(recap: Recap, timeline: SessionTimeline | null, optio
 <div class="controls js-only"><button id="play" type="button">Play</button><label>Speed <select id="speed"><option value="1">1×</option><option value="4">4×</option><option value="16">16×</option></select></label><input id="pos" type="range" min="0" step="1" aria-label="Position in the session"></div>
 <p id="now" class="note" aria-live="polite">${esc(`${plural(data.timeline.events.length, "touch", "touches")} in time order${data.timeline.cap ? " (every edit, the rest sampled)" : ""}. The timeline plays with JavaScript on.`)}</p></div></section>`
     : `<section><h2>Replay</h2><p class="note">No timeline: nothing in this folder has a time in the session.</p></section>`;
+  const shared = sharedReview(recap, home);
+  const checklist = shared.items.length
+    ? `<section aria-labelledby="h-review"><h2 id="h-review">${esc(`Before you trust it (${reviewCounts(shared.review)})`)}</h2><ul class="review">${shared.items
+        .map((i) => `<li><span class="st st-${i.status}">${STATUS_WORDS[i.status]}</span> <b>${esc(i.label)}</b>: ${esc(i.detail)}${i.files.length && !i.detail.includes(i.files[0]!) ? `<span class="files path">${esc(i.files.slice(0, 8).join(", ") + (i.files.length > 8 ? `, +${i.files.length - 8} more` : ""))}</span>` : ""}</li>`)
+        .join("")}</ul></section>`
+    : "";
   const json = JSON.stringify(data).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   const csp = `default-src 'none'; script-src ${sha256(SCRIPT)}; style-src ${sha256(STYLE)}; img-src data:; base-uri 'none'; form-action 'none'`;
   const made = iso(options.now ?? Date.now());
@@ -249,6 +296,7 @@ export function exportHtml(recap: Recap, timeline: SessionTimeline | null, optio
 <h1>${esc(title)}</h1>
 <p class="sub">${when}${recap.toolCalls ? `${when ? " · " : ""}${plural(recap.toolCalls, "tool call")}` : ""}${recap.subagents ? ` incl. ${plural(recap.subagents, "sub-agent")}` : ""}${recap.failedEdits ? ` · ${plural(recap.failedEdits, "edit")} failed` : ""}</p>
 <ul class="chips">${chips.join("")}</ul>
+${checklist}
 ${flags.length ? `<section aria-labelledby="h-flags"><h2 id="h-flags">Worth a look</h2><ul class="flags">${flags.map((f) => `<li>${esc(f)}</li>`).join("")}</ul></section>` : ""}
 ${replay}
 ${table("h-edited", recap.source === "git" ? "Changed files" : "Edited files", edited, rowIds)}

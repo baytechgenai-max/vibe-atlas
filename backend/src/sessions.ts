@@ -2,6 +2,9 @@
  * Which agent's sessions a recap reads: Claude Code's transcripts, Codex's rollouts, or both
  * (the newest session of either wins).
  */
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { findCodexSessions, loadCodexSession, readCodexHead } from "./codex-session.ts";
 import { findClaudeSessions, loadClaudeSession, type Agent, type ParsedSession, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
 
@@ -28,4 +31,34 @@ export async function loadSession(session: SessionFile, fallbackCwd: string, met
   const parsed = agent === "codex" ? await loadCodexSession(session, fallbackCwd, meta) : await loadClaudeSession(session, fallbackCwd, meta ? { meta } : {});
   parsed.agent = agent;
   return parsed;
+}
+
+/**
+ * The nearest folder above `dir` with a recorded session, for a recap run in a subfolder of the
+ * folder the agent was started in (`cd src && vibe-atlas recap`): Claude Code files transcripts
+ * under the exact folder it ran in. Stops below the home folder (a session started in the home
+ * folder would map all of it) and at the file system's root. Undefined when there is none.
+ */
+export async function nearestSessionFolder(
+  dir: string,
+  agent: AgentChoice = "auto",
+  env: Record<string, string | undefined> = process.env,
+  home = os.homedir(),
+): Promise<string | undefined> {
+  const ancestors: string[] = [];
+  const stop = path.resolve(home);
+  for (let at = path.resolve(dir), up = path.dirname(at); up !== at && up !== stop && ancestors.length < 16; at = up, up = path.dirname(up)) {
+    ancestors.push(up);
+  }
+  if (ancestors.length === 0) return undefined;
+  const real = await Promise.all(ancestors.map((a) => fs.realpath(a).catch(() => a)));
+  const [claude, codex] = await Promise.all([
+    agent === "codex" ? Promise.resolve([]) : Promise.all(ancestors.map((a, i) => findClaudeSessions([a, real[i]!], env))),
+    agent === "claude-code" ? Promise.resolve([]) : findCodexSessions([...ancestors, ...real], env, true),
+  ]);
+  const ranIn = new Set(codex.map((s) => (s.cwd ? path.resolve(s.cwd) : "")));
+  for (let i = 0; i < ancestors.length; i++) {
+    if ((claude[i]?.length ?? 0) > 0 || ranIn.has(ancestors[i]!) || ranIn.has(real[i]!)) return ancestors[i];
+  }
+  return undefined;
 }

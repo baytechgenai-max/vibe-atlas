@@ -651,6 +651,8 @@ export interface SessionFile {
   agent?: Agent;
   /** Codex: sub-agents' rollout files, read with the session. */
   children?: string[];
+  /** Codex: the folder the session ran in. */
+  cwd?: string;
 }
 
 /**
