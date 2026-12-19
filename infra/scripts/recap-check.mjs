@@ -10,7 +10,12 @@
  *   3. `recap --session <prefix>` picks the older session; an unknown one fails with exit 1;
  *   4. `recap --open` serves the map with the edits marked (read over the companion's HTTP API),
  *      and the printed link focuses the folder the edits share;
- *   5. with a CDP port, loads that link in headless Chrome: no console error, and saves a screenshot.
+ *   5. with a CDP port, loads that link in headless Chrome: no console error, and saves a screenshot;
+ *   6. files changed by shell commands: a second repository and a session that ran just now (an
+ *      Edit, `npm install`, a generator): the recap lists what git saw change that no edit tool
+ *      touched, in text, `--json` and as marks on the `--open` map;
+ *   7. a Codex rollout in a scratch `CODEX_HOME` (apply_patch inside an exec script, a refused
+ *      patch, a command): `recap --agent codex` and the default pick the newest of both agents.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -105,7 +110,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -159,7 +164,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code or Codex session found"), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
   const child = spawn(process.execPath, [entry, "recap", repo, "--open", "--companion-port", "0"], { stdio: ["ignore", "pipe", "pipe"], env });
@@ -233,6 +238,107 @@ try {
       socket.close();
     }
   }
+  child.kill();
+
+  // --- 6. files changed by shell commands ------------------------------------------------------------
+  const cmdRepo = path.join(scratch, "cmd-repo");
+  const cmdGit = (...args) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: cmdRepo, stdio: "ignore" });
+  const cmdWrite = (rel, text) => {
+    fs.mkdirSync(path.dirname(path.join(cmdRepo, rel)), { recursive: true });
+    fs.writeFileSync(path.join(cmdRepo, rel), text);
+  };
+  fs.mkdirSync(cmdRepo);
+  cmdGit("init", "-q", "-b", "main");
+  cmdWrite("src/app.ts", "export const a = 1;\n");
+  cmdWrite("package.json", "{}\n");
+  cmdWrite("package-lock.json", "{}\n");
+  cmdGit("add", "-A");
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init"], {
+    cwd: cmdRepo,
+    stdio: "ignore",
+    env: { ...process.env, GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z", GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z" },
+  });
+  cmdWrite("src/app.ts", "export const a = 2;\n");
+  cmdWrite("package.json", '{"dependencies":{"left-pad":"1"}}\n');
+  cmdWrite("package-lock.json", '{"lockfileVersion":3}\n');
+  cmdWrite("src/gen/types.ts", "export type Id = string;\n");
+  const now = Date.now();
+  const iso = (ms) => new Date(ms).toISOString();
+  const cmdFolder = path.join(config, "projects", cmdRepo.replace(/[^A-Za-z0-9]/g, "-"));
+  fs.mkdirSync(cmdFolder, { recursive: true });
+  const cmdCall = (name, input, at, result) => call(name, input, iso(at), result, "2222cccc-cmd").map((l) => l.replaceAll(JSON.stringify(repo), JSON.stringify(cmdRepo)));
+  fs.writeFileSync(
+    path.join(cmdFolder, "2222cccc-cmd.jsonl"),
+    [
+      ...cmdCall("Edit", { file_path: path.join(cmdRepo, "src/app.ts") }, now - 120_000, { toolUseResult: patch(1, 1) }),
+      ...cmdCall("Bash", { command: "npm install left-pad --registry https://u:s3cretpassword@registry.example/" }, now - 60_000, { toolUseResult: { stdout: "" } }),
+      ...cmdCall("Bash", { command: "node codegen.js > src/gen/types.ts" }, now - 5_000, { toolUseResult: { stdout: "" } }),
+    ].join("\n") + "\n",
+  );
+  const cmdText = run("recap", cmdRepo);
+  for (const want of [
+    "Changed by commands, not by edit tools (3), from git:",
+    "likely from: npm install left-pad",
+    "new; named in: node codegen.js > src/gen/types.ts",
+    "package.json  (dependencies; changed by a command)",
+    "you or another program could have too",
+  ]) {
+    check(`commands: text says ${JSON.stringify(want)}`, cmdText.status === 0 && cmdText.stdout.includes(want), cmdText.status === 0 ? undefined : cmdText.stderr.trim());
+  }
+  check("commands: the tool edit is not listed again, the secret is masked", !/Changed by commands[\s\S]*src\/app\.ts/.test(cmdText.stdout) && !cmdText.stdout.includes("s3cretpassword"), cmdText.stdout);
+  const cmdJson = JSON.parse(run("recap", cmdRepo, "--json").stdout || "{}");
+  check("commands: --json has byCommands", cmdJson.byCommands?.files?.map((f) => f.path).sort().join(",") === "package-lock.json,package.json,src/gen/types.ts", cmdJson.byCommands);
+  const cmdOpen = spawn(process.execPath, [entry, "recap", cmdRepo, "--open", "--no-live", "--companion-port", "0"], { stdio: ["ignore", "pipe", "pipe"], env });
+  children.push(cmdOpen);
+  let cmdPrinted = "";
+  cmdOpen.stdout.on("data", (chunk) => (cmdPrinted += chunk));
+  let cmdLink = null;
+  for (let i = 0; i < 300 && !cmdLink; i++) {
+    cmdLink = /http:\/\/127\.0\.0\.1:\d+\/\?t=[\w-]+[^\s]*/.exec(cmdPrinted)?.[0] ?? null;
+    if (!cmdLink) await sleep(100);
+  }
+  if (cmdLink) {
+    const url = new URL(cmdLink);
+    const body = await (await fetch(`${url.origin}/api/highlights?t=${url.searchParams.get("t")}`)).json();
+    const byPath = Object.fromEntries((body.highlights ?? []).map((h) => [h.path, h]));
+    check(
+      "commands: --open marks them (manifests as Issue, the generated file as Done)",
+      byPath["package.json"]?.kind === "issue" && byPath["src/gen/types.ts"]?.kind === "done" && /Changed by a command/.test(byPath["src/gen/types.ts"]?.note ?? ""),
+      body.highlights,
+    );
+  } else check("commands: recap --open prints a link", false, cmdPrinted);
+  cmdOpen.kill();
+
+  // --- 7. Codex --------------------------------------------------------------------------------------
+  const day = path.join(scratch, "codex", "sessions", "2026", "12", "19");
+  fs.mkdirSync(day, { recursive: true });
+  const envelope = (...lines) => ["*** Begin Patch", ...lines, "*** End Patch"].join("\n");
+  const item = (at, payload) => JSON.stringify({ timestamp: iso(at), type: "response_item", payload });
+  const exec = (at, id, patchText) => item(at, { type: "custom_tool_call", call_id: id, name: "exec", input: `const patch = ${JSON.stringify(patchText)};\ntext(await tools.apply_patch(patch));` });
+  const codexId = "019b0000-check-0000-0000-000000000001";
+  fs.writeFileSync(
+    path.join(day, `rollout-2026-12-19T09-00-00-${codexId}.jsonl`),
+    [
+      JSON.stringify({ timestamp: iso(now - 90_000), type: "session_meta", payload: { id: codexId, cwd: cmdRepo, timestamp: iso(now - 90_000) } }),
+      exec(now - 80_000, "p1", envelope(`*** Update File: ${path.join(cmdRepo, "src/app.ts")}`, "-export const a = 1;", "+export const a = 2;")),
+      item(now - 79_000, { type: "custom_tool_call_output", call_id: "p1", output: [{ type: "input_text", text: "Script completed\n" }] }),
+      exec(now - 70_000, "p2", envelope("*** Update File: src/missing.ts", "-x", "+y")),
+      item(now - 69_000, { type: "custom_tool_call_output", call_id: "p2", output: [{ type: "input_text", text: "Script failed\nScript error: apply_patch verification failed: Failed to find expected lines" }] }),
+      item(now - 60_000, { type: "function_call", call_id: "c1", name: "exec_command", arguments: JSON.stringify({ cmd: "npm install left-pad" }) }),
+      item(now - 1_000, { type: "function_call", call_id: "c2", name: "exec_command", arguments: JSON.stringify({ cmd: "node codegen.js > src/gen/types.ts" }) }),
+    ].join("\n") + "\n",
+  );
+  const codex = run("recap", cmdRepo, "--agent", "codex");
+  check(
+    "codex: recap --agent codex reads the rollout",
+    codex.status === 0 && codex.stdout.includes(`Codex session ${codexId.slice(0, 8)}`) && /Edited 1 file.*\+1 −1/s.test(codex.stdout) && codex.stdout.includes("1 edit failed and changed nothing.") && codex.stdout.includes("Changed by commands, not by edit tools (3)"),
+    codex.status === 0 ? codex.stdout : codex.stderr.trim(),
+  );
+  const newest = run("recap", cmdRepo);
+  check("codex: the default picks the newest session of either agent", newest.status === 0 && newest.stdout.includes("Codex session"), newest.stdout.split("\n")[0]);
+  const claudeOnly = run("recap", cmdRepo, "--agent", "claude");
+  check("codex: --agent claude still reads Claude Code's", claudeOnly.status === 0 && claudeOnly.stdout.includes("Claude Code session 2222cccc"), claudeOnly.stdout.split("\n")[0]);
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
 } finally {
