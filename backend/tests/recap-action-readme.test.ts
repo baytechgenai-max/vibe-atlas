@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -67,3 +67,19 @@ describe("the README's copy-paste workflow", () => {
   });
 });
 
+// What the line-based checks above read must be LF in a checkout on every platform: Git for
+// Windows (and GitHub's windows runners) check text out as CRLF unless .gitattributes says
+// otherwise. Run on any machine with git, so a lost .gitattributes fails on macOS too.
+const LF_FILES = ["action.yml", "README.md", "tools/recap-action/action.mjs"];
+const attrs = spawnSync("git", ["-C", ROOT, "check-attr", "text", "eol", "--", ...LF_FILES], { encoding: "utf8" });
+describe("line endings", () => {
+  test.skipIf(attrs.status !== 0)("action.yml and the README check out with LF everywhere (.gitattributes), when this is a git checkout", () => {
+    for (const file of LF_FILES) {
+      expect(attrs.stdout).toContain(`${file}: text: auto`);
+      expect(attrs.stdout).toContain(`${file}: eol: lf`);
+    }
+    // And they are LF here, as the checks above assume.
+    expect(ACTION_YML).not.toContain("\r");
+    expect(README).not.toContain("\r");
+  });
+});
