@@ -7,8 +7,8 @@ import { buildRecap, recapText, type ParsedSession, type TranscriptMeta } from "
 import { reviewOf } from "../src/session-review.ts";
 import { findSessions, loadSession, nearestSessionFolder, newestSessionFolders } from "../src/sessions.ts";
 import { findOpenCodeSessions, OPENCODE_LOST, OPENCODE_NO_RESULT, OpenCodeSession, opencodeDataDir } from "../src/opencode-session.ts";
-import { inlineParams, resetSqliteReader } from "../src/sqlite-read.ts";
-import { hasSqlite3, story, v1Sql, v2Sql, writeDb, writeStorage } from "./support/opencode-fixture.mjs";
+import { immutable, inlineParams, resetSqliteReader, sqliteQuery, sqliteReader } from "../src/sqlite-read.ts";
+import { besideFile, hasSqlite3, story, v1Sql, v2Sql, writeClosedDb, writeDb, writeStorage } from "./support/opencode-fixture.mjs";
 import { removeTempDir } from "./support/tmp.ts";
 
 // OpenCode (anomalyco/opencode, formerly sst/opencode) keeps sessions in its data folder
@@ -307,5 +307,101 @@ describe("OpenCode on disk: JSON files, 1.x tables, 2.x tables", () => {
   test("the sqlite3 command's parameters are quoted", () => {
     expect(inlineParams("SELECT 1 WHERE a = ? AND b IN (?, ?)", ["it's", 3, null])).toBe("SELECT 1 WHERE a = 'it''s' AND b IN (3, NULL)");
     expect(() => inlineParams("SELECT ?", [])).toThrow();
+  });
+});
+
+// OpenCode keeps opencode.db in WAL mode. While it runs, `-wal` and `-shm` sit beside the file; once
+// it has closed the database they are gone. macOS's own SQLite (`/usr/bin/sqlite3`, and `bun:sqlite`
+// on a Mac, which loads the system library) then refuses a read-only open ("unable to open database
+// file"), so those sessions were silently not listed; the other readers opened it but left a new
+// `-wal` and a 32 KB `-shm` beside the person's database. Each read here must find the session and
+// leave the folder as it was (same names, same sizes) and the database byte for byte the same.
+describe("OpenCode's database: read whether OpenCode has it open or closed, nothing added beside it", () => {
+  const dbFile = (name: string) => path.join(tmp, `db-${name}`, "opencode.db");
+  const envFor = (name: string, extra: Record<string, string> = {}) => ({ VIBE_ATLAS_OPENCODE_DIR: path.dirname(dbFile(name)), CLAUDE_CONFIG_DIR: path.join(tmp, "claude"), CODEX_HOME: path.join(tmp, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(tmp, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(tmp, "gemini"), ...extra });
+  // Only on macOS is /usr/bin/sqlite3 Apple's build, the one that refuses the plain read-only open.
+  const macSqlite3 = process.platform === "darwin" && fs.existsSync("/usr/bin/sqlite3");
+
+  /** Reads the session from `file` with the reader `env` picks; the folder and the file must not change. */
+  async function readUnchanged(file: string, env: Record<string, string | undefined>, kind: "bun" | "node" | "cli"): Promise<void> {
+    const before = besideFile(file);
+    const bytes = fs.readFileSync(file);
+    resetSqliteReader();
+    try {
+      expect((await sqliteReader(env))?.kind).toBe(kind);
+      const found = await findOpenCodeSessions([ROOT], env);
+      expect(found.length).toBe(1);
+      const session = await loadSession(found[0]!, ROOT);
+      expect(session.touches.some((t) => t.command === "npm run lint" && t.exit === 0)).toBe(true);
+      expect(besideFile(file)).toEqual(before);
+      expect(fs.readFileSync(file).equals(bytes)).toBe(true);
+    } finally {
+      resetSqliteReader();
+    }
+  }
+
+  async function closedDb(name: string): Promise<string> {
+    const file = dbFile(name);
+    await writeClosedDb(file, v2Sql(story("opencode-2x-session.json", ROOT)));
+    expect(besideFile(file)).toEqual([`opencode.db ${fs.statSync(file).size}`]);
+    return file;
+  }
+
+  test("closed, Bun's own SQLite (the system library on a Mac, which refuses the plain read-only open)", async () => {
+    const name = "closed-bun";
+    await readUnchanged(await closedDb(name), envFor(name), "bun");
+  });
+
+  test.skipIf(!hasSqlite3())("closed, the sqlite3 command on the PATH (skipped where there is none)", async () => {
+    const name = "closed-cli";
+    await readUnchanged(await closedDb(name), envFor(name, { VIBE_ATLAS_SQLITE: "cli" }), "cli");
+  });
+
+  test.skipIf(!macSqlite3)("closed, macOS's own /usr/bin/sqlite3, which refuses the plain read-only open (skipped off macOS: there /usr/bin/sqlite3 is not Apple's)", async () => {
+    const name = "closed-mac-cli";
+    await readUnchanged(await closedDb(name), envFor(name, { VIBE_ATLAS_SQLITE: "cli", VIBE_ATLAS_SQLITE3: "/usr/bin/sqlite3" }), "cli");
+  });
+
+  test("a query this database cannot answer fails as it is, and still adds nothing beside the file", async () => {
+    const name = "closed-bad-query";
+    const file = await closedDb(name);
+    const before = besideFile(file);
+    for (const extra of [{}, ...(hasSqlite3() ? [{ VIBE_ATLAS_SQLITE: "cli" }] : [])] as Record<string, string>[]) {
+      resetSqliteReader();
+      try {
+        await expect(sqliteQuery(file, "SELECT nope FROM session_v2", [], envFor(name, extra))).rejects.toThrow(/no such column/);
+        await expect(sqliteQuery(file, "SELECT 1 FROM no_table", [], envFor(name, extra))).rejects.toThrow(/no such table/);
+      } finally {
+        resetSqliteReader();
+      }
+      expect(besideFile(file)).toEqual(before);
+    }
+  });
+
+  test("the immutable URI escapes what a URI would misread in a path", () => {
+    const file = path.join(tmp, "a dir", "50% #1?.db");
+    const uri = immutable(file);
+    expect(uri).toStartWith("file:");
+    expect(uri).toEndWith("?immutable=1");
+    expect(uri.slice(0, -"?immutable=1".length)).not.toMatch(/[ #?]|%(?![0-9A-F]{2})/);
+  });
+
+  test("open (OpenCode running, its rows still only in the -wal): read through the -wal by every reader here", async () => {
+    const name = "open";
+    const file = dbFile(name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const sqlite = "bun:sqlite";
+    const { Database } = (await import(sqlite)) as { Database: new (file: string, options: Record<string, unknown>) => { exec(sql: string): void; close(): void } };
+    const writer = new Database(file, { create: true });
+    try {
+      writer.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;");
+      writer.exec(v2Sql(story("opencode-2x-session.json", ROOT)));
+      expect(fs.statSync(`${file}-wal`).size).toBeGreaterThan(0);
+      await readUnchanged(file, envFor(name), "bun");
+      if (hasSqlite3()) await readUnchanged(file, envFor(name, { VIBE_ATLAS_SQLITE: "cli" }), "cli");
+      if (macSqlite3) await readUnchanged(file, envFor(name, { VIBE_ATLAS_SQLITE: "cli", VIBE_ATLAS_SQLITE3: "/usr/bin/sqlite3" }), "cli");
+    } finally {
+      writer.close();
+    }
   });
 });

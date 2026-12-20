@@ -4,4 +4,6 @@ export function writeStorage(dataDir: string, v1: any): void;
 export function v1Sql(v1: any): string;
 export function v2Sql(v2: any, options?: { parts?: boolean }): string;
 export function writeDb(file: string, sql: string): Promise<void>;
+export function writeClosedDb(file: string, sql: string): Promise<void>;
+export function besideFile(file: string): string[];
 export function hasSqlite3(): boolean;

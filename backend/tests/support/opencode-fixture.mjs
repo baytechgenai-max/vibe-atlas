@@ -124,6 +124,25 @@ export async function writeDb(file, sql) {
   execFileSync("sqlite3", [file], { input: `PRAGMA journal_mode = WAL;\n${sql}\n`, stdio: ["pipe", "ignore", "inherit"] });
 }
 
+/**
+ * Writes `sql` like `writeDb`, then leaves the file as OpenCode leaves it once it has closed it: in
+ * WAL mode with no `-wal` or `-shm` beside it. (SQLite deletes both when the last connection closes;
+ * macOS's own SQLite keeps them, so they are removed here, as a database last closed elsewhere has none.)
+ */
+export async function writeClosedDb(file, sql) {
+  await writeDb(file, sql);
+  for (const leftover of ["-wal", "-shm"]) fs.rmSync(`${file}${leftover}`, { force: true });
+}
+
+/** What sits beside a file: every name in its folder, with each file's size, sorted. */
+export function besideFile(file) {
+  const dir = path.dirname(file);
+  return fs
+    .readdirSync(dir)
+    .sort()
+    .map((name) => `${name} ${fs.statSync(path.join(dir, name)).size}`);
+}
+
 /** Whether the `sqlite3` command runs here (with `-json`). */
 export function hasSqlite3() {
   try {

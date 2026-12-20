@@ -44,6 +44,10 @@
  *      JSON files under storage/, read with no SQLite; and, when the `sqlite3` command is there, 2.x's
  *      tables in opencode.db, read through it (plain Node 20 has no SQLite of its own): recap,
  *      sessions and --agent opencode, the test runs' outcomes from the exit codes OpenCode kept.
+ *  19. an opencode.db OpenCode has closed (WAL mode, no -wal or -shm beside it): read by this Node's
+ *      own reader (`node:sqlite` on 22.13+, else the `sqlite3` command) and, on macOS, by Apple's
+ *      `/usr/bin/sqlite3`, which refuses a plain read-only open of it; nothing is added beside the
+ *      file and the file is byte for byte the same.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -54,7 +58,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { hasSqlite3, story, v2Sql, writeDb, writeStorage } from "../../backend/tests/support/opencode-fixture.mjs";
+import { besideFile, hasSqlite3, story, v2Sql, writeClosedDb, writeDb, writeStorage } from "../../backend/tests/support/opencode-fixture.mjs";
 
 if (typeof WebSocket === "undefined" && !process.execArgv.includes("--experimental-websocket")) {
   const result = spawnSync(process.execPath, ["--experimental-websocket", fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: "inherit" });
@@ -800,6 +804,28 @@ try {
       ocText.stdout.split("\n").slice(0, 8).join("\n") || ocText.stderr,
     );
   } else console.log("SKIP  opencode: no sqlite3 command here, so the 2.x database case is not run");
+
+  // --- 19. an opencode.db OpenCode has closed (2026-12-21) -------------------------------------------
+  if (hasSqlite3()) {
+    const closedRepo = newRepo("opencode closed repo");
+    const readers = [["this Node's own reader", {}]];
+    if (process.platform === "darwin" && fs.existsSync("/usr/bin/sqlite3")) readers.push(["macOS's own /usr/bin/sqlite3", { VIBE_ATLAS_SQLITE: "cli", VIBE_ATLAS_SQLITE3: "/usr/bin/sqlite3" }]);
+    const own = typeof process.getBuiltinModule === "function" && process.getBuiltinModule("node:sqlite") ? "node:sqlite" : "sqlite3";
+    for (const [i, [label, extra]] of readers.entries()) {
+      const data = path.join(scratch, `opencode-closed-${i}`);
+      const db = path.join(data, "opencode.db");
+      await writeClosedDb(db, v2Sql(story("opencode-2x-session.json", closedRepo)));
+      const before = besideFile(db);
+      const bytes = fs.readFileSync(db);
+      const out = spawnSync(process.execPath, [entry, "recap", closedRepo, "--agent", "opencode"], { encoding: "utf8", env: { ...env, VIBE_ATLAS_OPENCODE_DIR: data, ...extra } });
+      const after = besideFile(db);
+      check(
+        `opencode: a database OpenCode has closed (no -wal or -shm) is read by ${label === "this Node's own reader" ? `this Node's own reader (${own}, Node ${process.versions.node})` : label}; nothing added beside it, the file unchanged`,
+        out.status === 0 && out.stdout.includes("OpenCode session ses_5d2e") && before.length === 1 && JSON.stringify(after) === JSON.stringify(before) && fs.readFileSync(db).equals(bytes),
+        { status: out.status, before, after, head: (out.stdout || out.stderr).split("\n").slice(0, 3).join(" | ") },
+      );
+    }
+  } else console.log("SKIP  opencode: no sqlite3 command here to write the closed database");
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
 } finally {
