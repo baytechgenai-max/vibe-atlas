@@ -8,7 +8,7 @@ first 3 seconds, show a map lighting up while an agent works.
 
 - A well-known public repository the audience recognises, cloned fresh (no private code on
   screen). Medium size works best: 500–3,000 files, so tiles are big enough to read. Good
-  candidates: `sst/opencode`, `vercel/next.js` examples folder, `excalidraw/excalidraw`.
+  candidates: `anomalyco/opencode` (formerly `sst/opencode`), `vercel/next.js` examples folder, `excalidraw/excalidraw`.
 - Screen 1920×1080 or a 1600×900 window. Dark theme for both (`&theme=dark`), large font in the
   terminal (18 pt+).
 - Left half: the agent in a terminal (Claude Code reads best; any agent works). Right half: the map

@@ -5,11 +5,11 @@ order. Everything else in [checklist.md](checklist.md) the lead or an agent can 
 
 1. **Review the repositioning** (D2): `key_decisions/2026-12-15-any-agent-repositioning.md`. Approve
    or change the hook "Watch your AI agent work on a live map of your codebase."
-2. **Name the GitHub organization** and say whether the npm packages go under its scope. This
-   replaces `GITHUB-ORG-TBD` in `backend/package.json` (including `mcpName`),
-   `code/dsh-plugin/package.json` and `infra/registry/server.json`.
-3. **npm account:** reserve `vibe-atlas` and `dsh-vibe-atlas` (or one scope) before the repository
-   goes public (both were still unregistered on 2026-12-15; the README names them), turn on 2FA, add the
+2. ~~**Name the GitHub organization**~~ Done 2026-12-20: the repository is public at
+   `baytechgenai-max/vibe-atlas`, and `backend/package.json`, `code/dsh-plugin/package.json` and
+   `infra/registry/server.json` point there. Still open: whether the npm packages go under a scope.
+3. **npm account:** reserve `vibe-atlas` and `dsh-vibe-atlas` (or one scope) soon: the repository is public
+   since 2026-12-20 and the README names them (both were still unregistered on 2026-12-20), turn on 2FA, add the
    repository's release workflow as a trusted publisher for both packages (steps in the header of
    `infra/github/workflows/release.yml`). Agents are not logged in to npm and must not be.
 4. **D4 real-host run** (about 15 minutes per host): Claude Desktop, ChatGPT and VS Code for the

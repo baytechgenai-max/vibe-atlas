@@ -95,7 +95,7 @@ describe what actually happened. This note is not part of the post.]
 > UI loads nothing from the network, and there's no telemetry.
 >
 > If your agent supports MCP, it can also call `highlight_files` and `get_hotspots`. Those replies
-> are capped at a few hundred tokens (200 highlights ≈ 700 tokens, estimated), which matters more when your
+> are kept to a few hundred tokens (200 highlights ≈ 700 tokens, estimated), which matters more when your
 > context window is 32k than when it's 200k.
 >
 > `npx -y vibe-atlas open .` **[after the 0.1.0 npm release]**, or the browser demo:

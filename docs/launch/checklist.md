@@ -56,7 +56,7 @@ the full list is in [owner-actions.md](owner-actions.md).
 
 | When (HKT) | What | Who |
 |---|---|---|
-| Tue–Thu 00:00–02:00 (08:00–10:00 US Pacific the day before) | Show HN: [show-hn.md](show-hn.md). Stay 3 hours to answer | owner |
+| Wed–Fri 00:00–02:00 HKT (Tue–Thu 08:00–10:00 US Pacific the day before) | Show HN: [show-hn.md](show-hn.md). Stay 3 hours to answer | owner |
 | +1 h | X thread: [x-thread.md](x-thread.md) | owner |
 | Day 1 | DeepSeek Harness Discussions / Discord: the plugin angle (warmest room, launch-plan.md) | owner |
 | Day 2 | r/ClaudeAI ([reddit.md](reddit.md)) | owner |

@@ -29,23 +29,23 @@ Shared facts every post may use (verified 2026-12-15 against `main` at `29d7ec5`
 - Speed: a 20,000-file repository scans in about 0.3 s warm; `facebook/react` (7,284 files, an
   earlier clone) in about 0.5 s (STATUS.md). The fresh clone used for the demo clip on
   2026-12-15 (`7e9ed6e`) has 7,324 files (`logs/2026-12-15-visible-pulse.md`).
-- The UI is one file of about 310 KB (about 90 KB gzip; `bun run build` in CI run 49380909734:
-  315.87 kB, gzip 89.81 kB) with nothing loaded from the network. The browser view binds to 127.0.0.1 and needs a
+- The UI is one file of about 350 KB (about 100 KB gzip; 340.6 kB / 97.4 kB in CI on 2026-12-20,
+  352.8 kB / 100.9 kB with `build:node`) with nothing loaded from the network. The browser view binds to 127.0.0.1 and needs a
   per-process token.
-- Tests: CI run 49380909734 (`main`, `29d7ec5`): Ubuntu Node 20 and 24 591 pass / 1 skip
-  (40 files); Windows (Node 24) 580 pass / 12 skip; the quick start followed on a fresh Ubuntu runner. Browser
-  and inline-host checks run on macOS only.
+- Tests: CI on `main` (2026-12-20): 854 pass / 1 skip (53 files) on Ubuntu and macOS, Node 20 and 24, and on
+  Windows (Node 24); the quick start followed on a fresh Ubuntu runner. Browser and inline-host checks run on
+  macOS only (the CI badge on the README shows the latest run).
 - Windows: the full unit and end-to-end suite passes in CI on `windows-latest`; the browser checks,
   the inline-host checks, the release rehearsal and a real Windows desktop have not been run.
 - MIT license. No telemetry.
 
 Do not claim (not verified yet):
 
-- that the MCP server or the hook ran inside Claude Code, Cursor or Codex, or that the inline view
-  rendered in Claude Desktop, ChatGPT or VS Code. Every inline check ran in our own AppBridge test
-  host (`infra/host-check`). OK to say: the hero clip shows live mode beside a Claude Code
-  subagent editing files; the MCP App is built for hosts like Claude and VS Code and so far tested
-  in our own test host.
+- that the inline view rendered in Claude Desktop, ChatGPT or VS Code, or that Codex ran a model session
+  with it. OK to say: Claude Code and the Cursor CLI ran it end to end (setup lines, the map opened, files
+  marked while editing; `logs/2026-12-20-r6-first-run.md`); Codex started the server but no model
+  session ran; the inline view is tested in our AppBridge host and a robot has run it in MCP Inspector and
+  Open WebUI; not yet in Claude, ChatGPT or VS Code.
 - that it is tested on Windows beyond the CI test suite (see above);
 - that the inline view works in `dsh`;
 - that `npx -y vibe-atlas` or `dsh plugin add dsh-vibe-atlas` works today (not on npm yet).

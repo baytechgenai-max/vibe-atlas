@@ -69,7 +69,7 @@ This note is not part of the comment.]
 > - The browser page binds to 127.0.0.1, checks a per-process token and the Host header, and
 >   sends a strict CSP. Previews are capped and confined to the workspace root.
 > - Polls are conditional (ETag / revision), so an idle tab costs a few hundred bytes.
-> - The UI is a single HTML file of about 310 KB (about 90 KB gzip), nothing loaded from the
+> - The UI is a single HTML file of about 350 KB (about 100 KB gzip), nothing loaded from the
 >   network, with a list view and axe at 0 violations for screen readers.
 >
 > What's not done: on Windows the test suite passes in CI, but the browser checks haven't run there

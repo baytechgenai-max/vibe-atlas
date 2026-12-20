@@ -49,7 +49,7 @@ Each post is under 280 characters.
 **6/7** (with `docs/assets/atlas-inline-host.png`)
 
 > It's also built as an MCP App, so a host that supports MCP Apps can show it inline in the chat;
-> so far tested only in our own test host. One ~310 KB HTML file, nothing loaded from the network;
+> so far tested in our own host, MCP Inspector and Open WebUI (not yet Claude, ChatGPT or VS Code). One ~350 KB HTML file, nothing loaded from the network;
 > the local page is loopback-only with a token.
 
 **7/7**
