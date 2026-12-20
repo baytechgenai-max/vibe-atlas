@@ -117,7 +117,7 @@ function testsWithCodeItem(code: RecapFile[], tests: RecapFile[]): ReviewItem | 
   return { id: "tests-with-code", status: "ok", label, detail: `${plural(code.length, "code file")} and ${plural(tests.length, "test file")} changed.` };
 }
 
-function weakenedItem(tests: RecapFile[]): ReviewItem | undefined {
+function weakenedItem(tests: RecapFile[], source: Recap["source"]): ReviewItem | undefined {
   if (tests.length === 0) return undefined;
   const label = "Tests not weakened";
   const found: string[] = [];
@@ -140,6 +140,18 @@ function weakenedItem(tests: RecapFile[]): ReviewItem | undefined {
   }
   if (found.length > 0) {
     return { id: "tests-weakened", status: "look", label, detail: `${found.slice(0, 4).join("; ")}${found.length > 4 ? `; +${found.length - 4} more` : ""}.`, files };
+  }
+  // A test file changed by a shell command (sed, a script) or read from git has no edit lines to count,
+  // so "no skip added" cannot be vouched for there: say so instead of an all-clear.
+  const unread = tests.filter((f) => !f.deleted && !f.signals && (source === "git" || f.edits === 0));
+  if (unread.length > 0) {
+    return {
+      id: "tests-weakened",
+      status: "unknown",
+      label,
+      detail: `${plural(unread.length, "changed test file")} changed without an edit the recap can read (by a shell command, or in git mode), so skips and removed assertions there are not counted: look at ${unread.slice(0, 3).map((f) => f.path).join(", ")}${unread.length > 3 ? ` and ${unread.length - 3} more` : ""}.`,
+      files: unread.map((f) => f.path),
+    };
   }
   return {
     id: "tests-weakened",
@@ -216,7 +228,7 @@ export function reviewOf(recap: Recap): Review {
     recap.source === "git" ? undefined : testsItem(recap, code),
     recap.source === "git" ? undefined : checksItem(recap),
     testsWithCodeItem(code, tests),
-    weakenedItem(tests),
+    weakenedItem(tests, recap.source),
     scopeItem(recap),
     sensitiveItem(recap),
     commandsItem(recap),

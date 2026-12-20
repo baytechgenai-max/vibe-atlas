@@ -220,6 +220,30 @@ describe("review: before you trust it", () => {
     expect(reviewOf(clean).items.find((i) => i.id === "tests-weakened")!.status).toBe("ok");
   });
 
+  test("weakened tests: a test file changed by a shell command (sed) or read from git is not vouched for", () => {
+    // Before: no edit lines meant no signals, and the item said "ok" (a false all-clear).
+    const recap = recapOf([...edit("e1", "src/a.ts", t(1), ["x"])]);
+    recap.byCommands = {
+      files: [{ path: "tests/c.test.ts", edits: 0, tools: ["command"], added: 1, removed: 1, created: false, test: true, by: "sed -i 's/it(/it.skip(/' tests/c.test.ts", byRule: "named" }],
+      before: 0,
+      after: 0,
+    };
+    recap.commands = 1; // the sed run, as attachCommandChanges sees it
+    const item = reviewOf(recap).items.find((i) => i.id === "tests-weakened")!;
+    expect(item.status).toBe("unknown");
+    expect(item.detail).toContain("tests/c.test.ts");
+    expect(item.files).toEqual(["tests/c.test.ts"]);
+    // A skip found in an edit still wins: "look", not "unknown".
+    const both = recapOf([...edit("e1", "src/a.ts", t(1), ["x"]), ...edit("e2", "tests/a.test.ts", t(2), ["it.skip('works', () => {"], ["it('works', () => {"])]);
+    both.byCommands = recap.byCommands;
+    expect(reviewOf(both).items.find((i) => i.id === "tests-weakened")!.status).toBe("look");
+    // Git mode: test files come from commits, with no lines read.
+    const git = recapOf([...edit("e1", "src/a.ts", t(1), ["x"]), ...edit("e2", "tests/a.test.ts", t(2), ["  expect(z).toBe(3);"])]);
+    git.source = "git";
+    for (const f of git.edited) delete f.signals;
+    expect(reviewOf(git).items.find((i) => i.id === "tests-weakened")!.status).toBe("unknown");
+  });
+
   test("scope, sensitive files and risky commands; the text leads with the checklist", () => {
     const recap = recapOf([
       ...edit("e1", "package.json", t(1), ['"left-pad": "1.3.0"']),
