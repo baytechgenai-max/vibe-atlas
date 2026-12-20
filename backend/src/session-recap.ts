@@ -25,7 +25,7 @@ import { reviewOf, reviewText, type Review } from "./session-review.ts";
 import { rangeNotes, rangeText, type RangeInfo } from "./git-range.ts";
 
 /** The agents whose transcripts a recap reads. */
-export type Agent = "claude-code" | "codex" | "cursor";
+export type Agent = "claude-code" | "codex" | "cursor" | "gemini";
 
 /** What a tool call did, as far as the recap is concerned. */
 export type TouchKind = "edit" | "read" | "search" | "run";
@@ -926,8 +926,8 @@ export async function pickSession(
   if (sessions.length === 0) {
     throw new Error(
       `No ${agents} session found for ${dir}. Recaps read Claude Code's transcripts ` +
-        `(${path.join("~", ".claude", "projects")}), Codex's (${path.join("~", ".codex", "sessions")}) and Cursor's ` +
-        `(${path.join("~", ".cursor", "projects")}); run it in the folder the agent was started in, or pass --session <path to a .jsonl transcript>. ` +
+        `(${path.join("~", ".claude", "projects")}), Codex's (${path.join("~", ".codex", "sessions")}), Cursor's ` +
+        `(${path.join("~", ".cursor", "projects")}) and Gemini CLI's (${path.join("~", ".gemini", "tmp")}); run it in the folder the agent was started in, or pass --session <path to a .jsonl transcript>. ` +
         `For any other agent (Aider, Windsurf, ...), recap from git instead: ${gitHint}`,
     );
   }
@@ -1404,7 +1404,7 @@ function clock(ms: number): string {
 
 const lines = (f: { added: number; removed: number }) => `+${f.added} −${f.removed}`;
 
-const AGENT_NAMES: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor" };
+const AGENT_NAMES: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI" };
 
 /** What a Cursor recap cannot say, printed under it: its transcript holds the calls, not their results. */
 export const CURSOR_LIMITS =
@@ -1471,7 +1471,7 @@ export function recapText(recap: Recap, maxFiles = 12): string {
   const review = reviewText(recap.review ?? reviewOf(recap));
   if (review.length > 0) out.push(...review, "");
   if (recap.edited.length === 0 && recap.outside.length === 0) {
-    out.push(recap.source === "git" ? "No changed files." : `No files edited with ${recap.source === "codex" ? "apply_patch" : recap.source === "cursor" ? "StrReplace, Write, ApplyPatch or Delete" : "Edit or Write"}.`);
+    out.push(recap.source === "git" ? "No changed files." : `No files edited with ${recap.source === "codex" ? "apply_patch" : recap.source === "cursor" ? "StrReplace, Write, ApplyPatch or Delete" : recap.source === "gemini" ? "write_file or replace" : "Edit or Write"}.`);
   } else {
     const total = recap.edited.reduce((t, f) => ({ added: t.added + f.added, removed: t.removed + f.removed }), { added: 0, removed: 0 });
     // Every edit under one folder: name it once, then print paths below it.

@@ -37,6 +37,9 @@
  *      and a Codex test run that ends in a write_stdin poll.
  *  15. a Cursor agent transcript in a scratch `VIBE_ATLAS_CURSOR_DIR` (the synthetic fixture): recap,
  *      sessions and --agent cursor; the test outcome is unknown, with the reason.
+ *  17. a Gemini CLI session file in a scratch `VIBE_ATLAS_GEMINI_DIR` (the synthetic fixture, Gemini
+ *      CLI's current layout: a short project name with `.project_root`): recap, sessions and
+ *      --agent gemini; the test runs' outcomes come from the exit codes Gemini CLI kept.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -131,7 +134,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -185,7 +188,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex or Cursor session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor or Gemini CLI session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -751,6 +754,24 @@ try {
   check("pull request: --markdown has the range, the areas and the checklist", prMd.status === 0 && prMd.stdout.includes("Changes in main..agent/fix (3 commits, 1 merge).") && prMd.stdout.includes("Areas: ") && prMd.stdout.includes("**Before you trust it**"), prMd.stdout.split("\n").slice(0, 8).join("\n") || prMd.stderr);
   const prBad = run("recap", prRepo, "--git", "--base", "no-such-branch");
   check("pull request: a base that is not here says to fetch the history", prBad.status !== 0 && prBad.stderr.includes("fetch-depth: 0"), prBad.stderr);
+
+  // --- 17. a Gemini CLI session (2026-12-21) ----------------------------------------------------------
+  const geminiRepo = newRepo("gemini repo");
+  const geminiProject = path.join(scratch, "gemini", "tmp", "gemini-repo");
+  fs.mkdirSync(path.join(geminiProject, "chats"), { recursive: true });
+  fs.writeFileSync(path.join(geminiProject, ".project_root"), geminiRepo);
+  fs.writeFileSync(path.join(geminiProject, "chats", "session-2026-12-20T10-00-6c1d2a7e.jsonl"), inRepo("gemini-cli-session.jsonl", geminiRepo));
+  const geminiJson = JSON.parse(run("recap", geminiRepo, "--json").stdout || "{}");
+  const geminiItem = (id) => geminiJson.review?.items?.find((i) => i.id === id);
+  check(
+    "gemini: recap reads a Gemini CLI session; test runs fail then pass by their exit codes; code changed after the last one; skip, CI file and force push flagged",
+    geminiJson.source === "gemini" && geminiJson.edited?.length === 4 && geminiJson.failedEdits === 1 && geminiJson.checks?.map((c) => c.outcome).join(",") === "fail,pass" && geminiItem("tests")?.status === "look" && geminiItem("tests-weakened")?.status === "look" && geminiItem("sensitive")?.status === "look" && geminiItem("commands")?.status === "look",
+    { source: geminiJson.source, checks: geminiJson.checks, items: geminiJson.review?.items?.map((i) => `${i.id}:${i.status}`) },
+  );
+  const geminiList = run("sessions", geminiRepo);
+  check("gemini: sessions lists it as Gemini CLI, titled by its own summary", geminiList.status === 0 && /\bGemini CLI\s+4\s+1\b/.test(geminiList.stdout) && geminiList.stdout.includes("Fix sum rounding, add docs and CI"), geminiList.stdout || geminiList.stderr);
+  const geminiText = run("recap", geminiRepo, "--agent", "gemini");
+  check("gemini: --agent gemini names the session", geminiText.status === 0 && geminiText.stdout.includes("Gemini CLI session 6c1d2a7e"), geminiText.stdout.split("\n").slice(0, 6).join("\n") || geminiText.stderr);
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
 } finally {

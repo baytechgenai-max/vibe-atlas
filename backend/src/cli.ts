@@ -14,8 +14,8 @@ export interface CliOptions {
   prompts?: boolean;
   /** `sessions --limit <n>` / `--all` (Infinity): how many rows. */
   limit?: number;
-  /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's and Cursor's). */
-  agent?: "claude-code" | "codex" | "cursor";
+  /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's and Gemini CLI's). */
+  agent?: "claude-code" | "codex" | "cursor" | "gemini";
   /** `recap --open`: also serve the map with the session's edits marked. */
   openMap: boolean;
   /** `recap --git`: recap from git (uncommitted work, plus commits since `since`) for any agent. */
@@ -65,21 +65,21 @@ Usage:
   vibe-atlas scan [dir] [--json]  print a summary of a directory and exit
   vibe-atlas open [dir]           serve the interactive map to your browser (default dir: the
                                   current directory); prints a private link, Ctrl+C stops it
-  vibe-atlas recap [dir]          what the last Claude Code, Codex or Cursor session in a folder did, and a
-                                  checklist before you trust it: did the last test run pass after
+  vibe-atlas recap [dir]          what the last Claude Code, Codex, Cursor or Gemini CLI session in a
+                                  folder did, and a checklist before you trust it: did the last test run pass after
                                   the last code edit, did tests change or get weakened, sensitive
                                   files, risky commands; then files edited and created, lines,
                                   files its shell commands changed (from git), edits outside the
-                                  folder (--agent claude|codex|cursor, --session <id|file>, --json,
+                                  folder (--agent claude|codex|cursor|gemini, --session <id|file>, --json,
                                   --open to mark them on the map). Run in a subfolder, it uses the
                                   nearest folder above that has sessions; with none, it names the
                                   folders of the newest sessions on this machine
-  vibe-atlas sessions [dir]       the Claude Code, Codex and Cursor sessions recorded for a folder, newest
-                                  first: when, how long, files edited and new, files changed by
+  vibe-atlas sessions [dir]       the Claude Code, Codex, Cursor and Gemini CLI sessions recorded for a
+                                  folder, newest first: when, how long, files edited and new, files changed by
                                   commands, flags, and the agent's own title (it may paraphrase
                                   your prompt; the prompt itself only with --prompts); --limit <n>
                                   (default 20) or --all, --json,
-                                  --agent claude|codex|cursor, --open to browse them on the map
+                                  --agent claude|codex|cursor|gemini, --open to browse them on the map
   vibe-atlas recap [dir] <n|id>   recap session number n from that list (or an id prefix)
   vibe-atlas recap --export <file.html|file.md>
                                   also write the recap and its replay as one HTML file to share,
@@ -258,7 +258,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         if (value === "claude" || value === "claude-code") options.agent = "claude-code";
         else if (value === "codex") options.agent = "codex";
         else if (value === "cursor") options.agent = "cursor";
-        else throw new UsageError("--agent needs claude, codex or cursor.");
+        else if (value === "gemini") options.agent = "gemini";
+        else throw new UsageError("--agent needs claude, codex, cursor or gemini.");
         break;
       }
       case "--session": {

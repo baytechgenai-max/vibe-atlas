@@ -1,35 +1,38 @@
 /**
  * Which agent's sessions a recap reads: Claude Code's transcripts, Codex's rollouts, Cursor's
- * agent transcripts, or all of them (the newest session of any wins).
+ * agent transcripts, Gemini CLI's session files, or all of them (the newest session of any wins).
  */
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { findCodexSessions, loadCodexSession, readCodexHead } from "./codex-session.ts";
 import { findCursorSessions, isCursorTranscript, loadCursorSession } from "./cursor-session.ts";
+import { findGeminiSessions, isGeminiSession, loadGeminiSession, newestGeminiFolders } from "./gemini-session.ts";
 import { claudeConfigDir, findClaudeSessions, loadClaudeSession, type Agent, type ParsedSession, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
 
 /** `auto`: every agent's sessions for the folder, newest first. */
 export type AgentChoice = Agent | "auto";
 
-export const AGENT_LABELS: Record<AgentChoice, string> = { auto: "Claude Code, Codex or Cursor", "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor" };
+export const AGENT_LABELS: Record<AgentChoice, string> = { auto: "Claude Code, Codex, Cursor or Gemini CLI", "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI" };
 
-/** Whose transcript a file is, when it was given by path: Codex's and Cursor's are told by their first line. */
+/** Whose transcript a file is, when it was given by path: Codex's, Cursor's and Gemini CLI's are told by their first line. */
 export async function agentOfFile(file: string): Promise<Agent> {
   if (await readCodexHead(file)) return "codex";
   if (await isCursorTranscript(file)) return "cursor";
+  if (await isGeminiSession(file)) return "gemini";
   return "claude-code";
 }
 
 /** The sessions recorded for `dirs` by the chosen agent(s), newest first. */
 export async function findSessions(dirs: readonly string[], agent: AgentChoice = "auto", env: Record<string, string | undefined> = process.env): Promise<SessionFile[]> {
   const want = (a: Agent) => agent === "auto" || agent === a;
-  const [claude, codex, cursor] = await Promise.all([
+  const [claude, codex, cursor, gemini] = await Promise.all([
     want("claude-code") ? findClaudeSessions(dirs, env) : [],
     want("codex") ? findCodexSessions(dirs, env) : [],
     want("cursor") ? findCursorSessions(dirs, env) : [],
+    want("gemini") ? findGeminiSessions(dirs, env) : [],
   ]);
-  return [...claude, ...codex, ...cursor].sort((a, b) => b.modified - a.modified);
+  return [...claude, ...codex, ...cursor, ...gemini].sort((a, b) => b.modified - a.modified);
 }
 
 /**
@@ -43,7 +46,9 @@ export async function loadSession(session: SessionFile, fallbackCwd: string, met
       ? await loadCodexSession(session, fallbackCwd, meta)
       : agent === "cursor"
         ? await loadCursorSession(session, fallbackCwd, meta)
-        : await loadClaudeSession(session, fallbackCwd, meta ? { meta } : {});
+        : agent === "gemini"
+          ? await loadGeminiSession(session, fallbackCwd, meta)
+          : await loadClaudeSession(session, fallbackCwd, meta ? { meta } : {});
   parsed.agent = agent;
   return parsed;
 }
@@ -68,14 +73,15 @@ export async function nearestSessionFolder(
   if (ancestors.length === 0) return undefined;
   const real = await Promise.all(ancestors.map((a) => fs.realpath(a).catch(() => a)));
   const want = (a: Agent) => agent === "auto" || agent === a;
-  const [claude, codex, cursor] = await Promise.all([
+  const [claude, codex, cursor, gemini] = await Promise.all([
     want("claude-code") ? Promise.all(ancestors.map((a, i) => findClaudeSessions([a, real[i]!], env))) : Promise.resolve([]),
     want("codex") ? findCodexSessions([...ancestors, ...real], env, true) : Promise.resolve([]),
     want("cursor") ? Promise.all(ancestors.map((a, i) => findCursorSessions([a, real[i]!], env))) : Promise.resolve([]),
+    want("gemini") ? Promise.all(ancestors.map((a, i) => findGeminiSessions([a, real[i]!], env))) : Promise.resolve([]),
   ]);
   const ranIn = new Set(codex.map((s) => (s.cwd ? path.resolve(s.cwd) : "")));
   for (let i = 0; i < ancestors.length; i++) {
-    if ((claude[i]?.length ?? 0) > 0 || (cursor[i]?.length ?? 0) > 0 || ranIn.has(ancestors[i]!) || ranIn.has(real[i]!)) return ancestors[i];
+    if ((claude[i]?.length ?? 0) > 0 || (cursor[i]?.length ?? 0) > 0 || (gemini[i]?.length ?? 0) > 0 || ranIn.has(ancestors[i]!) || ranIn.has(real[i]!)) return ancestors[i];
   }
   return undefined;
 }
@@ -132,6 +138,10 @@ export async function newestSessionFolders(
   // `-`, and its transcripts do not name the folder: they cannot be pointed at from here.
   if (agent === "auto" || agent === "codex") {
     for (const s of await findCodexSessions([path.parse(process.cwd()).root], env)) if (s.cwd) found.push({ dir: s.cwd, agent: "codex", modified: s.modified });
+  }
+  // Gemini CLI writes the folder's path in `.project_root` beside its sessions.
+  if (agent === "auto" || agent === "gemini") {
+    for (const g of (await newestGeminiFolders(env)).slice(0, max * 2)) found.push({ dir: g.dir, agent: "gemini", modified: g.modified });
   }
   const seen = new Set<string>();
   return found

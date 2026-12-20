@@ -4,7 +4,7 @@
 
 **See what your coding agent did to your codebase, and what to check before you trust it.**
 
-You hand Claude Code, Codex or Cursor a task, walk away, and come back to "Done". The diff shows
+You hand Claude Code, Codex, Cursor or Gemini CLI a task, walk away, and come back to "Done". The diff shows
 the changed lines. It does not show whether the tests passed after the agent's last edit, whether
 it skipped a test to get there, whether it touched CI, `.env`, `package.json` or its own
 instructions, edited outside the repository, or ran `git push --force` or `rm -rf`.
@@ -113,7 +113,7 @@ link (details in [Security](#security)).
 ## What a recap tells you
 
 **What did your agent do, and should you trust it?** `vibe-atlas recap` reads the agent's own
-transcript (Claude Code, Codex or Cursor) after the fact and opens with a checklist a diff cannot give
+transcript (Claude Code, Codex, Cursor or Gemini CLI) after the fact and opens with a checklist a diff cannot give
 you: did the last test run pass after the last code edit, did tests change with the code or get
 weakened (a `.skip` added, assertions removed), did it touch dependencies, CI, secrets or its own
 instructions, edit outside the folder, force-push or `rm -rf`, and where it went round in
@@ -123,7 +123,7 @@ is no score. `recap --markdown` prints it for a pull request, and the
 [More below](#before-you-trust-it-the-review-checklist).
 
 **Browse, replay and share what your agent sessions did.** `vibe-atlas sessions` lists the Claude
-Code, Codex and Cursor sessions recorded for a folder (when, how long, what they edited, what their shell
+Code, Codex, Cursor and Gemini CLI sessions recorded for a folder (when, how long, what they edited, what their shell
 commands changed, what deserves a look; the agent's titles, not your prompts), `recap 3 --open` replays one
 on the map, and `recap 3 --export recap.html` turns it into one self-contained page to share:
 paths, counts, flags and times, secrets masked. [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
@@ -237,13 +237,13 @@ started, how long it ran, which agent, files edited and how many of them new, fi
 commands changed (from git), flags worth a look, and a title.
 
 - **Private by default.** The title is the agent's own (a Claude Code `/rename`, else its AI
-  title; Codex's thread name) or made from the edits ("5 files edited in src"), **not your
+  title; Codex's thread name; Gemini CLI's session summary) or made from the edits ("5 files edited in src"), **not your
   prompt**. An agent's title is its summary of the session, so it can paraphrase what you asked
   (it is masked for secrets and cut to 60 characters). `--prompts` adds each session's first
   prompt, shortened to 80 characters with secrets masked, for your own terminal. The export below
   carries neither titles nor prompts (Cursor's transcripts carry no title: its rows are titled from
   the edits). `--json` for scripts; `--limit <n>` (default 20) or `--all`;
-  `--agent claude|codex|cursor`.
+  `--agent claude|codex|cursor|gemini`.
 - **Pick one** by its number (`recap 3`, `recap <dir> 3`, `--session 3`) or an id prefix
   (`recap <dir> 1111aaaa`). A folder named only with digits: write `./3`.
 - **Browse them on the map:** `recap --open` and `sessions --open` show a session bar above the
@@ -272,15 +272,16 @@ A diff view (Claude Code's `/diff`, `git diff`) shows the changed lines in the r
 adds what a diff leaves out: whether the tests ran and passed after the last edit, tests weakened
 or left alone, edits outside the folder, risky commands, secret, CI and dependency files flagged,
 sub-agents' edits, the files the agent's **shell commands** changed, a replay timeline, and
-**Codex** and **Cursor** sessions as well as Claude Code's.
+**Codex**, **Cursor** and **Gemini CLI** sessions as well as Claude Code's.
 
-Which agents `recap` reads (the newest session in the folder; `--agent claude|codex|cursor` picks one):
+Which agents `recap` reads (the newest session in the folder; `--agent claude|codex|cursor|gemini` picks one):
 
 | Agent | Where its sessions are | What `recap` knows |
 |---|---|---|
 | Claude Code | `~/.claude/projects/`, sub-agents included | edits, reads, searches, commands and how each ended (exit code, test summary) |
 | Codex | `~/.codex/sessions/`, sub-agents included | edits (`apply_patch`), commands and how they ended; Codex logs no reads or searches of its own |
 | Cursor (editor Agent and `cursor-agent` CLI) | `~/.cursor/projects/<folder>/agent-transcripts/`, sub-agents included | edits (`StrReplace`, `Write`, `ApplyPatch`, `Delete`), reads, searches, commands, in order, each turn to the minute. Its transcript holds **no tool results**: edits are counted as made (git shows what changed), and every test, build or lint outcome is "unknown, because Cursor's transcript records the command, not its output or exit code"; the checklist still says whether code changed after the last test run |
+| Gemini CLI | `~/.gemini/tmp/<project>/chats/`, sub-agents included (older `session-*.json` files too) | edits (`write_file`, `replace`, line counts from the diff Gemini CLI keeps, new files marked), reads (`read_file`, `read_many_files`), searches (`glob`, `grep_search`, `list_directory`), commands (`run_shell_command`) and how they ended: the exit code from the closing lines of the output Gemini CLI keeps (`Exit Code: N`, none when 0) and the test runner's summary. Unknown, with the reason, when Gemini CLI summarized the output before keeping it, or the session ended before the result came |
 
 Cursor's transcript format is not documented (its hooks are handed the file as `transcript_path`);
 the parser reads only the shape above and skips what it does not know.
@@ -288,6 +289,16 @@ Where Cursor puts them: `<folder>` is your project's absolute path with every ru
 and digits turned into one `-` (so `/Users/ana/my_repo.v2` becomes `Users-ana-my-repo-v2`), and each conversation is
 `agent-transcripts/<id>/<id>.jsonl`, one JSON object per line: `{"role":"user","message":{"content":[{"type":"text",
 "text":"..."}]}}` or `{"role":"assistant","message":{"content":[{"type":"tool_use","name":"Shell","input":{...}}]}}`.
+Gemini CLI's session format is not documented either (its docs give the folder only); the parser follows
+its writer (`ChatRecordingService` in google-gemini/gemini-cli, read at 0.74.1) and skips what it does not know.
+It has changed twice: one JSON object per session until early 2026, then a JSONL log, and the project
+folder went from the SHA-256 of the path to a short name (`my-repo`, kept in `~/.gemini/projects.json` and a
+`.project_root` file); both layouts are read. Each line is a header `{"sessionId","projectHash","startTime",...}`,
+a message `{"id","timestamp","type":"user"|"gemini",...}` (a `gemini` message is written again each time one of
+its `toolCalls` changes: `{"id","name","args","status","result","resultDisplay","timestamp"}`), or a
+`{"$set"}`, `{"$patch"}` or `{"$rewindTo"}` record. A rewind or a masked result changes what the model sees
+next, not what ran: calls and their first result are kept. Checkpoints and `/chat save` files are copies of
+the conversation and are not read. `GEMINI_CLI_HOME` is honoured.
 A transcript somewhere else can be read with `recap --session <file>`. For **any other agent**
 (Aider, Windsurf, a person), `--git` recaps from git: the uncommitted work, plus the commits since
 `--since` (git can't see reads or commands).
@@ -439,6 +450,14 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
   transcript's last write. A transcript with no timestamp has no times, and files its commands
   changed are then not counted from git. The CLI's own chat store (`~/.cursor/chats/.../store.db`,
   SQLite with binary blobs) is not read.
+- **Gemini CLI:** one session file per conversation in the project's `chats/` folder, sub-agents
+  under the session's id. `write_file` and `replace` are edits, counted from the unified diff
+  Gemini CLI keeps with each (an overwrite counts what changed, not every line written; a failed
+  or refused edit changed nothing); `read_file` reads; `glob`, `grep_search`, `list_directory`
+  searches; `run_shell_command` commands with their exit code (from the closing `Exit Code:` line,
+  none meaning 0; a signal is a failure; a refused or cancelled call never ran) and test summary.
+  Each call has the time it ended. Older argument names (`absolute_path`, `path`, `directory`) and
+  `search_file_content` are read too.
 - `--open` serves the map with those edits marked (Done, or Issue when worth a look);
   `recap <n>` or `--session <n|id-prefix|file.jsonl>` picks an older session; `--json` gives the data.
 - **Watch it back:** with `--open`, a timeline under the map holds the session's touches in time
@@ -465,7 +484,7 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
 Any agent that speaks [MCP](https://modelcontextprotocol.io) can use the map directly: it opens
 the map (`show_atlas`), marks files as reading, editing, planned, done or issue with a one-line note
 (`highlight_files`), asks where the risky code is (`get_hotspots`), and reviews what a Claude Code session
-touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex or Cursor). The model gets a summary of
+touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex, Cursor or Gemini CLI). The model gets a summary of
 a few hundred tokens once, and a line or two per highlight call; the full map goes to the view out
 of band, so a 5,000-file repository costs about the same context as a 50-file one (about 300 to
 400 tokens either way).
@@ -643,7 +662,7 @@ node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
 | `show_atlas` | the model | Text summary, compact structured summary (no file list), full map in `_meta` for the view |
 | `highlight_files` | the model | Adds or replaces highlights; a short reply (what it marked, counts, the link), full map in `_meta` for the view |
 | `get_hotspots` | the model | Ranked hotspots as text and structured data |
-| `session_recap` | the model | What a Claude Code, Codex or Cursor session in this folder touched: edits, files its shell commands changed (from git), edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id, id prefix or number (never a file path) and `agent`; `session: "list"` lists the folder's sessions, numbered (titles, never prompts) |
+| `session_recap` | the model | What a Claude Code, Codex, Cursor or Gemini CLI session in this folder touched: edits, files its shell commands changed (from git), edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id, id prefix or number (never a file path) and `agent`; `session: "list"` lists the folder's sessions, numbered (titles, never prompts) |
 | `atlas_data` | the view only | Full snapshot or current highlights, with optional rescan |
 | `file_preview` | the view only | First lines of a file for the detail panel |
 
