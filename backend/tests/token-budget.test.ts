@@ -144,6 +144,33 @@ describe("model-facing response budget", () => {
     }
   });
 
+  test("with --no-app-tools the view's own tools are not listed (hosts that offer every tool to the model)", async () => {
+    // Core DeepSeek Harness ignores `visibility: ["app"]` and offers all listed tools to the model
+    // (checked 2026-12-20 with dsh 0.2.3-alpha.4 and 0.3.0-rc.4); the dsh plugin passes this flag.
+    const listed = async (noAppTools: boolean) => {
+      const server = createServer({ store, loadUi: async () => "<html></html>", noAppTools });
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+      await server.connect(serverSide);
+      const c = new Client({ name: "budget-test-app-tools", version: "0.0.0" });
+      await c.connect(clientSide);
+      try {
+        const { tools } = await c.listTools();
+        const { resources } = await c.listResources();
+        return { tools: tools.map((t) => t.name).sort(), resources: resources.map((r) => r.uri), schemaBytes: JSON.stringify(tools).length };
+      } finally {
+        await c.close();
+        await server.close();
+      }
+    };
+    const all = await listed(false);
+    const lean = await listed(true);
+    expect(all.tools).toEqual(["atlas_data", "file_preview", "get_hotspots", "highlight_files", "session_recap", "show_atlas"]);
+    expect(lean.tools).toEqual(["get_hotspots", "highlight_files", "session_recap", "show_atlas"]);
+    expect(lean.resources).toEqual(all.resources);
+    // The two definitions are what a model would have read on every request.
+    expect(all.schemaBytes - lean.schemaBytes).toBeGreaterThan(500);
+  });
+
   test("get_hotspots stays small by default and bounded at its maximum limit", async () => {
     const byDefault = await measure("get_hotspots", {});
     expect(byDefault.text).toBeLessThanOrEqual(500); // measured 419

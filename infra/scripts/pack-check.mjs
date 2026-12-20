@@ -222,7 +222,9 @@ export default Schema;\n`,
       const client = rpc(child);
       const init = await initialize(client);
       const { tools } = await client.request("tools/list");
-      check(init.serverInfo?.version === server.version && tools.length === 6, `plugin: "${spec.command} ${spec.args.join(" ")}" starts the packed server offline`, { version: init.serverInfo?.version, tools: tools.length });
+      // The plugin passes --no-app-tools: core dsh offers every listed tool to the model, so the view's two are left out.
+      const names = tools.map((t) => t.name);
+      check(init.serverInfo?.version === server.version && tools.length === 4 && !names.includes("atlas_data"), `plugin: "${spec.command} ${spec.args.join(" ")}" starts the packed server offline, without the view's own tools`, { version: init.serverInfo?.version, tools: names });
     } catch (error) {
       check(false, "plugin: the registered command starts the server", `${error.message}; ${stderr.trim().split("\n").slice(-2).join(" | ")}`);
     } finally {

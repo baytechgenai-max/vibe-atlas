@@ -35,6 +35,12 @@ describe("parseArgs", () => {
     expect(parseArgs(["--stdio", "--snapshot-in-result"], {}).snapshotInResult).toBe(true);
   });
 
+  test("--no-app-tools is opt-in", () => {
+    expect(parseArgs([], {}).noAppTools).toBe(false);
+    expect(parseArgs([], { VIBE_ATLAS_NO_APP_TOOLS: "1" }).noAppTools).toBe(true);
+    expect(parseArgs(["--stdio", "--no-app-tools"], {}).noAppTools).toBe(true);
+  });
+
   test("parses the scan command and its flags in any order", () => {
     const options = parseArgs(["scan", "some/dir", "--json", "--max-files", "500", "--churn-days", "30"], {});
     expect(options).toMatchObject({ command: "scan", dir: "some/dir", json: true, maxFiles: 500, churnDays: 30 });
@@ -145,7 +151,7 @@ describe("parseArgs", () => {
   });
 
   test("the help text documents every flag", () => {
-    for (const flag of ["--live", "--no-live", "--root", "--allow-any-path", "--no-companion", "--snapshot-in-result", "--companion-port", "--max-files", "--churn-days", "--help", "--version", "--http", "--stdio", "--allow-origin", "--token", "scan", "open"]) {
+    for (const flag of ["--live", "--no-live", "--root", "--allow-any-path", "--no-companion", "--snapshot-in-result", "--no-app-tools", "--companion-port", "--max-files", "--churn-days", "--help", "--version", "--http", "--stdio", "--allow-origin", "--token", "scan", "open"]) {
       expect(HELP).toContain(flag);
     }
   });

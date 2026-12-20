@@ -6,7 +6,7 @@
  * and disabling or uninstalling it stops the server and withdraws them.
  */
 import Schema from '@deepseek-ai/schemastery'
-import { inspect, resolveLaunch } from './launch.js'
+import { inspect, resolveLaunch, serverArgs } from './launch.js'
 
 export const name = 'vibe-atlas'
 export const inject = ['mcpManager']
@@ -25,6 +25,9 @@ export const Config = Schema.object({
     .default([...DEFAULT_LAUNCH.args])
     .description('Arguments for the command.'),
   root: Schema.string().description('Project directory to map. Defaults to the directory the harness was started in.'),
+  appTools: Schema.boolean()
+    .default(false)
+    .description('Also offer the map view\'s own tools (atlas_data, file_preview) to the agent. Core DeepSeek Harness renders no MCP App views, so they are left out.'),
   startupTimeoutMs: Schema.number()
     .default(60000)
     .description('How long the server may take to start. The first npx run downloads the package.'),
@@ -37,7 +40,7 @@ export const Config = Schema.object({
 export function apply(ctx, config) {
   // Throws with a clear message instead of running npx for a package that is not published yet.
   const launch = resolveLaunch(config, DEFAULT_LAUNCH, inspect())
-  const args = config.root ? [...launch.args, '--root', config.root] : launch.args
+  const args = serverArgs(launch.args, config)
   // The registration lasts for this plugin's lifetime; the manager removes it on unload.
   ctx.mcpManager.register(config.serverName, {
     transport: 'stdio',

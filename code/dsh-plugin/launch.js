@@ -71,3 +71,21 @@ export function resolveLaunch(config, defaults, found) {
       '(for example `node /path/to/vibe-atlas/backend/dist/index.js --stdio`); see the plugin README.',
   )
 }
+
+/**
+ * The arguments the server gets: the launch args, then `--no-app-tools` unless `appTools` is set,
+ * then `--root <dir>` when a root is configured (last, so it wins over a root in `args`).
+ *
+ * Core DeepSeek Harness renders no MCP App views and offers every listed tool to the model,
+ * including the view's own `atlas_data` and `file_preview` (it ignores `visibility: ["app"]`);
+ * `--no-app-tools` keeps those two out of the model's tool list.
+ * @param {string[]} args - from resolveLaunch
+ * @param {{ root?: string, appTools?: boolean }} config - the validated plugin config
+ * @returns {string[]}
+ */
+export function serverArgs(args, config) {
+  const out = [...args]
+  if (!config.appTools && !out.includes('--no-app-tools')) out.push('--no-app-tools')
+  if (config.root) out.push('--root', config.root)
+  return out
+}

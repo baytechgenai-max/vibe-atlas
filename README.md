@@ -523,10 +523,11 @@ dsh plugin --profile web add dsh-vibe-atlas
 
 This registers the server, so the agent gets `show_atlas`, `highlight_files`, `get_hotspots` and `session_recap`.
 Core `dsh` shows tool cards, not MCP App views, so the map opens from the browser link in the tool
-result. To render it inline, use the community `dsh-mcp-apps` host plugin instead and allow the
-view's own read-only calls (`allowAppToolCalls: 'allow'` or `'approve'`); that setup is documented
-but not yet verified end to end. See the
-[plugin README](code/dsh-plugin/README.md#with-the-dsh-mcp-apps-host-plugin-not-yet-verified-end-to-end).
+result. To render it inline in the `dsh web` chat, use the community `dsh-mcp-apps` host plugin
+instead and set `allowAppToolCalls: allow` for the server, which lets the view make its own
+read-only calls. That setup was checked in a real `dsh` (0.2.3-alpha.4 and 0.3.0-rc.4, with a
+scripted stand-in for the model, no API key): the map draws in the tool cards. See the
+[plugin README](code/dsh-plugin/README.md#inline-in-the-dsh-web-chat-with-dsh-mcp-apps).
 
 ### Docker
 

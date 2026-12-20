@@ -11,7 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 // @ts-expect-error -- plain JS module without types
-import { inspect, resolveLaunch } from "../../code/dsh-plugin/launch.js";
+import { inspect, resolveLaunch, serverArgs } from "../../code/dsh-plugin/launch.js";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..");
 const PLUGIN = path.join(ROOT, "code", "dsh-plugin");
@@ -59,6 +59,14 @@ describe("dsh plugin launch (no npx for an unpublished name)", () => {
     expect(launch(pinned, { serverOnNpm: false, checkout: null, localServer: null })).toEqual(pinned);
   });
 
+  test("server args: the view's own tools are left out unless appTools is set, and root comes last", () => {
+    // Core dsh offers every listed tool to the model and renders no views (checked 2026-12-20).
+    expect(serverArgs(["/c/backend/dist/index.js", "--stdio"], {})).toEqual(["/c/backend/dist/index.js", "--stdio", "--no-app-tools"]);
+    expect(serverArgs(["x", "--stdio"], { root: "/p" })).toEqual(["x", "--stdio", "--no-app-tools", "--root", "/p"]);
+    expect(serverArgs(["x", "--stdio"], { appTools: true, root: "/p" })).toEqual(["x", "--stdio", "--root", "/p"]);
+    expect(serverArgs(["x", "--no-app-tools"], {})).toEqual(["x", "--no-app-tools"]);
+  });
+
   test("inspect: a clone is recognised by backend/package.json named vibe-atlas beside the plugin", () => {
     const built = layout({ backend: true, built: true });
     const bare = layout({ backend: true });
@@ -82,6 +90,7 @@ describe("dsh plugin launch (no npx for an unpublished name)", () => {
     // index.js goes through resolveLaunch with the same defaults this test uses.
     const entry = fs.readFileSync(path.join(PLUGIN, "index.js"), "utf8");
     expect(entry).toContain("resolveLaunch(config, DEFAULT_LAUNCH, inspect())");
+    expect(entry).toContain("serverArgs(launch.args, config)");
     expect(entry).toContain(`const DEFAULT_LAUNCH = { command: 'npx', args: ['-y', 'vibe-atlas@^0.1.0', '--stdio'] }`);
   });
 });

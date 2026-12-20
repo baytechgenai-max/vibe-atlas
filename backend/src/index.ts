@@ -295,6 +295,7 @@ async function main(): Promise<void> {
     loadUi,
     browserUrl: companion ? (root: string) => companion!.url(root) : undefined,
     snapshotInResult: args.snapshotInResult,
+    noAppTools: args.noAppTools,
     // In a host the view polls on its own only while files are watched; say so from the start,
     // since a host's first `show_atlas` usually comes before the watcher's first `git status`.
     liveMode: args.live ? () => liveMode ?? "starting" : undefined,

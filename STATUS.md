@@ -1,5 +1,6 @@
 # Vibe Atlas — status
 
+Updated: 2026-12-20 (round 10d, branch `r10/atlas-dsh`: the `dsh-mcp-apps` route is verified in a real `dsh` web chat with a scripted stand-in for the model and no API key: with `allowAppToolCalls: allow` the map draws inline; the dsh plugin no longer offers the model the view's own two tools; see row "dsh" and Open issue 1). Also 2026-12-20 (round 9, branch `r9/atlas-cursor`: `recap` and `sessions` read Cursor agent sessions, the editor's Agent and the `cursor-agent` CLI alike; test outcomes there are "unknown" with the reason, as Cursor's transcript holds no tool results; see row "Cursor sessions (round 9)"). Also 2026-12-20 (round 8c, branch `r8c/atlas`: a failed test run whose result is marked as an error is a failed test run, no longer "No test command ran"; Codex test runs that end in a `write_stdin` poll count; the web demo leads with the no-clone `npx -y github:...#main recap .` line; see row "Failed runs marked as errors (round 8c)"). Also 2026-12-20 (round 8, branch `r8/atlas`: `setup` run through `npx -y github:...` prints agent lines that start Vibe Atlas through npx pinned to the running commit's short hash, not npx's temporary cache folder; see row "setup from an npx install (round 8)"). Also 2026-12-20 (round 7c, branch `r7c/atlas`: `npx -y github:baytechgenai-max/vibe-atlas#main recap .` installs straight from GitHub, no clone and nothing on npm; "Tests not weakened" reads the lines of test files a `sed` or `recap --git` changed from git; see row "Install from GitHub; test lines from git (round 7c)"). Also 2026-12-20 (round 7, branch `r7/atlas-perf`: measured on `facebook/react` 7.4k, `kubernetes/kubernetes` 32k and `torvalds/linux` 97k files; the map of Linux no longer leaves out `kernel/`, `mm/`, `net/`; `recap` of a long session against a big change 126 s → 7.9 s; see row "Big repositories (round 7)"). Also 2026-12-20 (round 6, branch `r6/atlas`: the first run from a clone is six commands and `vibe-atlas setup` prints the line for Claude Code, Codex or Cursor; `npm ci` from a `package-lock.json` pinned to `bun.lock`; real Claude Code and Cursor CLI sessions with Vibe Atlas; a commit made just before the prompt no longer counts as the agent's). Also 2026-12-20 (every recap leads with "Before you trust it", a review checklist: did the last test run pass after the last code edit, tests changed or weakened, scope, sensitive files, risky commands, where it struggled; `recap --markdown` for pull requests; each Claude Code call counted once, it was counted twice on current versions; risk flags read only what the shell runs; `recap` from a subfolder; branch `r5/r5-atlas`). Also 2026-12-19 (in a chat the map polls on its own only with `--live`, stops after one call a person had to approve or refused, and never sends an absolute path in its own tool calls; branch `r4/poll`). Also 2026-12-19 (QA fixes to `recap`: non-ASCII names, deletions, line counts, Codex patches in documents, the export's home scrub; branch `r4/qa-fix`). Also 2026-12-19 (`sessions` lists a folder's Claude Code and Codex sessions, `recap <n>` picks one, `recap --export` writes a shareable HTML file, the `--open` view lists and switches sessions; branch `r4/sessions`). Also 2026-12-19 (`recap` names the files a session's shell commands changed, from git, and reads Codex sessions; branch `r4/atlas`). Earlier: 2026-12-17 (`recap --open` replays the session on a timeline under the map; `recap`: what the last Claude Code session touched, from its transcript; hexagon scorecard in `reviews/2026-12-17-hexagon.md`). This is the single status page for the product, updated in place: what works,
 Updated: 2026-12-20 (round 10c, branch `r10/win-release`: the release rehearsal `pack-check.mjs` and the git-install check run in the Windows CI job, both pass there; see the Windows row). Also 2026-12-20 (round 9, branch `r9/atlas-cursor`: `recap` and `sessions` read Cursor agent sessions, the editor's Agent and the `cursor-agent` CLI alike; test outcomes there are "unknown" with the reason, as Cursor's transcript holds no tool results; see row "Cursor sessions (round 9)"). Also 2026-12-20 (round 8c, branch `r8c/atlas`: a failed test run whose result is marked as an error is a failed test run, no longer "No test command ran"; Codex test runs that end in a `write_stdin` poll count; the web demo leads with the no-clone `npx -y github:...#main recap .` line; see row "Failed runs marked as errors (round 8c)"). Also 2026-12-20 (round 8, branch `r8/atlas`: `setup` run through `npx -y github:...` prints agent lines that start Vibe Atlas through npx pinned to the running commit's short hash, not npx's temporary cache folder; see row "setup from an npx install (round 8)"). Also 2026-12-20 (round 7c, branch `r7c/atlas`: `npx -y github:baytechgenai-max/vibe-atlas#main recap .` installs straight from GitHub, no clone and nothing on npm; "Tests not weakened" reads the lines of test files a `sed` or `recap --git` changed from git; see row "Install from GitHub; test lines from git (round 7c)"). Also 2026-12-20 (round 7, branch `r7/atlas-perf`: measured on `facebook/react` 7.4k, `kubernetes/kubernetes` 32k and `torvalds/linux` 97k files; the map of Linux no longer leaves out `kernel/`, `mm/`, `net/`; `recap` of a long session against a big change 126 s → 7.9 s; see row "Big repositories (round 7)"). Also 2026-12-20 (round 6, branch `r6/atlas`: the first run from a clone is six commands and `vibe-atlas setup` prints the line for Claude Code, Codex or Cursor; `npm ci` from a `package-lock.json` pinned to `bun.lock`; real Claude Code and Cursor CLI sessions with Vibe Atlas; a commit made just before the prompt no longer counts as the agent's). Also 2026-12-20 (every recap leads with "Before you trust it", a review checklist: did the last test run pass after the last code edit, tests changed or weakened, scope, sensitive files, risky commands, where it struggled; `recap --markdown` for pull requests; each Claude Code call counted once, it was counted twice on current versions; risk flags read only what the shell runs; `recap` from a subfolder; branch `r5/r5-atlas`). Also 2026-12-19 (in a chat the map polls on its own only with `--live`, stops after one call a person had to approve or refused, and never sends an absolute path in its own tool calls; branch `r4/poll`). Also 2026-12-19 (QA fixes to `recap`: non-ASCII names, deletions, line counts, Codex patches in documents, the export's home scrub; branch `r4/qa-fix`). Also 2026-12-19 (`sessions` lists a folder's Claude Code and Codex sessions, `recap <n>` picks one, `recap --export` writes a shareable HTML file, the `--open` view lists and switches sessions; branch `r4/sessions`). Also 2026-12-19 (`recap` names the files a session's shell commands changed, from git, and reads Codex sessions; branch `r4/atlas`). Earlier: 2026-12-17 (`recap --open` replays the session on a timeline under the map; `recap`: what the last Claude Code session touched, from its transcript; hexagon scorecard in `reviews/2026-12-17-hexagon.md`). This is the single status page for the product, updated in place: what works,
 what is verified, what is open, and what the owner needs to decide. Design rationale lives in
 `key_decisions/`, review findings in `reviews/`, and dated engineering logs in `logs/`. The previous
@@ -45,7 +46,7 @@ summary and browser link), and as a loopback browser view.
 | First-run states | Empty folder, unreadable root (an error, not an empty map), unreadable subfolders/files (counted), file cap (`--max-files` named), missing path, no git, no commits: each says what to do, in the stage message, a dismissible note bar, the stats line, the legend and the model's summary |
 | Settings | Nine-key versioned settings, presets, URL → storage → embed precedence, popover |
 | Security | Workspace-root confinement, git-listed symlinks not followed, UNC paths refused, loopback + token + Host check, strict CSP, view-only tools hidden. `--http` (2026-12-15): loopback only, SDK Host check, **no browser origin unless `--allow-origin` names it exactly** (403; CORS only for those, never `*`), bearer token (`--token`, or generated and printed once any origin is allowed; 401 without it). Was `cors()` for every origin with no token. `key_decisions/2026-12-15-http-access.md` |
-| dsh | Plugin installs and runs; no `dsh` release renders MCP App views (see Open issues). Option C accepted; `--snapshot-in-result` lets `dsh-mcp-apps` render the map without app tool calls (unverified there) |
+| dsh | **Inline in the `dsh web` chat with `dsh-mcp-apps` 0.3.1, verified 2026-12-20** (round 10d) on `dsh` 0.2.3-alpha.4 and 0.3.0-rc.4 (`infra/scripts/dsh-check.mjs`, **17/17** each): a scripted stand-in for the model (local OpenAI-compatible server as a custom provider, dummy key, no AI service) calls `show_atlas` then `highlight_files`; `dsh` runs its real agent loop; headless Chrome reads the chat. `allowAppToolCalls: allow`: the map draws in both tool cards (via the view's own `atlas_data`). Default `deny`: no map, `Tool "atlas_data" is not permitted`. `deny` + `--snapshot-in-result`: the map draws with no app call. `approve`: one **Allow once** per view and read, only while the turn runs (after it: `agent … is idle`). The model reads text only (572 + 146 bytes), identical with and without `--snapshot-in-result`. `dsh` 0.3.x refuses `dsh-mcp-apps` 0.3.1 (peers `^0.2.1-rc.5`) without `allow-version --accept-risk`. Our plugin through core `dsh`'s MCP manager (**4/4** on both): core offers the model every listed tool, the view-only `atlas_data` / `file_preview` too, so the plugin now passes the new `--no-app-tools` (about 760 bytes less per model request); folder and packed tarball install; no inline view in core `dsh` |
 | Web demo | **Live at https://vibe-atlas.pages.dev/** (Cloudflare Pages, deployed 2026-12-15): the unmodified built view on a snapshot of `anomalyco/opencode` (formerly `sst/opencode`; 6,563 files) with a scripted 22 s agent-session replay, then its recap (row "Web demo recap (round 6c)"); CSP `connect-src 'none'`, no local paths (build fails on one). Headless Chrome against the live URL **14/14**; `web-demo.test.ts` **12/12**. Branch `fix/audit-gaps` (PR #12, not deployed: Pages auth broken): an intro strip above the map with the hook, what the page shows and an honest "get it" line; headless check **17/17** locally at 1280x800 and 390x844, light and dark; the live (old) build fails the 3 new checks until it is deployed. `logs/2026-12-15-audit-gaps.md` |
 | Positioning (D2) | README leads with "Watch your AI agent work on a live map of your codebase", one-command quick start, MCP configs for Claude Code / Cursor / Codex (not yet run in those clients), integrations lower. README "Live mode" section from `docs/live-mode.md`; the `TODO(lead)` live-mode lines are resolved on `feat/live-mode` |
 | Launch kit | `docs/launch/`: Show HN, X thread, three Reddit drafts, ≤15 s clip script, launch-day checklist with registries/lists and their requirements, owner-only actions. Nothing posted. MCP Registry entry prepared (`mcpName`, `infra/registry/server.json`, on the org placeholder) |
@@ -107,7 +108,10 @@ Verified on macOS (Apple Silicon) against the built artifacts; details in `logs/
   keyboard shortcuts, PNG export, view switch, settings, reduced motion, axe on both views, live
   health, dwell, micro tiles, canvas keyboard, and a 390×844 phone with touch (DPR 3).
 - DeepSeek Harness `0.2.2-rc.5` and `0.2.3-alpha.3`: plugin installs, profile composes the row,
-  server starts, tools register.
+  server starts, tools register. `0.2.3-alpha.4` and `0.3.0-rc.4` (2026-12-20, `dsh-check.mjs`,
+  scripted stand-in for the model, no API key): `dsh plugin add` of the plugin folder and its
+  tarball, four tools offered, both map tools run; and with `dsh-mcp-apps` 0.3.1 the map draws
+  inline in the web chat (`allow`, `deny` + `--snapshot-in-result`, `approve` during the turn).
 - Large repos: `facebook/react` (7,284 files) in ~0.5 s; synthetic 20k and 100k-file trees (table
   above), with 80k untracked vendor files no longer pushing tracked files off the map. Cold runs on
   a re-attached disk image, so the page cache is really dropped.
@@ -131,17 +135,19 @@ Verified on macOS (Apple Silicon) against the built artifacts; details in `logs/
 
 **Not verified:** Linux live mode beyond CI runners (no real Linux desktop, WSL2, container or remote box), Windows beyond CI (the test suite, release rehearsal and git install run there; no real desktop, browser
 or inline-host checks there), real commercial MCP Apps hosts (Claude, ChatGPT, VS Code; every inline check
-runs against our own harness), `dsh-mcp-apps` (read statically, never run), real phones (the
-phone checks are Chrome emulation), and `dsh plugin add` of the packed
-tarball (no `dsh` on this machine).
+runs against our own harness), `dsh` with a real model (every `dsh` check uses a scripted
+stand-in; whether a real model calls the tools and how long its turn runs is open), `dsh-mcp-apps`
+in the `tui`, desktop and `headless` profiles, and real phones (the phone checks are Chrome emulation).
 
 ## Open issues and risks
 
-1. **No `dsh` renders MCP App views.** Every release up to `0.2.3-alpha.4` (2026-12-05) has no
-   ext-apps dependency and 0 grep hits for `ui://`/`resourceUri`; `dsh-mcp-client` drops `_meta`.
-   The only community host plugin, `dsh-mcp-apps` 0.3.1, strips `_meta` by default and denies app
-   tool calls (`allowAppToolCalls: 'deny'`), so the map does not load in a default install. The
-   workaround is documented, unverified, in `code/dsh-plugin/README.md`.
+1. **Core `dsh` renders no MCP App views; the inline map needs `dsh-mcp-apps` with
+   `allowAppToolCalls: allow`.** Core `dsh` up to 0.3.0-rc.4 shows tool cards only and its MCP
+   client drops `_meta`. `dsh-mcp-apps` 0.3.1 renders the map inline in the web chat (verified
+   2026-12-20, `dsh-check.mjs`), but its default `deny` leaves the map empty with a clear message,
+   `approve` works only while the agent's turn runs, and `dsh` 0.3.x refuses to install it without
+   an explicit `allow-version --accept-risk` (its peers want `^0.2.1-rc.5`). Setup and the table of
+   outcomes: `code/dsh-plugin/README.md`. Not checked with a real model.
 2. **Windows is covered by the CI test suite only.** On Windows a stopped server cannot stop a
    running `git` when it is killed (no SIGTERM there); closing stdin works. Git for Windows'
    `cmd\git.exe` launcher starts the real git as a child, and whether that child ends with the
@@ -231,6 +237,19 @@ Still pending:
 Newest first, one entry per day. Details are in `logs/`; entries up to 2026-12-05 are in
 `logs/2026-12-05-progress-archive.md`.
 
+**2026-12-20, round 10d: DeepSeek Harness, verified** (branch `r10/atlas-dsh`).
+- Installed `dsh` 0.2.3-alpha.4 and 0.3.0-rc.4 (current `latest`) and `dsh-mcp-apps` 0.3.1 into
+  throwaway HOMEs; no real model or key: a scripted stand-in plays the model (a local
+  OpenAI-compatible server as a custom provider) and headless Chrome reads `dsh web`.
+- `dsh-mcp-apps`: the map draws inline with `allowAppToolCalls: allow`; `deny` shows the refusal;
+  `deny` + `--snapshot-in-result` draws with no app call; `approve` asks per view and read, only
+  during the turn. The model's tool results are text only (572 + 146 bytes) either way. `dsh` 0.3
+  rejects `dsh-mcp-apps` 0.3.1 until `allow-version --accept-risk`. In `headless` it stays inactive.
+- Found and fixed: core `dsh` offers the model the view-only `atlas_data` and `file_preview`. New
+  server flag `--no-app-tools` (`$VIBE_ATLAS_NO_APP_TOOLS=1`); the plugin passes it (config
+  `appTools: true` to keep them); `engines.dsh` widened to `<0.4.0` (works on 0.3.0-rc.4).
+- New `infra/scripts/dsh-check.mjs` (17/17 with `dsh-mcp-apps`, 4/4 `--plugin`, on both versions);
+  `pack-check.mjs` 21/21 (expects the four tools now); backend 911 pass, 1 skip, 0 fail.
 **2026-12-20, round 10c: release rehearsal and git install on Windows** (branch `r10/win-release`).
 - The CI Windows job runs `node infra/scripts/pack-check.mjs` (21/21) and
   `node infra/scripts/git-install-check.mjs` (7/7) after the suite (run 50640475756).
@@ -731,6 +750,11 @@ node infra/scripts/poll-bytes.mjs /tmp/vibe-atlas-ui-fixture
 # Release rehearsal, offline: pack, install, MCP over stdio, the dsh plugin's command. Publishes nothing.
 node infra/scripts/pack-check.mjs
 
+# A real `dsh web` with a scripted stand-in for the model (no API key) and headless Chrome; setup
+# (dsh and dsh-mcp-apps into a throwaway HOME) in the script's header and code/dsh-plugin/README.md.
+node infra/scripts/dsh-check.mjs --dsh "$T/dsh/bin/dsh" --home "$T/home"                  # dsh-mcp-apps
+node infra/scripts/dsh-check.mjs --dsh "$T/dsh/bin/dsh" --home "$T/home-plugin" --plugin  # dsh-vibe-atlas
+
 # recap end to end: the built CLI on a scratch repo and transcript (Claude Code and Codex, files changed
 # by commands, sessions, recap <n>, --export, sessions --open); with a CDP port, also headless Chrome
 # (CDP for the recap page; playwright-core, its own browser, for the session list and the export)
@@ -748,9 +772,10 @@ node infra/scripts/web-demo-check.mjs --url https://vibe-atlas.pages.dev/
 
 ## Roadmap, in priority order
 
-1. Option C follow-ups: run the `dsh-mcp-apps` setup once so the doc moves from unverified to
-   verified (with and without `--snapshot-in-result`), and measure what it sends to the model.
-   The owner posts the upstream issue.
+1. Option C follow-ups: done in round 10d (verified with a scripted stand-in for the model; the
+   model sees text only, with or without `--snapshot-in-result`). Left: one run with a real model
+   once the owner allows an account; `dsh-mcp-apps` support for `dsh` 0.3 is upstream's. The owner
+   posts the upstream `_meta` issue if still wanted (the map works without it under `allow`).
 2. Verify inline rendering in at least one real commercial MCP Apps host.
 3. Done in round 10c: the Windows job runs `pack-check.mjs` and `git-install-check.mjs`.
 4. Touch: a check on a real phone. Gutter-only 44 px header targets are deferred past 0.1.

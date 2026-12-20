@@ -29,6 +29,13 @@ export interface ServerDeps {
    */
   snapshotInResult?: boolean;
   /**
+   * Opt-in, off by default: leave out the view's own tools, `atlas_data` and `file_preview`. For
+   * hosts that do not render MCP App views and offer every listed tool to the model, ignoring
+   * `visibility: ["app"]` (core DeepSeek Harness: its MCP client lists all six), so the model is
+   * not offered two tools it has no use for. The `ui://` resource and the browser view stay.
+   */
+  noAppTools?: boolean;
+  /**
    * How the server watches files for live mode (`events`, `poll`, `off`, or `starting` until the
    * watcher is up), or undefined without `--live`. The view polls on its own only while the server
    * watches: otherwise the map changes only with the agent's own calls, whose results bring it.
@@ -61,7 +68,8 @@ function notModified(fields: { root: string; rev: string } & Record<string, unkn
  * Creates the Vibe Atlas MCP server.
  *
  * Model-facing tools: `show_atlas`, `highlight_files`, `get_hotspots`.
- * App-only tools (called by the UI, hidden from the model): `atlas_data`, `file_preview`.
+ * App-only tools (called by the UI, hidden from the model): `atlas_data`, `file_preview`; left out
+ * with `noAppTools` (`--no-app-tools`).
  */
 export function createServer(deps: ServerDeps): McpServer {
   const { store } = deps;
@@ -287,82 +295,85 @@ export function createServer(deps: ServerDeps): McpServer {
     },
   );
 
-  registerAppTool(
-    server,
-    "atlas_data",
-    {
-      title: "Atlas data",
-      description: "Internal: returns map data for the Vibe Atlas view.",
-      inputSchema: z.object({
-        // The `ref` of an earlier reply (relative to the workspace root, or an opaque handle);
-        // a path relative to the root or absolute works too.
-        path: z.string().max(MAX_PATH).optional(),
-        highlights_only: z.boolean().optional(),
-        rescan: z.boolean().optional(),
-        // The `rev` of the caller's last reply. While nothing changed, the reply is
-        // `{ notModified: true, rev }` instead of the same data again (see revision.ts).
-        since: z.string().max(200).optional(),
-      }),
-      annotations: { readOnlyHint: true, openWorldHint: false },
-      _meta: { ui: { resourceUri: RESOURCE_URI, visibility: ["app"] } },
-    },
-    async ({ path, highlights_only, rescan, since }): Promise<CallToolResult> => {
-      try {
-        const root = await store.resolveDir(path);
-        // How the view names this folder in its next calls, and whether files are watched.
-        const live = deps.liveMode?.();
-        const about: Record<string, unknown> = { ref: store.refOf(root), ...(live ? { live } : {}) };
-        if (highlights_only) {
-          const { highlights, rev } = store.revisedHighlights(root);
-          // The view has the ref from the full reply: an idle poll stays as small as it was.
-          if (since === rev) return notModified({ root, rev, ...(live ? { live } : {}) });
-          return { content: [{ type: "text", text: `${highlights.length} highlights` }], structuredContent: { root, highlights, rev, ...about } };
+  // App-only tools: the view calls them; a host that hides them from the model never offers them.
+  if (!deps.noAppTools) {
+    registerAppTool(
+      server,
+      "atlas_data",
+      {
+        title: "Atlas data",
+        description: "Internal: returns map data for the Vibe Atlas view.",
+        inputSchema: z.object({
+          // The `ref` of an earlier reply (relative to the workspace root, or an opaque handle);
+          // a path relative to the root or absolute works too.
+          path: z.string().max(MAX_PATH).optional(),
+          highlights_only: z.boolean().optional(),
+          rescan: z.boolean().optional(),
+          // The `rev` of the caller's last reply. While nothing changed, the reply is
+          // `{ notModified: true, rev }` instead of the same data again (see revision.ts).
+          since: z.string().max(200).optional(),
+        }),
+        annotations: { readOnlyHint: true, openWorldHint: false },
+        _meta: { ui: { resourceUri: RESOURCE_URI, visibility: ["app"] } },
+      },
+      async ({ path, highlights_only, rescan, since }): Promise<CallToolResult> => {
+        try {
+          const root = await store.resolveDir(path);
+          // How the view names this folder in its next calls, and whether files are watched.
+          const live = deps.liveMode?.();
+          const about: Record<string, unknown> = { ref: store.refOf(root), ...(live ? { live } : {}) };
+          if (highlights_only) {
+            const { highlights, rev } = store.revisedHighlights(root);
+            // The view has the ref from the full reply: an idle poll stays as small as it was.
+            if (since === rev) return notModified({ root, rev, ...(live ? { live } : {}) });
+            return { content: [{ type: "text", text: `${highlights.length} highlights` }], structuredContent: { root, highlights, rev, ...about } };
+          }
+          const started = performance.now();
+          const { snapshot, filesRev, highlightsRev } = await store.revisedSnapshot(root, rescan ?? false);
+          const rev = mapRevision(filesRev, highlightsRev);
+          // The server's own time (a scan): the view does not take it for a person approving the call.
+          about.ms = Math.round(performance.now() - started);
+          const known = splitMapRevision(since);
+          if (known.files === filesRev) {
+            // Same files: send only what moved. Highlights ride along when they changed, so a
+            // host that strips `_meta` (and reads the map after every result) stays small too.
+            const moved = known.highlights === highlightsRev ? {} : { highlights: snapshot.highlights };
+            return notModified({ root, rev, scannedAt: snapshot.scannedAt, ...moved, ...about });
+          }
+          return {
+            content: [{ type: "text", text: `${snapshot.totals.files} files` }],
+            structuredContent: { snapshot, rev, ...about } as Record<string, unknown>,
+          };
+        } catch (error) {
+          return failure(error);
         }
-        const started = performance.now();
-        const { snapshot, filesRev, highlightsRev } = await store.revisedSnapshot(root, rescan ?? false);
-        const rev = mapRevision(filesRev, highlightsRev);
-        // The server's own time (a scan): the view does not take it for a person approving the call.
-        about.ms = Math.round(performance.now() - started);
-        const known = splitMapRevision(since);
-        if (known.files === filesRev) {
-          // Same files: send only what moved. Highlights ride along when they changed, so a
-          // host that strips `_meta` (and reads the map after every result) stays small too.
-          const moved = known.highlights === highlightsRev ? {} : { highlights: snapshot.highlights };
-          return notModified({ root, rev, scannedAt: snapshot.scannedAt, ...moved, ...about });
-        }
-        return {
-          content: [{ type: "text", text: `${snapshot.totals.files} files` }],
-          structuredContent: { snapshot, rev, ...about } as Record<string, unknown>,
-        };
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
+      },
+    );
 
-  registerAppTool(
-    server,
-    "file_preview",
-    {
-      title: "File preview",
-      description: "Internal: returns the first lines of a file for the Vibe Atlas detail panel.",
-      inputSchema: z.object({ path: z.string().max(MAX_PATH).optional(), file: z.string().max(MAX_PATH) }),
-      annotations: { readOnlyHint: true, openWorldHint: false },
-      _meta: { ui: { resourceUri: RESOURCE_URI, visibility: ["app"] } },
-    },
-    async ({ path, file }): Promise<CallToolResult> => {
-      try {
-        const root = await store.resolveDir(path);
-        const preview = await store.preview(root, file);
-        return {
-          content: [{ type: "text", text: preview.binary ? "(binary file)" : preview.lines.join("\n") }],
-          structuredContent: { ...preview },
-        };
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
+    registerAppTool(
+      server,
+      "file_preview",
+      {
+        title: "File preview",
+        description: "Internal: returns the first lines of a file for the Vibe Atlas detail panel.",
+        inputSchema: z.object({ path: z.string().max(MAX_PATH).optional(), file: z.string().max(MAX_PATH) }),
+        annotations: { readOnlyHint: true, openWorldHint: false },
+        _meta: { ui: { resourceUri: RESOURCE_URI, visibility: ["app"] } },
+      },
+      async ({ path, file }): Promise<CallToolResult> => {
+        try {
+          const root = await store.resolveDir(path);
+          const preview = await store.preview(root, file);
+          return {
+            content: [{ type: "text", text: preview.binary ? "(binary file)" : preview.lines.join("\n") }],
+            structuredContent: { ...preview },
+          };
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    );
+  }
 
   registerAppResource(
     server,

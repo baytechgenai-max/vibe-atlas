@@ -38,6 +38,8 @@ export interface CliOptions {
   companion: boolean;
   companionPort?: number;
   snapshotInResult: boolean;
+  /** Leave out the view's own tools (`atlas_data`, `file_preview`) for hosts that offer every tool to the model. */
+  noAppTools: boolean;
   /**
    * Live mode: pulse files as they change on disk. Resolved per command: on for `open`, off for
    * the MCP server unless asked for (`--live`, `$VIBE_ATLAS_LIVE=1`); `--no-live` turns it off
@@ -96,6 +98,9 @@ Options:
   --snapshot-in-result   also send the full map in structuredContent, for hosts that strip _meta
                          (off by default: hosts that show structuredContent to the model pay for
                          the whole file list; or $VIBE_ATLAS_SNAPSHOT_IN_RESULT=1)
+  --no-app-tools         leave out the map view's own tools (atlas_data, file_preview), for hosts
+                         that render no MCP App views and offer every tool to the model, such as
+                         core DeepSeek Harness (or $VIBE_ATLAS_NO_APP_TOOLS=1)
   --live                 live mode for the MCP server too: files pulse on the map as they change
                          on disk, whichever agent changes them (on by default for open;
                          or $VIBE_ATLAS_LIVE=1)
@@ -159,6 +164,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     allowAnyPath: env.VIBE_ATLAS_ALLOW_ANY_PATH === "1",
     companion: env.VIBE_ATLAS_NO_COMPANION !== "1",
     snapshotInResult: env.VIBE_ATLAS_SNAPSHOT_IN_RESULT === "1",
+    noAppTools: env.VIBE_ATLAS_NO_APP_TOOLS === "1",
     openMap: false,
     live: false,
     help: false,
@@ -202,6 +208,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--allow-any-path": options.allowAnyPath = true; break;
       case "--no-companion": options.companion = false; break;
       case "--snapshot-in-result": options.snapshotInResult = true; break;
+      case "--no-app-tools": options.noAppTools = true; break;
       case "--live": live = true; break;
       case "--open": options.openMap = true; break;
       case "--prompts": options.prompts = true; break;
