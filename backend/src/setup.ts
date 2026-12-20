@@ -52,7 +52,8 @@ export function cursorJson(input: SetupInput): string {
 export function setupText(input: SetupInput): string {
   const q = (arg: string) => shellQuote(arg, input.platform);
   const server = [input.node, ...serverArgs(input)].map(q).join(" ");
-  const cursorFile = path.join(input.project, ".cursor", "mcp.json");
+  // Join with the separator of the platform the lines are for, not the one this runs on.
+  const cursorFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, ".cursor", "mcp.json");
   const cursor = cursorJson(input).split("\n").map((line) => `  ${line}`).join("\n");
   return [
     `Add Vibe Atlas to your agent. Each command is complete: paste it as is, in any folder.`,

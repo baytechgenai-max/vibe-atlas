@@ -88,6 +88,7 @@ describe("setup: the printed lines", () => {
   test("Windows: double quotes", () => {
     const text = setupText({ ...posix, platform: "win32", script: "C:\\Users\\Ana Li\\vibe-atlas\\backend\\dist\\index.js", project: "C:\\work\\shop", node: "node" });
     expect(text).toContain('claude mcp add --scope user vibe-atlas -- node "C:\\Users\\Ana Li\\vibe-atlas\\backend\\dist\\index.js" --stdio --live');
+    expect(text).toContain("C:\\work\\shop\\.cursor\\mcp.json");
   });
 });
 
