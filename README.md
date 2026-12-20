@@ -463,7 +463,7 @@ The same server ships the map as one self-contained `ui://` resource for
 [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) hosts, so a host that supports the
 extension should render the map inside the conversation instead of linking to it. So far the view is
 tested in a minimal MCP Apps host of our own (`infra/host-check`, through the official
-`AppBridge`) and a robot has run it in two open-source MCP Apps hosts (MCP Inspector and Open WebUI);
+`AppBridge`) and [a robot has run it in two open-source MCP Apps hosts (MCP Inspector and Open WebUI)](docs/HOST_RUNS.md);
 it has not yet run inside Claude, ChatGPT or VS Code themselves.
 
 ![Vibe Atlas rendered inside an MCP Apps host](docs/assets/atlas-inline-host.png)
