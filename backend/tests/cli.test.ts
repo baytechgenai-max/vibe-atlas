@@ -190,13 +190,14 @@ describe("recap", () => {
     for (const word of ["recap", "--session", "--open", "--agent", "Codex"]) expect(HELP).toContain(word);
   });
 
-  test("--agent picks Claude Code, Codex, Cursor or Gemini CLI transcripts; not with --git, only for recap", () => {
+  test("--agent picks Claude Code, Codex, Cursor, Gemini CLI or OpenCode transcripts; not with --git, only for recap", () => {
     expect(parseArgs(["recap"], {}).agent).toBeUndefined();
     expect(parseArgs(["recap", "--agent", "codex"], {}).agent).toBe("codex");
     expect(parseArgs(["recap", "--agent", "claude"], {}).agent).toBe("claude-code");
     expect(parseArgs(["recap", "--agent", "claude-code"], {}).agent).toBe("claude-code");
     expect(parseArgs(["recap", "--agent", "cursor"], {}).agent).toBe("cursor");
-    expect(() => parseArgs(["recap", "--agent", "aider"], {})).toThrow(/claude, codex, cursor or gemini/);
+    expect(parseArgs(["recap", "--agent", "opencode"], {}).agent).toBe("opencode");
+    expect(() => parseArgs(["recap", "--agent", "aider"], {})).toThrow(/claude, codex, cursor, gemini or opencode/);
     expect(() => parseArgs(["recap", "--agent"], {})).toThrow(UsageError);
     expect(() => parseArgs(["recap", "--agent", "codex", "--git"], {})).toThrow(/one or the other/);
     expect(() => parseArgs(["open", "--agent", "codex"], {})).toThrow(/only to recap/);

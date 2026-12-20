@@ -40,6 +40,10 @@
  *  17. a Gemini CLI session file in a scratch `VIBE_ATLAS_GEMINI_DIR` (the synthetic fixture, Gemini
  *      CLI's current layout: a short project name with `.project_root`): recap, sessions and
  *      --agent gemini; the test runs' outcomes come from the exit codes Gemini CLI kept.
+ *  18. OpenCode sessions in a scratch `VIBE_ATLAS_OPENCODE_DIR` (the synthetic fixtures): 1.0-1.1's
+ *      JSON files under storage/, read with no SQLite; and, when the `sqlite3` command is there, 2.x's
+ *      tables in opencode.db, read through it (plain Node 20 has no SQLite of its own): recap,
+ *      sessions and --agent opencode, the test runs' outcomes from the exit codes OpenCode kept.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -50,6 +54,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { hasSqlite3, story, v2Sql, writeDb, writeStorage } from "../../backend/tests/support/opencode-fixture.mjs";
 
 if (typeof WebSocket === "undefined" && !process.execArgv.includes("--experimental-websocket")) {
   const result = spawnSync(process.execPath, ["--experimental-websocket", fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: "inherit" });
@@ -134,7 +139,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -188,7 +193,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor or Gemini CLI session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI or OpenCode session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -772,6 +777,29 @@ try {
   check("gemini: sessions lists it as Gemini CLI, titled by its own summary", geminiList.status === 0 && /\bGemini CLI\s+4\s+1\b/.test(geminiList.stdout) && geminiList.stdout.includes("Fix sum rounding, add docs and CI"), geminiList.stdout || geminiList.stderr);
   const geminiText = run("recap", geminiRepo, "--agent", "gemini");
   check("gemini: --agent gemini names the session", geminiText.status === 0 && geminiText.stdout.includes("Gemini CLI session 6c1d2a7e"), geminiText.stdout.split("\n").slice(0, 6).join("\n") || geminiText.stderr);
+
+  // --- 18. OpenCode sessions (2026-12-21) -------------------------------------------------------------
+  const opencodeRepo = newRepo("opencode repo");
+  writeStorage(path.join(scratch, "opencode"), story("opencode-1x-session.json", opencodeRepo));
+  const ocJson = JSON.parse(run("recap", opencodeRepo, "--json").stdout || "{}");
+  const ocItem = (id) => ocJson.review?.items?.find((i) => i.id === id);
+  check(
+    "opencode: recap reads a 1.x session from its JSON files; test runs fail then pass by their exit codes; code changed after the last one; skip, CI file and force push flagged; the sub-agent's lint run",
+    ocJson.source === "opencode" && ocJson.edited?.length === 4 && ocJson.failedEdits === 1 && ocJson.checks?.map((c) => c.outcome).join(",") === "fail,pass,unknown,pass" && ocItem("tests")?.status === "look" && ocItem("tests-weakened")?.status === "look" && ocItem("sensitive")?.status === "look" && ocItem("commands")?.status === "look",
+    { source: ocJson.source, checks: ocJson.checks?.map((c) => `${c.kind}:${c.outcome}`), items: ocJson.review?.items?.map((i) => `${i.id}:${i.status}`) },
+  );
+  const ocList = run("sessions", opencodeRepo);
+  check("opencode: sessions lists it as OpenCode, titled by its own title", ocList.status === 0 && /\bOpenCode\s+4\s+1\b/.test(ocList.stdout) && ocList.stdout.includes("Fix sum rounding and add docs"), ocList.stdout || ocList.stderr);
+  if (hasSqlite3()) {
+    const ocRepo2 = newRepo("opencode two repo");
+    await writeDb(path.join(scratch, "opencode", "opencode.db"), v2Sql(story("opencode-2x-session.json", ocRepo2)));
+    const ocText = run("recap", ocRepo2, "--agent", "opencode");
+    check(
+      "opencode: --agent opencode reads a 2.x session from opencode.db (sqlite3 under plain Node); new files, the force push, the build that never finished",
+      ocText.status === 0 && ocText.stdout.includes("OpenCode session ses_5d2e") && /src\/round\.ts\s+\+3 −0\s+new/.test(ocText.stdout) && ocText.stdout.includes("force push (1)") && ocText.stdout.includes("build unknown (OpenCode's store has the call but no result"),
+      ocText.stdout.split("\n").slice(0, 8).join("\n") || ocText.stderr,
+    );
+  } else console.log("SKIP  opencode: no sqlite3 command here, so the 2.x database case is not run");
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
 } finally {
