@@ -597,6 +597,138 @@ export function parseNumstat(text: string): { path: string; added: number; remov
   return out;
 }
 
+/** The `+` and `-` lines of one file in a diff; `binary` when git shows no lines for it. */
+export interface DiffLines {
+  added: string[];
+  removed: string[];
+  binary?: boolean;
+}
+
+/** Flags for a diff whose lines are read: no context, no colour or external diff tool, `a/` and `b/` prefixes whatever the config says. */
+const LINE_DIFF = ["-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--relative", "--src-prefix=a/", "--dst-prefix=b/"];
+
+/** A path in a `---` / `+++` / `Binary files` line, without its `a/` or `b/` prefix (and the tab git adds after a path with a space). */
+function diffPath(text: string): string {
+  return unquoteGitPath(text.replace(/\t$/, "")).replace(/^[ab]\//, "");
+}
+
+/** Parses `git diff -U0` or `git log -p -U0` output: each file's added and removed lines (summed over commits). */
+export function parseDiffLines(text: string): Map<string, DiffLines> {
+  const out = new Map<string, DiffLines>();
+  const entry = (rel: string) => {
+    let e = out.get(rel);
+    if (!e) out.set(rel, (e = { added: [], removed: [] }));
+    return e;
+  };
+  let current: DiffLines | undefined;
+  let header = false;
+  let minus = "";
+  for (const line of text.split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      current = undefined;
+      header = true;
+      minus = "";
+      continue;
+    }
+    if (header) {
+      if (line.startsWith("--- ")) minus = line.slice(4);
+      else if (line.startsWith("+++ ")) {
+        const plus = line.slice(4);
+        current = entry(diffPath(plus === "/dev/null" ? minus : plus));
+      } else if (line.startsWith("Binary files ")) {
+        const m = /^Binary files (.+) and (.+) differ$/.exec(line);
+        if (m) entry(diffPath(m[2] === "/dev/null" ? m[1]! : m[2]!)).binary = true;
+      } else if (line.startsWith("@@")) header = false;
+      continue;
+    }
+    if (!current || line.startsWith("@@")) continue;
+    if (line.startsWith("+")) current.added.push(line.slice(1));
+    else if (line.startsWith("-")) current.removed.push(line.slice(1));
+  }
+  return out;
+}
+
+/** Which changes of each test file to read (paths relative to the root, as git prints them). */
+export interface TestLineSources {
+  /** Changed in these commits (made in the session), or in the commits dated in this window when there is no usable reflog. */
+  committed?: { paths: readonly string[]; commits: readonly string[] | { since: number; until?: number } };
+  /** Changed and uncommitted, against HEAD. */
+  uncommitted?: readonly string[];
+  /** New with no commit to compare with (untracked, or a repository with no commit yet): every line is added. */
+  created?: readonly string[];
+}
+
+/**
+ * Test signals of test files changed without an edit the recap can read (a `sed -i`, a script, or
+ * any change in `recap --git`), from git's own diff of just those files over the session's range.
+ * A file is in the result (zero counts included) only when all its changes could be read: a git
+ * failure or a binary diff leaves it out, and the checklist then says it cannot tell.
+ */
+export async function testSignalsFromGit(root: string, run: GitRunner, sources: TestLineSources): Promise<Map<string, TestSignals>> {
+  const lines = new Map<string, DiffLines>();
+  const failed = new Set<string>();
+  const wanted = new Set<string>();
+  const merge = (found: Map<string, DiffLines>, asked: readonly string[]) => {
+    const ask = new Set(asked);
+    for (const [rel, d] of found) {
+      if (!ask.has(rel)) continue;
+      if (d.binary) failed.add(rel);
+      const e = lines.get(rel) ?? { added: [], removed: [] };
+      e.added.push(...d.added);
+      e.removed.push(...d.removed);
+      lines.set(rel, e);
+    }
+  };
+  const specs = (paths: readonly string[]) => paths.map((p) => `:(literal)${p}`);
+  const committed = sources.committed;
+  if (committed && committed.paths.length > 0) {
+    committed.paths.forEach((p) => wanted.add(p));
+    try {
+      let text = "";
+      const c = committed.commits;
+      if (Array.isArray(c)) {
+        for (let i = 0; i < c.length; i += 200) text += await run(["log", "--no-walk=unsorted", "-p", "--format=", ...LINE_DIFF, ...c.slice(i, i + 200), "--", ...specs(committed.paths)]);
+      } else {
+        const window = c as { since: number; until?: number };
+        const dates = [`--since=@${Math.floor(window.since / 1000)}`, ...(window.until !== undefined ? [`--until=@${Math.ceil(window.until / 1000)}`] : [])];
+        text = await run(["log", ...dates, "-p", "--format=", ...LINE_DIFF, "--", ...specs(committed.paths)]);
+      }
+      merge(parseDiffLines(text), committed.paths);
+    } catch {
+      committed.paths.forEach((p) => failed.add(p));
+    }
+  }
+  if (sources.uncommitted && sources.uncommitted.length > 0) {
+    sources.uncommitted.forEach((p) => wanted.add(p));
+    try {
+      merge(parseDiffLines(await run(["diff", "HEAD", ...LINE_DIFF, "--", ...specs(sources.uncommitted)])), sources.uncommitted);
+    } catch {
+      sources.uncommitted.forEach((p) => failed.add(p));
+    }
+  }
+  for (const rel of sources.created ?? []) {
+    wanted.add(rel);
+    try {
+      const file = path.join(root, rel);
+      const st = await fs.stat(file);
+      if (!st.isFile() || st.size > 2_000_000) throw new Error("not a readable file");
+      const text = await fs.readFile(file, "utf8");
+      const e = lines.get(rel) ?? { added: [], removed: [] };
+      e.added.push(...text.split("\n"));
+      lines.set(rel, e);
+    } catch {
+      failed.add(rel);
+    }
+  }
+  const out = new Map<string, TestSignals>();
+  for (const rel of wanted) {
+    if (failed.has(rel)) continue;
+    const d = lines.get(rel) ?? { added: [], removed: [] };
+    out.set(rel, testSignals(d.added, d.removed));
+  }
+  return out;
+}
+
 /**
  * The changes git sees in `root`, as a session: uncommitted work (staged, unstaged and untracked
  * files), plus, with `since`, the commits made since then. Works for any agent, or a person.
@@ -613,18 +745,33 @@ export async function gitSession(root: string, run: GitRunner, opts: { since?: n
   };
   const head = (await run(["rev-parse", "--verify", "--quiet", "HEAD"]).catch(() => "")).trim();
   const hasHead = head !== "";
+  // Where each file's changes are, to read the lines of the test files among them.
+  const committed = new Set<string>();
+  const uncommitted = new Set<string>();
+  const untracked = new Set<string>();
+  let commits: readonly string[] | { since: number } = [];
   if (opts.since !== undefined && hasHead) {
     const after = `@${Math.floor(opts.since / 1000)}`;
     // Commits made here since then, by HEAD's reflog; pulled and cloned ones are not (`session-commits.ts`).
     const { kept } = await commitsMadeIn(run, head, opts.since, opts.now ?? Date.now());
+    commits = kept ?? { since: opts.since };
     const log = async (args: string[]) => (kept ? (kept.length > 0 ? await logEach(run, kept, args) : "") : await run(["log", `--since=${after}`, ...args]));
-    for (const f of parseNumstat(await log(["--numstat", "--format=", "--no-renames", "--relative"]))) add(f.path, f.added, f.removed);
+    for (const f of parseNumstat(await log(["--numstat", "--format=", "--no-renames", "--relative"]))) {
+      add(f.path, f.added, f.removed);
+      committed.add(f.path);
+    }
     for (const p of (await log(["--diff-filter=A", "--name-only", "--format=", "--no-renames", "--relative"])).split("\n").filter(Boolean)) {
       add(unquoteGitPath(p), 0, 0, true);
     }
   }
-  if (hasHead) for (const f of parseNumstat(await run(["diff", "HEAD", "--numstat", "--no-renames", "--relative"]))) add(f.path, f.added, f.removed);
+  if (hasHead) {
+    for (const f of parseNumstat(await run(["diff", "HEAD", "--numstat", "--no-renames", "--relative"]))) {
+      add(f.path, f.added, f.removed);
+      uncommitted.add(f.path);
+    }
+  }
   for (const p of (await run(["ls-files", "--others", "--exclude-standard", "-z"])).split("\0").filter(Boolean)) {
+    untracked.add(p);
     let lines = 0;
     try {
       const st = await fs.stat(path.join(root, p));
@@ -634,6 +781,16 @@ export async function gitSession(root: string, run: GitRunner, opts: { since?: n
     }
     add(p, lines, 0, true);
   }
+  // Test files: their lines from git, so "Tests not weakened" can count skips and assertions.
+  const tests = [...files.keys()].filter((rel) => isTestPath(rel));
+  const signals =
+    tests.length > 0
+      ? await testSignalsFromGit(root, run, {
+          committed: { paths: tests.filter((rel) => committed.has(rel)), commits },
+          uncommitted: tests.filter((rel) => uncommitted.has(rel)),
+          created: tests.filter((rel) => untracked.has(rel)),
+        })
+      : new Map<string, TestSignals>();
   const now = opts.now ?? Date.now();
   return {
     id: "git",
@@ -651,6 +808,7 @@ export async function gitSession(root: string, run: GitRunner, opts: { since?: n
       added: f.added,
       removed: f.removed,
       created: f.created,
+      ...(signals.has(rel) ? { signals: signals.get(rel)! } : {}),
     })),
   };
 }

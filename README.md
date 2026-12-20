@@ -17,8 +17,8 @@ transcript. It runs locally, next to any agent; nothing leaves your machine.
 - **[Try the live demo](https://vibe-atlas.pages.dev/)**: the real map in your browser, replaying
   a scripted agent session on [`anomalyco/opencode`](https://github.com/anomalyco/opencode) (formerly `sst/opencode`),
   then [its recap](https://vibe-atlas.pages.dev/?recap=open): what changed and what to check before you trust it. No install.
-- **[Run it on your own repo](#run-it-on-your-repo)**: from source, with Node 20+ and git (not on
-  npm yet). Six commands, about a minute; then one more line puts it in your agent.
+- **[Run it on your own repo](#run-it-on-your-repo)**: with Node 20+ and git (not on npm yet), one
+  `npx` line straight from GitHub, or six commands from a clone; then one more line puts it in your agent.
 
 ![Vibe Atlas recorded from a real agent session on facebook/react: the whole map of 7,325 files; as the agent edits six files in three packages, each one flashes white, ripples and stays ringed in cyan while a "Changed" chip appears](docs/assets/demo-real.gif)
 
@@ -30,7 +30,8 @@ files in three packages). Nothing is scripted; the middle runs at 2×. [MP4](doc
 
 ## Run it on your repo
 
-**Pre-release.** `vibe-atlas` is not on npm yet: run it from a clone of this repository. Node 20+
+**Pre-release.** `vibe-atlas` is not on npm yet: run it from GitHub with `npx` ([below](#no-clone-straight-from-github)),
+or from a clone of this repository. Node 20+
 and npm are all it needs (bun is only for working on Vibe Atlas itself, see
 [Development](#development)); without git the map still works and ranks files by size. Replace
 `../my-project` with your project's folder (quote a path with spaces):
@@ -44,6 +45,19 @@ npm run build:node                             # a few seconds; no bun needed
 node backend/dist/index.js open ../my-project  # the map of your project: open the link it prints
 node backend/dist/index.js setup ../my-project # the line that adds it to your agent
 ```
+
+<a id="no-clone-straight-from-github"></a>**No clone: straight from GitHub.** npm installs from the repository itself: it clones it,
+builds the server once (the first run takes about 15 s; later runs about 2 s) and keeps only the
+bundle (3.4 MB, no dependencies). Node 20+ and git, nothing else, in your project:
+
+```sh
+npx -y github:baytechgenai-max/vibe-atlas#main open .    # the map: open the link it prints
+npx -y github:baytechgenai-max/vibe-atlas#main recap .   # after an agent session: what it did, what to check
+```
+
+`#main` is the latest commit; put a commit hash after `#` to keep one build. Measured 2026-12-20
+from an empty npm cache on macOS: 14 s to the first `recap` on Node 20 (npm 10) and on Node 24
+(npm 11). CI installs it this way from every commit (`infra/scripts/git-install-check.mjs`).
 
 `open` prints a `127.0.0.1` link. Open it, then start your agent in that project as usual (Claude
 Code, Cursor, Codex, anything): files it changes pulse on the map, then fade. Ctrl+C stops it.

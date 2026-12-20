@@ -141,15 +141,17 @@ function weakenedItem(tests: RecapFile[], source: Recap["source"]): ReviewItem |
   if (found.length > 0) {
     return { id: "tests-weakened", status: "look", label, detail: `${found.slice(0, 4).join("; ")}${found.length > 4 ? `; +${found.length - 4} more` : ""}.`, files };
   }
-  // A test file changed by a shell command (sed, a script) or read from git has no edit lines to count,
-  // so "no skip added" cannot be vouched for there: say so instead of an all-clear.
+  // A test file changed by a shell command (sed, a script) or in `recap --git` has no edit lines to
+  // count; its lines are read from git's diff over the session's range (`testSignalsFromGit`). Where
+  // git could not show them (a binary diff, a git error, no git), "no skip added" cannot be vouched
+  // for: say so instead of an all-clear.
   const unread = tests.filter((f) => !f.deleted && !f.signals && (source === "git" || f.edits === 0));
   if (unread.length > 0) {
     return {
       id: "tests-weakened",
       status: "unknown",
       label,
-      detail: `${plural(unread.length, "changed test file")} changed without an edit the recap can read (by a shell command, or in git mode), so skips and removed assertions there are not counted: look at ${unread.slice(0, 3).map((f) => f.path).join(", ")}${unread.length > 3 ? ` and ${unread.length - 3} more` : ""}.`,
+      detail: `${plural(unread.length, "changed test file")} changed by a shell command or outside the agent, and git could not show the lines, so skips and removed assertions there are not counted: look at ${unread.slice(0, 3).map((f) => f.path).join(", ")}${unread.length > 3 ? ` and ${unread.length - 3} more` : ""}.`,
       files: unread.map((f) => f.path),
     };
   }

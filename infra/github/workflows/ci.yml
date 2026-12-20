@@ -36,6 +36,11 @@ jobs:
       # Release rehearsal: pack both packages, install the server offline, MCP over stdio from the
       # installed bin, and the dsh plugin's registered command. Publishes nothing.
       - run: node infra/scripts/pack-check.mjs
+      # The README's no-clone install, `npx -y github:...#main recap .`, from this commit: npm clones
+      # it, the root `prepare` builds, only backend/dist is installed. Empty npm cache; npm 10 on
+      # Node 20 and npm 11 on Node 24. Prints the time to the first recap and the installed size.
+      - run: node infra/scripts/git-install-check.mjs
+        timeout-minutes: 10
       # Linux live-mode watchers on a generated tree (about 60k files, half in node_modules):
       # setup time, inotify watches held, event latency, idle CPU, under Node and bun, and the
       # whole pipeline write -> pulse with file events vs. git status polling. Report only:

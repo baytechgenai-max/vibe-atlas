@@ -5,7 +5,23 @@
   "type": "module",
   "description": "Vibe Atlas: watch your AI agent work on a live map of your codebase. Works with any coding agent.",
   "license": "MIT",
-  "workspaces": ["backend", "frontend"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/baytechgenai-max/vibe-atlas.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "vibe-atlas": "backend/dist/index.js"
+  },
+  "files": [
+    "backend/dist"
+  ],
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
   "scripts": {
     "build": "bun run build:frontend && bun run build:backend",
     "build:frontend": "bun run --cwd frontend build",
@@ -14,7 +30,8 @@
     "test": "bun run --cwd backend test",
     "typecheck": "bun run --cwd backend typecheck && bun run --cwd frontend typecheck",
     "start": "bun run build && node backend/dist/index.js",
-    "start:stdio": "node backend/dist/index.js --stdio"
+    "start:stdio": "node backend/dist/index.js --stdio",
+    "prepare": "node infra/scripts/git-install-prepare.mjs"
   },
   "devDependencies": {
     "axe-core": "^4.14.1"

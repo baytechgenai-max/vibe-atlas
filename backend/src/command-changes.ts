@@ -32,7 +32,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { commitsMadeIn, logEach } from "./session-commits.ts";
-import { commandSnippet, parseNumstat, riskOf, unquoteGitPath, type CommandChanges, type GitRunner, type ParsedSession, type Recap, type RecapFile } from "./session-recap.ts";
+import { isTestPath } from "./session-checks.ts";
+import { commandSnippet, parseNumstat, riskOf, testSignalsFromGit, unquoteGitPath, type CommandChanges, type GitRunner, type ParsedSession, type Recap, type RecapFile } from "./session-recap.ts";
 
 /** Slack before the first tool call and after the last one, for clocks and slow writes. */
 export const WINDOW_BEFORE_MS = 60_000;
@@ -300,12 +301,15 @@ export async function commandChanges(recap: Recap, session: ParsedSession, root:
   // Commits made in the window: by HEAD's reflog when it has one (`session-commits.ts`), else by date.
   let arrived: CommandChanges["arrived"];
   let commitsNote: string | undefined;
+  // The commits the window's changes come from, to read test files' lines from: by hash, or by date.
+  let commits: readonly string[] | { since: number; until: number } = [];
   if (hasHead) {
     const dates = [`--since=@${Math.floor(from / 1000)}`, `--until=@${Math.ceil(to / 1000)}`];
     const shape = ["--format=", "--no-renames", "--relative"];
     const { kept, arrived: came, note } = await commitsMadeIn(run, head, from, to);
     arrived = came;
     commitsNote = note;
+    commits = kept ?? { since: from, until: to };
     const log = async (what: string) => (kept ? (kept.length > 0 ? await logEach(run, kept, [...shape, what]) : "") : await run(["log", ...dates, ...shape, what]));
     for (const f of parseNumstat(await log("--numstat"))) {
       const e = entry(f.path);
@@ -348,6 +352,8 @@ export async function commandChanges(recap: Recap, session: ParsedSession, root:
   let before = 0;
   let after = 0;
   const unsure: string[] = [];
+  // Uncommitted changes kept in the list: against HEAD, or (`count`) new with nothing to compare with.
+  const keptUncommitted = new Map<string, boolean>();
   for (const [rel, u] of uncommitted) {
     if (byTools.has(key(rel))) continue;
     // A deleted file has no time of its own: its folder's last change is the latest it can have
@@ -367,6 +373,7 @@ export async function commandChanges(recap: Recap, session: ParsedSession, root:
       continue;
     }
     const e = entry(rel);
+    keptUncommitted.set(rel, !!u.count);
     e.added += u.count ? await fileLines(path.join(root, rel)) : u.added;
     e.removed += u.removed;
     e.created ||= u.created;
@@ -379,6 +386,19 @@ export async function commandChanges(recap: Recap, session: ParsedSession, root:
     const named = namedBy(file.path, commands) ?? (file.deleted ? deletionNamedBy(file.path, commands) : undefined);
     if (named) Object.assign(file, named);
     if (!file.risk) delete file.risk;
+  }
+  // Test files: their lines from git, so "Tests not weakened" can count a skip a `sed -i` added.
+  const tests = listed.filter((f) => !f.deleted && isTestPath(f.path));
+  if (tests.length > 0) {
+    const signals = await testSignalsFromGit(root, run, {
+      committed: { paths: tests.filter((f) => f.committed).map((f) => f.path), commits },
+      uncommitted: tests.filter((f) => keptUncommitted.get(f.path) === false).map((f) => f.path),
+      created: tests.filter((f) => keptUncommitted.get(f.path) === true).map((f) => f.path),
+    });
+    for (const file of tests) {
+      const s = signals.get(file.path);
+      if (s) file.signals = s;
+    }
   }
   listed.sort((a, b) => Number(!!b.risk) - Number(!!a.risk) || b.added + b.removed - (a.added + a.removed) || a.path.localeCompare(b.path));
   unsure.sort();
