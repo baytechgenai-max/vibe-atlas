@@ -12,11 +12,31 @@ import { reviewOf } from "../src/session-review.ts";
 
 // Resolved: on Windows that adds the drive letter, as the parsers do for the session folder.
 const ROOT = path.resolve(path.sep, "work", "app");
+/**
+ * `/work/app` swapped for ROOT in every string, at every depth. A plain text swap breaks on Windows:
+ * a Codex call's `arguments` is JSON inside a JSON string, so `C:\work\app` needs its backslashes
+ * escaped twice there; escaped once, the arguments are not JSON and the call is lost.
+ */
+function rooted(value: unknown): unknown {
+  if (typeof value === "string") {
+    if (!value.includes("/work/app")) return value;
+    if (value.startsWith("{")) {
+      try {
+        return JSON.stringify(rooted(JSON.parse(value)));
+      } catch {}
+    }
+    return value.replaceAll("/work/app", ROOT);
+  }
+  if (Array.isArray(value)) return value.map(rooted);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, rooted(v)]));
+  return value;
+}
 const fixture = (name: string) =>
   fs
     .readFileSync(path.join(import.meta.dir, "fixtures", name), "utf8")
-    // The fixtures say /work/app; on Windows the folder is \work\app (escaped inside JSON strings).
-    .replaceAll("/work/app", JSON.stringify(ROOT).slice(1, -1));
+    .split("\n")
+    .map((line) => (line.trim() ? JSON.stringify(rooted(JSON.parse(line))) : line))
+    .join("\n");
 
 /** The Claude Code fixture's lines, each passed through `change` (parsed and written back). */
 function claudeLines(change: (entry: Record<string, any>) => void = () => {}): string {
