@@ -6,7 +6,7 @@
  *                              no browser origin may call it unless --allow-origin names it
  *   vibe-atlas scan [dir]      print a text summary and exit (add --json for the full snapshot)
  *   vibe-atlas open [dir]      serve the map to a browser tab and print its URL
- *   vibe-atlas recap [dir] [n] what a Claude Code or Codex session there touched (--open: on the map;
+ *   vibe-atlas recap [dir] [n] what a Claude Code, Codex or Cursor session there touched (--open: on the map;
  *                              --export: one HTML file to share)
  *   vibe-atlas sessions [dir]  the folder's agent sessions, newest first (--open: browse them on the map)
  */
@@ -79,7 +79,7 @@ function liveLine(live: LiveWatch | null): string {
 async function elsewhereHint(agent: AgentChoice): Promise<string> {
   const folders = await newestSessionFolders(agent).catch(() => []);
   if (folders.length === 0) return "";
-  const lines = folders.map((f) => `  ${f.dir}  (${f.agent === "codex" ? "Codex" : "Claude Code"}, ${ago(f.modified)})`);
+  const lines = folders.map((f) => `  ${f.dir}  (${AGENT_LABELS[f.agent]}, ${ago(f.modified)})`);
   return `\nThe newest sessions on this machine ran in:\n${lines.join("\n")}\nRecap one with: vibe-atlas recap <folder>\n`;
 }
 

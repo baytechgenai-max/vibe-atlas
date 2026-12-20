@@ -113,7 +113,7 @@ link (details in [Security](#security)).
 ## What a recap tells you
 
 **What did your agent do, and should you trust it?** `vibe-atlas recap` reads the agent's own
-transcript (Claude Code or Codex) after the fact and opens with a checklist a diff cannot give
+transcript (Claude Code, Codex or Cursor) after the fact and opens with a checklist a diff cannot give
 you: did the last test run pass after the last code edit, did tests change with the code or get
 weakened (a `.skip` added, assertions removed), did it touch dependencies, CI, secrets or its own
 instructions, edit outside the folder, force-push or `rm -rf`, and where it went round in
@@ -122,7 +122,7 @@ is no score. `recap --markdown` prints it for a pull request.
 [More below](#before-you-trust-it-the-review-checklist).
 
 **Browse, replay and share what your agent sessions did.** `vibe-atlas sessions` lists the Claude
-Code and Codex sessions recorded for a folder (when, how long, what they edited, what their shell
+Code, Codex and Cursor sessions recorded for a folder (when, how long, what they edited, what their shell
 commands changed, what deserves a look; the agent's titles, not your prompts), `recap 3 --open` replays one
 on the map, and `recap 3 --export recap.html` turns it into one self-contained page to share:
 paths, counts, flags and times, secrets masked. [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
@@ -188,8 +188,9 @@ commands changed (from git), flags worth a look, and a title.
   prompt**. An agent's title is its summary of the session, so it can paraphrase what you asked
   (it is masked for secrets and cut to 60 characters). `--prompts` adds each session's first
   prompt, shortened to 80 characters with secrets masked, for your own terminal. The export below
-  carries neither titles nor prompts. `--json` for scripts; `--limit <n>` (default 20) or `--all`;
-  `--agent claude|codex`.
+  carries neither titles nor prompts (Cursor's transcripts carry no title: its rows are titled from
+  the edits). `--json` for scripts; `--limit <n>` (default 20) or `--all`;
+  `--agent claude|codex|cursor`.
 - **Pick one** by its number (`recap 3`, `recap <dir> 3`, `--session 3`) or an id prefix
   (`recap <dir> 1111aaaa`). A folder named only with digits: write `./3`.
 - **Browse them on the map:** `recap --open` and `sessions --open` show a session bar above the
@@ -218,12 +219,20 @@ A diff view (Claude Code's `/diff`, `git diff`) shows the changed lines in the r
 adds what a diff leaves out: whether the tests ran and passed after the last edit, tests weakened
 or left alone, edits outside the folder, risky commands, secret, CI and dependency files flagged,
 sub-agents' edits, the files the agent's **shell commands** changed, a replay timeline, and
-**Codex** sessions as well as Claude Code's.
+**Codex** and **Cursor** sessions as well as Claude Code's.
 
-It reads the newest session in the folder from Claude Code (`~/.claude/projects/`, sub-agents
-included) or Codex (`~/.codex/sessions/`, sub-agents included); `--agent claude|codex` picks one.
-For **any other agent** (Cursor, Aider, a person), `--git` recaps from git: the uncommitted work,
-plus the commits since `--since` (git can't see reads or commands).
+Which agents `recap` reads (the newest session in the folder; `--agent claude|codex|cursor` picks one):
+
+| Agent | Where its sessions are | What `recap` knows |
+|---|---|---|
+| Claude Code | `~/.claude/projects/`, sub-agents included | edits, reads, searches, commands and how each ended (exit code, test summary) |
+| Codex | `~/.codex/sessions/`, sub-agents included | edits (`apply_patch`), commands and how they ended; Codex logs no reads or searches of its own |
+| Cursor (editor Agent and `cursor-agent` CLI) | `~/.cursor/projects/<folder>/agent-transcripts/`, sub-agents included | edits (`StrReplace`, `Write`, `ApplyPatch`, `Delete`), reads, searches, commands, in order, each turn to the minute. Its transcript holds **no tool results**: edits are counted as made (git shows what changed), and every test, build or lint outcome is "unknown, because Cursor's transcript records the command, not its output or exit code"; the checklist still says whether code changed after the last test run |
+
+Cursor's transcript format is not documented (its hooks are handed the file as `transcript_path`);
+the parser reads only the shape above and skips what it does not know. For **any other agent**
+(Aider, Windsurf, a person), `--git` recaps from git: the uncommitted work, plus the commits since
+`--since` (git can't see reads or commands).
 
 ```sh
 node <clone>/backend/dist/index.js recap .                  # npx -y vibe-atlas recap . after the 0.1.0 npm release
@@ -362,6 +371,16 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
   command only writes into a file (`cat > howto.md <<'EOF'` with an example patch) is not an
   edit of the files it names; git shows the file the command wrote. Patches Codex refused count
   as failed. Codex logs no file reads, so a Codex recap has edits and commands, not reads.
+- **Cursor:** one transcript per conversation, from the editor's Agent and the `cursor-agent` CLI
+  alike, in the folder Cursor names after the workspace path. `StrReplace`, `Write` (not marked new:
+  the transcript does not say whether the file existed), `ApplyPatch` envelopes and `Delete` are
+  edits; `Read`/`ReadFile` reads; `Grep`, `rg`, `Glob`, `SemanticSearch` searches; `Shell` commands
+  (risk rules and test detection as for the others). There are no tool results and no time per
+  call: each call gets its turn's time from the `<timestamp>` Cursor puts at the start of the
+  person's message (to the minute), kept in transcript order, and the session ends at the
+  transcript's last write. A transcript with no timestamp has no times, and files its commands
+  changed are then not counted from git. The CLI's own chat store (`~/.cursor/chats/.../store.db`,
+  SQLite with binary blobs) is not read.
 - `--open` serves the map with those edits marked (Done, or Issue when worth a look);
   `recap <n>` or `--session <n|id-prefix|file.jsonl>` picks an older session; `--json` gives the data.
 - **Watch it back:** with `--open`, a timeline under the map holds the session's touches in time
@@ -388,7 +407,7 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
 Any agent that speaks [MCP](https://modelcontextprotocol.io) can use the map directly: it opens
 the map (`show_atlas`), marks files as reading, editing, planned, done or issue with a one-line note
 (`highlight_files`), asks where the risky code is (`get_hotspots`), and reviews what a Claude Code session
-touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code or Codex). The model gets a summary of
+touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex or Cursor). The model gets a summary of
 a few hundred tokens once, and a line or two per highlight call; the full map goes to the view out
 of band, so a 5,000-file repository costs about the same context as a 50-file one (about 300 to
 400 tokens either way).
@@ -565,7 +584,7 @@ node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
 | `show_atlas` | the model | Text summary, compact structured summary (no file list), full map in `_meta` for the view |
 | `highlight_files` | the model | Adds or replaces highlights; a short reply (what it marked, counts, the link), full map in `_meta` for the view |
 | `get_hotspots` | the model | Ranked hotspots as text and structured data |
-| `session_recap` | the model | What a Claude Code or Codex session in this folder touched: edits, files its shell commands changed (from git), edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id, id prefix or number (never a file path) and `agent`; `session: "list"` lists the folder's sessions, numbered (titles, never prompts) |
+| `session_recap` | the model | What a Claude Code, Codex or Cursor session in this folder touched: edits, files its shell commands changed (from git), edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id, id prefix or number (never a file path) and `agent`; `session: "list"` lists the folder's sessions, numbered (titles, never prompts) |
 | `atlas_data` | the view only | Full snapshot or current highlights, with optional rescan |
 | `file_preview` | the view only | First lines of a file for the detail panel |
 

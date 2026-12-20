@@ -35,6 +35,8 @@
  *  14. a failed test run stays a failed run (QA 2026-12-20): the fixtures in backend/tests/fixtures,
  *      a Claude Code Bash result marked as an error with no "Exit code" line (and refused calls),
  *      and a Codex test run that ends in a write_stdin poll.
+ *  15. a Cursor agent transcript in a scratch `VIBE_ATLAS_CURSOR_DIR` (the synthetic fixture): recap,
+ *      sessions and --agent cursor; the test outcome is unknown, with the reason.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -129,7 +131,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -183,7 +185,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code or Codex session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex or Cursor session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -693,6 +695,25 @@ try {
     codexJson.checks?.map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,lint:fail" && codexJson.review?.items?.find((i) => i.id === "tests")?.detail === "The last test run failed (the test runner's summary).",
     { checks: codexJson.checks },
   );
+
+  // --- 15. a Cursor agent session (2026-12-20) -------------------------------------------------------
+  const cursorRepo = newRepo("cursor repo");
+  const cursorName = cursorRepo.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const cursorId = "c0c0c0c0-0000-4000-8000-00000000c0de";
+  const cursorFolder = path.join(scratch, "cursor", "projects", cursorName, "agent-transcripts", cursorId);
+  fs.mkdirSync(cursorFolder, { recursive: true });
+  fs.writeFileSync(path.join(cursorFolder, `${cursorId}.jsonl`), inRepo("cursor-agent-session.jsonl", cursorRepo));
+  const cursorJson = JSON.parse(run("recap", cursorRepo, "--json").stdout || "{}");
+  const cursorItem = (id) => cursorJson.review?.items?.find((i) => i.id === id);
+  check(
+    "cursor: recap reads a Cursor transcript; the test outcome is unknown with the reason; skip, CI file and force push flagged",
+    cursorJson.source === "cursor" && cursorJson.edited?.length === 5 && cursorItem("tests")?.status === "unknown" && /Cursor's transcript records the command, not its output or exit code\. 1 code file changed after it\./.test(cursorItem("tests")?.detail ?? "") && cursorItem("tests-weakened")?.status === "look" && cursorItem("sensitive")?.status === "look" && cursorItem("commands")?.status === "look",
+    { source: cursorJson.source, items: cursorJson.review?.items },
+  );
+  const cursorList = run("sessions", cursorRepo);
+  check("cursor: sessions lists it as Cursor", cursorList.status === 0 && /\bCursor\b/.test(cursorList.stdout) && cursorList.stdout.includes("5 files edited"), cursorList.stdout || cursorList.stderr);
+  const cursorText = run("recap", cursorRepo, "--agent", "cursor");
+  check("cursor: --agent cursor, and the text says what Cursor's transcript cannot tell", cursorText.status === 0 && cursorText.stdout.includes("Cursor session c0c0c0c0") && cursorText.stdout.includes("whether commands and test runs passed is unknown"), cursorText.stdout.split("\n").slice(0, 6).join("\n"));
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
 } finally {

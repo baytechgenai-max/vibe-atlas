@@ -52,7 +52,7 @@ export function scrub(text: string, home = os.homedir()): string {
   return out.split(/([\\/])/).map((part) => (part === "/" || part === "\\" ? part : redactSecrets(part))).join("");
 }
 
-export const AGENT: Record<Recap["source"], string> = { "claude-code": "Claude Code", codex: "Codex", git: "Git" };
+export const AGENT: Record<Recap["source"], string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", git: "Git" };
 
 /**
  * Every path the recap names, as a shared file writes it: inside the folder relative, in a home

@@ -14,8 +14,8 @@ export interface CliOptions {
   prompts?: boolean;
   /** `sessions --limit <n>` / `--all` (Infinity): how many rows. */
   limit?: number;
-  /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's and Codex's). */
-  agent?: "claude-code" | "codex";
+  /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's and Cursor's). */
+  agent?: "claude-code" | "codex" | "cursor";
   /** `recap --open`: also serve the map with the session's edits marked. */
   openMap: boolean;
   /** `recap --git`: recap from git (uncommitted work, plus commits since `since`) for any agent. */
@@ -59,21 +59,21 @@ Usage:
   vibe-atlas scan [dir] [--json]  print a summary of a directory and exit
   vibe-atlas open [dir]           serve the interactive map to your browser (default dir: the
                                   current directory); prints a private link, Ctrl+C stops it
-  vibe-atlas recap [dir]          what the last Claude Code or Codex session in a folder did, and a
+  vibe-atlas recap [dir]          what the last Claude Code, Codex or Cursor session in a folder did, and a
                                   checklist before you trust it: did the last test run pass after
                                   the last code edit, did tests change or get weakened, sensitive
                                   files, risky commands; then files edited and created, lines,
                                   files its shell commands changed (from git), edits outside the
-                                  folder (--agent claude|codex, --session <id|file>, --json,
+                                  folder (--agent claude|codex|cursor, --session <id|file>, --json,
                                   --open to mark them on the map). Run in a subfolder, it uses the
                                   nearest folder above that has sessions; with none, it names the
                                   folders of the newest sessions on this machine
-  vibe-atlas sessions [dir]       the Claude Code and Codex sessions recorded for a folder, newest
+  vibe-atlas sessions [dir]       the Claude Code, Codex and Cursor sessions recorded for a folder, newest
                                   first: when, how long, files edited and new, files changed by
                                   commands, flags, and the agent's own title (it may paraphrase
                                   your prompt; the prompt itself only with --prompts); --limit <n>
                                   (default 20) or --all, --json,
-                                  --agent claude|codex, --open to browse them on the map
+                                  --agent claude|codex|cursor, --open to browse them on the map
   vibe-atlas recap [dir] <n|id>   recap session number n from that list (or an id prefix)
   vibe-atlas recap --export <file.html|file.md>
                                   also write the recap and its replay as one HTML file to share,
@@ -81,7 +81,7 @@ Usage:
                                   paths, counts, flags and times only, secrets masked
   vibe-atlas recap --markdown     print that Markdown instead (gh pr comment --body-file -)
   vibe-atlas recap --git [--since 2h]
-                                  the same from git, for any agent (Cursor, Aider, ...): uncommitted
+                                  the same from git, for any agent (Aider, Windsurf, ...): uncommitted
                                   work, plus commits since --since (90m, 2h, 1d or a date)
   vibe-atlas setup [dir]          print the lines that add Vibe Atlas to Claude Code, Codex and
                                   Cursor, with this machine's paths filled in (changes nothing)
@@ -232,7 +232,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         const value = argv[++i];
         if (value === "claude" || value === "claude-code") options.agent = "claude-code";
         else if (value === "codex") options.agent = "codex";
-        else throw new UsageError("--agent needs claude or codex.");
+        else if (value === "cursor") options.agent = "cursor";
+        else throw new UsageError("--agent needs claude, codex or cursor.");
         break;
       }
       case "--session": {

@@ -1,5 +1,5 @@
 /**
- * `vibe-atlas sessions`: the agent sessions recorded for a folder (Claude Code and Codex), newest
+ * `vibe-atlas sessions`: the agent sessions recorded for a folder (Claude Code, Codex, Cursor), newest
  * first, one row each: when, how long, which agent, files edited and created, files changed by
  * shell commands (from git), flags worth a look, and a short title.
  *
@@ -16,7 +16,7 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import { codexHome, loadCodexSession, readCodexHead } from "./codex-session.ts";
+import { codexHome, loadCodexSession } from "./codex-session.ts";
 import { deletionNamedBy, WINDOW_AFTER_MS, WINDOW_BEFORE_MS, windowStart } from "./command-changes.ts";
 import {
   buildRecap,
@@ -35,7 +35,8 @@ import {
   type TranscriptMeta,
 } from "./session-recap.ts";
 import { readHeadReflog, sessionCommits, type ReflogEntry } from "./session-commits.ts";
-import { findSessions, type AgentChoice } from "./sessions.ts";
+import { loadCursorSession } from "./cursor-session.ts";
+import { agentOfFile, findSessions, type AgentChoice } from "./sessions.ts";
 import type { SessionReview, SessionRow } from "./types.ts";
 import { reviewOf } from "./session-review.ts";
 import { scrub } from "./recap-export.ts";
@@ -103,9 +104,14 @@ export async function codexTitles(env: Record<string, string | undefined> = proc
 /** Reads one session for a row: the light parse, plus its title (and first prompt when asked for). */
 export async function loadForRow(session: SessionFile, fallbackCwd: string, wantPrompt: boolean): Promise<{ parsed: ParsedSession; meta: TranscriptMeta }> {
   const meta: TranscriptMeta = { wantPrompt };
-  const agent = session.agent ?? ((await readCodexHead(session.file)) ? "codex" : "claude-code");
+  const agent = session.agent ?? (await agentOfFile(session.file));
   const options: ParseOptions = { light: true, meta };
-  const parsed = agent === "codex" ? await loadCodexSession(session, fallbackCwd, meta) : await loadClaudeSession(session, fallbackCwd, options);
+  const parsed =
+    agent === "codex"
+      ? await loadCodexSession(session, fallbackCwd, meta)
+      : agent === "cursor"
+        ? await loadCursorSession(session, fallbackCwd, meta)
+        : await loadClaudeSession(session, fallbackCwd, options);
   parsed.agent = agent;
   return { parsed, meta };
 }
@@ -330,7 +336,7 @@ export function viewReview(recap: Recap): SessionReview {
   };
 }
 
-const AGENT_SHORT: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex" };
+const AGENT_SHORT: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor" };
 
 function clock(ms: number): string {
   const d = new Date(ms);
@@ -351,7 +357,7 @@ export function took(ms: number | undefined): string {
 /** The list as a table for a terminal. */
 export function sessionsText(list: SessionList, folderName = path.basename(list.root) || list.root): string {
   const out: string[] = [];
-  if (list.total === 0) return `No Claude Code or Codex session found for ${folderName}.`;
+  if (list.total === 0) return `No Claude Code, Codex or Cursor session found for ${folderName}.`;
   const shown = list.rows.length;
   out.push(`Sessions in ${folderName}: ${shown === list.total ? list.total : `newest ${shown} of ${list.total}`}, newest first.`);
   out.push("");

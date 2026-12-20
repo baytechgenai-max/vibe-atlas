@@ -24,7 +24,7 @@ import { commitsMadeIn, logEach, type Arrived } from "./session-commits.ts";
 import { reviewOf, reviewText, type Review } from "./session-review.ts";
 
 /** The agents whose transcripts a recap reads. */
-export type Agent = "claude-code" | "codex";
+export type Agent = "claude-code" | "codex" | "cursor";
 
 /** What a tool call did, as far as the recap is concerned. */
 export type TouchKind = "edit" | "read" | "search" | "run";
@@ -52,6 +52,11 @@ export interface Touch {
   exit?: number;
   /** A command: it was started in the background, so its result says nothing of how it ended. */
   background?: boolean;
+  /**
+   * A command whose result the transcript does not hold (Cursor's): why its outcome is unknown.
+   * Its checks are "unknown" with this reason, never a pass or a failure.
+   */
+  resultUnknown?: string;
   /** A command: it never ran (refused by a person or the harness, or interrupted). */
   notRun?: boolean;
   /** A command: its result says it timed out. */
@@ -918,9 +923,9 @@ export async function pickSession(
   if (sessions.length === 0) {
     throw new Error(
       `No ${agents} session found for ${dir}. Recaps read Claude Code's transcripts ` +
-        `(${path.join("~", ".claude", "projects")}) and Codex's (${path.join("~", ".codex", "sessions")}); ` +
-        `run it in the folder the agent was started in, or pass --session <path to a .jsonl transcript>. ` +
-        `For any other agent (Cursor, ...), recap from git instead: ${gitHint}`,
+        `(${path.join("~", ".claude", "projects")}), Codex's (${path.join("~", ".codex", "sessions")}) and Cursor's ` +
+        `(${path.join("~", ".cursor", "projects")}); run it in the folder the agent was started in, or pass --session <path to a .jsonl transcript>. ` +
+        `For any other agent (Aider, Windsurf, ...), recap from git instead: ${gitHint}`,
     );
   }
   if (!wanted || wanted === "latest") return sessions[0]!;
@@ -1360,6 +1365,7 @@ export function checkRuns(touch: Touch): CheckRun[] {
   return found.map(({ kind, exitIsCheck }): CheckRun => {
     const run = (outcome: Outcome, why: string): CheckRun => ({ kind, ...(touch.at !== undefined ? { at: touch.at } : {}), outcome, why, command });
     if (touch.background) return run("unknown", "it ran in the background");
+    if (touch.resultUnknown && touch.exit === undefined) return run("unknown", touch.resultUnknown);
     if (touch.timedOut) return run("fail", "it timed out");
     if (kind === "test" && touch.summary) return run(touch.summary, "the test runner's summary");
     if (touch.exit === undefined) {
@@ -1392,7 +1398,11 @@ function clock(ms: number): string {
 
 const lines = (f: { added: number; removed: number }) => `+${f.added} −${f.removed}`;
 
-const AGENT_NAMES: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex" };
+const AGENT_NAMES: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor" };
+
+/** What a Cursor recap cannot say, printed under it: its transcript holds the calls, not their results. */
+export const CURSOR_LIMITS =
+  "Cursor's transcript records each tool call but not its result: edits are counted as made (git shows what changed), and whether commands and test runs passed is unknown.";
 
 /** What the closing line says about commits: ones pulled in, not listed; or why commits were picked by date. */
 export function commitsText(by: Pick<CommandChanges, "arrived" | "commitsNote">): string {
@@ -1452,7 +1462,7 @@ export function recapText(recap: Recap, maxFiles = 12): string {
   const review = reviewText(recap.review ?? reviewOf(recap));
   if (review.length > 0) out.push(...review, "");
   if (recap.edited.length === 0 && recap.outside.length === 0) {
-    out.push(recap.source === "git" ? "No changed files." : `No files edited with ${recap.source === "codex" ? "apply_patch" : "Edit or Write"}.`);
+    out.push(recap.source === "git" ? "No changed files." : `No files edited with ${recap.source === "codex" ? "apply_patch" : recap.source === "cursor" ? "StrReplace, Write, ApplyPatch or Delete" : "Edit or Write"}.`);
   } else {
     const total = recap.edited.reduce((t, f) => ({ added: t.added + f.added, removed: t.removed + f.removed }), { added: 0, removed: 0 });
     // Every edit under one folder: name it once, then print paths below it.
@@ -1517,6 +1527,7 @@ export function recapText(recap: Recap, maxFiles = 12): string {
     );
   }
   if (recap.failedEdits > 0) out.push(`${plural(recap.failedEdits, "edit")} failed and changed nothing.`);
+  if (recap.source === "cursor") out.push(CURSOR_LIMITS);
   out.push(commandChangesNote(byCommands));
   return out.join("\n");
 }
