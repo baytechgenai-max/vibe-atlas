@@ -714,6 +714,43 @@ try {
   check("cursor: sessions lists it as Cursor", cursorList.status === 0 && /\bCursor\b/.test(cursorList.stdout) && cursorList.stdout.includes("5 files edited"), cursorList.stdout || cursorList.stderr);
   const cursorText = run("recap", cursorRepo, "--agent", "cursor");
   check("cursor: --agent cursor, and the text says what Cursor's transcript cannot tell", cursorText.status === 0 && cursorText.stdout.includes("Cursor session c0c0c0c0") && cursorText.stdout.includes("whether commands and test runs passed is unknown"), cursorText.stdout.split("\n").slice(0, 6).join("\n"));
+
+  // --- 16. a pull request's range, as the GitHub Action runs it (2026-12-21) -------------------------
+  const prRepo = path.join(scratch, "pr repo");
+  fs.mkdirSync(prRepo);
+  const pg = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: prRepo, encoding: "utf8" }).trim();
+  const pw = (rel, text) => {
+    fs.mkdirSync(path.dirname(path.join(prRepo, rel)), { recursive: true });
+    fs.writeFileSync(path.join(prRepo, rel), text);
+  };
+  pg("init", "-q", "-b", "main");
+  pw("src/sum.js", "export const sum = (a, b) => a + b;\n");
+  pw("tests/sum.test.js", 'it("adds", () => {});\nit("negatives", () => {});\n');
+  pg("add", "-A");
+  pg("commit", "-q", "-m", "base");
+  pg("checkout", "-q", "-b", "agent/fix");
+  pw("src/sum.js", "export const sum = (a, b) => Number(a) + Number(b);\n");
+  pg("commit", "-q", "-am", "fix");
+  pg("checkout", "-q", "main");
+  pw("README.md", "# r\n");
+  pg("add", "-A");
+  pg("commit", "-q", "-m", "main moves on");
+  pg("checkout", "-q", "agent/fix");
+  pg("merge", "-q", "--no-edit", "main");
+  pw("tests/sum.test.js", 'it("adds", () => {});\nit.skip("negatives", () => {});\n');
+  pw(".github/workflows/ci.yml", "on: push\n");
+  pg("add", "-A");
+  pg("commit", "-q", "-m", "skip and ci");
+  const prJson = JSON.parse(run("recap", prRepo, "--git", "--base", "main", "--json").stdout || "{}");
+  check(
+    "pull request: --base main counts the branch's commits (a merge of main included, main's README not), skip and CI flagged",
+    prJson.range?.commits === 3 && prJson.range?.merges === 1 && prJson.edited?.map((f) => f.path).sort().join(",") === ".github/workflows/ci.yml,src/sum.js,tests/sum.test.js" && prJson.review?.items?.find((i) => i.id === "tests-weakened")?.status === "look" && prJson.review?.items?.find((i) => i.id === "sensitive")?.status === "look",
+    { range: prJson.range, files: prJson.edited?.map((f) => f.path), items: prJson.review?.items?.map((i) => `${i.id}:${i.status}`) },
+  );
+  const prMd = run("recap", prRepo, "--git", "--base", "main", "--head", "agent/fix", "--markdown");
+  check("pull request: --markdown has the range, the areas and the checklist", prMd.status === 0 && prMd.stdout.includes("Changes in main..agent/fix (3 commits, 1 merge).") && prMd.stdout.includes("Areas: ") && prMd.stdout.includes("**Before you trust it**"), prMd.stdout.split("\n").slice(0, 8).join("\n") || prMd.stderr);
+  const prBad = run("recap", prRepo, "--git", "--base", "no-such-branch");
+  check("pull request: a base that is not here says to fetch the history", prBad.status !== 0 && prBad.stderr.includes("fetch-depth: 0"), prBad.stderr);
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
 } finally {

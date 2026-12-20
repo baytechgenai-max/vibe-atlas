@@ -118,7 +118,8 @@ you: did the last test run pass after the last code edit, did tests change with 
 weakened (a `.skip` added, assertions removed), did it touch dependencies, CI, secrets or its own
 instructions, edit outside the folder, force-push or `rm -rf`, and where it went round in
 circles. Each answer names its evidence (which run, which file, how the outcome is known); there
-is no score. `recap --markdown` prints it for a pull request.
+is no score. `recap --markdown` prints it for a pull request, and the
+[GitHub Action](#review-agent-pull-requests-in-ci) puts it on every pull request.
 [More below](#before-you-trust-it-the-review-checklist).
 
 **Browse, replay and share what your agent sessions did.** `vibe-atlas sessions` lists the Claude
@@ -130,6 +131,58 @@ paths, counts, flags and times, secrets masked. [More below](#browse-replay-and-
 The [web demo](https://vibe-atlas.pages.dev/) replays a scripted session with the MCP
 highlights (reading, editing, a failing test, done):
 [GIF](docs/assets/web-demo.gif).
+
+## Review agent pull requests in CI
+
+Agents open pull requests now, and the reviewer's question is the one `recap` answers: what
+changed, and what to check before trusting it. The GitHub Action runs `recap --git` on a pull
+request's commits, base to head, from git alone, so it works for any agent (or a person) and needs
+no transcript. It writes the "Before you trust it" checklist and the files and areas to the job
+summary, adds a warning annotation for each item to look at (a `.skip` added, assertions removed,
+CI, dependencies, secrets or agent instructions changed, code changed with no test), and can keep
+one pull request comment up to date. Add `.github/workflows/recap.yml`:
+
+```yaml
+name: Pull request recap
+on:
+  pull_request:
+permissions:
+  contents: read
+  # pull-requests: write   # only with comment: 'true'
+jobs:
+  recap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0   # the recap reads the pull request's commits
+      - uses: baytechgenai-max/vibe-atlas@6624ca7e519ae39cbb556e0a19f74856c1d6ea65
+        with:
+          path: .                   # a folder to recap (a package in a monorepo)
+          annotations: 'true'       # a warning per item to look at
+          # comment: 'true'         # one comment, edited on later pushes; needs pull-requests: write
+          # fail-on-look: 'true'    # fail the job when an item needs a look
+          # base: origin/main       # default: the pull request's base commit
+          # head: HEAD              # default: the pull request's head commit
+```
+
+- **Pin a full commit SHA**, as above: a tag or branch can be moved to other code. Copy the SHA of
+  the newest commit on `main` that has `action.yml`.
+- **What it compares:** the commits in head that are not in base, as merging them into base would
+  apply them (`git merge-tree`, git 2.38+; GitHub's runners have it). A merge of `main` into the
+  branch adds nothing of `main`'s; a branch stacked on one that was then squash-merged lists only
+  its own commits and files (it says how many commits base already had by content). With merge
+  conflicts it compares with the merge base, as "Files changed" does, and says so.
+- **Forks and secrets:** it reads git and runs no code from the pull request, so it needs no
+  secret and runs on `pull_request` from a fork. A fork's token is read-only: with `comment: 'true'`
+  the comment is skipped with a warning and the summary and annotations still appear. Don't use
+  `pull_request_target` for it; there is no need.
+- **Fast:** the first run of a version builds the server from the action's own copy of this
+  repository (`npm ci` and esbuild, a few seconds) and caches it; later runs restore it and the
+  recap itself takes well under a second (400 commits and 400 files in the tests).
+- **Outputs:** `look`, `ok`, `unknown`, `files`, `commits` and `markdown-file` (the summary as a
+  file, for a later step).
+- The same from a terminal: `npx -y github:baytechgenai-max/vibe-atlas#main recap . --git --base origin/main --markdown`.
 
 ## Live mode
 
