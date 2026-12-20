@@ -215,9 +215,9 @@ export function testSummary(output: string): Outcome | undefined {
   return passes.some((p) => p.test(tail)) ? "pass" : undefined;
 }
 
-/** The exit code a tool result states (Claude Code: "Exit code 1"; Codex: "Process exited with code 1", "Exit code: 1"). */
+/** The exit code a tool result states (Claude Code: "Exit code 1", "Error: Exit code 1" in `toolUseResult`; Codex: "Process exited with code 1", "Exit code: 1"). */
 export function exitCodeIn(output: string): number | undefined {
-  const m = /(?:^|\n)\s*(?:Exit code:?|Process exited with code)\s+(\d+)\b/.exec(output.slice(0, 400));
+  const m = /(?:^|\n)\s*(?:Error:\s*)?(?:Exit code:?|Process exited with code)\s+(\d+)\b/.exec(output.slice(0, 400));
   return m ? Number(m[1]) : undefined;
 }
 

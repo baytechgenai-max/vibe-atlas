@@ -11,7 +11,9 @@
  *
  * `--npm-published` shows the `npx -y vibe-atlas open .` line with a Copy button. Leave it off until
  * the package is on npm under our account: a page telling visitors to run an unregistered package
- * name with `-y` runs whatever a stranger publishes under that name first.
+ * name with `-y` runs whatever a stranger publishes under that name first. Until then, with a
+ * GitHub `--repo-url`, the page leads with the no-clone line that installs from the repository
+ * itself (`npx -y github:<owner>/<repo>#main recap .`, as in the README), and the clone second.
  *
  * The page also shows the recap of the session it replays ("what changed, and what to check before
  * you trust it"): the steps' tool calls are written as a Claude Code transcript
@@ -99,12 +101,22 @@ const source = demo.source;
 const shortCommit = source.commit.slice(0, 7);
 const title = "Vibe Atlas — watch your AI agent work on a live map of your codebase";
 const command = "npx -y vibe-atlas open .";
+/**
+ * Not on npm yet: the line that runs it from the GitHub repository with no clone (npm installs a
+ * `github:` spec from the repository itself, so no stranger's package can stand in for it).
+ */
+const githubRepo = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(repoUrl ?? "");
+const noClone = githubRepo ? `npx -y github:${githubRepo[1]}/${githubRepo[2]}#main recap .` : undefined;
+/** What the Copy buttons copy. */
+const copyCommand = npmPublished ? command : noClone ?? "";
 const description = npmPublished
   ? `Live demo: a scripted agent session replayed on a map of the ${source.repo} repository. Map your own project with one command: ${command}`
-  : `Live demo: a scripted agent session replayed on a map of the ${source.repo} repository, then its recap: what changed and what to check before you trust it. Vibe Atlas 0.1.0 is not on npm yet.`;
-const ownRepo = npmPublished ? `Map and preview your own project:  ${command}` : repoUrl
-  ? `Vibe Atlas is not on npm yet; install it from source: ${repoUrl}`
-  : "Vibe Atlas is not on npm yet; install it from source when it launches.";
+  : `Live demo: a scripted agent session replayed on a map of the ${source.repo} repository, then its recap: what changed and what to check before you trust it.${noClone ? ` Recap your own agent's session with no clone: ${noClone}` : " Vibe Atlas 0.1.0 is not on npm yet."}`;
+const ownRepo = npmPublished ? `Map and preview your own project:  ${command}` : noClone
+  ? `Your own project, no clone (Node 20+):  ${noClone}   or clone ${repoUrl}`
+  : repoUrl
+    ? `Vibe Atlas is not on npm yet; install it from source: ${repoUrl}`
+    : "Vibe Atlas is not on npm yet; install it from source when it launches.";
 const icon = `data:image/svg+xml,${encodeURIComponent(fs.readFileSync(files.icon, "utf8").trim())}`;
 
 // ---------------------------------------------------------------------------------------------
@@ -266,7 +278,7 @@ const head = `
     .demo-caption { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
     .demo-cmd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #e8ecf3;
-      background: rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 2px 8px; }
+      background: rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 2px 8px; overflow-wrap: anywhere; }
     .demo-pill button, .demo-pill a { font: inherit; color: #9db8ff; background: none; border: 0; padding: 0;
       cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
     .demo-pill .demo-close { flex: none; margin-left: auto; text-decoration: none; color: #aab3c2; font-size: 16px; line-height: 1; }
@@ -288,7 +300,8 @@ const head = `
     .demo-intro a, .demo-intro button.demo-link { font: inherit; color: inherit; background: none; border: 0; padding: 0;
       cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
     .demo-intro code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px;
-      color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; }
+      color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px;
+      overflow-wrap: anywhere; }
     .demo-intro-close { flex: none; width: 32px; height: 32px; margin: -4px -4px 0 0; border: 0; border-radius: 8px;
       background: none; color: var(--muted); font: 20px/1 ui-sans-serif, system-ui, sans-serif; cursor: pointer; }
     .demo-intro-close:hover, .demo-intro-close:focus-visible { color: var(--text); background: var(--bg); }
@@ -425,12 +438,12 @@ ${replaySource}
     var copy = document.getElementById("demo-copy");
     if (copy) copy.addEventListener("click", function () {
       var done = function () { copy.textContent = "Copied"; setTimeout(function () { copy.textContent = "Copy"; }, 1500); };
-      if (navigator.clipboard) navigator.clipboard.writeText(${JSON.stringify(npmPublished ? command : "")}).then(done, function () {});
+      if (navigator.clipboard) navigator.clipboard.writeText(${JSON.stringify(copyCommand)}).then(done, function () {});
     });
     var introCopy = document.getElementById("demo-intro-copy");
     if (introCopy) introCopy.addEventListener("click", function () {
       var done = function () { introCopy.textContent = "Copied"; setTimeout(function () { introCopy.textContent = "Copy"; }, 1500); };
-      if (navigator.clipboard) navigator.clipboard.writeText(${JSON.stringify(npmPublished ? command : "")}).then(done, function () {});
+      if (navigator.clipboard) navigator.clipboard.writeText(${JSON.stringify(copyCommand)}).then(done, function () {});
     });
     // The intro stays hidden once a visitor closes it (best effort: storage may be off).
     var intro = document.getElementById("demo-intro");
@@ -491,7 +504,11 @@ const hook = "Watch your AI agent work on a live map of your codebase.";
 const getIt = npmPublished
   ? `<strong>Get it:</strong> in your project, run <code>${escapeHtml(command)}</code>
         <button type="button" class="demo-link" id="demo-intro-copy">Copy</button>, then start your agent as usual.`
-  : repoUrl
+  : noClone
+    ? `<strong>Get it:</strong> no clone, Node 20+: in your project, after an agent session, run
+        <code>${escapeHtml(noClone)}</code> <button type="button" class="demo-link" id="demo-intro-copy">Copy</button>.
+        Or clone and build it: <a href="${escapeHtml(repoUrl)}" rel="noopener">Vibe Atlas on GitHub</a>.`
+    : repoUrl
     ? `<strong>Get it:</strong> not on npm yet. Run it from source (Node 20+):
         <a href="${escapeHtml(repoUrl)}" rel="noopener">Vibe Atlas on GitHub</a>.`
     : `<strong>Get it:</strong> not on npm yet. It runs from source today; the public repository is coming soon.`;
@@ -520,6 +537,9 @@ const pill = `
     <div class="demo-row">
       ${npmPublished
         ? `<span>Your own repo:</span><code class="demo-cmd">${escapeHtml(command)}</code>
+      <button type="button" id="demo-copy">Copy</button>`
+        : noClone
+        ? `<span>Your own repo, no clone:</span><code class="demo-cmd">${escapeHtml(noClone)}</code>
       <button type="button" id="demo-copy">Copy</button>`
         : `<span>Your own repo: not on npm yet; it runs from source.</span>`}
       <span class="demo-src">· Scripted session on <a href="${escapeHtml(source.url)}" rel="noopener">${escapeHtml(source.repo)}</a>

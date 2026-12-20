@@ -257,12 +257,17 @@ interface PendingCall {
   dedicated: boolean;
   /** The shell commands the call ran: how they ended comes with the output (one command only). */
   runs: Touch[];
+  /** A `write_stdin` poll of a command still running: its output may say how that command ended. */
+  polls?: Touch;
 }
+
+/** "Process running with session ID N": the command goes on; `write_stdin` with that `session_id` reads on. */
+const RUNNING = /Process running with session ID (\d+)/i;
 
 /** How a Codex command ended, from its output: `metadata.exit_code`, "Process exited with code N" or "Exit code: N". */
 function codexRunResult(touch: Touch, output: string): void {
-  // Still running: Codex hands back a session to poll; the end is in another call's output.
-  if (/Process running with session ID/i.test(output.slice(0, 400))) return;
+  // Still running: Codex hands back a session to poll; the end is in a `write_stdin` call's output.
+  if (RUNNING.test(output.slice(0, 400))) return;
   let code: number | undefined;
   try {
     const parsed = JSON.parse(output) as { metadata?: { exit_code?: unknown }; output?: unknown };
@@ -274,7 +279,11 @@ function codexRunResult(touch: Touch, output: string): void {
     // plain text
   }
   code ??= exitCodeIn(output);
-  if (code === undefined) return;
+  if (code === undefined) {
+    // Never started: Codex could not spawn it ("exec_command failed: CreateProcess ..."), or the person said no.
+    if (/^\s*(?:exec_command failed\b|[^\n]*\brejected by user\b)/i.test(output)) touch.notRun = true;
+    return;
+  }
   // Same rules as a Claude Code result: an exit code, and a test runner's own summary.
   runResult(touch, code === 0 ? output : `Exit code ${code}\n${output}`, code !== 0);
 }
@@ -310,6 +319,12 @@ export class CodexTranscript {
   /** Folder of the current turn: relative paths and commands resolve against it. */
   private cwd: string | undefined;
   private readonly pending = new Map<string, PendingCall>();
+  /**
+   * Commands still running, by the session ID Codex gave them. A long command (a test suite) ends
+   * in the output of a later `write_stdin` poll, not in its own: without this its exit code and
+   * test summary were never read (about 1 command in 12 in the rollouts this was checked against).
+   */
+  private readonly running = new Map<string, Touch>();
   private readonly fileChanges: Touch[] = [];
   private envelopeEdits = 0;
   /** `session_meta.parent_thread_id`: this rollout is a sub-agent's. */
@@ -424,7 +439,15 @@ export class CodexTranscript {
         if (failed) touch.failed = true;
       }
       // A script running several commands reports one result: it says nothing of each one.
-      if (call.runs.length === 1) codexRunResult(call.runs[0]!, text);
+      const run = call.polls ?? (call.runs.length === 1 ? call.runs[0]! : undefined);
+      if (run) {
+        const still = RUNNING.exec(text.slice(0, 400));
+        if (still) this.running.set(still[1]!, run);
+        else {
+          for (const [sid, waiting] of this.running) if (waiting === run) this.running.delete(sid);
+          codexRunResult(run, text);
+        }
+      }
       span(at);
       return;
     }
@@ -495,6 +518,10 @@ export class CodexTranscript {
     }
     const id = str(payload.call_id);
     if (id && (edits.length > 0 || runs.length > 0)) this.pending.set(id, { edits, dedicated, runs });
+    else if (id && name === "write_stdin") {
+      const polled = this.running.get(String(given.session_id ?? ""));
+      if (polled) this.pending.set(id, { edits, dedicated, runs, polls: polled });
+    }
   }
 
   /** A `FileChange` item: kept aside, used only when the session has no envelopes. True when it was one. */

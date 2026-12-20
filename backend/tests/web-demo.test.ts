@@ -229,13 +229,29 @@ describe.skipIf(!fs.existsSync(UI))("built page (needs `bun run build`)", () => 
     expect(intro).toBeLessThan(html.indexOf('id="app"'));
     expect(html).toContain("Watch your AI agent work on a live map of your codebase.");
     expect(html).toContain("This is a scripted agent session on");
-    expect(html).toMatch(/Get it:<\/strong> not on npm yet/);
     expect(html).toContain('id="demo-intro-close"');
+    // Not on npm yet: the no-clone line (npm installs it from the repository itself) leads, the clone comes second.
+    const noClone = "npx -y github:baytechgenai-max/vibe-atlas#main recap .";
+    const getIt = /<p class="demo-intro-get">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? "";
+    expect(getIt).toMatch(/^<strong>Get it:<\/strong> no clone, Node 20\+: in your project, after an agent session, run\s*<code>npx -y github:baytechgenai-max\/vibe-atlas#main recap \.<\/code>/);
+    expect(getIt).toContain('id="demo-intro-copy">Copy</button>');
+    expect(getIt.indexOf(noClone)).toBeLessThan(getIt.indexOf('Or clone and build it: <a href="https://github.com/baytechgenai-max/vibe-atlas"'));
+    expect(getIt).not.toMatch(/from source/);
+    // The Copy buttons copy that line; the pill shows it too.
+    expect(html).toContain(`writeText(${JSON.stringify(noClone)})`);
+    expect(html).toContain(`<code class="demo-cmd">${noClone}</code>`);
+    // Another GitHub repository gets its own line; a repository elsewhere gets the from-source link.
     const linked = build(path.join(scratch, "linked"), ["--repo-url", "https://github.com/example/vibe-atlas"]);
     expect(linked.status, linked.stderr).toBe(0);
     const linkedHtml = fs.readFileSync(path.join(scratch, "linked", "index.html"), "utf8");
-    expect(linkedHtml).toMatch(/Run it from source \(Node 20\+\):\s*<a href="https:\/\/github\.com\/example\/vibe-atlas"/);
+    expect(linkedHtml).toContain("<code>npx -y github:example/vibe-atlas#main recap .</code>");
+    expect(linkedHtml).toContain('Or clone and build it: <a href="https://github.com/example/vibe-atlas"');
     expect(linkedHtml).not.toContain("npx -y vibe-atlas");
+    const elsewhere = build(path.join(scratch, "elsewhere"), ["--repo-url", "https://git.example.org/team/vibe-atlas"]);
+    expect(elsewhere.status, elsewhere.stderr).toBe(0);
+    const elsewhereHtml = fs.readFileSync(path.join(scratch, "elsewhere", "index.html"), "utf8");
+    expect(elsewhereHtml).toMatch(/Run it from source \(Node 20\+\):\s*<a href="https:\/\/git\.example\.org\/team\/vibe-atlas"/);
+    expect(elsewhereHtml).not.toContain("npx -y");
   });
 
   test("does not tell visitors to npx a package that is not published (unless --npm-published)", () => {

@@ -32,6 +32,9 @@
  *  13. the review checklist (2026-12-20): a session that skipped a test, failed a test run, then
  *      piped one and edited after it; recap in a subfolder finds the session above; an
  *      api-request-blob copy is counted once; --markdown and --export review.md.
+ *  14. a failed test run stays a failed run (QA 2026-12-20): the fixtures in backend/tests/fixtures,
+ *      a Claude Code Bash result marked as an error with no "Exit code" line (and refused calls),
+ *      and a Codex test run that ends in a write_stdin poll.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -643,6 +646,53 @@ try {
   check("review: --export review.md writes the same Markdown and says so", mdExp.status === 0 && mdText === md.stdout && mdExp.stdout.includes("as Markdown for a pull request"), mdExp.stderr.trim() || mdExp.stdout.slice(-200));
   const reviewJson = JSON.parse(run("recap", reviewRepo, "--json").stdout || "{}");
   check("review: --json carries the checklist and the check runs", reviewJson.review?.look === 2 && reviewJson.review?.ok === 4 && reviewJson.checks?.map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:unknown", { review: reviewJson.review?.items?.map((i) => i.id + ":" + i.status), checks: reviewJson.checks });
+
+  // --- 14. a failed test run marked as an error is a failed test run (2026-12-20) --------------------
+  const fixtures = path.join(here, "..", "..", "backend", "tests", "fixtures");
+  const newRepo = (name) => {
+    const dir = path.join(scratch, name);
+    fs.mkdirSync(path.join(dir, "src"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "src", "sum.ts"), "export function sum(a: number, b: number) {\n  return Math.round((a + b) * 100) / 100;\n}\n");
+    execFileSync("git", ["-c", "commit.gpgsign=false", "init", "-q", "-b", "main"], { cwd: dir, stdio: "ignore" });
+    return dir;
+  };
+  const inRepo = (file, dir) => fs.readFileSync(path.join(fixtures, file), "utf8").replaceAll("/work/app", JSON.stringify(dir).slice(1, -1));
+  const failedRepo = newRepo("failed run repo");
+  const failedFolder = path.join(config, "projects", failedRepo.replace(/[^A-Za-z0-9]/g, "-"));
+  fs.mkdirSync(failedFolder, { recursive: true });
+  // The QA shape: the runner's output marked as an error, with no "Exit code 1" line and no toolUseResult.
+  const qaShape = inRepo("claude-bash-failed-test.jsonl", failedRepo)
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const entry = JSON.parse(line);
+      const block = entry.message?.content?.find?.((b) => b?.type === "tool_result" && b.tool_use_id === "toolu_02Test");
+      if (block) {
+        block.content = block.content.replace(/^Exit code 1\n/, "");
+        delete entry.toolUseResult;
+      }
+      return JSON.stringify(entry);
+    });
+  fs.writeFileSync(path.join(failedFolder, "7f3c2a10-4b1e-4c55-9d2a-0e6f1b2c3d4e.jsonl"), qaShape.join("\n") + "\n");
+  const failedJson = JSON.parse(run("recap", failedRepo, "--json").stdout || "{}");
+  const failedTests = failedJson.review?.items?.find((i) => i.id === "tests");
+  check(
+    "failed run: a Claude Code test run marked as an error, with no exit code line, is a failed test run; refused calls are not runs",
+    failedJson.checks?.map((c) => `${c.kind}:${c.outcome}:${c.command}`).join(",") === "test:fail:npm test" && failedTests?.status === "look" && failedTests?.detail === "The last test run failed (the test runner's summary).",
+    { checks: failedJson.checks, tests: failedTests },
+  );
+  const failedText = run("recap", failedRepo);
+  check("failed run: the text names the failed run, not \"No test command ran\"", failedText.status === 0 && failedText.stdout.includes("The last test run failed") && !failedText.stdout.includes("No test command ran"), failedText.stdout.split("\n").slice(0, 14).join("\n"));
+  const codexRepo = newRepo("codex failed run repo");
+  const codexDay = path.join(scratch, "codex", "sessions", "2026", "12", "20");
+  fs.mkdirSync(codexDay, { recursive: true });
+  fs.writeFileSync(path.join(codexDay, "rollout-2026-12-20T10-00-00-0199aa00-0000-7000-8000-00000000c0de.jsonl"), inRepo("codex-exec-failed-test.jsonl", codexRepo));
+  const codexJson = JSON.parse(run("recap", codexRepo, "--agent", "codex", "--json").stdout || "{}");
+  check(
+    "failed run: a Codex test run that ends in a write_stdin poll is a failed test run; a command Codex could not start is not a run",
+    codexJson.checks?.map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,lint:fail" && codexJson.review?.items?.find((i) => i.id === "tests")?.detail === "The last test run failed (the test runner's summary).",
+    { checks: codexJson.checks },
+  );
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
 } finally {

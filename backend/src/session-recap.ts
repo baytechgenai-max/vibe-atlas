@@ -391,7 +391,8 @@ export class ClaudeTranscript {
         this.pending.delete(id!);
         if (at !== undefined) call.touch.at = at;
         if (call.touch.kind === "run") {
-          runResult(call.touch, resultText(block.content), block.is_error === true);
+          // A failed Bash call's `toolUseResult` is a string too ("Error: Exit code 1\n..."): a second place for the exit code.
+          runResult(call.touch, resultText(block.content), block.is_error === true, typeof entry.toolUseResult === "string" ? entry.toolUseResult : undefined);
           continue;
         }
         if (block.is_error === true) {
@@ -438,25 +439,45 @@ function resultText(content: unknown): string {
 }
 
 /**
- * How a command ended, from its result: Claude Code marks a non-zero exit as an error and writes
- * "Exit code N" first; an error with no exit code never ran (a refusal, a block) or was cut off.
- * A command that runs tests also gets the test runner's own verdict from the end of its output.
+ * Error results of a call that never started: a person or a rule refused it, a hook blocked it,
+ * the tool was not there, the input was rejected, or it was interrupted before it ran. These are
+ * the shapes Claude Code writes (`<tool_use_error>`, "[Tool call interrupted", "The user doesn't
+ * want to proceed", "Permission to use Bash ... has been denied", "PreToolUse:Bash hook error").
  */
-export function runResult(touch: Touch, text: string, isError: boolean): void {
+const NOT_STARTED = /^\s*(?:<tool_use_error>|\[(?:Tool call|Request) interrupted|The user doesn't want to|Permission to use\b|Claude requested permissions|PreToolUse:|No such tool available|InputValidationError\b)/i;
+
+/**
+ * What a command prints when it ran and failed, for an error result that states no exit code:
+ * a package manager's or a shell's own failure lines, a Python traceback.
+ */
+const RAN_AND_FAILED = /^(?:npm (?:ERR!|error)|error: script ".*" exited with code|.*\bELIFECYCLE\b|.*: command not found|Traceback \(most recent call last\):)/m;
+
+/**
+ * How a command ended, from its result. Claude Code marks a non-zero exit as an error and writes
+ * "Exit code N" first (in `toolUseResult`, "Error: Exit code N"). An error result is also used for
+ * a call that never started (refused, blocked, interrupted): that one did not run and is no check.
+ * An error result with no exit code ran and failed when its output says so: a test runner's
+ * summary, or a failure line of npm or the shell. Anything else did not run (the safe side: a
+ * refusal is never reported as a failed test run).
+ * A command that runs tests also gets the test runner's own verdict from the end of its output.
+ * @param also - another copy of the result that may state the exit code (Claude Code's `toolUseResult` string).
+ */
+export function runResult(touch: Touch, text: string, isError: boolean, also?: string): void {
   if (touch.background) return;
+  const tests = touch.command !== undefined && checksIn(touch.command).some((c) => c.kind === "test");
+  const verdict = tests ? testSummary(text) : undefined;
   if (isError) {
     touch.failed = true;
-    const code = exitCodeIn(text);
+    const code = exitCodeIn(text) ?? (also !== undefined ? exitCodeIn(also) : undefined);
     if (code !== undefined) touch.exit = code;
+    else if (NOT_STARTED.test(text)) touch.notRun = true;
     else if (/timed out/i.test(text.slice(0, 300))) touch.timedOut = true;
-    else touch.notRun = true;
+    // Ran and failed, its exit code not stated: `failed` without `exit` (see `checkRuns`).
+    else if (!verdict && !RAN_AND_FAILED.test(text.slice(0, 4_000))) touch.notRun = true;
   } else {
     touch.exit = 0;
   }
-  if (touch.command && checksIn(touch.command).some((c) => c.kind === "test")) {
-    const verdict = testSummary(text);
-    if (verdict) touch.summary = verdict;
-  }
+  if (verdict) touch.summary = verdict;
 }
 
 /** Keeps an edit's test signals when there are any (the lines themselves are dropped). */
@@ -1238,7 +1259,7 @@ export function buildRecap(session: ParsedSession, roots: readonly string[], dir
   for (const touch of session.touches) {
     if (touch.kind === "run") {
       commands++;
-      if (touch.exit !== undefined && touch.exit !== 0) failedCommands++;
+      if ((touch.exit !== undefined && touch.exit !== 0) || (touch.failed && touch.exit === undefined && !touch.notRun && !touch.timedOut)) failedCommands++;
       if (touch.command && !touch.notRun) checks.push(...checkRuns(touch));
       const found = touch.command ? riskyPart(touch.command) : undefined;
       if (found) {
@@ -1341,7 +1362,11 @@ export function checkRuns(touch: Touch): CheckRun[] {
     if (touch.background) return run("unknown", "it ran in the background");
     if (touch.timedOut) return run("fail", "it timed out");
     if (kind === "test" && touch.summary) return run(touch.summary, "the test runner's summary");
-    if (touch.exit === undefined) return run("unknown", "no result recorded");
+    if (touch.exit === undefined) {
+      // An error result that ran (see `runResult`): a non-zero exit, its code not stated.
+      if (touch.failed && exitIsCheck && sure <= 1) return run("fail", "its result is marked as an error");
+      return run("unknown", touch.failed ? "its result is marked as an error, and the line does not say which part failed" : "no result recorded");
+    }
     if (!exitIsCheck) return run("unknown", "a pipe, ; or || after it hides its exit code");
     if (touch.exit === 0) return run("pass", "exit code 0");
     // Several checks chained with &&: one of them failed, the line does not say which.
