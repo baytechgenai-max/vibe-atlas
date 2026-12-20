@@ -8,9 +8,9 @@
  *   node infra/scripts/long-session.mjs <repo> <out.jsonl> [calls=20000] [hours=6] [endAgo=0]
  *   node backend/dist/index.js recap <repo> --session <out.jsonl>
  *
- * Only writes `out.jsonl`. A commit made inside the window counts as the session's ("changed by
- * commands"): with endAgo 0 on a fresh shallow clone, the clone's one commit is often inside it,
- * which is the big-change case (every file of the tree in one commit).
+ * Only writes `out.jsonl`. With endAgo 0 on a fresh shallow clone, the clone is often inside the
+ * window: before round 7b its one commit was then listed as the session's (every file of the tree,
+ * "changed by commands"); now HEAD's reflog says it arrived by `clone` and it is only counted.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";

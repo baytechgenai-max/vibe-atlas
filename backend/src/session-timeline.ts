@@ -14,6 +14,7 @@
  * searches sampled evenly in time), at most {@link MAX_EVENT_PATHS} paths per event.
  */
 import type { SessionTimeline, TimelineEvent, TimelineKind } from "./types.ts";
+import { commitsMadeIn, logEach } from "./session-commits.ts";
 import { inside, parseNumstat, riskOf, type ParsedSession } from "./session-recap.ts";
 
 /** Most events a timeline carries; about 60 KB of JSON at this size. */
@@ -172,10 +173,14 @@ export async function gitTimeline(
   if (opts.since === undefined) {
     return { timeline: null, reason: "git keeps no time for each edit; add --since (90m, 2h, 1d) to replay the commits made since then." };
   }
-  const hasHead = (await run(["rev-parse", "--verify", "--quiet", "HEAD"]).catch(() => "")).trim() !== "";
-  const commits = hasHead
-    ? parseCommitLog(await run(["log", `--since=@${Math.floor(opts.since / 1000)}`, "--format=%x1e%ct", "--numstat", "--no-renames"]))
-    : [];
+  const head = (await run(["rev-parse", "--verify", "--quiet", "HEAD"]).catch(() => "")).trim();
+  let commits: ReturnType<typeof parseCommitLog> = [];
+  if (head !== "") {
+    // As `recap --git --since`: commits made here, by HEAD's reflog (`session-commits.ts`).
+    const { kept } = await commitsMadeIn(run, head, opts.since, opts.now ?? Date.now());
+    const args = ["--format=%x1e%ct", "--numstat", "--no-renames"];
+    commits = parseCommitLog(kept ? (kept.length > 0 ? await logEach(run, kept, args) : "") : await run(["log", `--since=@${Math.floor(opts.since / 1000)}`, ...args]));
+  }
   if (commits.length === 0) return { timeline: null, reason: "no commits since then, so there is nothing to replay (git keeps no time for uncommitted edits)." };
   const now = opts.now ?? Date.now();
   const table = pathTable(opts.canonical);

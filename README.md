@@ -314,7 +314,9 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
 - **Files the shell commands changed.** In a git folder, the files git shows changed during the
   session (uncommitted with a file time inside it, or in a commit made then; the session starts a
   minute before its first tool call, but never before your first message, so a commit you made
-  just before the prompt is yours) that no edit tool touched are listed apart, with the command that names each one, or the package manager for a
+  just before the prompt is yours; a commit counts when HEAD's reflog shows it made here then, so
+  commits a clone or a `git pull` brought in are only counted, not listed) that no edit tool
+  touched are listed apart, with the command that names each one, or the package manager for a
   manifest or lockfile, and the same flags:
 
   ```text

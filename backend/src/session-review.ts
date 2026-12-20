@@ -168,7 +168,11 @@ function sensitiveItem(recap: Recap): ReviewItem {
   const byReason = new Map<string, string[]>();
   for (const f of risky) byReason.set(f.risk!, [...(byReason.get(f.risk!) ?? []), f.path]);
   const detail = [...byReason].map(([reason, files]) => `${reason}: ${plural(files.length, "file")}`).join("; ");
-  return { id: "sensitive", status: "look", label, detail: `${detail}.`, files: risky.map((f) => f.path) };
+  // No reflog: commits were picked by date, and a pulled one cannot be told from the session's.
+  const byDate = recap.byCommands?.commitsNote && risky.some((f) => f.committed && f.tools.includes("command"))
+    ? " Some are in commits picked by their date (the repository keeps no usable reflog): they may have been pulled, not made in the session."
+    : "";
+  return { id: "sensitive", status: "look", label, detail: `${detail}.${byDate}`, files: risky.map((f) => f.path) };
 }
 
 function commandsItem(recap: Recap): ReviewItem | undefined {

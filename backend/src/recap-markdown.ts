@@ -11,7 +11,7 @@
 import os from "node:os";
 import { AGENT, scrub, sharedPaths, sharedReview, STATUS_WORDS } from "./recap-export.ts";
 import { reviewCounts } from "./session-review.ts";
-import type { Recap, RecapFile } from "./session-recap.ts";
+import { commitsText, type Recap, type RecapFile } from "./session-recap.ts";
 
 export interface MarkdownOptions {
   home?: string;
@@ -89,6 +89,11 @@ export function exportMarkdown(recap: Recap, options: MarkdownOptions = {}): str
   };
   table(recap.source === "git" ? "Changed files" : "Edited files", recap.edited, (f) => (f.dirty === false && recap.source !== "git" ? ["committed or undone since"] : []));
   table("Changed by shell commands, not by edit tools (from git)", recap.byCommands?.files ?? [], (f) => [f.committed ? "committed" : ""]);
+  const commits = recap.byCommands && !recap.byCommands.reason ? commitsText(recap.byCommands).trim() : "";
+  if (commits) {
+    out.push("");
+    out.push(`<sub>${cell(commits)}</sub>`);
+  }
   table("Outside the folder", recap.outside);
   out.push("");
   out.push(

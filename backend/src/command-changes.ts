@@ -8,7 +8,9 @@
  *   - uncommitted now and last written (file time) between the session's first and last tool
  *     call, a minute before (never before the person's first message) and two minutes after
  *     allowed for clocks and slow writes, or
- *   - in a commit made in that window,
+ *   - in a commit made here in that window: HEAD's reflog says which (`session-commits.ts`);
+ *     commits that only arrived then (a clone, a pull, the agent's own `git pull`) are counted
+ *     apart (`arrived`), and with no usable reflog commits are picked by date and the text says so,
  * and the ones no edit tool touched are listed as "changed by commands". When a command of the
  * session names the file (its path, or its name), or the file is a lockfile or manifest and the
  * session ran a package manager, the first such command is shown, secrets masked.
@@ -29,6 +31,7 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
+import { commitsMadeIn, logEach } from "./session-commits.ts";
 import { commandSnippet, parseNumstat, riskOf, unquoteGitPath, type CommandChanges, type GitRunner, type ParsedSession, type Recap, type RecapFile } from "./session-recap.ts";
 
 /** Slack before the first tool call and after the last one, for clocks and slow writes. */
@@ -291,18 +294,26 @@ export async function commandChanges(recap: Recap, session: ParsedSession, root:
     }
     return f;
   };
-  const hasHead = (await run(["rev-parse", "--verify", "--quiet", "HEAD"]).catch(() => "")).trim() !== "";
+  const head = (await run(["rev-parse", "--verify", "--quiet", "HEAD"]).catch(() => "")).trim();
+  const hasHead = head !== "";
 
-  // Commits made in the window.
+  // Commits made in the window: by HEAD's reflog when it has one (`session-commits.ts`), else by date.
+  let arrived: CommandChanges["arrived"];
+  let commitsNote: string | undefined;
   if (hasHead) {
-    const window = [`--since=@${Math.floor(from / 1000)}`, `--until=@${Math.ceil(to / 1000)}`, "--format=", "--no-renames", "--relative"];
-    for (const f of parseNumstat(await run(["log", ...window, "--numstat"]))) {
+    const dates = [`--since=@${Math.floor(from / 1000)}`, `--until=@${Math.ceil(to / 1000)}`];
+    const shape = ["--format=", "--no-renames", "--relative"];
+    const { kept, arrived: came, note } = await commitsMadeIn(run, head, from, to);
+    arrived = came;
+    commitsNote = note;
+    const log = async (what: string) => (kept ? (kept.length > 0 ? await logEach(run, kept, [...shape, what]) : "") : await run(["log", ...dates, ...shape, what]));
+    for (const f of parseNumstat(await log("--numstat"))) {
       const e = entry(f.path);
       e.added += f.added;
       e.removed += f.removed;
       e.committed = true;
     }
-    for (const [rel, status] of nameStatus(await run(["log", ...window, "--name-status"]))) {
+    for (const [rel, status] of nameStatus(await log("--name-status"))) {
       const e = entry(rel);
       e.committed = true;
       if (status === "A") e.created = true;
@@ -371,7 +382,16 @@ export async function commandChanges(recap: Recap, session: ParsedSession, root:
   }
   listed.sort((a, b) => Number(!!b.risk) - Number(!!a.risk) || b.added + b.removed - (a.added + a.removed) || a.path.localeCompare(b.path));
   unsure.sort();
-  return { files: listed, from, to, before, after, unsure: unsure.filter((rel) => !rel.startsWith(".git/")) };
+  return {
+    files: listed,
+    from,
+    to,
+    before,
+    after,
+    unsure: unsure.filter((rel) => !rel.startsWith(".git/")),
+    ...(arrived ? { arrived } : {}),
+    ...(commitsNote ? { commitsNote } : {}),
+  };
 }
 
 /**

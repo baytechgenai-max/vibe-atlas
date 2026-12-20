@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import type { SessionTimeline, TimelineKind } from "./types.ts";
-import { redactSecrets, type Recap, type RecapFile } from "./session-recap.ts";
+import { commitsText, redactSecrets, type Recap, type RecapFile } from "./session-recap.ts";
 import { reviewCounts, reviewOf, type Review, type ReviewStatus } from "./session-review.ts";
 
 export interface ExportOptions {
@@ -302,6 +302,7 @@ ${replay}
 ${table("h-edited", recap.source === "git" ? "Changed files" : "Edited files", edited, rowIds)}
 ${table("h-commands", "Changed by shell commands, not by edit tools (from git)", byCommands, rowIds)}
 ${recap.byCommands && byCommands.length ? `<p class="note">Git cannot tell who changed a file: a person or another program working at the same time shows up here too.${recap.byCommands.files.some((f) => !f.committed && !f.created && !f.deleted) ? " Line counts are git's, against the last commit: they include any change a file already had, uncommitted, before the session." : ""}</p>` : ""}
+${recap.byCommands && !recap.byCommands.reason && commitsText(recap.byCommands) ? `<p class="note">${esc(commitsText(recap.byCommands).trim())}</p>` : ""}
 ${recap.byCommands?.unsure?.length ? `<p class="note">${esc(`Not listed: ${plural(recap.byCommands.unsure.length, "deleted file")} no command of the session names; a deleted file has no time, so it may have been deleted before the session.`)}</p>` : ""}
 ${table("h-outside", "Outside this folder", outside, new Map())}
 <footer>Made with <code>vibe-atlas recap --export</code> on ${made.slice(0, 10)}. Paths, counts, flags and times only: no prompts, file contents or command lines; secrets masked; the home folder written ~. This file loads nothing from the network.</footer>

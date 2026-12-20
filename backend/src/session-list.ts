@@ -34,6 +34,7 @@ import {
   type SessionFile,
   type TranscriptMeta,
 } from "./session-recap.ts";
+import { readHeadReflog, sessionCommits, type ReflogEntry } from "./session-commits.ts";
 import { findSessions, type AgentChoice } from "./sessions.ts";
 import type { SessionReview, SessionRow } from "./types.ts";
 import { reviewOf } from "./session-review.ts";
@@ -115,7 +116,10 @@ export async function loadForRow(session: SessionFile, fallbackCwd: string, want
  * window the way `commandChanges` does, without a git call per session.
  */
 export interface GitChanges {
-  commits: { at: number; files: string[] }[];
+  /** `sha` and `authored` (Unix ms) when read with them: matched against {@link reflog}. */
+  commits: { at: number; files: string[]; sha?: string; authored?: number }[];
+  /** HEAD's reflog, newest first; absent when unusable, and commits are then picked by date. */
+  reflog?: ReflogEntry[];
   /** `deleted`: gone from the work tree; `at` is then its folder's last change. */
   uncommitted: { path: string; at?: number; deleted?: boolean }[];
 }
@@ -125,19 +129,25 @@ export function parseCommitFiles(text: string): GitChanges["commits"] {
   const commits: GitChanges["commits"] = [];
   for (const chunk of text.split("\x1e")) {
     const lines = chunk.split("\n");
-    const head = lines[0]!.trim();
-    if (!/^\d+$/.test(head)) continue;
-    commits.push({ at: Number(head) * 1000, files: lines.slice(1).map((l) => unquoteGitPath(l.trim())).filter(Boolean) });
+    const head = /^(\d+)(?:\t([0-9a-f]+)\t(\d+))?$/.exec(lines[0]!.trim());
+    if (!head) continue;
+    commits.push({
+      at: Number(head[1]) * 1000,
+      files: lines.slice(1).map((l) => unquoteGitPath(l.trim())).filter(Boolean),
+      ...(head[2] ? { sha: head[2], authored: Number(head[3]) * 1000 } : {}),
+    });
   }
   return commits;
 }
 
 /** Reads {@link GitChanges} for windows starting at `from` (Unix ms) in `root`. */
 export async function readGitChanges(root: string, run: GitRunner, from: number, mtime = async (file: string) => (await fs.stat(file).catch(() => null))?.mtimeMs): Promise<GitChanges> {
-  const hasHead = (await run(["rev-parse", "--verify", "--quiet", "HEAD"]).catch(() => "")).trim() !== "";
+  const head = (await run(["rev-parse", "--verify", "--quiet", "HEAD"]).catch(() => "")).trim();
+  const hasHead = head !== "";
   const commits = hasHead
-    ? parseCommitFiles(await run(["log", `--since=@${Math.floor(from / 1000)}`, "--format=%x1e%ct", "--name-only", "--no-renames", "--relative"]))
+    ? parseCommitFiles(await run(["log", `--since=@${Math.floor(from / 1000)}`, "--format=%x1e%ct%x09%H%x09%at", "--name-only", "--no-renames", "--relative"]))
     : [];
+  const reflog = hasHead ? await readHeadReflog(run, head) : undefined;
   const files = new Map<string, boolean>();
   if (hasHead) {
     for (const f of parseNumstat(await run(["diff", "HEAD", "--numstat", "--no-renames", "--relative"]))) files.set(f.path, false);
@@ -154,7 +164,7 @@ export async function readGitChanges(root: string, run: GitRunner, from: number,
     // As in `commandChanges`: a deleted file has no time; its folder's last change stands in.
     uncommitted.push({ path: rel, at: await mtime(deleted ? path.dirname(path.join(root, rel)) : path.join(root, rel)), ...(deleted ? { deleted } : {}) });
   }
-  return { commits, uncommitted };
+  return { commits, uncommitted, ...(reflog && "entries" in reflog ? { reflog: reflog.entries } : {}) };
 }
 
 /**
@@ -177,8 +187,12 @@ export function countFor(
   const key = (rel: string) => (ignoreCase ? rel.toLowerCase() : rel);
   const byTools = new Set(editedPaths.map(key));
   const seen = new Map<string, string>();
+  // As in `commandChanges`: with a reflog, only commits made here in the window (`session-commits.ts`).
+  const authored = new Map(changes.commits.filter((c) => c.sha).map((c) => [c.sha!, c.authored!]));
+  const made = changes.reflog ? sessionCommits(changes.reflog, from, to, (sha) => authored.get(sha)).made : undefined;
   for (const commit of changes.commits) {
     if (commit.at < since || commit.at > until) continue;
+    if (made && !(commit.sha && made.has(commit.sha))) continue;
     for (const file of commit.files) seen.set(key(file), file);
   }
   const commands = (session.touches ?? [])

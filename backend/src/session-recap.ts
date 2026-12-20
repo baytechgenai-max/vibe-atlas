@@ -20,6 +20,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { addSignals, checksIn, executedText, exitCodeIn, isTestPath, patchLines, testSignals, testSummary, type CheckKind, type Outcome, type TestSignals } from "./session-checks.ts";
+import { commitsMadeIn, logEach, type Arrived } from "./session-commits.ts";
 import { reviewOf, reviewText, type Review } from "./session-review.ts";
 
 /** The agents whose transcripts a recap reads. */
@@ -610,11 +611,15 @@ export async function gitSession(root: string, run: GitRunner, opts: { since?: n
     f.created ||= created;
     files.set(rel, f);
   };
-  const hasHead = (await run(["rev-parse", "--verify", "--quiet", "HEAD"]).catch(() => "")).trim() !== "";
+  const head = (await run(["rev-parse", "--verify", "--quiet", "HEAD"]).catch(() => "")).trim();
+  const hasHead = head !== "";
   if (opts.since !== undefined && hasHead) {
     const after = `@${Math.floor(opts.since / 1000)}`;
-    for (const f of parseNumstat(await run(["log", `--since=${after}`, "--numstat", "--format=", "--no-renames", "--relative"]))) add(f.path, f.added, f.removed);
-    for (const p of (await run(["log", `--since=${after}`, "--diff-filter=A", "--name-only", "--format=", "--no-renames", "--relative"])).split("\n").filter(Boolean)) {
+    // Commits made here since then, by HEAD's reflog; pulled and cloned ones are not (`session-commits.ts`).
+    const { kept } = await commitsMadeIn(run, head, opts.since, opts.now ?? Date.now());
+    const log = async (args: string[]) => (kept ? (kept.length > 0 ? await logEach(run, kept, args) : "") : await run(["log", `--since=${after}`, ...args]));
+    for (const f of parseNumstat(await log(["--numstat", "--format=", "--no-renames", "--relative"]))) add(f.path, f.added, f.removed);
+    for (const p of (await log(["--diff-filter=A", "--name-only", "--format=", "--no-renames", "--relative"])).split("\n").filter(Boolean)) {
       add(unquoteGitPath(p), 0, 0, true);
     }
   }
@@ -910,6 +915,14 @@ export interface CommandChanges {
   unsure?: string[];
   /** Why it could not be worked out, when it could not. */
   reason?: string;
+  /**
+   * Commits that reached HEAD during the session without being made in it (a `git pull` by the
+   * agent, a checkout, a clone), by HEAD's reflog: not listed, their changes are someone else's
+   * work brought in (see `session-commits.ts`).
+   */
+  arrived?: Arrived;
+  /** Set when commits could not be told apart by the reflog and were picked by date: why. */
+  commitsNote?: string;
 }
 
 /** Why an edited file deserves a second look, or undefined. `rel` uses forward slashes. */
@@ -1198,6 +1211,16 @@ const lines = (f: { added: number; removed: number }) => `+${f.added} −${f.rem
 
 const AGENT_NAMES: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex" };
 
+/** What the closing line says about commits: ones pulled in, not listed; or why commits were picked by date. */
+export function commitsText(by: Pick<CommandChanges, "arrived" | "commitsNote">): string {
+  const a = by.arrived;
+  const arrived = a
+    ? ` Not listed: ${a.more ? `more than ${plural(a.commits, "commit")}` : plural(a.commits, "commit")} that reached this repository during the session by git ${a.how.join(", ") || "moving HEAD"} (HEAD's reflog): changes brought in, not made in the session.`
+    : "";
+  const note = by.commitsNote ? ` ${by.commitsNote[0]!.toUpperCase()}${by.commitsNote.slice(1)}` : "";
+  return arrived + note;
+}
+
 /** The closing line: what the recap can and cannot say about files changed by shell commands. */
 function commandChangesNote(by: CommandChanges | undefined): string {
   if (!by) return "Shell commands can change files too; the map's corner flags show every uncommitted file.";
@@ -1212,7 +1235,8 @@ function commandChangesNote(by: CommandChanges | undefined): string {
     (left.length > 0 ? ` Left out: ${left.join(" and ")}.` : "") +
     (unsure.length > 0
       ? ` Not listed, uncertain: ${plural(unsure.length, "deleted file")} no command of the session names (${shown}); a deleted file has no time, so ${unsure.length === 1 ? "it" : "they"} may have been deleted before the session.`
-      : "");
+      : "") +
+    commitsText(by);
   if (by.files.length === 0) return `Git shows no other file changed during the session: the edit tools account for every change.${leftOut}`;
   // Git compares with the last commit: a file already changed before the session counts that too.
   const counts = by.files.some((f) => !f.committed && !f.created && !f.deleted)
