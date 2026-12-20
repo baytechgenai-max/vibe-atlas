@@ -77,7 +77,7 @@ map's link, and the agent can mark the files it reads, edits and plans. It chang
 own; [Let your agent draw on the map](#let-your-agent-draw-on-the-map-mcp) says what the agent gets.
 
 <a id="setup-write"></a>**Or let it write the entry.** `setup --write <agent> [dir]` adds Vibe Atlas
-to one agent's config: `claude-code`, `codex`, `cursor`, `gemini`, `opencode`, `claude-desktop` or `vscode`. It first prints the change as
+to one agent's config: `claude-code`, `codex`, `cursor`, `gemini`, `opencode`, `copilot`, `claude-desktop` or `vscode`. It first prints the change as
 a diff of that file and asks (`--yes` skips the question; without a terminal it writes nothing
 unless `--yes` is given), copies the file to `<file>.vibe-atlas-<time>.bak`, and changes only the
 `vibe-atlas` entry: other servers, comments and indentation stay as they were. Run again, it says
@@ -91,15 +91,17 @@ there is nothing to change, or updates an entry that points somewhere else (a mo
 | Cursor | the project's `.cursor/mcp.json`; `--global`: `~/.cursor/mcp.json` (no `--root`: the map follows the folder Cursor starts it in) | the file |
 | Gemini CLI | `~/.gemini/settings.json` (`$GEMINI_CLI_HOME/.gemini` when set), `mcpServers` | the file (comments kept) |
 | OpenCode | like Cursor: the project's `opencode.json` (or the `opencode.jsonc` / `.opencode/` file it already has); `--global`: `~/.config/opencode/opencode.json` (`$OPENCODE_CONFIG_DIR`, or `$XDG_CONFIG_HOME/opencode`, when set; no `--root`). Key `mcp`, entry `{ "type": "local", "command": [...], "enabled": true }`, the form OpenCode 1.x and 2.x both read | the file (comments and trailing commas kept). OpenCode's terminal does not draw the map: the tools answer in text, with the map's link. `recap --agent opencode` reads OpenCode's sessions |
+| GitHub Copilot CLI | `~/.copilot/mcp-config.json` (`$COPILOT_HOME` when set), `mcpServers`, entry `{ "type": "local", "command", "args", "tools": ["*"] }` (no `--root`: the map follows the folder you run `copilot` in) | the file (comments kept; a new file is private, mode 0600). Copilot CLI is a terminal, so the map view does not draw there: the tools answer in text, with the map's link. `recap --agent copilot` reads its sessions too |
 | Claude Desktop | `claude_desktop_config.json`, `mcpServers`: in `~/Library/Application Support/Claude/` (macOS), `%APPDATA%\Claude\` (Windows), `~/.config/Claude/` (Linux, a beta; `$XDG_CONFIG_HOME` when set) | the file, with `--root` your project (through npx, also `env.PATH` with your Node's folder: Claude Desktop starts servers without your shell's `PATH`); quit and reopen Claude Desktop after |
-| VS Code | the project's `.vscode/mcp.json`, `servers`, `"type": "stdio"`; `--global` writes nothing and prints VS Code's own `code --add-mcp` line (the user-level file has no documented path) | the file (comments kept) |
+| VS Code | the project's `.vscode/mcp.json`, `servers`, `"type": "stdio"`; `--global` writes nothing and prints VS Code's own `code --add-mcp` line (the user-level file has no documented path) | the file (comments kept). `--vscode-file root` (off by default) writes the project's `.mcp.json` instead, key `mcpServers`: the file VS Code's docs now point to; Claude Code and Copilot CLI read it too, so comments there are refused |
 
 The paths come from each tool's documentation, cited in `backend/src/setup-write.ts`; the result was
 read back by Claude Code 2.1.351 (`claude mcp get`), codex-cli 0.177.4 (`codex mcp list`) and the
 Cursor CLI 2026.12.15 (`cursor-agent mcp list`) in a scratch home. Claude Desktop and VS Code have
 not been started with these files yet: they follow the formats in their docs. VS Code's docs call
 `.vscode/mcp.json` the older (Local) format, read until February 2027; VS Code passes its entries
-to Copilot sessions and can migrate them to `.mcp.json`. In VS Code the map draws when the
+to Copilot sessions and can migrate them to `.mcp.json`. Copilot CLI's file and the root `.mcp.json` are
+read as documented and in `@github/copilot`'s published code, not run. In VS Code the map draws when the
 `chat.mcp.apps.enabled` setting is on.
 
 After a session, from the clone (`recap` and `sessions` read Claude Code's and Codex's transcripts):

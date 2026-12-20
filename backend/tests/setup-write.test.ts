@@ -63,13 +63,21 @@ describe("setup --write: parsing", () => {
     expect(parseArgs(["setup", "--write", "claude-desktop", "../shop"], {})).toMatchObject({ dir: "../shop", setupWrite: { action: "write", agent: "claude-desktop" } });
     expect(parseArgs(["setup", "--remove", "vscode", "--global"], {})).toMatchObject({ global: true, setupWrite: { action: "remove", agent: "vscode" } });
     expect(parseArgs(["setup", "--write", "opencode", "--global", "--yes"], {})).toMatchObject({ global: true, yes: true, setupWrite: { action: "write", agent: "opencode" } });
+    expect(parseArgs(["setup", "--write", "copilot", "--yes"], {})).toMatchObject({ yes: true, setupWrite: { action: "write", agent: "copilot" } });
+    // --vscode-file: opt-in, for vscode only, not with --global, and the default stays .vscode/mcp.json.
+    expect(parseArgs(["setup", "--write", "vscode"], {}).vscodeFile).toBeUndefined();
+    expect(parseArgs(["setup", "--write", "vscode", "--vscode-file", "root"], {})).toMatchObject({ vscodeFile: "root", setupWrite: { action: "write", agent: "vscode" } });
+    expect(parseArgs(["setup", "--remove", "vscode", "--vscode-file", "vscode"], {}).vscodeFile).toBe("vscode");
+    for (const bad of [["setup", "--write", "vscode", "--vscode-file"], ["setup", "--write", "vscode", "--vscode-file", "profile"], ["setup", "--write", "cursor", "--vscode-file", "root"], ["setup", "--vscode-file", "root"], ["setup", "--write", "vscode", "--vscode-file", "root", "--global"], ["scan", "--vscode-file", "root"], ["setup", "--write", "copilot", "--global"]]) {
+      expect(() => parseArgs(bad, {})).toThrow(UsageError);
+    }
     for (const bad of [["setup", "--write"], ["setup", "--write", "aider"], ["setup", "--write", "codex", "--remove", "codex"], ["scan", "--write", "codex"], ["setup", "--yes"], ["setup", "--write", "codex", "--global"], ["setup", "--write", "claude-desktop", "--global"], ["setup", "--write", "code"]]) {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, claude-desktop or vscode.');
   });
 });
 
@@ -85,6 +93,13 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("claude-desktop", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/Library/Application Support/Claude/claude_desktop_config.json");
     expect(configFile("vscode", posix, options)).toBe("/home/ana/work/shop/.vscode/mcp.json");
     expect(configFile("opencode", posix, options)).toBe("/home/ana/work/shop/opencode.json");
+    expect(configFile("copilot", posix, options)).toBe("/home/ana/.copilot/mcp-config.json");
+    expect(configFile("copilot", posix, { home: "/home/ana", env: { COPILOT_HOME: "/srv/cp" } })).toBe("/srv/cp/mcp-config.json");
+    // An empty COPILOT_HOME is no COPILOT_HOME (Copilot CLI tests it for truthiness).
+    expect(configFile("copilot", posix, { home: "/home/ana", env: { COPILOT_HOME: "" } })).toBe("/home/ana/.copilot/mcp-config.json");
+    // VS Code: the workspace-root .mcp.json only when asked for.
+    expect(configFile("vscode", posix, { ...options, vscodeFile: "root" })).toBe("/home/ana/work/shop/.mcp.json");
+    expect(configFile("vscode", posix, { ...options, vscodeFile: "vscode" })).toBe("/home/ana/work/shop/.vscode/mcp.json");
     expect(configFile("opencode", posix, { ...options, global: true })).toBe("/home/ana/.config/opencode/opencode.json");
     expect(configFile("opencode", { ...posix, platform: "darwin" }, { ...options, global: true })).toBe("/home/ana/.config/opencode/opencode.json");
   });
@@ -126,6 +141,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("claude-desktop", win, home)).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Claude\\claude_desktop_config.json");
     expect(configFile("vscode", win, home)).toBe("C:\\work\\shop\\.vscode\\mcp.json");
     expect(configFile("opencode", win, home)).toBe("C:\\work\\shop\\opencode.json");
+    expect(configFile("copilot", win, home)).toBe("C:\\Users\\Ana Li\\.copilot\\mcp-config.json");
+    expect(configFile("copilot", win, { home: "C:\\Users\\Ana Li", env: { COPILOT_HOME: "D:\\cp" } })).toBe("D:\\cp\\mcp-config.json");
+    expect(configFile("vscode", win, { ...home, vscodeFile: "root" })).toBe("C:\\work\\shop\\.mcp.json");
     // OpenCode keeps the XDG layout on Windows too.
     expect(configFile("opencode", win, { ...home, global: true })).toBe("C:\\Users\\Ana Li\\.config\\opencode\\opencode.json");
     expect(configFile("codex", win, { home: "C:\\Users\\Ana Li", env: { CODEX_HOME: "D:\\codex" } })).toBe("D:\\codex\\config.toml");
@@ -135,6 +153,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(entryFor("claude-code", posix)).toEqual({ type: "stdio", ...SERVER });
     expect(entryFor("codex", posix)).toEqual(SERVER);
     expect(entryFor("gemini", posix)).toEqual(SERVER);
+    // Copilot CLI: its own `local` type, all tools, no --root (it starts the server in the folder it runs in).
+    expect(entryFor("copilot", posix)).toEqual({ type: "local", ...SERVER, tools: ["*"] });
     expect(entryFor("cursor", posix)).toEqual({ command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", posix.project] });
     expect(entryFor("cursor", posix, true)).toEqual({ command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live"] });
     // OpenCode: Cursor's two entries, as one command array, switched on.
@@ -165,8 +185,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(JSON.parse(edit.text).mcpServers["vibe-atlas"].env).toEqual({ PATH: `${bin}:/usr/local/bin:/usr/bin:/bin` });
     expect(planJson(edit.text, entryFor("claude-desktop", viaNpx)).status).toBe("same");
     // The printed Claude Desktop member is the entry --write writes.
-    // The second such line: OpenCode's comes first.
-    const line = setupText(viaNpx).split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`))[1]!;
+    // The third such line: OpenCode's and Copilot CLI's come first.
+    const line = setupText(viaNpx).split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`))[2]!;
     expect(JSON.parse(`{${line.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", viaNpx));
   });
 });
@@ -453,6 +473,7 @@ describe("setup --write: in a temporary HOME", () => {
     cursor: () => path.join(project, ".cursor", "mcp.json"),
     gemini: () => path.join(home, ".gemini", "settings.json"),
     opencode: () => path.join(project, "opencode.json"),
+    copilot: () => path.join(home, ".copilot", "mcp-config.json"),
     "claude-desktop": () =>
       path.join(
         process.platform === "darwin" ? path.join(home, "Library", "Application Support") : process.platform === "win32" ? desktopEnv().APPDATA : desktopEnv().XDG_CONFIG_HOME,
@@ -467,6 +488,7 @@ describe("setup --write: in a temporary HOME", () => {
     cursor: `{\n  "mcpServers": {\n    "github": { "command": "gh-mcp", "args": [] }\n  }\n}\n`,
     gemini: `{\n  // user settings\n  "theme": "GitHub",\n  "mcpServers": {\n    "github": { "command": "gh-mcp" }\n  }\n}\n`,
     opencode: `{\n  "$schema": "https://opencode.ai/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n}\n`,
+    copilot: `{\n  // personal servers\n  "mcpServers": {\n    "github": {\n      "type": "local",\n      "command": "gh-mcp",\n      "args": ["--all"],\n      "env": {},\n      "tools": ["*"]\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp",\n      "headers": { "CONTEXT7_API_KEY": "YOUR-API-KEY" },\n      "tools": ["*"]\n    }\n  },\n  "trusted_folders": ["/x"]\n}\n`,
     "claude-desktop": `{\n  "globalShortcut": "Alt+Space",\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" }\n    }\n  },\n  "preferences": { "menuBarEnabled": false }\n}\n`,
     vscode: `{\n\t// workspace servers\n\t"inputs": [\n\t\t{ "type": "promptString", "id": "gh-token", "password": true }\n\t],\n\t"servers": {\n\t\t/* the GitHub one */\n\t\t"github": {\n\t\t\t"type": "stdio",\n\t\t\t"command": "gh-mcp",\n\t\t\t"env": { "TOKEN": "\${input:gh-token}" }\n\t\t}\n\t}\n}\n`,
   };
@@ -518,6 +540,13 @@ describe("setup --write: in a temporary HOME", () => {
         for (const kept of ["// workspace servers", "/* the GitHub one */", "${input:gh-token}"]) expect(after).toContain(kept);
         expect(JSON.parse(blankJsonComments(after)).servers["vibe-atlas"]).toEqual({ type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", project] });
       }
+      if (agent === "copilot") {
+        expect(after).toContain("// personal servers");
+        const parsed = JSON.parse(blankJsonComments(after));
+        expect(parsed.trusted_folders).toEqual(["/x"]);
+        expect(parsed.mcpServers.context7.headers).toEqual({ CONTEXT7_API_KEY: "YOUR-API-KEY" });
+        expect(parsed.mcpServers["vibe-atlas"]).toEqual({ type: "local", ...SERVER, tools: ["*"] });
+      }
       if (agent === "claude-desktop") {
         const parsed = JSON.parse(after);
         expect(parsed.preferences).toEqual({ menuBarEnabled: false });
@@ -563,7 +592,7 @@ describe("setup --write: in a temporary HOME", () => {
     expect(fs.readFileSync(file, "utf8")).toContain("[mcp_servers.vibe-atlas]");
   });
 
-  for (const agent of ["claude-desktop", "vscode"] as const) {
+  for (const agent of ["claude-desktop", "vscode", "copilot"] as const) {
     test(`${agent}: without --yes and without a terminal nothing is written; a "no" keeps the file; a "yes" writes it`, async () => {
       const file = files[agent]();
       expect(await run(agent, { yes: false })).toBe(1);
@@ -578,7 +607,7 @@ describe("setup --write: in a temporary HOME", () => {
       expect(fs.readFileSync(file, "utf8")).toBe(existing[agent]);
       expect(backups(file)).toEqual([]);
       expect(await run(agent, { yes: false, confirm: async () => true })).toBe(0);
-      expect(fs.readFileSync(file, "utf8")).toContain(`"--root"`);
+      expect(fs.readFileSync(file, "utf8")).toContain(agent === "copilot" ? `"tools"` : `"--root"`);
       expect(backups(file)).toHaveLength(1);
       // --remove without a terminal: shown, not done.
       output = "";
@@ -638,6 +667,116 @@ describe("setup --write: in a temporary HOME", () => {
     expect(output).toContain("chat.mcp.apps.enabled");
     expect(output).toContain("Restricted Mode");
     expect(output).toContain("February 2027");
+  });
+
+  test("Copilot CLI: ~/.copilot/mcp-config.json or $COPILOT_HOME's; a new file is private (0600); the reply says the map does not draw in the terminal and that recap works", async () => {
+    expect(await run("copilot")).toBe(0);
+    const file = files.copilot();
+    expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ mcpServers: { "vibe-atlas": { type: "local", ...SERVER, tools: ["*"] } } });
+    if (process.platform !== "win32") expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    expect(output).toContain("Start copilot in your project");
+    expect(output).toContain("the map view does not draw there");
+    expect(output).toContain("the tools still answer in text");
+    expect(output).toContain("vibe-atlas recap --agent copilot");
+    // The same entry written the other way (type stdio, no tools: Copilot's defaults) is the same entry.
+    fs.writeFileSync(file, JSON.stringify({ mcpServers: { "vibe-atlas": { type: "stdio", ...SERVER } } }));
+    output = "";
+    expect(await run("copilot")).toBe(0);
+    expect(output).toContain("nothing to change");
+    // Other tools, or another command, mean a stale entry: replaced, with a backup.
+    fs.writeFileSync(file, JSON.stringify({ mcpServers: { "vibe-atlas": { type: "local", ...SERVER, tools: ["show_atlas"] } } }));
+    output = "";
+    expect(await run("copilot")).toBe(0);
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).mcpServers["vibe-atlas"].tools).toEqual(["*"]);
+    expect(backups(file)).toHaveLength(1);
+    // $COPILOT_HOME moves it.
+    const other = path.join(home, "cp-home");
+    expect(await run("copilot", { env: { ...desktopEnv(), COPILOT_HOME: other } })).toBe(0);
+    expect(fs.existsSync(path.join(other, "mcp-config.json"))).toBe(true);
+    // An existing file keeps its permissions.
+    if (process.platform !== "win32") {
+      fs.chmodSync(file, 0o640);
+      expect(await run("copilot", { action: "remove" })).toBe(0);
+      expect(fs.statSync(file).mode & 0o777).toBe(0o640);
+    }
+  });
+
+  test("Copilot CLI and the root .mcp.json read $ in a command as a variable: a path with one is refused, nothing written", async () => {
+    const odd = { ...input(), script: "/opt/$HOME/vibe/backend/dist/index.js" };
+    expect(await run("copilot", { input: odd })).toBe(1);
+    expect(output).toContain("Nothing changed");
+    expect(fs.existsSync(files.copilot())).toBe(false);
+    output = "";
+    expect(await run("vscode", { input: odd, vscodeFile: "root" })).toBe(1);
+    expect(fs.existsSync(path.join(project, ".mcp.json"))).toBe(false);
+    // .vscode/mcp.json, which VS Code reads as it always did, is not held to it: unchanged behaviour.
+    expect(await run("vscode", { input: odd })).toBe(0);
+  });
+
+  test("VS Code --vscode-file root: the project's .mcp.json, key mcpServers, the same entry; the default file does not change", async () => {
+    const root = path.join(project, ".mcp.json");
+    const server = { type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", project] };
+    // Default and an explicit "vscode" write the same bytes to .vscode/mcp.json.
+    expect(await run("vscode")).toBe(0);
+    const defaultText = fs.readFileSync(files.vscode(), "utf8");
+    const defaultOutput = output;
+    fs.rmSync(path.join(project, ".vscode"), { recursive: true });
+    output = "";
+    expect(await run("vscode", { vscodeFile: "vscode" })).toBe(0);
+    expect(fs.readFileSync(files.vscode(), "utf8")).toBe(defaultText);
+    expect(output).toBe(defaultOutput);
+    expect(fs.existsSync(root)).toBe(false);
+    expect(JSON.parse(defaultText).servers["vibe-atlas"]).toEqual(server);
+    // Root: a fresh file, then the shared-file reply.
+    output = "";
+    expect(await run("vscode", { vscodeFile: "root" })).toBe(0);
+    expect(output).toContain(`+++ ${root}`);
+    expect(JSON.parse(fs.readFileSync(root, "utf8"))).toEqual({ mcpServers: { "vibe-atlas": server } });
+    expect(output).toContain("Claude Code and Copilot CLI read this .mcp.json too");
+    expect(output).not.toContain("February 2027");
+    // Re-run: nothing to change. A moved clone: updated, backed up. Remove: gone, the other file untouched.
+    output = "";
+    expect(await run("vscode", { vscodeFile: "root" })).toBe(0);
+    expect(output).toContain("nothing to change");
+    expect(backups(root)).toEqual([]);
+    expect(await run("vscode", { vscodeFile: "root", input: { ...input(), script: "/home/ana/moved/index.js" } })).toBe(0);
+    expect(backups(root)).toHaveLength(1);
+    expect(await run("vscode", { vscodeFile: "root", action: "remove" })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(root, "utf8"))).toEqual({ mcpServers: {} });
+    expect(fs.readFileSync(files.vscode(), "utf8")).toBe(defaultText);
+  });
+
+  test("root .mcp.json: other servers and bytes kept, a stale entry replaced, remove gives the file back; comments and a malformed file are refused", async () => {
+    const root = path.join(project, ".mcp.json");
+    const before = `{\n  "mcpServers": {\n    "github": { "type": "stdio", "command": "gh-mcp", "args": [] }\n  }\n}\n`;
+    fs.writeFileSync(root, before, { mode: 0o600 });
+    expect(await run("vscode", { vscodeFile: "root" })).toBe(0);
+    const after = fs.readFileSync(root, "utf8");
+    expect(JSON.parse(after).mcpServers.github).toEqual({ type: "stdio", command: "gh-mcp", args: [] });
+    expect(fs.readFileSync(path.join(project, backups(root)[0]!), "utf8")).toBe(before);
+    if (process.platform !== "win32") expect(fs.statSync(root).mode & 0o777).toBe(0o600);
+    // Remove gives the file back byte for byte.
+    expect(await run("vscode", { vscodeFile: "root", action: "remove", now: () => new Date(2026, 11, 21, 3, 0, 0) })).toBe(0);
+    expect(fs.readFileSync(root, "utf8")).toBe(before);
+    // Comments: Claude Code reads this file as plain JSON, so a file with comments is refused.
+    const commented = `{\n  // team servers\n  "mcpServers": {}\n}\n`;
+    fs.writeFileSync(root, commented);
+    output = "";
+    expect(await run("vscode", { vscodeFile: "root" })).toBe(1);
+    expect(output).toContain("Nothing changed");
+    expect(fs.readFileSync(root, "utf8")).toBe(commented);
+    const broken = `{"mcpServers": {"github": {"command": "gh"}`;
+    fs.writeFileSync(root, broken);
+    expect(await run("vscode", { vscodeFile: "root" })).toBe(1);
+    expect(await run("vscode", { vscodeFile: "root", action: "remove" })).toBe(1);
+    expect(fs.readFileSync(root, "utf8")).toBe(broken);
+    // No terminal and no --yes: shown, not written.
+    fs.rmSync(root);
+    output = "";
+    expect(await run("vscode", { vscodeFile: "root", yes: false })).toBe(1);
+    expect(output).toContain(`+++ ${root}`);
+    expect(output).toContain("Nothing written");
+    expect(fs.existsSync(root)).toBe(false);
   });
 
   test("Cursor --global writes ~/.cursor/mcp.json, without --root", async () => {
@@ -765,6 +904,20 @@ describe("setup --write: in a temporary HOME", () => {
     expect(cli("--remove", "gemini", "--yes").status).toBe(0);
     expect(JSON.parse(fs.readFileSync(path.join(home, ".gemini", "settings.json"), "utf8"))).toEqual({ mcpServers: {} });
     expect(cli("--write", "aider").status).toBe(2);
+    // Copilot CLI: ~/.copilot/mcp-config.json, written and taken out again; the root .mcp.json only with the flag.
+    expect(cli("--write", "copilot").status).toBe(1);
+    expect(fs.existsSync(path.join(home, ".copilot"))).toBe(false);
+    expect(cli("--write", "copilot", "--yes").stdout).toContain("vibe-atlas recap --agent copilot");
+    const cp = JSON.parse(fs.readFileSync(files.copilot(), "utf8")).mcpServers["vibe-atlas"];
+    // The PATH here has no node, so the command is this Node.
+    expect({ ...cp, command: fs.realpathSync(cp.command) }).toEqual({ type: "local", command: fs.realpathSync(process.execPath), args: [path.resolve(ENTRY), "--stdio", "--live"], tools: ["*"] });
+    expect(cli("--remove", "copilot", "--yes").status).toBe(0);
+    expect(JSON.parse(fs.readFileSync(files.copilot(), "utf8"))).toEqual({ mcpServers: {} });
+    expect(cli("--write", "vscode", "--vscode-file", "root", "--yes").status).toBe(0);
+    expect(fs.existsSync(path.join(project, ".vscode"))).toBe(false);
+    expect(JSON.parse(fs.readFileSync(path.join(project, ".mcp.json"), "utf8")).mcpServers["vibe-atlas"].args.at(-1)).toBe(project);
+    expect(cli("--remove", "vscode", "--vscode-file", "root", "--yes").status).toBe(0);
+    expect(cli("--write", "cursor", "--vscode-file", "root").status).toBe(2);
     // OpenCode: the project's opencode.json, written and taken out again.
     expect(cli("--write", "opencode", "--yes").status).toBe(0);
     const oc = JSON.parse(fs.readFileSync(path.join(project, "opencode.json"), "utf8"));
@@ -806,10 +959,15 @@ describe("setup: the printed Claude Desktop and VS Code entries", () => {
     expect(text).toContain(`"servers" in /home/ana/work/shop/.vscode/mcp.json`);
     // Two spaces in: the Cursor file's own member is deeper.
     const lines = text.split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`));
-    expect(lines).toHaveLength(3);
+    expect(lines).toHaveLength(4);
     expect(JSON.parse(`{${lines[0]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("opencode", posix));
-    expect(JSON.parse(`{${lines[1]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
-    expect(JSON.parse(`{${lines[2]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    expect(JSON.parse(`{${lines[1]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("copilot", posix));
+    expect(JSON.parse(`{${lines[2]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
+    expect(JSON.parse(`{${lines[3]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    expect(text).toContain(`"mcpServers" in ~/.copilot/mcp-config.json ($COPILOT_HOME/mcp-config.json when set)`);
+    expect(text).toContain("Copilot CLI's terminal does not draw the map");
+    expect(text).toContain("recap --agent copilot /home/ana/work/shop");
+    expect(text).toContain("setup --write vscode --vscode-file root");
     expect(text).toContain(`"mcp" in /home/ana/work/shop/opencode.json`);
     expect(setupText(win)).toContain(`"mcp" in C:\\work\\shop\\opencode.json`);
     expect(text).toContain("OpenCode's terminal does not draw the map");

@@ -57,6 +57,20 @@
  *   the project with `--root`) and `--global` writes the global file (no `--root`). MCP Apps: the
  *   terminal does not draw them; 2.x's desktop app can, behind the experimental `mcp_apps` flag
  *   (packages/schema/src/config/flag.ts; packages/desktop/features/mcp-apps).
+ * - GitHub Copilot CLI: `$COPILOT_HOME/mcp-config.json`, else `~/.copilot/mcp-config.json`, the
+ *   servers under a top-level `mcpServers`, each `{ "type": "local", "command", "args", "tools":
+ *   ["*"] }` (docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers,
+ *   "Using the copilot mcp add subcommand" and the JSON example; docs.github.com/en/copilot/reference/
+ *   copilot-cli-reference/cli-config-dir-reference, "mcp-config.json" and "COPILOT_HOME replaces the
+ *   entire ~/.copilot path"). Checked in the published npm package `@github/copilot` 1.0.40 (`app.js`,
+ *   read, never run): the folder is `process.env.COPILOT_HOME` when non-empty, else `~/.copilot`; the
+ *   schema is `{ mcpServers: { <name>: { type?: "local" | "stdio", command, args, cwd?, env?, tools
+ *   (default ["*"]) } } }`; the file is read with the `jsonc-parser` library (comments are accepted
+ *   and kept here) and written back by Copilot as plain JSON with mode 0600; a server with no `cwd` is
+ *   started in the folder Copilot runs in (the MCP SDK's stdio transport, no cwd set), so, as for
+ *   Gemini CLI, the entry has no `--root`. Project files (`.mcp.json`, `.github/mcp.json`) are also
+ *   read there but not written here. Copilot expands `${NAME}` in the command and args (the same page
+ *   says shell-style): a path with a `$` in it is refused, not written wrongly.
  *
  * The two MCP Apps hosts, where the map draws inside the chat (read 2026-12-21; neither app was
  * started here):
@@ -84,13 +98,20 @@
  *   and VS Code offers to migrate them to the workspace-root `.mcp.json`. The user-profile
  *   `mcp.json` has no documented file path (only "MCP: Open User Configuration" and `code
  *   --add-mcp`, same page), so `--global` prints the `code --add-mcp` line and writes nothing.
+ *   The same page now offers the workspace-root `.mcp.json` as the way forward ("Portable
+ *   configuration": "Use a top-level mcpServers object in workspace-root .mcp.json or Copilot user
+ *   mcp-config.json", entries `{ "type": "stdio", "command", "args", "tools": ["*"] }`, `tools` optional;
+ *   the guided setup for it sits behind the experimental `chat.mcp.workspaceRootConfig.enabled`).
+ *   That file is read by Claude Code and Copilot CLI too, as plain JSON, so with `--vscode-file root`
+ *   the entry is the same one (type stdio, `--root` the project, no `tools`) in `mcpServers`, comments
+ *   refused, and `${...}` in the command refused. Off by default: the owner has not decided yet.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { claudeDesktopServer, cursorConfig, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -99,6 +120,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   cursor: "Cursor",
   gemini: "Gemini CLI",
   opencode: "OpenCode",
+  copilot: "GitHub Copilot CLI",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -110,11 +132,14 @@ export const CLAUDE_DESKTOP_PLATFORMS: readonly NodeJS.Platform[] = ["darwin", "
 export class ConfigError extends Error {}
 
 export interface StdioEntry {
-  type?: "stdio";
+  /** `stdio` (Claude Code, VS Code) or `local` (Copilot CLI's own word; it accepts both). */
+  type?: "stdio" | "local";
   command: string;
   args: string[];
   /** Claude Desktop through npx only: the PATH npx needs to find Node (setup.ts, claudeDesktopServer). */
   env?: Record<string, string>;
+  /** Copilot CLI: the tools it may use; `["*"]` is all of them (its default). */
+  tools?: string[];
 }
 
 /** OpenCode's entry (its 1.x form, which 2.x also reads): the command is one array, the server switched on. */
@@ -145,7 +170,12 @@ export interface TargetOptions {
   global?: boolean;
   /** Whether a file exists (OpenCode picks the first of its file names that does). */
   exists?: (file: string) => boolean;
+  /** VS Code: `root` is the workspace-root `.mcp.json` instead of `.vscode/mcp.json` (default `vscode`). */
+  vscodeFile?: VscodeFile;
 }
+
+/** The file VS Code's entry goes in: its own `.vscode/mcp.json` (deprecated, removed February 2027) or the project's `.mcp.json`. */
+export type VscodeFile = "vscode" | "root";
 
 const isFile = (file: string): boolean => {
   try {
@@ -181,6 +211,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return p.join(env.GEMINI_CLI_HOME || home, ".gemini", "settings.json");
     case "opencode":
       return openCodeFile(p, options.global ? openCodeConfigDir(p, home, env) : input.project, options.exists);
+    case "copilot":
+      return p.join(env.COPILOT_HOME || p.join(home, ".copilot"), "mcp-config.json");
     case "claude-desktop": {
       const folder =
         input.platform === "win32"
@@ -192,7 +224,7 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return p.join(folder, "Claude", "claude_desktop_config.json");
     }
     case "vscode":
-      return p.join(input.project, ".vscode", "mcp.json");
+      return options.vscodeFile === "root" ? p.join(input.project, ".mcp.json") : p.join(input.project, ".vscode", "mcp.json");
   }
 }
 
@@ -223,6 +255,7 @@ export function entryFor(agent: WriteAgent, input: SetupInput, global = false): 
   if (agent === "claude-desktop") return claudeDesktopServer(input);
   if (agent === "vscode") return { type: "stdio", ...projectServer(input) };
   const [command, ...args] = serverArgs(input);
+  if (agent === "copilot") return { type: "local", command: command!, args, tools: ["*"] };
   return agent === "claude-code" ? { type: "stdio", command: command!, args } : { command: command!, args };
 }
 
@@ -231,9 +264,10 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
     agent,
     file: configFile(agent, input, options),
     format: agent === "codex" ? "toml" : "json",
-    comments: agent === "gemini" || agent === "cursor" || agent === "vscode" || agent === "opencode",
+    // The root .mcp.json is shared with Claude Code, which reads plain JSON: no comments there.
+    comments: agent === "gemini" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode",
     trailingCommas: agent === "opencode",
-    key: agent === "vscode" ? "servers" : agent === "opencode" ? "mcp" : "mcpServers",
+    key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" ? "mcp" : "mcpServers",
     entry: entryFor(agent, input, options.global),
   };
 }
@@ -257,6 +291,9 @@ export function sameEntry(existing: unknown, wanted: StdioEntry | OpenCodeEntry)
   for (const [key, value] of Object.entries(record)) {
     if (key === "command" || key === "args") continue;
     if (key === "type" && value === "stdio") continue;
+    if (key === "type" && value === "local" && wanted.type === "local") continue;
+    // Copilot: a missing `tools` is `["*"]`.
+    if (key === "tools" && wanted.tools && deepEqual(value, wanted.tools)) continue;
     if (key === "env" && (wanted.env ? deepEqual(value, wanted.env) : value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0)) continue;
     return false;
   }
@@ -1008,6 +1045,8 @@ export interface SetupWriteRun {
   yes: boolean;
   /** Cursor and OpenCode: the global file. VS Code: print `code --add-mcp` and write nothing. */
   global: boolean;
+  /** VS Code: `root` writes the project's `.mcp.json` instead of `.vscode/mcp.json` (default `vscode`). */
+  vscodeFile?: VscodeFile;
   input: SetupInput;
   home: string;
   env: Record<string, string | undefined>;
@@ -1061,13 +1100,13 @@ export function backup(file: string, date: Date): string {
 }
 
 /** Writes through a temporary file in the same folder and a rename, keeping the file's permissions. */
-function writeAtomic(file: string, text: string): void {
+function writeAtomic(file: string, text: string, newMode?: number): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   let mode: number | undefined;
   try {
     mode = fs.statSync(file).mode & 0o777;
   } catch {
-    mode = undefined;
+    mode = newMode;
   }
   const temp = `${file}.vibe-atlas-${process.pid}.tmp`;
   fs.writeFileSync(temp, text, mode === undefined ? undefined : { mode });
@@ -1122,7 +1161,14 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say(`Claude Desktop runs on macOS, Windows and Linux (beta), not on ${run.input.platform}. Nothing changed.`);
     return 1;
   }
-  const t = target(agent, run.input, { home: run.home, env: run.env, global: run.global });
+  const t = target(agent, run.input, { home: run.home, env: run.env, global: run.global, vscodeFile: run.vscodeFile });
+  const rootFile = agent === "vscode" && run.vscodeFile === "root";
+  // Copilot CLI and the root .mcp.json expand ${NAME} (and Copilot a bare $NAME) in the command and args.
+  if (action === "write" && (agent === "copilot" || rootFile) && [(t.entry as StdioEntry).command, ...(t.entry as StdioEntry).args].some((word) => word.includes("$"))) {
+    say(`${label} reads $ in a server's command and arguments as an environment variable, and a path here has one, so the entry would start the wrong thing. Nothing changed.`);
+    say("Move or copy Vibe Atlas to a folder without a $ in its path, or add the entry by hand (vibe-atlas setup prints it).");
+    return 1;
+  }
   if (agent === "codex" && run.env.CODEX_HOME && !fs.existsSync(run.env.CODEX_HOME)) {
     say(`CODEX_HOME is ${run.env.CODEX_HOME}, which does not exist (Codex refuses it too). Nothing changed.`);
     return 1;
@@ -1209,7 +1255,8 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
       return 1;
     }
   } else {
-    writeAtomic(t.file, edit.text);
+    // Copilot CLI keeps its file private (mode 0600); a file made here is too.
+    writeAtomic(t.file, edit.text, agent === "copilot" ? 0o600 : undefined);
   }
 
   const restart = "Quit Claude Desktop completely and open it again: it reads this file only when it starts.";
@@ -1234,10 +1281,23 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say(`Then ask it to "show me the atlas": Claude Desktop draws MCP Apps, so the map of ${run.input.project} should appear in the chat.`);
     return 0;
   }
+  if (rootFile) {
+    say(`Open ${run.input.project} in VS Code (a trusted workspace) and ask the chat to "show me the atlas". VS Code reads an existing workspace-root .mcp.json`);
+    say("(its guided setup for the file is behind the setting chat.mcp.workspaceRootConfig.enabled). The map draws in the chat when chat.mcp.apps.enabled is on (MCP Apps are experimental in VS Code).");
+    say("Claude Code and Copilot CLI read this .mcp.json too, so they start Vibe Atlas for this project as well (Claude Code asks you to approve a project server once).");
+    return 0;
+  }
   if (agent === "vscode") {
     say(`Open ${run.input.project} in VS Code (a trusted workspace: VS Code starts no server from .vscode/mcp.json in Restricted Mode)`);
     say(`and ask the chat to "show me the atlas". The map draws in the chat when the setting chat.mcp.apps.enabled is on (MCP Apps are experimental in VS Code).`);
     say("VS Code's docs call .vscode/mcp.json the older (Local) format, read until February 2027; VS Code passes this entry to Copilot sessions and can migrate it to .mcp.json.");
+    return 0;
+  }
+  if (agent === "copilot") {
+    say(`Start copilot in your project (the server starts in the folder you run it in) and ask it to "show me the atlas": /mcp lists the servers, /mcp reload picks up a change in a running session.`);
+    say("Copilot CLI is a terminal, so the map view does not draw there: the tools still answer in text,");
+    say("with the link to open the map in your browser.");
+    say("Copilot CLI users can recap too: vibe-atlas recap --agent copilot reads what a Copilot CLI session there touched.");
     return 0;
   }
   if (agent === "opencode") {
