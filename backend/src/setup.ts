@@ -1,6 +1,6 @@
 /**
- * `vibe-atlas setup [dir]`: the exact lines that add this Vibe Atlas to Claude Code, Codex, Cursor
- * and Gemini CLI, with this machine's paths filled in, so nobody has to work out where the clone
+ * `vibe-atlas setup [dir]`: the exact lines that add this Vibe Atlas to Claude Code, Codex, Cursor,
+ * Gemini CLI, Claude Desktop and VS Code, with this machine's paths filled in, so nobody has to work out where the clone
  * lives or which config scope reaches their project. It prints; it changes nothing. (`setup --write
  * <agent>` makes the change itself, after showing it and asking: `setup-write.ts`.)
  *
@@ -136,10 +136,41 @@ export function serverArgs(input: SetupInput): string[] {
   return [...launchWords(input), "--stdio", "--live"];
 }
 
+/**
+ * The server as a GUI app starts it for one project: absolute Node or npx (an app started from the
+ * Dock or Start menu does not see a shell's PATH, nvm's included) and `--root` the project, since
+ * the folder such an app starts it in is not the project. Cursor, Claude Desktop and VS Code.
+ */
+export function projectServer(input: SetupInput): { command: string; args: string[] } {
+  const [command, ...args] = launchWords(input, true);
+  return { command: command!, args: [...args, "--stdio", "--live", "--root", input.project] };
+}
+
 /** `.cursor/mcp.json` for the project: absolute Node or npx (Cursor may not see nvm's PATH) and `--root`. */
 export function cursorConfig(input: SetupInput): { mcpServers: Record<string, { command: string; args: string[] }> } {
+  return { mcpServers: { "vibe-atlas": projectServer(input) } };
+}
+
+/** One `"vibe-atlas": {...}` member on one line, as it goes into an existing file. */
+export function memberLine(entry: object): string {
+  return `"vibe-atlas": ${JSON.stringify(entry)}`;
+}
+
+/** Where Claude Desktop keeps its servers, as its docs write it for each platform (for printing). */
+export function claudeDesktopShownFile(platform: NodeJS.Platform): string {
+  if (platform === "win32") return "%APPDATA%\\Claude\\claude_desktop_config.json";
+  if (platform === "darwin") return "~/Library/Application Support/Claude/claude_desktop_config.json";
+  return "~/.config/Claude/claude_desktop_config.json";
+}
+
+/**
+ * The JSON for `code --add-mcp` (VS Code's user profile): no `--root`, since VS Code starts a stdio
+ * server in the workspace folder ("cwd ... Defaults to the workspace folder when run in a
+ * workspace", https://code.visualstudio.com/docs/agents/reference/mcp-configuration).
+ */
+export function vscodeAddMcp(input: SetupInput): string {
   const [command, ...args] = launchWords(input, true);
-  return { mcpServers: { "vibe-atlas": { command: command!, args: [...args, "--stdio", "--live", "--root", input.project] } } };
+  return JSON.stringify({ name: "vibe-atlas", type: "stdio", command, args: [...args, "--stdio", "--live"] });
 }
 
 /** The Cursor file as people write it: one line for the server, so the paths read at a glance. */
@@ -160,6 +191,7 @@ export function setupText(input: SetupInput): string {
   const server = serverArgs(input).map(q).join(" ");
   // Join with the separator of the platform the lines are for, not the one this runs on.
   const cursorFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, ".cursor", "mcp.json");
+  const vscodeFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, ".vscode", "mcp.json");
   const cursor = cursorJson(input).split("\n").map((line) => `  ${line}`).join("\n");
   // In the user's own terminal npx needs no `cmd /c`.
   const open = input.npx ? [input.platform === "win32" ? "npx" : input.npx.npx, "-y", input.npx.spec] : [input.node, input.script];
@@ -182,8 +214,18 @@ export function setupText(input: SetupInput): string {
     `Gemini CLI, for every project (written to ~/.gemini/settings.json):`,
     `  gemini mcp add --scope user vibe-atlas ${gemini}`,
     ``,
-    `Or let Vibe Atlas make the change for one agent (claude-code, codex, cursor or gemini): it shows`,
-    `the change to the config file, asks first and keeps a backup; --remove instead of --write undoes it.`,
+    `The map draws inside the chat in MCP Apps hosts such as Claude Desktop and VS Code.`,
+    `Claude Desktop, mapping this project: add this to "mcpServers" in ${claudeDesktopShownFile(input.platform)},`,
+    `then quit Claude Desktop and open it again (it reads the file only when it starts)`,
+    `  ${memberLine(projectServer(input))}`,
+    ``,
+    `VS Code, for this project: add this to "servers" in ${vscodeFile}`,
+    `  ${memberLine({ type: "stdio", ...projectServer(input) })}`,
+    `  or for every workspace: code --add-mcp ${q(vscodeAddMcp(input))}`,
+    ``,
+    `Or let Vibe Atlas make the change for one agent (claude-code, codex, cursor, gemini, claude-desktop`,
+    `or vscode): it shows the change to the config file, asks first and keeps a backup; --remove instead`,
+    `of --write undoes it.`,
     `  ${[...open, "setup", "--write", "claude-code", input.project].map(q).join(" ")}`,
     ``,
     `Then start the agent in your project and ask it to "show me the atlas": the reply has the link`,

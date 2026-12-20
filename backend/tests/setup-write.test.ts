@@ -3,7 +3,8 @@
  * agent's own config file and nowhere else. Every file here lives in a temporary HOME; no real
  * agent config is read or written, and no agent CLI is started (Claude Code's is a fake that
  * records its arguments). The Codex before/after texts are what `codex mcp add` / `codex mcp
- * remove` (codex-cli 0.177.4) wrote for the same input in a scratch HOME on 2026-12-21.
+ * remove` (codex-cli 0.177.4) wrote for the same input in a scratch HOME on 2026-12-21. Claude
+ * Desktop and VS Code are never started: their files are checked against their documented formats.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -28,6 +29,7 @@ import {
   type ClaudeCli,
   type SetupWriteRun,
   type WriteAgent,
+  WRITE_AGENTS,
 } from "../src/setup-write.ts";
 import { removeTempDir } from "./support/tmp.ts";
 
@@ -56,7 +58,9 @@ describe("setup --write: parsing", () => {
     expect(parseArgs(["setup", "--write", "claude"], {}).setupWrite!.agent).toBe("claude-code");
     expect(parseArgs(["setup", "--write", "cursor", "--global"], {}).global).toBe(true);
     expect(parseArgs(["setup"], {}).setupWrite).toBeUndefined();
-    for (const bad of [["setup", "--write"], ["setup", "--write", "aider"], ["setup", "--write", "codex", "--remove", "codex"], ["scan", "--write", "codex"], ["setup", "--yes"], ["setup", "--write", "codex", "--global"]]) {
+    expect(parseArgs(["setup", "--write", "claude-desktop", "../shop"], {})).toMatchObject({ dir: "../shop", setupWrite: { action: "write", agent: "claude-desktop" } });
+    expect(parseArgs(["setup", "--remove", "vscode", "--global"], {})).toMatchObject({ global: true, setupWrite: { action: "remove", agent: "vscode" } });
+    for (const bad of [["setup", "--write"], ["setup", "--write", "aider"], ["setup", "--write", "codex", "--remove", "codex"], ["scan", "--write", "codex"], ["setup", "--yes"], ["setup", "--write", "codex", "--global"], ["setup", "--write", "claude-desktop", "--global"], ["setup", "--write", "code"]]) {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
   });
@@ -70,6 +74,17 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("cursor", posix, options)).toBe("/home/ana/work/shop/.cursor/mcp.json");
     expect(configFile("cursor", posix, { ...options, global: true })).toBe("/home/ana/.cursor/mcp.json");
     expect(configFile("gemini", posix, options)).toBe("/home/ana/.gemini/settings.json");
+    expect(configFile("claude-desktop", posix, options)).toBe("/home/ana/.config/Claude/claude_desktop_config.json");
+    expect(configFile("claude-desktop", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/Library/Application Support/Claude/claude_desktop_config.json");
+    expect(configFile("vscode", posix, options)).toBe("/home/ana/work/shop/.vscode/mcp.json");
+  });
+
+  test("Claude Desktop on Linux follows an absolute $XDG_CONFIG_HOME; on Windows, %APPDATA%", () => {
+    expect(configFile("claude-desktop", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "/srv/xdg" } })).toBe("/srv/xdg/Claude/claude_desktop_config.json");
+    expect(configFile("claude-desktop", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "rel/xdg" } })).toBe("/home/ana/.config/Claude/claude_desktop_config.json");
+    // macOS keeps it in Library whatever XDG says.
+    expect(configFile("claude-desktop", { ...posix, platform: "darwin" }, { home: "/home/ana", env: { XDG_CONFIG_HOME: "/srv/xdg" } })).toBe("/home/ana/Library/Application Support/Claude/claude_desktop_config.json");
+    expect(configFile("claude-desktop", win, { home: "C:\\Users\\Ana Li", env: { APPDATA: "D:\\Roaming" } })).toBe("D:\\Roaming\\Claude\\claude_desktop_config.json");
   });
 
   test("the folders each tool lets an environment variable move", () => {
@@ -86,6 +101,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("cursor", win, home)).toBe("C:\\work\\shop\\.cursor\\mcp.json");
     expect(configFile("cursor", win, { ...home, global: true })).toBe("C:\\Users\\Ana Li\\.cursor\\mcp.json");
     expect(configFile("gemini", win, home)).toBe("C:\\Users\\Ana Li\\.gemini\\settings.json");
+    expect(configFile("claude-desktop", win, home)).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Claude\\claude_desktop_config.json");
+    expect(configFile("vscode", win, home)).toBe("C:\\work\\shop\\.vscode\\mcp.json");
     expect(configFile("codex", win, { home: "C:\\Users\\Ana Li", env: { CODEX_HOME: "D:\\codex" } })).toBe("D:\\codex\\config.toml");
   });
 
@@ -95,6 +112,10 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(entryFor("gemini", posix)).toEqual(SERVER);
     expect(entryFor("cursor", posix)).toEqual({ command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", posix.project] });
     expect(entryFor("cursor", posix, true)).toEqual({ command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live"] });
+    // The GUI hosts: absolute Node (no shell PATH) and the project as --root; VS Code's with its "type".
+    const project = { command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", posix.project] };
+    expect(entryFor("claude-desktop", posix)).toEqual(project);
+    expect(entryFor("vscode", posix)).toEqual({ type: "stdio", ...project });
     const viaNpx: SetupInput = { ...win, npx: { spec: "github:baytechgenai-max/vibe-atlas#0123456789ab", commit: "0123456789ab", npx: "npx", npxAbsolute: "npx" } };
     expect(entryFor("gemini", viaNpx)).toEqual({ command: "cmd", args: ["/c", "npx", "-y", "github:baytechgenai-max/vibe-atlas#0123456789ab", "--stdio", "--live"] });
   });
@@ -166,6 +187,30 @@ describe("setup --write: JSON files", () => {
     expect(() => planJson(commented, SERVER)).toThrow(ConfigError);
     // A // inside a string is not a comment.
     expect(blankJsonComments(`{"u": "https://x"} // c`)).toBe(`{"u": "https://x"}     `);
+  });
+
+  test("VS Code's servers key: inputs, sandbox and comments kept; a stale entry replaced; mcpServers left alone", () => {
+    const vs = { comments: true, key: "servers" };
+    const entry = { type: "stdio" as const, ...SERVER };
+    const file = `// VS Code MCP\n{\n\t"inputs": [{ "type": "promptString", "id": "key" }],\n\t"servers": {\n\t\t"github": { "type": "http", "url": "https://api.githubcopilot.com/mcp/" } // remote\n\t},\n\t"sandbox": {}\n}\n`;
+    const added = planJson(file, entry, vs);
+    expect(added.status).toBe("add");
+    expect(added.text).toContain("// VS Code MCP");
+    expect(added.text).toContain("// remote");
+    const parsed = JSON.parse(blankJsonComments(added.text));
+    expect(parsed.servers["vibe-atlas"]).toEqual(entry);
+    expect(parsed.inputs).toEqual([{ type: "promptString", id: "key" }]);
+    expect(parsed.mcpServers).toBeUndefined();
+    expect(planJson(added.text, entry, vs).status).toBe("same");
+    const stale = planJson(added.text, { ...entry, args: ["/old/index.js"] }, vs);
+    expect(planJson(stale.text, entry, vs)).toEqual({ status: "update", text: added.text });
+    expect(removeJson(added.text, vs).text).toBe(file);
+    // A fresh file uses the key; an mcpServers entry of the same name is not VS Code's and stays.
+    expect(JSON.parse(planJson(null, entry, vs).text)).toEqual({ servers: { "vibe-atlas": entry } });
+    const both = `{"mcpServers": {"vibe-atlas": {"command": "x"}}}`;
+    expect(JSON.parse(planJson(both, entry, vs).text)).toEqual({ mcpServers: { "vibe-atlas": { command: "x" } }, servers: { "vibe-atlas": entry } });
+    expect(removeJson(both, vs).status).toBe("absent");
+    expect(() => planJson(`{"servers": []}`, entry, vs)).toThrow(/"servers" is not an object/);
   });
 
   test("a malformed file is refused, whatever the edit", () => {
@@ -284,6 +329,9 @@ describe("setup --write: in a temporary HOME", () => {
 
   const noClaude: ClaudeCli = { find: () => null, run: () => ({ status: 1, stdout: "", stderr: "not expected" }) };
   const input = (): SetupInput => ({ ...posix, platform: process.platform, project });
+  // Claude Desktop's folder moves with %APPDATA% (Windows) and $XDG_CONFIG_HOME (Linux): both point
+  // inside the temporary HOME too.
+  const desktopEnv = () => ({ APPDATA: path.join(home, "appdata-roaming"), XDG_CONFIG_HOME: path.join(home, "xdg-config") });
   const run = (agent: WriteAgent, extra: Partial<SetupWriteRun> = {}) =>
     runSetupWrite({
       action: "write",
@@ -292,7 +340,7 @@ describe("setup --write: in a temporary HOME", () => {
       global: false,
       input: input(),
       home,
-      env: {},
+      env: desktopEnv(),
       confirm: null,
       out: (text) => (output += text),
       claude: noClaude,
@@ -306,15 +354,24 @@ describe("setup --write: in a temporary HOME", () => {
     codex: () => path.join(home, ".codex", "config.toml"),
     cursor: () => path.join(project, ".cursor", "mcp.json"),
     gemini: () => path.join(home, ".gemini", "settings.json"),
+    "claude-desktop": () =>
+      path.join(
+        process.platform === "darwin" ? path.join(home, "Library", "Application Support") : process.platform === "win32" ? desktopEnv().APPDATA : desktopEnv().XDG_CONFIG_HOME,
+        "Claude",
+        "claude_desktop_config.json",
+      ),
+    vscode: () => path.join(project, ".vscode", "mcp.json"),
   };
   const existing: Record<WriteAgent, string> = {
     "claude-code": `{\n  "numStartups": 3,\n  "mcpServers": {\n    "github": {\n      "type": "stdio",\n      "command": "gh-mcp",\n      "args": []\n    }\n  }\n}`,
     codex: `model = "o3"\n\n[mcp_servers.github]\ncommand = "gh-mcp"\nargs = []\n`,
     cursor: `{\n  "mcpServers": {\n    "github": { "command": "gh-mcp", "args": [] }\n  }\n}\n`,
     gemini: `{\n  // user settings\n  "theme": "GitHub",\n  "mcpServers": {\n    "github": { "command": "gh-mcp" }\n  }\n}\n`,
+    "claude-desktop": `{\n  "globalShortcut": "Alt+Space",\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" }\n    }\n  },\n  "preferences": { "menuBarEnabled": false }\n}\n`,
+    vscode: `{\n\t// workspace servers\n\t"inputs": [\n\t\t{ "type": "promptString", "id": "gh-token", "password": true }\n\t],\n\t"servers": {\n\t\t/* the GitHub one */\n\t\t"github": {\n\t\t\t"type": "stdio",\n\t\t\t"command": "gh-mcp",\n\t\t\t"env": { "TOKEN": "\${input:gh-token}" }\n\t\t}\n\t}\n}\n`,
   };
 
-  for (const agent of ["claude-code", "codex", "cursor", "gemini"] as const) {
+  for (const agent of WRITE_AGENTS) {
     test(`${agent}: fresh file, re-run, update, remove`, async () => {
       const file = files[agent]();
       expect(await run(agent)).toBe(0);
@@ -351,6 +408,16 @@ describe("setup --write: in a temporary HOME", () => {
       const after = fs.readFileSync(file, "utf8");
       expect(after).toContain("gh-mcp");
       if (agent === "gemini") expect(after).toContain("// user settings");
+      if (agent === "vscode") {
+        for (const kept of ["// workspace servers", "/* the GitHub one */", "${input:gh-token}"]) expect(after).toContain(kept);
+        expect(JSON.parse(blankJsonComments(after)).servers["vibe-atlas"]).toEqual({ type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", project] });
+      }
+      if (agent === "claude-desktop") {
+        const parsed = JSON.parse(after);
+        expect(parsed.preferences).toEqual({ menuBarEnabled: false });
+        expect(parsed.mcpServers.github.env).toEqual({ GITHUB_TOKEN: "x" });
+        expect(parsed.mcpServers["vibe-atlas"]).toEqual({ command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", project] });
+      }
       const [copy] = backups(file);
       expect(fs.readFileSync(path.join(path.dirname(file), copy!), "utf8")).toBe(existing[agent]);
       if (process.platform !== "win32") {
@@ -364,7 +431,7 @@ describe("setup --write: in a temporary HOME", () => {
     test(`${agent}: a malformed file is refused and left alone`, async () => {
       const file = files[agent]();
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      const broken = agent === "codex" ? `[mcp_servers.github\ncommand = "gh"` : `{"mcpServers": {"github": {"command": "gh"}`;
+      const broken = agent === "codex" ? `[mcp_servers.github\ncommand = "gh"` : `{"${agent === "vscode" ? "servers" : "mcpServers"}": {"github": {"command": "gh"}`;
       fs.writeFileSync(file, broken);
       expect(await run(agent)).toBe(1);
       expect(output).toContain(agent === "codex" ? "not valid TOML" : "not valid JSON");
@@ -388,6 +455,83 @@ describe("setup --write: in a temporary HOME", () => {
     expect(fs.existsSync(file)).toBe(false);
     expect(await run("codex", { yes: false, confirm: async () => true })).toBe(0);
     expect(fs.readFileSync(file, "utf8")).toContain("[mcp_servers.vibe-atlas]");
+  });
+
+  for (const agent of ["claude-desktop", "vscode"] as const) {
+    test(`${agent}: without --yes and without a terminal nothing is written; a "no" keeps the file; a "yes" writes it`, async () => {
+      const file = files[agent]();
+      expect(await run(agent, { yes: false })).toBe(1);
+      expect(output).toContain(`+++ ${file}`);
+      expect(output).toContain("Nothing written");
+      expect(fs.existsSync(file)).toBe(false);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, existing[agent]);
+      const asked: string[] = [];
+      expect(await run(agent, { yes: false, confirm: async (q) => (asked.push(q), false) })).toBe(0);
+      expect(asked).toEqual([`Write this change to ${file}? [y/N] `]);
+      expect(fs.readFileSync(file, "utf8")).toBe(existing[agent]);
+      expect(backups(file)).toEqual([]);
+      expect(await run(agent, { yes: false, confirm: async () => true })).toBe(0);
+      expect(fs.readFileSync(file, "utf8")).toContain(`"--root"`);
+      expect(backups(file)).toHaveLength(1);
+      // --remove without a terminal: shown, not done.
+      output = "";
+      expect(await run(agent, { action: "remove", yes: false })).toBe(1);
+      expect(output).toContain(`-${agent === "vscode" ? "\t\t" : "    "}"vibe-atlas": {`);
+      expect(fs.readFileSync(file, "utf8")).toContain("vibe-atlas");
+    });
+  }
+
+  test("Claude Desktop: the restart is asked for after writing and removing; comments are refused, as its config is plain JSON", async () => {
+    expect(await run("claude-desktop")).toBe(0);
+    expect(output).toContain("Quit Claude Desktop completely and open it again");
+    expect(output).toContain(`the map of ${project} should appear in the chat`);
+    output = "";
+    expect(await run("claude-desktop", { action: "remove" })).toBe(0);
+    expect(output).toContain("Quit Claude Desktop completely and open it again");
+    const file = files["claude-desktop"]();
+    const commented = `{\n  // mine\n  "mcpServers": {}\n}\n`;
+    fs.writeFileSync(file, commented);
+    output = "";
+    expect(await run("claude-desktop")).toBe(1);
+    expect(output).toContain("not valid JSON");
+    expect(fs.readFileSync(file, "utf8")).toBe(commented);
+  });
+
+  // A Linux path from a Windows HOME means nothing: the Linux half runs where paths are POSIX.
+  test.skipIf(process.platform === "win32")("Claude Desktop: Linux (beta) names $XDG_CONFIG_HOME's folder and says it is a beta; other platforms are refused", async () => {
+    const linux = { ...input(), platform: "linux" as const };
+    expect(await run("claude-desktop", { input: linux })).toBe(0);
+    const file = path.join(desktopEnv().XDG_CONFIG_HOME, "Claude", "claude_desktop_config.json");
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).mcpServers["vibe-atlas"].args.at(-1)).toBe(project);
+    expect(output).toContain("Claude Desktop for Linux is a beta");
+    output = "";
+    const before = fs.readdirSync(home).sort();
+    expect(await run("claude-desktop", { input: { ...input(), platform: "freebsd" } })).toBe(1);
+    expect(output).toContain("Claude Desktop runs on macOS, Windows and Linux (beta), not on freebsd. Nothing changed.");
+    expect(fs.readdirSync(home).sort()).toEqual(before);
+  });
+
+  test("VS Code --global: no documented file, so the code --add-mcp line is printed and nothing is written", async () => {
+    expect(await run("vscode", { global: true })).toBe(0);
+    const line = output.split("\n").find((l) => l.trim().startsWith("code --add-mcp"))!.trim();
+    const json = line.slice("code --add-mcp ".length);
+    const unquoted = process.platform === "win32" ? JSON.parse(json) : json.replace(/^'|'$/g, "").replace(/'\\''/g, "'");
+    expect(JSON.parse(unquoted)).toEqual({ name: "vibe-atlas", type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live"] });
+    expect(output).toContain("Nothing changed");
+    expect(fs.existsSync(path.join(project, ".vscode"))).toBe(false);
+    expect(fs.readdirSync(home).sort()).toEqual(["work"]);
+    output = "";
+    expect(await run("vscode", { global: true, action: "remove" })).toBe(0);
+    expect(output).toContain("MCP: Open User Configuration");
+    expect(fs.readdirSync(home).sort()).toEqual(["work"]);
+  });
+
+  test("VS Code: the reply says how the map draws and that .vscode/mcp.json is the older format", async () => {
+    expect(await run("vscode")).toBe(0);
+    expect(output).toContain("chat.mcp.apps.enabled");
+    expect(output).toContain("Restricted Mode");
+    expect(output).toContain("February 2027");
   });
 
   test("Cursor --global writes ~/.cursor/mcp.json, without --root", async () => {
@@ -468,7 +612,7 @@ describe("setup --write: in a temporary HOME", () => {
 
   test("the built CLI: --write without a terminal or --yes writes nothing; with --yes it writes; --remove undoes it", () => {
     // HOME (USERPROFILE on Windows) is the temporary one and PATH has no claude, so nothing real is touched.
-    const env = { HOME: home, USERPROFILE: home, PATH: path.join(home, "empty-bin"), SystemRoot: process.env.SystemRoot };
+    const env = { HOME: home, USERPROFILE: home, ...desktopEnv(), PATH: path.join(home, "empty-bin"), SystemRoot: process.env.SystemRoot };
     const cli = (...args: string[]) => spawnSync(process.execPath, [ENTRY, "setup", ...args, project], { env, encoding: "utf8" });
     const dry = cli("--write", "gemini");
     expect(dry.status).toBe(1);
@@ -482,6 +626,46 @@ describe("setup --write: in a temporary HOME", () => {
     expect(cli("--remove", "gemini", "--yes").status).toBe(0);
     expect(JSON.parse(fs.readFileSync(path.join(home, ".gemini", "settings.json"), "utf8"))).toEqual({ mcpServers: {} });
     expect(cli("--write", "aider").status).toBe(2);
+  });
+
+  test("the built CLI: claude-desktop and vscode, written with --yes, run again, removed", () => {
+    const env = { HOME: home, USERPROFILE: home, ...desktopEnv(), PATH: path.join(home, "empty-bin"), SystemRoot: process.env.SystemRoot };
+    const cli = (...args: string[]) => spawnSync(process.execPath, [ENTRY, "setup", ...args, project], { env, encoding: "utf8" });
+    const server = { command: process.execPath, args: [path.resolve(ENTRY), "--stdio", "--live", "--root", project] };
+    for (const [agent, key, extra] of [["claude-desktop", "mcpServers", {}], ["vscode", "servers", { type: "stdio" }]] as const) {
+      const file = files[agent]();
+      const dry = cli("--write", agent);
+      expect(dry.status).toBe(1);
+      expect(fs.existsSync(file)).toBe(false);
+      const wrote = cli("--write", agent, "--yes");
+      expect(wrote.status).toBe(0);
+      const entry = JSON.parse(fs.readFileSync(file, "utf8"))[key]["vibe-atlas"];
+      // The PATH here has no node, so the absolute Node is this one (or the PATH entry that is it).
+      expect({ ...entry, command: fs.realpathSync(entry.command) }).toEqual({ ...extra, ...server, command: fs.realpathSync(server.command) });
+      expect(cli("--write", agent, "--yes").stdout).toContain("nothing to change");
+      expect(cli("--remove", agent, "--yes").status).toBe(0);
+      expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ [key]: {} });
+      expect(backups(file)).toHaveLength(1);
+    }
+    expect(cli("--write", "vscode", "--global").stdout).toContain("code --add-mcp");
+  });
+});
+
+describe("setup: the printed Claude Desktop and VS Code entries", () => {
+  test("each host's file, the project's entry as one JSON member, and VS Code's own code --add-mcp line", () => {
+    const text = setupText(posix);
+    expect(text).toContain(`"mcpServers" in ~/.config/Claude/claude_desktop_config.json`);
+    expect(setupText({ ...posix, platform: "darwin" })).toContain("~/Library/Application Support/Claude/claude_desktop_config.json");
+    expect(setupText(win)).toContain("%APPDATA%\\Claude\\claude_desktop_config.json");
+    expect(text).toContain(`"servers" in /home/ana/work/shop/.vscode/mcp.json`);
+    // Two spaces in: the Cursor file's own member is deeper.
+    const lines = text.split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`));
+    expect(lines).toHaveLength(2);
+    expect(JSON.parse(`{${lines[0]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
+    expect(JSON.parse(`{${lines[1]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    const add = text.split("\n").find((l) => l.includes("code --add-mcp"))!;
+    expect(add.trim()).toBe(`or for every workspace: code --add-mcp '${JSON.stringify({ name: "vibe-atlas", type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live"] })}'`);
+    expect(text).toContain("claude-desktop");
   });
 });
 

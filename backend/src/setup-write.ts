@@ -38,13 +38,39 @@
  *   (`JSON.parse(stripJsonComments(content))`, packages/cli/src/config/settings.ts), so comments
  *   are accepted here too, and kept. It starts a stdio server without a `cwd` unless one is given
  *   (packages/core/src/tools/mcp-client.ts), so in the folder it runs in: no `--root`.
+ *
+ * The two MCP Apps hosts, where the map draws inside the chat (read 2026-12-21; neither app was
+ * started here):
+ *
+ * - Claude Desktop: `claude_desktop_config.json`, `mcpServers` with `command` and `args`, at
+ *   `~/Library/Application Support/Claude/` on macOS, `%APPDATA%\Claude\` on Windows and
+ *   `~/.config/Claude/` on Linux ("Connect to local MCP servers",
+ *   https://modelcontextprotocol.io/docs/develop/connect-local-servers, which also says to quit
+ *   Claude Desktop completely and restart it after saving). Linux is an official target since
+ *   Claude Desktop for Linux shipped as a beta, Ubuntu 22.04+ and Debian 12+ ("Claude Desktop is
+ *   available on macOS, Windows, and Linux (beta)",
+ *   https://support.claude.com/en/articles/10065433-install-claude-desktop); `$XDG_CONFIG_HOME`
+ *   replaces `~/.config` there, as VS Code's discovery table for Claude Desktop says
+ *   (https://code.visualstudio.com/docs/agents/reference/mcp-configuration, "Automatic MCP server
+ *   discovery"). Other platforms are refused. The examples are plain JSON, so comments are refused
+ *   too. A GUI app does not see a shell's PATH and does not start the server in a project, so the
+ *   entry is the Cursor project one: absolute Node and `--root`.
+ * - VS Code: the workspace's `.vscode/mcp.json`, key `servers`, entries `{ "type": "stdio",
+ *   "command", "args" }`, with `inputs` and `sandbox` beside it
+ *   (https://code.visualstudio.com/docs/agents/reference/mcp-configuration, "Editor-managed
+ *   configuration"). VS Code edits it as JSON with comments, so comments are kept. The same page
+ *   marks this file as the format of the Local harness, deprecated and removed in February 2027:
+ *   its entries are forwarded to Copilot sessions (no `${input:...}` here, so this one qualifies)
+ *   and VS Code offers to migrate them to the workspace-root `.mcp.json`. The user-profile
+ *   `mcp.json` has no documented file path (only "MCP: Open User Configuration" and `code
+ *   --add-mcp`, same page), so `--global` prints the `code --add-mcp` line and writes nothing.
  */
 import fs from "node:fs";
 import path from "node:path";
-import { cursorConfig, launchWords, serverArgs, type SetupInput } from "./setup.ts";
+import { cursorConfig, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -52,7 +78,12 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   codex: "Codex",
   cursor: "Cursor",
   gemini: "Gemini CLI",
+  "claude-desktop": "Claude Desktop",
+  vscode: "VS Code",
 };
+
+/** Platforms Claude Desktop runs on (Linux as a beta). */
+export const CLAUDE_DESKTOP_PLATFORMS: readonly NodeJS.Platform[] = ["darwin", "win32", "linux"];
 
 /** A config file that does not parse, or holds the entry in a form this does not edit. */
 export class ConfigError extends Error {}
@@ -67,8 +98,10 @@ export interface Target {
   agent: WriteAgent;
   file: string;
   format: "json" | "toml";
-  /** JSON with `//` and `/* *\/` comments allowed (Gemini CLI strips them; Cursor's editor reads JSONC). */
+  /** JSON with `//` and `/* *\/` comments allowed (Gemini CLI strips them; Cursor's and VS Code's editors read JSONC). */
   comments: boolean;
+  /** The JSON object that holds the servers: `mcpServers`, or VS Code's `servers`. */
+  key: string;
   entry: StdioEntry;
 }
 
@@ -92,6 +125,18 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return options.global ? p.join(home, ".cursor", "mcp.json") : p.join(input.project, ".cursor", "mcp.json");
     case "gemini":
       return p.join(env.GEMINI_CLI_HOME || home, ".gemini", "settings.json");
+    case "claude-desktop": {
+      const folder =
+        input.platform === "win32"
+          ? (env.APPDATA || p.join(home, "AppData", "Roaming"))
+          : input.platform === "darwin"
+            ? p.join(home, "Library", "Application Support")
+            : // The XDG rule: a relative $XDG_CONFIG_HOME is ignored.
+              (env.XDG_CONFIG_HOME && p.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : p.join(home, ".config"));
+      return p.join(folder, "Claude", "claude_desktop_config.json");
+    }
+    case "vscode":
+      return p.join(input.project, ".vscode", "mcp.json");
   }
 }
 
@@ -99,6 +144,7 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
  * The entry each agent gets. Claude Code, Codex and Gemini CLI start the server in the folder they
  * run in (terminal agents: `node` from PATH when it is this Node). Cursor's project entry is the
  * one `setup` prints (absolute Node, `--root` the project); its global entry has no `--root`.
+ * Claude Desktop and VS Code, GUI apps, get the same project entry (VS Code's with `type`).
  */
 export function entryFor(agent: WriteAgent, input: SetupInput, global = false): StdioEntry {
   if (agent === "cursor") {
@@ -109,6 +155,8 @@ export function entryFor(agent: WriteAgent, input: SetupInput, global = false): 
     const [command, ...args] = launchWords(input, true);
     return { command: command!, args: [...args, "--stdio", "--live"] };
   }
+  if (agent === "claude-desktop") return projectServer(input);
+  if (agent === "vscode") return { type: "stdio", ...projectServer(input) };
   const [command, ...args] = serverArgs(input);
   return agent === "claude-code" ? { type: "stdio", command: command!, args } : { command: command!, args };
 }
@@ -118,7 +166,8 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
     agent,
     file: configFile(agent, input, options),
     format: agent === "codex" ? "toml" : "json",
-    comments: agent === "gemini" || agent === "cursor",
+    comments: agent === "gemini" || agent === "cursor" || agent === "vscode",
+    key: agent === "vscode" ? "servers" : "mcpServers",
     entry: entryFor(agent, input, options.global),
   };
 }
@@ -306,15 +355,15 @@ function deepEqual(a: unknown, b: unknown): boolean {
   return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
-/** Everything in the parsed file except `mcpServers[name]`, to check an edit touched nothing else. */
-function withoutEntry(value: unknown, name: string): unknown {
+/** Everything in the parsed file except `<key>[name]`, to check an edit touched nothing else. */
+function withoutEntry(value: unknown, name: string, key: string): unknown {
   const root = { ...(value as Record<string, unknown>) };
-  const servers = root.mcpServers;
+  const servers = root[key];
   if (servers && typeof servers === "object" && !Array.isArray(servers)) {
     const rest = { ...(servers as Record<string, unknown>) };
     delete rest[name];
-    root.mcpServers = rest;
-    if (Object.keys(rest).length === 0) delete root.mcpServers;
+    root[key] = rest;
+    if (Object.keys(rest).length === 0) delete root[key];
   }
   return root;
 }
@@ -327,19 +376,19 @@ interface JsonLocation {
   servers: JsonObject | null;
   member: JsonMember | null;
 }
-function locateJson(text: string, comments: boolean, name: string): JsonLocation {
+function locateJson(text: string, comments: boolean, name: string, key: string): JsonLocation {
   const { blanked, value, offset } = parseJson(text, comments);
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new ConfigError("the file is not a JSON object.");
   const root = jsonObject(blanked, skipWs(blanked, 0));
   // JSON.parse keeps the last of repeated keys: so does this.
-  const serversMember = root.members.filter((m) => m.key === "mcpServers").at(-1);
+  const serversMember = root.members.filter((m) => m.key === key).at(-1);
   let servers: JsonObject | null = null;
   if (serversMember) {
-    if (blanked[serversMember.valueStart] !== "{") throw new ConfigError(`"mcpServers" is not an object.`);
+    if (blanked[serversMember.valueStart] !== "{") throw new ConfigError(`"${key}" is not an object.`);
     servers = jsonObject(blanked, serversMember.valueStart);
   }
   const copies = servers?.members.filter((m) => m.key === name) ?? [];
-  if (copies.length > 1) throw new ConfigError(`"mcpServers" names "${name}" ${copies.length} times: keep one by hand.`);
+  if (copies.length > 1) throw new ConfigError(`"${key}" names "${name}" ${copies.length} times: keep one by hand.`);
   const member = copies[0] ?? null;
   return { parsed: value as Record<string, unknown>, blanked, offset, root, servers, member };
 }
@@ -348,25 +397,35 @@ function spliceJson(text: string, loc: JsonLocation, at: number, end: number, in
   return text.slice(0, loc.offset + at) + insert + text.slice(loc.offset + end);
 }
 
-function checkJson(oldText: string | null, newText: string, comments: boolean, name: string, wanted: StdioEntry | null): void {
+function checkJson(oldText: string | null, newText: string, comments: boolean, name: string, key: string, wanted: StdioEntry | null): void {
   const before = oldText === null || oldText.trim() === "" ? {} : parseJson(oldText, comments).value;
   const after = parseJson(newText, comments).value as Record<string, unknown>;
-  const entry = (after.mcpServers as Record<string, unknown> | undefined)?.[name];
+  const entry = (after[key] as Record<string, unknown> | undefined)?.[name];
   const entryOk = wanted ? sameEntry(entry, wanted) : entry === undefined;
-  if (!entryOk || !deepEqual(withoutEntry(before, name), withoutEntry(after, name))) {
+  if (!entryOk || !deepEqual(withoutEntry(before, name, key), withoutEntry(after, name, key))) {
     throw new Error("internal check failed: the edited file would differ in more than the vibe-atlas entry. Nothing was written.");
   }
 }
 
-/** Adds or updates `mcpServers[name]`, changing nothing else. */
-export function planJson(text: string | null, entry: StdioEntry, options: { comments?: boolean; name?: string } = {}): Edit {
+export interface JsonOptions {
+  /** `//` and `/* *\/` comments allowed, and kept. */
+  comments?: boolean;
+  /** The server's name (default `vibe-atlas`). */
+  name?: string;
+  /** The object that holds the servers (default `mcpServers`; VS Code's is `servers`). */
+  key?: string;
+}
+
+/** Adds or updates `<key>[name]` (`mcpServers` unless told), changing nothing else. */
+export function planJson(text: string | null, entry: StdioEntry, options: JsonOptions = {}): Edit {
   const name = options.name ?? SERVER_NAME;
+  const key = options.key ?? "mcpServers";
   const comments = options.comments ?? false;
   if (text === null || text.trim() === "") {
-    const created = `${JSON.stringify({ mcpServers: { [name]: entry } }, null, 2)}\n`;
+    const created = `${JSON.stringify({ [key]: { [name]: entry } }, null, 2)}\n`;
     return { status: "add", text: created };
   }
-  const loc = locateJson(text, comments, name);
+  const loc = locateJson(text, comments, name, key);
   const nl = newline(text);
   const unit = indentUnit(loc.blanked);
   let next: string;
@@ -383,20 +442,21 @@ export function planJson(text: string | null, entry: StdioEntry, options: { comm
     next = spliceJson(text, loc, ins.at, ins.end, ins.text);
     status = "add";
   } else {
-    const ins = insertMember(loc.blanked, loc.root, "mcpServers", { [name]: entry }, unit, nl);
+    const ins = insertMember(loc.blanked, loc.root, key, { [name]: entry }, unit, nl);
     next = spliceJson(text, loc, ins.at, ins.end, ins.text);
     status = "add";
   }
-  checkJson(text, next, comments, name, entry);
+  checkJson(text, next, comments, name, key, entry);
   return { status, text: next };
 }
 
-/** Takes `mcpServers[name]` out, changing nothing else (an emptied `mcpServers` stays, as `{}`). */
-export function removeJson(text: string | null, options: { comments?: boolean; name?: string } = {}): Edit {
+/** Takes `<key>[name]` out, changing nothing else (an emptied `mcpServers` stays, as `{}`). */
+export function removeJson(text: string | null, options: JsonOptions = {}): Edit {
   const name = options.name ?? SERVER_NAME;
+  const key = options.key ?? "mcpServers";
   const comments = options.comments ?? false;
   if (text === null || text.trim() === "") return { status: "absent", text: text ?? "" };
-  const loc = locateJson(text, comments, name);
+  const loc = locateJson(text, comments, name, key);
   if (!loc.member || !loc.servers) return { status: "absent", text };
   const members = loc.servers.members;
   const i = members.indexOf(loc.member);
@@ -406,7 +466,7 @@ export function removeJson(text: string | null, options: { comments?: boolean; n
   // between them goes); else from this key to the next member's key.
   else if (i > 0) next = spliceJson(text, loc, members[i - 1]!.valueEnd, loc.member.valueEnd, "");
   else next = spliceJson(text, loc, loc.member.keyStart, members[1]!.keyStart, "");
-  checkJson(text, next, comments, name, null);
+  checkJson(text, next, comments, name, key, null);
   return { status: "remove", text: next };
 }
 
@@ -799,7 +859,7 @@ export interface SetupWriteRun {
   agent: WriteAgent;
   /** Write without asking. */
   yes: boolean;
-  /** Cursor: the global file. */
+  /** Cursor: the global file. VS Code: print `code --add-mcp` and write nothing. */
   global: boolean;
   input: SetupInput;
   home: string;
@@ -884,10 +944,27 @@ function localClaudeEntries(text: string | null, name: string): string[] {
 /** `setup --write` / `--remove`. Returns the exit code. */
 export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
   const { agent, action, out } = run;
-  const t = target(agent, run.input, { home: run.home, env: run.env, global: run.global });
   const label = AGENT_NAMES[agent];
   const say = (line = "") => out(`${line}\n`);
 
+  if (agent === "vscode" && run.global) {
+    // VS Code documents no file path for the user-profile mcp.json: its own command adds the entry.
+    say("VS Code's docs give no file path for the user-level mcp.json (it lives in your VS Code profile),");
+    say("so Vibe Atlas does not edit it. Nothing changed.");
+    if (action === "write") {
+      say("Add Vibe Atlas for every workspace with VS Code's own command:");
+      say(`  code --add-mcp ${shellQuote(vscodeAddMcp(run.input), run.input.platform)}`);
+      say("Or, for this project only: vibe-atlas setup --write vscode (writes .vscode/mcp.json).");
+    } else {
+      say(`To take it out, run "MCP: Open User Configuration" in VS Code and delete the "vibe-atlas" entry.`);
+    }
+    return 0;
+  }
+  if (agent === "claude-desktop" && !CLAUDE_DESKTOP_PLATFORMS.includes(run.input.platform)) {
+    say(`Claude Desktop runs on macOS, Windows and Linux (beta), not on ${run.input.platform}. Nothing changed.`);
+    return 1;
+  }
+  const t = target(agent, run.input, { home: run.home, env: run.env, global: run.global });
   if (agent === "codex" && run.env.CODEX_HOME && !fs.existsSync(run.env.CODEX_HOME)) {
     say(`CODEX_HOME is ${run.env.CODEX_HOME}, which does not exist (Codex refuses it too). Nothing changed.`);
     return 1;
@@ -898,7 +975,7 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     if (fs.existsSync(t.file) && !fs.statSync(t.file).isFile()) throw new ConfigError("not a file.");
     original = readConfig(t.file);
     if (t.format === "toml") edit = action === "write" ? planToml(original, t.entry) : removeToml(original);
-    else edit = action === "write" ? planJson(original, t.entry, { comments: t.comments }) : removeJson(original, { comments: t.comments });
+    else edit = action === "write" ? planJson(original, t.entry, { comments: t.comments, key: t.key }) : removeJson(original, { comments: t.comments, key: t.key });
   } catch (error) {
     if (!(error instanceof ConfigError)) throw error;
     say(`${label}'s config ${t.file}: ${error.message}`);
@@ -968,8 +1045,10 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     writeAtomic(t.file, edit.text);
   }
 
+  const restart = "Quit Claude Desktop completely and open it again: it reads this file only when it starts.";
   if (action === "remove") {
     say(`Removed Vibe Atlas from ${label} (${t.file}).`);
+    if (agent === "claude-desktop") say(restart);
     return 0;
   }
   say(`Done: ${label} starts Vibe Atlas from ${t.file}.`);
@@ -980,6 +1059,18 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
       for (const folder of local) say(`  ${folder}  (remove it there with: claude mcp remove --scope local vibe-atlas)`);
     }
     if (!cli) say("The claude command was not found, so the file was edited directly. If Claude Code is running, restart it.");
+  }
+  if (agent === "claude-desktop") {
+    say(restart);
+    if (run.input.platform === "linux") say("Claude Desktop for Linux is a beta (Ubuntu 22.04+ and Debian 12+).");
+    say(`Then ask it to "show me the atlas": Claude Desktop draws MCP Apps, so the map of ${run.input.project} should appear in the chat.`);
+    return 0;
+  }
+  if (agent === "vscode") {
+    say(`Open ${run.input.project} in VS Code (a trusted workspace: VS Code starts no server from .vscode/mcp.json in Restricted Mode)`);
+    say(`and ask the chat to "show me the atlas". The map draws in the chat when the setting chat.mcp.apps.enabled is on (MCP Apps are experimental in VS Code).`);
+    say("VS Code's docs call .vscode/mcp.json the older (Local) format, read until February 2027; VS Code passes this entry to Copilot sessions and can migrate it to .mcp.json.");
+    return 0;
   }
   const where = agent === "cursor" && !run.global ? `Open ${run.input.project} in Cursor (or run cursor-agent there)` : `Start ${label} in your project`;
   say(`${where} and ask it to "show me the atlas".`);
