@@ -55,7 +55,7 @@ npx -y github:baytechgenai-max/vibe-atlas#main open .    # the map: open the lin
 npx -y github:baytechgenai-max/vibe-atlas#main recap .   # after an agent session: what it did, what to check
 ```
 
-`#main` is the latest commit; put a commit hash after `#` to keep one build. Measured 2026-12-20
+`#main` is the latest commit; put a short commit hash after `#` (7 to 12 characters: npm 10, the Node 20 default, cannot fetch a full 40-character one) to keep one build. Measured 2026-12-20
 from an empty npm cache on macOS: 14 s to the first `recap` on Node 20 (npm 10) and on Node 24
 (npm 11). CI installs it this way from every commit (`infra/scripts/git-install-check.mjs`).
 
