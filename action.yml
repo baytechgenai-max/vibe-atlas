@@ -1,0 +1,122 @@
+name: Vibe Atlas recap
+description: 'Before you trust an agent''s pull request: what changed, where, and what to check (tests weakened, CI or secrets touched), from git alone.'
+author: Vibe Atlas contributors
+branding:
+  icon: map
+  color: blue
+
+# Runs `vibe-atlas recap --git --base <base> --head <head>` on a pull request's commits (base to
+# head, counted as commits, not by date) and writes the "Before you trust it" checklist and the
+# files and areas to the job summary, with a warning annotation for each item to look at.
+#
+# Installs from this action's own checkout, nothing from npm at run time but the build's
+# dependencies: on `uses: baytechgenai-max/vibe-atlas@<commit sha>`, GitHub downloads the repository
+# at that commit; the first run builds the server (`npm ci --ignore-scripts`, then esbuild, the
+# same bundle `npx -y github:baytechgenai-max/vibe-atlas#<sha>` installs) and caches it, keyed by
+# a hash of its sources, so later runs skip the build.
+#
+# Reads git only and runs no code from the pull request: no secret is needed, and it works on a
+# pull request from a fork. The checkout needs the history (`fetch-depth: 0`).
+# Copy-paste workflow: README.md, "Review agent pull requests in CI".
+#
+# Inputs reach the shell only through environment variables, never by ${{ }} inside a script.
+
+inputs:
+  base:
+    description: 'The base commit or branch. Default: the pull request''s base commit.'
+    required: false
+    default: ${{ github.event.pull_request.base.sha }}
+  head:
+    description: 'The head commit or branch. Default: the pull request''s head commit.'
+    required: false
+    default: ${{ github.event.pull_request.head.sha }}
+  path:
+    description: 'The folder to recap, relative to the workspace (a package in a monorepo). Default: the whole repository.'
+    required: false
+    default: '.'
+  annotations:
+    description: 'Add a warning annotation for each item to look at ("true" or "false").'
+    required: false
+    default: 'true'
+  comment:
+    description: 'Also post the summary as one pull request comment, edited on later runs ("true" or "false"). Needs `permissions: pull-requests: write`; skipped with a warning when the token is read-only (a pull request from a fork).'
+    required: false
+    default: 'false'
+  fail-on-look:
+    description: 'Fail the step when any item needs a look ("true" or "false"). Off by default: the checklist informs a reviewer, it is not a gate.'
+    required: false
+    default: 'false'
+  github-token:
+    description: 'Token for the comment (only used when comment is "true").'
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  look:
+    description: 'How many checklist items need a look.'
+    value: ${{ steps.report.outputs.look }}
+  ok:
+    description: 'How many checklist items are fine.'
+    value: ${{ steps.report.outputs.ok }}
+  unknown:
+    description: 'How many checklist items could not be answered.'
+    value: ${{ steps.report.outputs.unknown }}
+  files:
+    description: 'How many files the pull request changes.'
+    value: ${{ steps.report.outputs.files }}
+  commits:
+    description: 'How many commits the pull request has (merges included, commits base already has by content left out).'
+    value: ${{ steps.report.outputs.commits }}
+  markdown-file:
+    description: 'Path of the Markdown summary, for a later step.'
+    value: ${{ steps.report.outputs.markdown-file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Cache key of the recap build
+      id: key
+      shell: bash
+      run: |
+        key="$(node "$GITHUB_ACTION_PATH/tools/recap-action/action.mjs" key)"
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the recap build
+      id: cache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ github.action_path }}/backend/dist
+        key: ${{ steps.key.outputs.key }}
+
+    - name: Build the recap (first run of this version only)
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VIBE_ATLAS_SERVER_ONLY: '1'
+        ATLAS_BUILD_KEY: ${{ steps.key.outputs.key }}
+      run: |
+        set -euo pipefail
+        cd "$GITHUB_ACTION_PATH"
+        # Used twice in one job: the first use built it (the cache saves at the end of the job).
+        if [ -f backend/dist/build-key ] && [ "$(cat backend/dist/build-key)" = "$ATLAS_BUILD_KEY" ]; then
+          echo "Already built in this job."
+          exit 0
+        fi
+        started=$SECONDS
+        npm ci --ignore-scripts --no-audit --no-fund --loglevel=error
+        node backend/scripts/build-node.mjs
+        echo "$ATLAS_BUILD_KEY" > backend/dist/build-key
+        echo "Built in $((SECONDS - started)) s."
+
+    - name: Recap the pull request
+      id: report
+      shell: bash
+      env:
+        ATLAS_BASE: ${{ inputs.base }}
+        ATLAS_HEAD: ${{ inputs.head }}
+        ATLAS_PATH: ${{ inputs.path }}
+        ATLAS_ANNOTATIONS: ${{ inputs.annotations }}
+        ATLAS_COMMENT: ${{ inputs.comment }}
+        ATLAS_FAIL_ON_LOOK: ${{ inputs.fail-on-look }}
+        ATLAS_TOKEN: ${{ inputs.github-token }}
+      run: node "$GITHUB_ACTION_PATH/tools/recap-action/action.mjs" report

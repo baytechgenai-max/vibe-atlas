@@ -179,7 +179,7 @@ async function main(): Promise<void> {
     const wanted = args.session;
     const show = async (picked: SessionFile | null, print: boolean) => {
       const since = args.since !== undefined ? parseSince(args.since) : undefined;
-      const run = await runRecap(store, roots, picked ? { session: picked } : { git: since !== undefined ? { since } : {} }, args.openMap || args.exportFile !== undefined);
+      const run = await runRecap(store, roots, picked ? { session: picked } : { git: args.base !== undefined ? { base: args.base, ...(args.head !== undefined ? { head: args.head } : {}) } : since !== undefined ? { since } : {} }, args.openMap || args.exportFile !== undefined);
       if (print) process.stdout.write(args.json ? `${JSON.stringify(run.recap)}\n` : args.markdown ? exportMarkdown(run.recap, { version: VERSION }) : `${recapText(run.recap)}\n`);
       return run;
     };

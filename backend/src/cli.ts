@@ -22,6 +22,10 @@ export interface CliOptions {
   git?: boolean;
   /** `recap --since <when>`: a duration (90m, 2h, 1d) or a date; implies --git. */
   since?: string;
+  /** `recap --base <ref>`: a pull request's commits, base to head (`git-range.ts`); implies --git. */
+  base?: string;
+  /** `recap --head <ref>` with --base (default HEAD). */
+  head?: string;
   dir?: string;
   http: boolean;
   json: boolean;
@@ -85,6 +89,11 @@ Usage:
   vibe-atlas recap --git [--since 2h]
                                   the same from git, for any agent (Aider, Windsurf, ...): uncommitted
                                   work, plus commits since --since (90m, 2h, 1d or a date)
+  vibe-atlas recap --git --base <ref> [--head <ref>]
+                                  a pull request's changes from git: the commits in head (default
+                                  HEAD) that are not in base, as merging them into base would apply
+                                  them (merges of base and squash-merged commits left out); with
+                                  --markdown for the job summary or a comment
   vibe-atlas setup [dir]          print the lines that add Vibe Atlas to Claude Code, Codex and
                                   Cursor, with this machine's paths filled in (changes nothing)
   vibe-atlas help                 show this help
@@ -235,6 +244,15 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         options.git = true;
         break;
       }
+      case "--base":
+      case "--head": {
+        const value = argv[++i];
+        if (!value || value.startsWith("-")) throw new UsageError(`${arg} needs a commit or branch, such as origin/main.`);
+        if (arg === "--base") options.base = value;
+        else options.head = value;
+        options.git = true;
+        break;
+      }
       case "--agent": {
         const value = argv[++i];
         if (value === "claude" || value === "claude-code") options.agent = "claude-code";
@@ -301,8 +319,10 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   }
   const listing = options.command === "sessions";
   if ((options.session !== undefined || options.git || options.exportFile !== undefined || options.markdown) && options.command !== "recap") {
-    throw new UsageError("--session, --git, --since, --export and --markdown apply only to recap.");
+    throw new UsageError("--session, --git, --since, --base, --head, --export and --markdown apply only to recap.");
   }
+  if (options.head !== undefined && options.base === undefined) throw new UsageError("--head needs --base: the pull request's commits are base..head.");
+  if (options.base !== undefined && options.since !== undefined) throw new UsageError("--base reads a range of commits and --since a time window; use one.");
   if (options.markdown && options.json) throw new UsageError("--markdown and --json each print the whole recap; use one.");
   if ((options.openMap || options.agent) && options.command !== "recap" && !listing) {
     throw new UsageError("--open and --agent apply only to recap and sessions.");

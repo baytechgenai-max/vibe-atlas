@@ -22,6 +22,7 @@ import path from "node:path";
 import { addSignals, checksIn, executedText, exitCodeIn, isTestPath, patchLines, testSignals, testSummary, type CheckKind, type Outcome, type TestSignals } from "./session-checks.ts";
 import { commitsMadeIn, logEach, type Arrived } from "./session-commits.ts";
 import { reviewOf, reviewText, type Review } from "./session-review.ts";
+import { rangeNotes, rangeText, type RangeInfo } from "./git-range.ts";
 
 /** The agents whose transcripts a recap reads. */
 export type Agent = "claude-code" | "codex" | "cursor";
@@ -71,6 +72,8 @@ export interface ParsedSession {
   id: string;
   /** Set by `gitSession`: the changes come from git, not from an agent's transcript. */
   source?: "git";
+  /** Set by `gitRangeSession` (`recap --git --base`): the commits of a pull request, base to head. */
+  range?: RangeInfo;
   /** Whose transcript this is (Claude Code when unset). */
   agent?: Agent;
   since?: number;
@@ -631,7 +634,7 @@ export interface DiffLines {
 }
 
 /** Flags for a diff whose lines are read: no context, no colour or external diff tool, `a/` and `b/` prefixes whatever the config says. */
-const LINE_DIFF = ["-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--relative", "--src-prefix=a/", "--dst-prefix=b/"];
+export const LINE_DIFF = ["-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--relative", "--src-prefix=a/", "--dst-prefix=b/"];
 
 /** A path in a `---` / `+++` / `Binary files` line, without its `a/` or `b/` prefix (and the tab git adds after a path with a space). */
 function diffPath(text: string): string {
@@ -1044,6 +1047,8 @@ export interface Recap {
   source: Agent | "git";
   /** `git` source: the start of the window, when `--since` was given. */
   since?: number;
+  /** `git` source: the pull request's range, when `--base` was given (`git-range.ts`). */
+  range?: RangeInfo;
   session: string;
   start?: number;
   end?: number;
@@ -1329,6 +1334,7 @@ export function buildRecap(session: ParsedSession, roots: readonly string[], dir
   return {
     source: session.source ?? session.agent ?? "claude-code",
     ...(session.since !== undefined ? { since: session.since } : {}),
+    ...(session.range ? { range: session.range } : {}),
     session: session.id,
     start: session.start,
     end: session.end,
@@ -1451,13 +1457,16 @@ export function recapText(recap: Recap, maxFiles = 12): string {
   const subs = recap.subagents > 0 ? ` incl. ${plural(recap.subagents, "sub-agent")}` : "";
   if (recap.source === "git") {
     out.push(
-      recap.since !== undefined
+      recap.range
+        ? `${rangeText(recap.range)}, by any agent or person:`
+        : recap.since !== undefined
         ? `Changes in git since ${clock(recap.since)} (commits and uncommitted work), by any agent or person:`
         : "Uncommitted changes in git (by any agent or person):",
     );
   } else {
     out.push(`${AGENT_NAMES[recap.source]} session ${recap.session.slice(0, 8)}${when}: ${plural(recap.toolCalls, "tool call")}${subs}.`);
   }
+  if (recap.range) out.push(...rangeNotes(recap.range));
   out.push("");
   const review = reviewText(recap.review ?? reviewOf(recap));
   if (review.length > 0) out.push(...review, "");
