@@ -309,6 +309,25 @@ describe("events mode (recursive fs.watch; macOS and Windows default)", () => {
     expect(seen).toEqual(["src/a.ts"]); // nothing new moved in git's list
   });
 
+  test("a change while the watcher is still starting pulses once it is up, with no error", async () => {
+    // Round 7: on a big tree the per-folder watcher takes a while to start; an event in that time
+    // fired the coalescing timer before `fire` could read its state (a ReferenceError thrown from
+    // a timer, which ends a Node process).
+    const repo = makeRepo();
+    const { live, seen } = await watch(repo, {
+      mode: "events",
+      coalesce: { quietMs: 5 },
+      subscribe: async (_dir, onEvent) => {
+        write(repo, "src/a.ts", "changed while starting\n");
+        onEvent("src/a.ts");
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        return { close() {} };
+      },
+    });
+    await until(() => seen.includes("src/a.ts"), "the pulse for the change made during the start");
+    expect(live.mode).toBe("events");
+  });
+
   test("when the file watcher fails, git status polling takes over", async () => {
     const repo = makeRepo();
     const f = feed();

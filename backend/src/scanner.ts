@@ -42,8 +42,16 @@ export interface ScanOptions {
 
 export { CHURN_LOG_FORMAT, countLines, looksBinary, parseChurn, parseStatus } from "./scan-parse.ts";
 
-/** Hard ceiling on files considered at all, so a huge tree cannot stall the scan. */
-const MAX_CANDIDATES = 60_000;
+/**
+ * Hard ceiling on files considered at all, so a huge tree cannot stall the scan. Every file under
+ * it is sized, so the map draws the largest files of the whole tree. It was 60,000: on
+ * `torvalds/linux` (97,000 files) git lists paths in order and the scan stopped at
+ * `drivers/net/wireless/`, so `kernel/`, `mm/`, `net/`, `fs/` and `sound/` were never drawn. At
+ * 250,000 the whole of that tree is sized: the first scan took ~830 ms instead of ~610 ms, a
+ * rescan ~560 instead of ~455 (M-series Mac at load ~200, round 7). Past the ceiling,
+ * {@link spread} keeps every folder in the running.
+ */
+const MAX_CANDIDATES = 250_000;
 
 const DEFAULTS = { maxFiles: 4000, churnDays: 90, maxReadBytes: 512 * 1024, maxCandidates: MAX_CANDIDATES };
 
@@ -105,6 +113,17 @@ export function permissionError(root: string): Error {
     `Permission denied: cannot read ${root}. Check the folder's permissions (ls -ld shows them), ` +
       "or map a directory your user can read.",
   );
+}
+
+/**
+ * At most `limit` of `items`, taken evenly from the whole list. Git lists paths in order, so the
+ * first `limit` would be the first folders only and the map would leave the last ones out whole.
+ */
+export function spread<T>(items: T[], limit: number): T[] {
+  if (items.length <= limit) return items;
+  if (limit <= 0) return [];
+  const step = items.length / limit;
+  return Array.from({ length: limit }, (_, i) => items[Math.floor(i * step)]!);
 }
 
 /** Directories listed at once by {@link walk}. */
@@ -343,7 +362,7 @@ export async function scanRepo(rootInput: string, options: ScanOptions = {}): Pr
   const listTracked = git(root, ["ls-files", "-z", "--cached"]);
   // A Set: during a merge conflict `ls-files` prints an unmerged path once per stage.
   const trackedAll = listTracked.then((out) => [...new Set(splitNul(out))]);
-  const trackedPaths = trackedAll.then((rels) => rels.slice(0, opts.maxCandidates));
+  const trackedPaths = trackedAll.then((rels) => spread(rels, opts.maxCandidates));
   const trackedSized = trackedPaths.then((rels) => statFiles(root, rels));
   // Churn, status and the branch are needed only when the tuples are finished, so the file reads
   // below run while git is still walking history: on a repo with thousands of commits in the
@@ -383,7 +402,7 @@ export async function scanRepo(rootInput: string, options: ScanOptions = {}): Pr
   if (isRepo) {
     const room = Math.max(0, opts.maxCandidates - trackedCount);
     const fromTracked = await trackedSized;
-    const fromUntracked = await statFiles(root, untrackedPaths.slice(0, room));
+    const fromUntracked = await statFiles(root, spread(untrackedPaths, room));
     sized = [...fromTracked.sized, ...fromUntracked.sized];
     denied = fromTracked.denied + fromUntracked.denied;
     overCap = (await trackedAll).length - trackedCount + Math.max(0, untrackedPaths.length - room);

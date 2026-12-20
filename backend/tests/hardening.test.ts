@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseChurn, scanRepo } from "../src/scanner.ts";
+import { parseChurn, scanRepo, spread } from "../src/scanner.ts";
 import { createServer } from "../src/server.ts";
 import { AtlasStore, canonicalCase, isInside, isUncPath } from "../src/store.ts";
 import type { Highlight } from "../src/types.ts";
@@ -177,6 +177,26 @@ describe("candidate cap", () => {
     expect(paths.filter((p) => p.startsWith("aaa-vendor/")).length).toBe(2);
     // Six git calls and a commit: on a slow Windows runner this took 7.4 s, past bun's 5 s default
     // (PR #3, run 49341410053; passed on rerun).
+  }, 60_000);
+
+  test("past the cap, files are taken from every folder, not the first ones git lists", async () => {
+    // torvalds/linux (97k files) under the old 60k cap: git's listing stopped in drivers/, and
+    // kernel/, mm/, net/ and sound/ were never drawn.
+    const wide = path.join(tmp, "wide");
+    fs.mkdirSync(wide);
+    git(wide, "init", "-q", "-b", "main");
+    for (const dir of ["arch", "drivers", "kernel", "mm", "sound"]) {
+      for (let i = 0; i < 10; i++) write(wide, `${dir}/f${i}.c`, "int x;\n".repeat(1 + i));
+    }
+    git(wide, "add", "-A");
+    git(wide, "commit", "-q", "-m", "init");
+    const snapshot = await scanRepo(wide, { maxCandidates: 20, maxFiles: 10 });
+    const folders = new Set(snapshot.files.map((f) => f[0].split("/")[0]));
+    expect([...folders].sort()).toEqual(["arch", "drivers", "kernel", "mm", "sound"]);
+    expect(snapshot.totals.truncated).toBe(40);
+    expect(spread([1, 2, 3, 4, 5, 6, 7, 8], 4)).toEqual([1, 3, 5, 7]);
+    expect(spread([1, 2, 3], 5)).toEqual([1, 2, 3]);
+    expect(spread([1, 2, 3], 0)).toEqual([]);
   }, 60_000);
 
   test("explicit undefined options keep their defaults", async () => {

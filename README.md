@@ -15,7 +15,7 @@ files the agent reads and edits light up as it works, so you see where it is wit
 transcript. It runs locally, next to any agent; nothing leaves your machine.
 
 - **[Try the live demo](https://vibe-atlas.pages.dev/)**: the real map in your browser, replaying
-  an agent session on [`anomalyco/opencode`](https://github.com/anomalyco/opencode) (formerly `sst/opencode`),
+  a scripted agent session on [`anomalyco/opencode`](https://github.com/anomalyco/opencode) (formerly `sst/opencode`),
   then [its recap](https://vibe-atlas.pages.dev/?recap=open): what changed and what to check before you trust it. No install.
 - **[Run it on your own repo](#run-it-on-your-repo)**: from source, with Node 20+ and git (not on
   npm yet). Six commands, about a minute; then one more line puts it in your agent.
@@ -354,7 +354,8 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
   there is no timeline.
 - Measured on synthetic files with a warm file
   cache (load 40-67 on 18 cores, 2026-12-19): a 71 MB Claude Code transcript (4,098 tool calls)
-  in 0.45 s; a 483 MB Codex rollout that is mostly command output in 0.3 s; a 511 MB worst case
+  in 0.45 s; a 93 MB one (20,000 tool calls) on `torvalds/linux` in 1.5 s, or 7.9 s when a
+  95,000-file commit falls in the session (load 120-240, 2026-12-20); a 483 MB Codex rollout that is mostly command output in 0.3 s; a 511 MB worst case
   where every line is a tool call to decode in 2.3-2.5 s. Files are streamed. A busier machine or
   a cold disk is slower: an independent check at load 40-65 measured 9-20 s for files of these
   sizes. Outside git, files changed by commands cannot be listed; the map's corner flags show
@@ -367,7 +368,8 @@ the map (`show_atlas`), marks files as reading, editing, planned, done or issue 
 (`highlight_files`), asks where the risky code is (`get_hotspots`), and reviews what a Claude Code session
 touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code or Codex). The model gets a summary of
 a few hundred tokens once, and a line or two per highlight call; the full map goes to the view out
-of band, so a 5,000-file repository costs no more context than a 50-file one.
+of band, so a 5,000-file repository costs about the same context as a 50-file one (about 300 to
+400 tokens either way).
 
 The server also starts the browser page and puts its link in every `show_atlas` reply, so in a
 terminal agent you ask "show me the atlas" and open the link. `--no-companion` turns the page off.
@@ -595,7 +597,7 @@ infra/      Browser, host and packaging checks, the MCP Apps test host, the web 
 docs/       Architecture, launch plan and launch kit (docs/launch/), screenshots
 ```
 
-The UI ships as a single `ui://` resource of about 310 KB, gzip about 90 KB, with nothing loaded
+The UI ships as a single `ui://` resource of about 340 KB, gzip about 97 KB, with nothing loaded
 from the network. The snapshot is a compact tuple format: path, lines, bytes, language index,
 churn, last commit, flags. Module boundaries (views never reach the source; only `source/mcp.ts`
 touches the MCP SDK; source modules stay under 250 lines) are enforced by
@@ -604,13 +606,13 @@ touches the MCP SDK; source modules stay under 250 lines) are enforced by
 ## Verification
 
 Everything below runs on macOS against the built artifacts. CI also runs the unit and end-to-end
-suite on Ubuntu (Node 20 and 24) and Windows (Node 24), and the release rehearsal and the quick
-start on Ubuntu; the browser and inline-host checks run on macOS only. Current pass counts and
+suite on Ubuntu and macOS (Node 20 and 24) and Windows (Node 24), the release rehearsal on Ubuntu
+and macOS, and the quick start on Ubuntu; the browser and inline-host checks run on a local Mac only. Current pass counts and
 dates are in [STATUS.md](STATUS.md); this table says what each check covers.
 
 | Surface | How it was verified |
 |---|---|
-| MCP over stdio | Real MCP client: lists 5 tools, reads the `ui://` resource, calls every tool, checks path-escape errors; Node 20 and 24 in CI, 22 locally |
+| MCP over stdio | Real MCP client: lists 6 tools, reads the `ui://` resource, calls every tool, checks path-escape errors; Node 20 and 24 in CI, 22 locally |
 | MCP over Streamable HTTP | Real MCP client against `--http --port 0`; cross-origin requests refused by default; an allowed origin gets CORS for that origin only; 401 without the bearer token; foreign `Host` refused |
 | Inline in chat (our test host only) | Minimal MCP Apps host (`infra/host-check`) mounts the view in a sandboxed iframe and delivers the result through the official `AppBridge`; verified with `_meta` stripped too, where the view falls back to `atlas_data`, with two parallel calls, and with the poll cadence timed at the bridge; automated by `infra/scripts/host-check.mjs` |
 | Browser view | Headless Chrome drives hover, click, preview, Escape, color modes, filter, legend filter, zoom, breadcrumb, `/` shortcut, and the PNG export; fails on any console error |
@@ -619,7 +621,7 @@ dates are in [STATUS.md](STATUS.md); this table says what each check covers.
 | First-run states | Empty folder, unreadable folder and files, a file cap, a missing path, no git, no commits: the message, note bar, stats and legend in both views, axe on the note bar, a phone |
 | Packaging | `npm pack` of both packages, an offline install of the server tarball, MCP over stdio from the installed bin, and the dsh plugin's registered command (`infra/scripts/pack-check.mjs`) |
 | DeepSeek Harness | `dsh plugin add` into a throwaway profile on `0.2.2-rc.5`; the profile composes the plugin row, the harness starts the server and registers its tools. `0.2.3-alpha.3` accepts and composes the bundle too (2026-12-05, from a dsh checkout; not rerun since) |
-| Large repository | React (`facebook/react`, 7,284 files, an earlier clone): scanned in ~0.5 s, 4,000 drawn, the other 3,284 reported as not drawn; synthetic 20k and 100k-file trees |
+| Large repositories | `infra/scripts/scale-bench.mjs` on shallow clones, 2026-12-20, an M5 Max Mac under heavy load (load average 80 to 240, so slower than an idle machine), medians of 3. From `vibe-atlas open` to a painted map in headless Chrome: `facebook/react` (7,353 files) **0.44 s**, `kubernetes/kubernetes` (32,120) **0.96 s**, `torvalds/linux` (97,399) **1.27 s**; the map data is 58 to 61 KB gzip at each size (4,000 largest files drawn), the browser paints it in about 22 ms and holds under 9 MB of JS heap; idle with the tab open, the server used 0.01 s of CPU in 60 s; a file written on disk pulsed on screen in about 200 ms (180 to 247). Every Linux file drawn (`--max-files 100000`): 6.8 MB of map data (1.1 MB gzip), 2.4 to 3.8 s to the map, a 120 ms paint. Details: `logs/2026-12-20-r7-scale.md` |
 | Container | `docker build` of `infra/docker/Dockerfile`, then `scan` on a read-only mount and a real MCP client talking to the server inside the container (last built 2026-12-11, before live mode) |
 | Web demo | `infra/scripts/web-demo-check.mjs` loads the deployed page in headless Chrome: the map draws from the embedded snapshot, the replay reaches the map and moves on, a file's preview opens, no console error or CSP violation. `backend/tests/web-demo.test.ts` checks the page is self-contained (CSP `connect-src 'none'`) and holds no local path |
 | Claude Code, Cursor, Codex | `infra/scripts/agent-check.mjs` (not in CI: needs the agents signed in) runs the lines `setup` prints, from the clone, in a scratch config home, then a real model session in a scratch project with a bug: **Claude Code** 2.1.351 and the **Cursor CLI** 2026.12.15 each called `show_atlas` and `highlight_files`, fixed the bug and ran the tests; the map's link from the agent's reply served that project (not the clone) while it worked; `recap` of the Claude Code session listed the edit and the passing test run. **Codex** 0.177.4 took its line and started the server in the project folder, but its model service answered 403 from the test machine's network, so no Codex session ran (2026-12-20) |

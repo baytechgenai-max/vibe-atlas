@@ -81,24 +81,92 @@ async function fileLines(file: string): Promise<number> {
   }
 }
 
+/**
+ * Every character that can sit right before or right after a file name {@link namedBy} matches
+ * (`[\s/'"=:]` before, `[\s'";&|)]` after), so also every character a path holds before its name.
+ */
+const NAME_EDGE = /[\s/'"=:;&|)]/;
+
+/** A session's commands, looked up once for all the files a recap checks against them. */
+interface CommandIndex {
+  /** All commands in one string, for a plain substring test. */
+  joined: string;
+  /** The commands' words (split at {@link NAME_EDGE}), sorted and without repeats. */
+  words: string[];
+  /** The first command that runs a package manager and where in it (computed when first asked). */
+  packageManager?: { command: string; index: number } | null;
+}
+
+/**
+ * Keyed by the array itself: the callers build one per session and never change it afterwards
+ * ({@link removalLists} too).
+ */
+const commandIndexes = new WeakMap<readonly string[], CommandIndex>();
+
+function commandIndex(commands: readonly string[]): CommandIndex {
+  let index = commandIndexes.get(commands);
+  if (!index) {
+    const words = new Set<string>();
+    for (const command of commands) for (const w of command.split(NAME_EDGE)) if (w) words.add(w);
+    index = { joined: commands.join("\n"), words: [...words].sort() };
+    commandIndexes.set(commands, index);
+  }
+  return index;
+}
+
+/**
+ * False when no command can name `rel`, decided without going through the commands one by one.
+ * A command names a file by holding its path anywhere, or its name between the edges of
+ * {@link NAME_EDGE}. Either way, a name with no edge character in it starts a word of the command
+ * (in a path, a `/` comes right before the name), so a name no word starts with is named nowhere.
+ * A top-level path, or a name holding an edge character, falls back to a substring test, which
+ * both ways of naming imply too. True only means "maybe": {@link namedBy} then checks command by
+ * command. Without this, a recap of a long session (2,000 commands) on a big change (95,000 files
+ * in a commit made during it) tried 190 million command and file pairs: 126 s.
+ */
+function mayBeNamed(rel: string, index: CommandIndex): boolean {
+  const slash = rel.lastIndexOf("/");
+  const base = rel.slice(slash + 1);
+  if (slash < 0 || base === "" || NAME_EDGE.test(base)) return index.joined.includes(base);
+  const { words } = index;
+  let lo = 0;
+  let hi = words.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (words[mid]! < base) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < words.length && words[lo]!.startsWith(base);
+}
+
 /** The first command that names `rel` (path, or a file name of 4+ characters), or a package manager for manifests. */
 function namedBy(rel: string, commands: readonly string[]): { by: string; byRule: "named" | "package-manager" } | undefined {
-  const base = rel.split("/").pop()!;
-  for (const command of commands) {
-    let index = command.indexOf(rel);
-    if (index < 0 && base.length >= 4) {
-      const re = new RegExp(`(^|[\\s/'"=:])${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[\\s'";&|)])`);
-      const m = re.exec(command);
-      if (m) index = m.index + m[1]!.length;
+  const index = commandIndex(commands);
+  if (mayBeNamed(rel, index)) {
+    const base = rel.split("/").pop()!;
+    const re = base.length >= 4 ? new RegExp(`(^|[\\s/'"=:])${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[\\s'";&|)])`) : null;
+    for (const command of commands) {
+      let at = command.indexOf(rel);
+      if (at < 0 && re) {
+        const m = re.exec(command);
+        if (m) at = m.index + m[1]!.length;
+      }
+      if (at >= 0) return { by: commandSnippet(command, at, 60), byRule: "named" };
     }
-    if (index >= 0) return { by: commandSnippet(command, index, 60), byRule: "named" };
   }
   const risk = riskOf(rel);
   if (risk === "lockfile" || risk === "dependencies") {
-    for (const command of commands) {
-      const m = PACKAGE_MANAGER.exec(command);
-      if (m) return { by: commandSnippet(command, m.index, 60), byRule: "package-manager" };
+    if (index.packageManager === undefined) {
+      index.packageManager = null;
+      for (const command of commands) {
+        const m = PACKAGE_MANAGER.exec(command);
+        if (m) {
+          index.packageManager = { command, index: m.index };
+          break;
+        }
+      }
     }
+    if (index.packageManager) return { by: commandSnippet(index.packageManager.command, index.packageManager.index, 60), byRule: "package-manager" };
   }
   return undefined;
 }
@@ -154,22 +222,47 @@ export function deletionNamedBy(rel: string, commands: readonly string[]): { by:
   const named = namedBy(rel, commands);
   if (named?.byRule === "named") return { by: named.by, byRule: "named" };
   const folders = rel.split("/").slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join("/"));
+  for (const rm of removals(commands)) {
+    for (const { target, globs } of rm.targets) {
+      const hit =
+        (rm.recursive && folders.some((dir) => target === dir || target.endsWith(`/${dir}`))) ||
+        globs.some((g) => g.test(rel) || (rm.recursive && folders.some((dir) => g.test(dir))));
+      if (hit) return { by: commandSnippet(rm.command, Math.max(0, rm.command.indexOf(rm.segment.trim())), 60), byRule: "named" };
+    }
+  }
+  return undefined;
+}
+
+/** A removing part of a command ({@link removal}), with its targets and their globs ready. */
+interface Removal {
+  command: string;
+  segment: string;
+  recursive: boolean;
+  targets: Array<{ target: string; globs: RegExp[] }>;
+}
+
+const removalLists = new WeakMap<readonly string[], Removal[]>();
+
+/** The removing parts of `commands`, in order, parsed once for every deleted file checked against them. */
+function removals(commands: readonly string[]): Removal[] {
+  let list = removalLists.get(commands);
+  if (list) return list;
+  list = [];
   for (const command of commands) {
     for (const segment of segments(command)) {
       const rm = removal(segment);
       if (!rm) continue;
-      for (const w of rm.words) {
+      const targets = rm.words.map((w) => {
         const target = w.replace(/\/+$/, "");
         // The command may run in another folder or give an absolute path: compare trailing parts.
         const globs = /[*?[]/.test(target) ? target.split("/").map((_, k, parts) => parts.slice(k).join("/")).filter(Boolean).map(globRegex) : [];
-        const hit =
-          (rm.recursive && folders.some((dir) => target === dir || target.endsWith(`/${dir}`))) ||
-          globs.some((g) => g.test(rel) || (rm.recursive && folders.some((dir) => g.test(dir))));
-        if (hit) return { by: commandSnippet(command, Math.max(0, command.indexOf(segment.trim())), 60), byRule: "named" };
-      }
+        return { target, globs };
+      });
+      list.push({ command, segment, recursive: rm.recursive, targets });
     }
   }
-  return undefined;
+  removalLists.set(commands, list);
+  return list;
 }
 
 /**

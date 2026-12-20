@@ -245,6 +245,13 @@ export async function startLiveWatch(options: LiveWatchOptions): Promise<LiveWat
   /** The polling watcher that took over after the file watcher failed. */
   let swap: LiveWatch | null = null;
   let swapping: Promise<LiveWatch> | null = null;
+  /**
+   * When git started holding back the current batch, or -1. Declared before the watcher starts:
+   * an event during the start (watching each folder of a big tree takes a while) arms a timer
+   * that can fire before `subscribe` returns, and `fire` read this binding before its `let` ran
+   * ("Cannot access 'busySince' before initialization", an uncaught error in a timer).
+   */
+  let busySince = -1;
   const folderWatch = (options.watcher ?? (platform === "linux" ? "folders" : "recursive")) === "folders";
   const subscribe: Subscribe =
     options.subscribe ??
@@ -298,9 +305,6 @@ export async function startLiveWatch(options: LiveWatchOptions): Promise<LiveWat
     // shutdown path in `index.ts` calls it.
     timer = setTimeout(fire, Math.max(0, at - now()));
   }
-
-  /** When git started holding back the current batch, or -1. */
-  let busySince = -1;
 
   function fire(): void {
     timer = undefined;
