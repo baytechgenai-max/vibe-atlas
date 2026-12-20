@@ -12,7 +12,10 @@
  * small project made here whose test file a "shell command" turned into a skip.
  *
  * Checks: the first `recap` works and flags the skip; what got installed is the bundle alone (no
- * sources, no dependencies); `open` prints a link that serves the map. Prints the times and sizes.
+ * sources, no dependencies) and the commit it came from (`install.json`); `open` prints a link that
+ * serves the map; `setup` prints agent lines that start Vibe Atlas through npx pinned to this
+ * commit's short hash, never npx's temporary cache folder; and that printed spec installs and
+ * prints the same lines (a short hash is what npm 10 can fetch). Prints the times and sizes.
  * Only the commit is installed, so commit first when running it by hand. POSIX only (it stops
  * `open` by its process group). The scratch folder is removed unless `KEEP=1`.
  *
@@ -75,11 +78,18 @@ const files = installed ? walk(installed).filter((f) => !f.includes(`${path.sep}
 const bytes = files.reduce((n, f) => n + fs.statSync(f).size, 0);
 const names = files.map((f) => path.relative(installed ?? "", f).split(path.sep).join("/")).sort();
 check(
-  names.length > 0 && names.every((n) => /^vibe-atlas-workspace\/(package\.json|README\.md|LICENSE|backend\/dist\/index\.js|backend\/dist\/ui\/[\w.-]+\.html)$/.test(n)),
+  names.length > 0 && names.every((n) => /^vibe-atlas-workspace\/(package\.json|README\.md|LICENSE|backend\/dist\/(index\.js|install\.json)|backend\/dist\/ui\/[\w.-]+\.html)$/.test(n)),
   "installed: one package, the bundled server and its UI only",
   `${names.length} files, ${(bytes / 1024 / 1024).toFixed(1)} MB`,
 );
 if (names.some((n) => !n.startsWith("vibe-atlas-workspace/"))) console.log(names.join("\n"));
+let recorded = "";
+try {
+  recorded = JSON.parse(fs.readFileSync(path.join(installed ?? "", "vibe-atlas-workspace", "backend", "dist", "install.json"), "utf8")).resolved;
+} catch {
+  // missing: the check below fails
+}
+check(recorded === spec, "the install records the commit it was built from (backend/dist/install.json)", recorded || "missing");
 
 // 3. `open` from the same spec (now cached): the printed link serves the map of the project.
 started = Date.now();
@@ -111,6 +121,36 @@ try {
     // already gone
   }
 }
+
+// 4. `setup` from the npx install: the agent lines start Vibe Atlas through npx, pinned to this
+// commit's short hash, never the cache folder (npm may clean it); then that printed spec installs
+// (a fresh install and build, as an agent's first start does) and prints the same lines.
+const short = sha.slice(0, 12);
+const pinned = `git+${pathToFileURL(root).href}#${short}`;
+const setupFrom = (from) => {
+  try {
+    return execFileSync(npx, ["-y", from, "setup", project], { encoding: "utf8", env, cwd: scratch, timeout: 10 * 60_000, stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32" });
+  } catch (error) {
+    return `${error.stdout ?? ""}${error.stderr ?? ""}`;
+  }
+};
+const serverWords = (text) => {
+  const line = text.split("\n").find((l) => l.trim().startsWith("claude mcp add")) ?? "";
+  const words = line.trim().split(/\s+/);
+  return words.slice(words.indexOf("--") + 1);
+};
+const setupOut = setupFrom(spec);
+const words = serverWords(setupOut);
+check(
+  /^npx(\.cmd)?$/.test(path.basename(words[0] ?? "")) && words.slice(1).join(" ") === `-y ${pinned} --stdio --live` && setupOut.includes(`codex mcp add vibe-atlas -- ${words.join(" ")}`) && !setupOut.includes("_npx"),
+  "setup from the npx install prints npx lines pinned to this commit, no cache folder",
+  words.join(" ") || setupOut.trim().split("\n").pop(),
+);
+check(setupOut.includes(`pinned to commit ${short}`) && setupOut.includes("about 15 s") && setupOut.includes("a clone gives a faster, fixed path"), "setup says the first start builds once and a clone is faster");
+started = Date.now();
+const again = setupFrom(pinned);
+check(serverWords(again).slice(1).join(" ") === `-y ${pinned} --stdio --live`, "the printed spec installs by its short hash and prints the same lines", `${((Date.now() - started) / 1000).toFixed(1)} s, a fresh install`);
+if (failures > 0) console.log(setupOut, again);
 
 if (process.env.KEEP === "1") console.log(`kept ${scratch}`);
 else fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });

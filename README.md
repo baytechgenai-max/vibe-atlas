@@ -59,6 +59,12 @@ npx -y github:baytechgenai-max/vibe-atlas#main recap .   # after an agent sessio
 from an empty npm cache on macOS: 14 s to the first `recap` on Node 20 (npm 10) and on Node 24
 (npm 11). CI installs it this way from every commit (`infra/scripts/git-install-check.mjs`).
 
+`npx -y github:baytechgenai-max/vibe-atlas#main setup .` prints the agent lines too. Run this way,
+they start Vibe Atlas through npx, pinned to the short hash of the commit that ran
+(`claude mcp add --scope user vibe-atlas -- npx -y github:baytechgenai-max/vibe-atlas#<hash> --stdio --live`,
+with `cmd /c` before `npx` on Windows), never npx's cache folder, which npm may clean at any time.
+The agent's first start builds that commit once (about 15 s); a clone gives a faster, fixed path.
+
 `open` prints a `127.0.0.1` link. Open it, then start your agent in that project as usual (Claude
 Code, Cursor, Codex, anything): files it changes pulse on the map, then fade. Ctrl+C stops it.
 

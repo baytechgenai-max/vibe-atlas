@@ -9,6 +9,10 @@
  * filed under the folder it is typed in (the clone, for someone who just built it), so the line
  * says `--scope user`. The Cursor CLI does not expand `${workspaceFolder}`, so the Cursor file names
  * the project's absolute path.
+ *
+ * Run through `npx -y github:...`, the bundle sits in npx's cache (`<npm cache>/_npx/<hash>/...`),
+ * which npm may clean at any time, so the lines start it through npx instead, pinned to the commit
+ * that is running (`install.json`, written when the git install builds) or else to `#main`.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -23,23 +27,118 @@ export interface SetupInput {
   /** The project to map, absolute. */
   project: string;
   platform: NodeJS.Platform;
+  /**
+   * Set when the server runs from npx's install cache (`npx -y github:...`): that folder is
+   * temporary (npm may clean it at any time), so the agent lines start Vibe Atlas through npx.
+   */
+  npx?: NpxLaunch;
 }
+
+export interface NpxLaunch {
+  /** What npx installs: `github:<owner>/<repo>#<short commit>`, or `...#main` when the commit is unknown. */
+  spec: string;
+  /** The short commit the spec is pinned to, or null when it follows `main`. */
+  commit: string | null;
+  /** How a terminal agent starts npx: `npx` when the PATH's node is this one, else the npx beside this Node. */
+  npx: string;
+  /** npx for GUI apps (Cursor): the one beside the absolute Node. */
+  npxAbsolute: string;
+}
+
+/** Where Vibe Atlas comes from when the install does not say: the public repository. */
+export const DEFAULT_SOURCE = "github:baytechgenai-max/vibe-atlas";
+/**
+ * Commit characters in a printed spec: npm 10 (Node 20's) cannot install `github:o/r#<full
+ * 40-character hash>` (measured 2026-12-20); a short hash it resolves by cloning.
+ */
+export const SHORT_COMMIT = 12;
 
 /** Quotes one argument for the user's shell: POSIX single quotes, or cmd/PowerShell double quotes. */
 export function shellQuote(arg: string, platform: NodeJS.Platform): string {
-  if (/^[\w@%+=:,./\\-]+$/.test(arg)) return arg;
+  // `#` is plain inside a word (`github:o/r#abc`); only a leading one starts a comment.
+  if (/^[\w@%+=:,./\\-][\w@%+=:,./\\#-]*$/.test(arg)) return arg;
   if (platform === "win32") return `"${arg.replace(/"/g, '\\"')}"`;
   return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
-/** The server command, as a terminal agent starts it: `<node> <script> --stdio --live`. */
-export function serverArgs(input: SetupInput): string[] {
-  return [input.script, "--stdio", "--live"];
+/**
+ * True when `script` runs from npx's install cache, `<npm cache>/_npx/<hash>/node_modules/...`
+ * (`~/.npm/_npx` on macOS and Linux, `%LocalAppData%\npm-cache\_npx` on Windows, wherever
+ * `npm_config_cache` points). npm names that folder `_npx` on every platform and version since 7.
+ */
+export function inNpxCache(script: string): boolean {
+  return script.split(/[\\/]+/).some((segment) => segment.toLowerCase() === "_npx");
 }
 
-/** `.cursor/mcp.json` for the project: absolute Node (Cursor may not see nvm's PATH) and `--root`. */
+/**
+ * npm's `resolved` for a git install (`git+ssh://git@github.com/o/r.git#<40 hex>`) as the source
+ * to give npx (`github:o/r`) and the full commit. Credentials in a URL are dropped. Null when it
+ * names no full commit.
+ */
+export function parseResolved(resolved: string): { source: string; commit: string } | null {
+  const match = /^(.+)#([0-9a-f]{40})$/i.exec(resolved.trim());
+  if (!match) return null;
+  const url = match[1]!.replace(/^([a-z+]+:\/\/)[^@/]*@/i, (all, scheme: string) => (/^git\+ssh:|^ssh:/i.test(scheme) ? all : scheme));
+  const hosted = /^(?:git\+)?(?:ssh:\/\/[^@/]+@|https?:\/\/|git:\/\/)(github\.com|gitlab\.com|bitbucket\.org)[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(url);
+  const source = hosted ? `${hosted[1]!.split(".")[0]!.toLowerCase()}:${hosted[2]}/${hosted[3]}` : url;
+  return { source, commit: match[2]!.toLowerCase() };
+}
+
+/**
+ * The npx spec for the running install: from `install.json` beside the bundle (written by the git
+ * install's `prepare`, infra/scripts/git-install-prepare.mjs), else from npm's own record of the
+ * install (`<npx folder>/node_modules/.package-lock.json`), else `#main`.
+ */
+export function npxSpec(script: string, read: (file: string) => string = (file) => fs.readFileSync(file, "utf8")): { spec: string; commit: string | null } {
+  const attempt = (find: () => unknown): string | null => {
+    try {
+      const value = find();
+      return typeof value === "string" ? value : null;
+    } catch {
+      return null;
+    }
+  };
+  const embedded = () => attempt(() => (JSON.parse(read(path.join(path.dirname(script), "install.json"))) as { resolved?: unknown }).resolved);
+  const recorded = () =>
+    attempt(() => {
+      // `<npx folder>/node_modules/<package>/backend/dist/index.js`: npm keys the package by its path there.
+      const segments = path.resolve(path.dirname(script), "..", "..").split(/[\\/]+/);
+      const at = segments.lastIndexOf("node_modules");
+      if (at < 1) return null;
+      const lock = JSON.parse(read([...segments.slice(0, at + 1), ".package-lock.json"].join(path.sep))) as { packages?: Record<string, { resolved?: unknown }> };
+      return lock.packages?.[segments.slice(at).join("/")]?.resolved;
+    });
+  for (const resolved of [embedded(), recorded()]) {
+    const parsed = resolved ? parseResolved(resolved) : null;
+    if (parsed) {
+      const commit = parsed.commit.slice(0, SHORT_COMMIT);
+      return { spec: `${parsed.source}#${commit}`, commit };
+    }
+  }
+  return { spec: `${DEFAULT_SOURCE}#main`, commit: null };
+}
+
+/**
+ * The words that start the server, before its own flags: `<node> <script>` from a clone, `npx -y
+ * <spec>` from npx's cache. On Windows npx is a `.cmd` script, which clients cannot start without
+ * a shell, so it goes through `cmd /c` (Claude Code's documented form). `gui`: for apps that do
+ * not see a shell's PATH (Cursor), absolute paths.
+ */
+export function launchWords(input: SetupInput, gui = false): string[] {
+  if (!input.npx) return [gui ? input.nodeAbsolute : input.node, input.script];
+  if (input.platform === "win32") return ["cmd", "/c", "npx", "-y", input.npx.spec];
+  return [gui ? input.npx.npxAbsolute : input.npx.npx, "-y", input.npx.spec];
+}
+
+/** The server command, as a terminal agent starts it: `<launch words> --stdio --live`. */
+export function serverArgs(input: SetupInput): string[] {
+  return [...launchWords(input), "--stdio", "--live"];
+}
+
+/** `.cursor/mcp.json` for the project: absolute Node or npx (Cursor may not see nvm's PATH) and `--root`. */
 export function cursorConfig(input: SetupInput): { mcpServers: Record<string, { command: string; args: string[] }> } {
-  return { mcpServers: { "vibe-atlas": { command: input.nodeAbsolute, args: [...serverArgs(input), "--root", input.project] } } };
+  const [command, ...args] = launchWords(input, true);
+  return { mcpServers: { "vibe-atlas": { command: command!, args: [...args, "--stdio", "--live", "--root", input.project] } } };
 }
 
 /** The Cursor file as people write it: one line for the server, so the paths read at a glance. */
@@ -49,14 +148,23 @@ export function cursorJson(input: SetupInput): string {
   return `{\n  "mcpServers": {\n    "vibe-atlas": { "command": ${JSON.stringify(server.command)}, "args": [${args}] }\n  }\n}`;
 }
 
+/** The one line that says what an npx launch costs, and the faster way. */
+export function npxNote(launch: NpxLaunch): string {
+  const from = launch.commit ? `pinned to commit ${launch.commit}, the one running now` : "following the latest commit on main";
+  return `These start Vibe Atlas through npx (${from}): the first start builds it once (about 15 s); a clone gives a faster, fixed path (README: Run it on your repo).`;
+}
+
 export function setupText(input: SetupInput): string {
   const q = (arg: string) => shellQuote(arg, input.platform);
-  const server = [input.node, ...serverArgs(input)].map(q).join(" ");
+  const server = serverArgs(input).map(q).join(" ");
   // Join with the separator of the platform the lines are for, not the one this runs on.
   const cursorFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, ".cursor", "mcp.json");
   const cursor = cursorJson(input).split("\n").map((line) => `  ${line}`).join("\n");
+  // In the user's own terminal npx needs no `cmd /c`.
+  const open = input.npx ? [input.platform === "win32" ? "npx" : input.npx.npx, "-y", input.npx.spec] : [input.node, input.script];
   return [
     `Add Vibe Atlas to your agent. Each command is complete: paste it as is, in any folder.`,
+    ...(input.npx ? [npxNote(input.npx)] : []),
     ``,
     `Claude Code, for every project (the map shows the folder you start claude in):`,
     `  claude mcp add --scope user vibe-atlas -- ${server}`,
@@ -74,7 +182,7 @@ export function setupText(input: SetupInput): string {
     `"Already exists"? Remove the old entry first: claude mcp remove --scope user vibe-atlas.`,
     ``,
     `Without an agent, the map in your browser:`,
-    `  ${[input.node, input.script, "open", input.project].map(q).join(" ")}`,
+    `  ${[...open, "open", input.project].map(q).join(" ")}`,
     ``,
   ].join("\n");
 }
@@ -101,14 +209,25 @@ export function nodeOnPath(env: Record<string, string | undefined>, execPath: st
   return null;
 }
 
+/** The npx a shell would run beside `node` (npm installs them side by side), or plain `npx`. */
+function npxBeside(node: string, platform: NodeJS.Platform): string {
+  if (!path.isAbsolute(node)) return "npx";
+  const candidate = path.join(path.dirname(node), platform === "win32" ? "npx.cmd" : "npx");
+  return fs.existsSync(candidate) ? candidate : "npx";
+}
+
 /** The input for this process: the running bundle, this Node, and the project folder. */
 export function setupInput(script: string, project: string, env: Record<string, string | undefined> = process.env): SetupInput {
   const onPath = nodeOnPath(env, process.execPath, process.platform);
-  return {
+  const input: SetupInput = {
     script: path.resolve(script),
     node: onPath ? "node" : process.execPath,
     nodeAbsolute: onPath ?? process.execPath,
     project: path.resolve(project),
     platform: process.platform,
   };
+  if (inNpxCache(input.script)) {
+    input.npx = { ...npxSpec(input.script), npx: onPath ? "npx" : npxBeside(process.execPath, process.platform), npxAbsolute: npxBeside(input.nodeAbsolute, process.platform) };
+  }
+  return input;
 }

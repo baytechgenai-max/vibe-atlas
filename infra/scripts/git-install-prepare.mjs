@@ -16,6 +16,12 @@
  * npm runs `prepare` again when it packs the prepared clone: the bundle is there by then, so that
  * second run builds nothing. CI installs this way from the checked-out commit
  * (`infra/scripts/git-install-check.mjs`), so a change in npm shows up there.
+ *
+ * It also records which commit was installed, in `backend/dist/install.json` (`{ "resolved": ... }`),
+ * so that `setup` can print agent lines pinned to that commit (`npx -y github:o/r#<short hash>`)
+ * instead of npx's temporary cache folder. pacote puts the URL it is preparing, with the full
+ * commit, last in `_PACOTE_NO_PREPARE_` (`git+ssh://git@github.com/o/r.git#<40 hex>`); a GitHub
+ * install arrives as a tarball without `.git`, so this is the only place the commit is known.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -34,4 +40,11 @@ if (asGitDependency && !fs.existsSync(bundle)) {
   const [cmd, args] = npm && /\.[cm]?js$/.test(npm) ? [process.execPath, [npm]] : [process.platform === "win32" ? "npm.cmd" : "npm", []];
   execFileSync(cmd, [...args, "run", "build:node"], { cwd: root, stdio: ["ignore", "inherit", "inherit"], shell: cmd.endsWith(".cmd") });
   console.error(`vibe-atlas: built in ${((Date.now() - started) / 1000).toFixed(1)} s.`);
+  // Only the last entry is this install; the ones before it are the installs that led here.
+  const resolved = (process.env._PACOTE_NO_PREPARE_ ?? "").split("\n").pop()?.trim();
+  if (resolved && /#[0-9a-f]{40}$/i.test(resolved)) {
+    // Never keep a password or token from an https URL (`git@` of an ssh URL is a user name).
+    const clean = resolved.replace(/^(https?:\/\/|git\+https?:\/\/)[^@/]*@/i, "$1");
+    fs.writeFileSync(path.join(root, "backend", "dist", "install.json"), `${JSON.stringify({ resolved: clean })}\n`);
+  }
 }
