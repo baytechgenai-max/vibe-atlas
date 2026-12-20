@@ -7,6 +7,7 @@
 import { execFile } from "node:child_process";
 import { attachCommandChanges, noGitCommandChanges } from "./command-changes.ts";
 import { buildRecap, gitSession, type GitRunner, type ParsedSession, type Recap, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
+import { gitRangeSession } from "./git-range.ts";
 import { loadSession } from "./sessions.ts";
 import { reviewOf } from "./session-review.ts";
 import { caseMapper, gitTimeline, sessionTimeline } from "./session-timeline.ts";
@@ -45,11 +46,19 @@ export function gitRunner(dir: string): GitRunner {
 export async function runRecap(
   store: AtlasStore,
   roots: readonly string[],
-  source: { session: SessionFile } | { git: { since?: number } },
+  source: { session: SessionFile } | { git: { since?: number; base?: string; head?: string } },
   /** Build the replay timeline too (`--open`, `--export`); a plain recap does not need it. */
   withTimeline = true,
 ): Promise<RecapRun> {
   const run = gitRunner(store.base);
+  if ("git" in source && source.git.base !== undefined) {
+    // A pull request's range: git alone, no scan of the folder (fast on a big repository in CI).
+    if ((await run(["rev-parse", "--is-inside-work-tree"]).catch(() => "")).trim() !== "true") throw new Error(`${store.base} is not a git repository; recap --git needs git.`);
+    const session = await gitRangeSession(store.base, run, source.git.base, source.git.head);
+    const recap = buildRecap(session, roots);
+    recap.review = reviewOf(recap);
+    return { session, recap, timeline: null, reason: "a commit range has no replay yet (use --since for one).", known: [], meta: {} };
+  }
   const snapshot = await store.snapshot(store.base, true);
   const known = snapshot.files.map((f) => f[0]);
   const dirty = snapshot.git.isRepo ? new Map(snapshot.files.map((f) => [f[0], (f[6] & FLAG_DIRTY) !== 0])) : undefined;

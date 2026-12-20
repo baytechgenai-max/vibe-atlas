@@ -11,6 +11,7 @@
 import os from "node:os";
 import { AGENT, scrub, sharedPaths, sharedReview, STATUS_WORDS } from "./recap-export.ts";
 import { reviewCounts } from "./session-review.ts";
+import { rangeNotes, rangeText } from "./git-range.ts";
 import { commitsText, type Recap, type RecapFile } from "./session-recap.ts";
 
 export interface MarkdownOptions {
@@ -51,7 +52,7 @@ export function exportMarkdown(recap: Recap, options: MarkdownOptions = {}): str
   const out: string[] = [];
   const span = recap.start !== undefined && recap.end !== undefined ? `, ${duration(recap.end - recap.start)}` : "";
   const calls = recap.source === "git" ? "" : `, ${plural(recap.toolCalls, "tool call")}${recap.subagents ? ` incl. ${plural(recap.subagents, "sub-agent")}` : ""}`;
-  out.push(recap.source === "git" ? "### Changes in git: review" : `### ${AGENT[recap.source]} session review${span}${calls}`);
+  out.push(recap.range ? "### Pull request review (from git)" : recap.source === "git" ? "### Changes in git: review" : `### ${AGENT[recap.source]} session review${span}${calls}`);
   out.push("");
   const total = recap.edited.reduce((t, f) => ({ add: t.add + f.added, del: t.del + f.removed }), { add: 0, del: 0 });
   const created = recap.edited.filter((f) => f.created).length;
@@ -61,6 +62,16 @@ export function exportMarkdown(recap: Recap, options: MarkdownOptions = {}): str
     recap.outside.length ? `${plural(recap.outside.length, "file")} outside the folder` : "",
   ].filter(Boolean);
   out.push(`${parts.join(" · ")}.`);
+  if (recap.range) {
+    // A pull request (`recap --git --base`): which commits, and where the changes landed.
+    out.push("");
+    out.push([`${cell(rangeText(recap.range))}.`, ...rangeNotes(recap.range).map(cell)].join(" "));
+    if (recap.areas.length > 0) {
+      out.push("");
+      const shownAreas = recap.areas.slice(0, 8).map((a) => `${code(scrub(a.area, home))} ${plural(a.files, "file")} +${a.added} −${a.removed}`);
+      out.push(`Areas: ${shownAreas.join(" · ")}${recap.areas.length > 8 ? ` · ${plural(recap.areas.length - 8, "more area")}` : ""}.`);
+    }
+  }
   if (items.length > 0) {
     out.push("");
     out.push(`**Before you trust it** (${reviewCounts(review)}):`);

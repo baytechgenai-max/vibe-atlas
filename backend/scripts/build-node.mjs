@@ -24,6 +24,8 @@ await build({
   },
 });
 console.log(`Server bundled to ${path.relative(process.cwd(), path.join(backend, "dist", "index.js"))}`);
+// The GitHub Action (action.yml) runs only `recap`, which needs no UI: it builds the server alone.
+if (process.env.VIBE_ATLAS_SERVER_ONLY === "1") process.exit(0);
 await import("./copy-ui.mjs");
 
 // What a person who just built from a clone does next, with this clone's path filled in.
