@@ -324,3 +324,96 @@ describe("files changed by commands: names git quotes, and deletions", () => {
     expect(recapText(recap)).toContain("Their line counts are git's, against the last commit: they include any change a file already had, uncommitted, before the session.");
   }, GIT_TIMEOUT);
 });
+
+/**
+ * A real Claude Code session (2026-12-20, infra/scripts/agent-check.mjs): the project was
+ * committed 30 s before the prompt, the agent edited one file and ran the tests, and the recap
+ * listed the commit's files as changed by commands ("dependencies: package.json", "2 code files
+ * and 1 test file changed"). The minute of slack before the first tool call must stop at the
+ * person's first message.
+ */
+describe("the window starts no earlier than the person's first message", () => {
+  const GIT_TIMEOUT = 30_000;
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  /** A repository whose only commit (package.json, a test) was made `committedAgo` ms before `prompt`. */
+  function committedJustBefore(name: string, prompt: number, committedAgo: number) {
+    const repo = path.join(tmp, name);
+    fs.mkdirSync(repo);
+    const at = new Date(prompt - committedAgo).toISOString();
+    const git = (args: string[]) =>
+      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], {
+        cwd: repo, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at },
+      });
+    fs.mkdirSync(path.join(repo, "src"));
+    fs.mkdirSync(path.join(repo, "test"));
+    fs.writeFileSync(path.join(repo, "package.json"), '{"scripts":{"test":"node --test"}}\n');
+    fs.writeFileSync(path.join(repo, "src", "cart.js"), "export const total = () => 0;\n");
+    fs.writeFileSync(path.join(repo, "test", "cart.test.js"), "// test\n");
+    for (const rel of ["package.json", "src/cart.js", "test/cart.test.js"]) fs.utimesSync(path.join(repo, rel), new Date(prompt - committedAgo), new Date(prompt - committedAgo));
+    git(["init", "-q", "-b", "main"]);
+    git(["add", "-A"]);
+    git(["commit", "-q", "-m", "start"]);
+    return { repo, run: async (args: string[]) => git(args) };
+  }
+
+  /** Claude Code: the prompt, then (5 s later) an Edit of src/cart.js and `npm test`. */
+  function claudeTranscript(repo: string, prompt: number, withPrompt = true): ParsedSession {
+    const call = (id: string, name: string, input: object, ms: number, result: object = {}) => [
+      JSON.stringify({ type: "assistant", timestamp: iso(ms), cwd: repo, sessionId: "p1", message: { content: [{ type: "tool_use", id, name, input }] } }),
+      JSON.stringify({ type: "user", timestamp: iso(ms + 500), cwd: repo, sessionId: "p1", message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] }, toolUseResult: result }),
+    ];
+    return parseClaudeTranscript([
+      ...(withPrompt ? [JSON.stringify({ type: "user", timestamp: iso(prompt), cwd: repo, sessionId: "p1", message: { role: "user", content: "fix the rounding in total()" } })] : []),
+      ...call("e", "Edit", { file_path: path.join(repo, "src/cart.js"), old_string: "0", new_string: "1" }, prompt + 5_000, { structuredPatch: [{ lines: ["-0", "+1"] }] }),
+      ...call("t", "Bash", { command: "npm test" }, prompt + 8_000),
+    ].join("\n"), repo);
+  }
+
+  test("Claude Code: a commit 30 s before the prompt is not the session's", async () => {
+    const prompt = Date.now() - 60_000;
+    const { repo, run } = committedJustBefore("prompt-claude", prompt, 30_000);
+    fs.writeFileSync(path.join(repo, "src", "cart.js"), "export const total = () => 1;\n");
+    const s = claudeTranscript(repo, prompt);
+    expect(s.firstPrompt).toBe(Date.parse(iso(prompt)));
+    const recap = await attachCommandChanges(buildRecap(s, [repo]), s, repo, run);
+    expect(recap.edited.map((f) => f.path)).toEqual(["src/cart.js"]);
+    expect(recap.byCommands!.files.map((f) => f.path)).toEqual([]);
+    expect(recapText(recap)).not.toContain("package.json");
+    // The sessions list counts the same way.
+    const changes = await readGitChanges(repo, gitRunner(repo), prompt - 3_600_000);
+    expect(countFor(changes, s, recap.edited.map((f) => f.path))).toEqual({ files: 0, risky: 0 });
+  }, GIT_TIMEOUT);
+
+  test("without a message to bound it (a transcript that starts with a tool call), the minute of slack stays", async () => {
+    const prompt = Date.now() - 60_000;
+    const { repo, run } = committedJustBefore("prompt-none", prompt, 30_000);
+    const s = claudeTranscript(repo, prompt, false);
+    expect(s.firstPrompt).toBeUndefined();
+    const recap = await attachCommandChanges(buildRecap(s, [repo]), s, repo, run);
+    expect(recap.byCommands!.files.map((f) => f.path).sort()).toEqual(["package.json", "test/cart.test.js"]);
+  }, GIT_TIMEOUT);
+
+  test("a commit after the prompt and before the first tool call still counts", async () => {
+    const prompt = Date.now() - 60_000;
+    const { repo, run } = committedJustBefore("prompt-after", prompt, -2_000);
+    const s = claudeTranscript(repo, prompt);
+    const recap = await attachCommandChanges(buildRecap(s, [repo]), s, repo, run);
+    expect(recap.byCommands!.files.map((f) => f.path).sort()).toEqual(["package.json", "test/cart.test.js"]);
+  }, GIT_TIMEOUT);
+
+  test("Codex: the session header comes before the prompt; a commit between them is not the session's", async () => {
+    const prompt = Date.now() - 60_000;
+    const { repo, run } = committedJustBefore("prompt-codex", prompt, 20_000);
+    const rollout = [
+      JSON.stringify({ timestamp: iso(prompt - 40_000), type: "session_meta", payload: { id: "019c-codex", cwd: repo, timestamp: iso(prompt - 40_000) } }),
+      JSON.stringify({ timestamp: iso(prompt), type: "event_msg", payload: { type: "user_message", message: "fix the rounding" } }),
+      JSON.stringify({ timestamp: iso(prompt + 5_000), type: "response_item", payload: { type: "function_call", call_id: "x", name: "exec_command", arguments: JSON.stringify({ cmd: "npm test" }) } }),
+    ].join("\n");
+    const s = parseCodexTranscript(rollout, repo);
+    expect(s.firstPrompt).toBe(Date.parse(iso(prompt)));
+    expect(s.firstCall).toBe(Date.parse(iso(prompt + 5_000)));
+    const recap = await attachCommandChanges(buildRecap(s, [repo]), s, repo, run);
+    expect(recap.byCommands!.files.map((f) => f.path)).toEqual([]);
+  }, GIT_TIMEOUT);
+});

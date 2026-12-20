@@ -72,6 +72,13 @@ export interface ParsedSession {
   cwd?: string;
   start?: number;
   end?: number;
+  /**
+   * The earliest message from the person (a prompt, a slash command): the agent did nothing before
+   * it, so files and commits older than it are not the session's (see `commandChanges`).
+   */
+  firstPrompt?: number;
+  /** The first tool call, when `start` can be earlier (Codex's session header). */
+  firstCall?: number;
   /** Every tool call, any tool. */
   toolCalls: number;
   subagents: number;
@@ -230,6 +237,11 @@ export class ClaudeTranscript {
     this.session = into ?? { id: "", toolCalls: 0, subagents: 0, touches: [] };
   }
 
+  /** A message from the person (a `user` entry that is not a tool result): its time bounds the session. */
+  private prompted(at: number | undefined): void {
+    if (at !== undefined && (this.session.firstPrompt === undefined || at < this.session.firstPrompt)) this.session.firstPrompt = at;
+  }
+
   private span(at: number | undefined): void {
     if (at === undefined) return;
     const session = this.session;
@@ -301,6 +313,14 @@ export class ClaudeTranscript {
       return this.line(line.toString("utf8"));
     }
     // Neither a call nor a result: needed only for the folder (once), a title, or the first prompt.
+    // A person's message: only its time is read, from its bytes.
+    if (has(B_USER)) {
+      const at = line.indexOf(B_TIMESTAMP);
+      if (at >= 0) {
+        const from = at + B_TIMESTAMP.length;
+        this.prompted(time(line.toString("latin1", from, line.indexOf(34, from))));
+      }
+    }
     const meta = this.options.meta;
     if (
       (!this.session.cwd && has(B_CWD)) ||
@@ -316,6 +336,7 @@ export class ClaudeTranscript {
     const session = this.session;
     // Most lines are messages, attachments and bookkeeping: skip them before paying for JSON.parse.
     if (!line.includes('"tool_use"') && !line.includes('"tool_result"')) {
+      if (line.includes('"type":"user"')) this.prompted(time(line.match(TIMESTAMP)?.[1]));
       if (!session.cwd && line.includes('"cwd"')) {
         try { session.cwd = str(JSON.parse(line).cwd) ?? session.cwd; } catch { /* not JSON */ }
       }

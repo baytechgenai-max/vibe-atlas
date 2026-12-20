@@ -17,7 +17,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { codexHome, loadCodexSession, readCodexHead } from "./codex-session.ts";
-import { deletionNamedBy, WINDOW_AFTER_MS, WINDOW_BEFORE_MS } from "./command-changes.ts";
+import { deletionNamedBy, WINDOW_AFTER_MS, WINDOW_BEFORE_MS, windowStart } from "./command-changes.ts";
 import {
   buildRecap,
   forEachLine,
@@ -164,12 +164,12 @@ export async function readGitChanges(root: string, run: GitRunner, from: number,
  */
 export function countFor(
   changes: GitChanges,
-  session: Pick<ParsedSession, "start" | "end"> & { touches?: ParsedSession["touches"] },
+  session: Pick<ParsedSession, "start" | "end" | "firstPrompt" | "firstCall"> & { touches?: ParsedSession["touches"] },
   editedPaths: readonly string[],
   ignoreCase = process.platform === "darwin" || process.platform === "win32",
 ): { files: number; risky: number } | undefined {
   if (session.start === undefined || session.end === undefined) return undefined;
-  const from = session.start - WINDOW_BEFORE_MS;
+  const from = windowStart({ ...session, start: session.start });
   const to = session.end + WINDOW_AFTER_MS;
   // `git log --since/--until` work in whole seconds.
   const since = Math.floor(from / 1000) * 1000;

@@ -297,6 +297,7 @@ const B_FUNCTION_OUTPUT = Buffer.from('"function_call_output"');
 const B_CUSTOM_OUTPUT = Buffer.from('"custom_tool_call_output"');
 const B_CALL_ID = Buffer.from('"call_id":"');
 const B_USER_MESSAGE = Buffer.from('"user_message"');
+const B_TIMESTAMP = Buffer.from('"timestamp":"');
 const B_ROLE_USER = Buffer.from('"role":"user"');
 const B_MESSAGE = Buffer.from('"message"');
 
@@ -346,6 +347,14 @@ export class CodexTranscript {
   bytes(line: Buffer): void {
     const has = (needle: Buffer) => line.indexOf(needle) >= 0;
     const prompt = this.meta?.wantPrompt && this.meta.prompt === undefined && (has(B_USER_MESSAGE) || (has(B_ROLE_USER) && has(B_MESSAGE)));
+    // A person's message: only its time is read, from its bytes (it bounds the session).
+    if (has(B_USER_MESSAGE)) {
+      const at = line.indexOf(B_TIMESTAMP);
+      if (at >= 0) {
+        const from = at + B_TIMESTAMP.length;
+        this.prompted(time(line.toString("latin1", from, line.indexOf(34, from))));
+      }
+    }
     if (!prompt) {
       if (!WANTED_BYTES.some(has)) return;
       if (has(B_FUNCTION_OUTPUT) || has(B_CUSTOM_OUTPUT)) {
@@ -359,8 +368,13 @@ export class CodexTranscript {
     this.line(line.toString("utf8", 0, end));
   }
 
+  private prompted(at: number | undefined): void {
+    if (at !== undefined && (this.session.firstPrompt === undefined || at < this.session.firstPrompt)) this.session.firstPrompt = at;
+  }
+
   line(text: string): void {
     if (this.meta?.wantPrompt && this.meta.prompt === undefined) this.promptLine(text, this.meta);
+    if (text.includes('"user_message"')) this.prompted(time(text.match(/"timestamp":"([^"]+)"/)?.[1]));
     if (!WANTED.some((w) => text.includes(w))) return;
     let entry: Record<string, unknown>;
     try {
@@ -417,6 +431,7 @@ export class CodexTranscript {
     if (kind !== "function_call" && kind !== "custom_tool_call" && kind !== "local_shell_call") return;
     this.session.toolCalls++;
     span(at);
+    if (at !== undefined && (this.session.firstCall === undefined || at < this.session.firstCall)) this.session.firstCall = at;
     const name = str(payload.name) ?? (kind === "local_shell_call" ? "shell" : "");
     let args: unknown;
     let commands: string[] = [];

@@ -6,7 +6,8 @@
  * generator, `git mv`) changes files without naming them anywhere the transcript can be trusted.
  * Git can: in a git folder, the files that changed during the session's time window are
  *   - uncommitted now and last written (file time) between the session's first and last tool
- *     call, a minute before and two minutes after allowed for clocks and slow writes, or
+ *     call, a minute before (never before the person's first message) and two minutes after
+ *     allowed for clocks and slow writes, or
  *   - in a commit made in that window,
  * and the ones no edit tool touched are listed as "changed by commands". When a command of the
  * session names the file (its path, or its name), or the file is a lockfile or manifest and the
@@ -33,6 +34,18 @@ import { commandSnippet, parseNumstat, riskOf, unquoteGitPath, type CommandChang
 /** Slack before the first tool call and after the last one, for clocks and slow writes. */
 export const WINDOW_BEFORE_MS = 60_000;
 export const WINDOW_AFTER_MS = 120_000;
+
+/**
+ * Where a session's window starts: a minute before its first tool call, but never before the
+ * person's first message. A commit or an edit made just before typing the prompt is theirs, not
+ * the agent's (a real Claude Code session, 2026-12-20: the project's own commit 30 s before the
+ * prompt was listed as changed by commands, with a "dependencies" flag on package.json).
+ */
+export function windowStart(session: Pick<ParsedSession, "firstPrompt" | "firstCall"> & { start: number }): number {
+  const firstCall = session.firstCall ?? session.start;
+  const prompt = session.firstPrompt !== undefined && session.firstPrompt <= firstCall ? session.firstPrompt : -Infinity;
+  return Math.max(session.start - WINDOW_BEFORE_MS, prompt);
+}
 
 /** Commands that rewrite manifests and lockfiles without naming them. */
 const PACKAGE_MANAGER = /\b(npm|pnpm|yarn|bun|npx)\s+(install|i|add|remove|rm|uninstall|update|up|upgrade|ci|dedupe)\b|\b(pip3?|uv|poetry|pipenv)\s+(install|add|remove|lock|sync|update)\b|\bcargo\s+(add|remove|update|install)\b|\bgo\s+(get|mod\s+tidy)\b|\b(bundle|gem)\s+(install|update|add)\b|\bcomposer\s+(require|install|update|remove)\b/;
@@ -169,7 +182,7 @@ export async function commandChanges(recap: Recap, session: ParsedSession, root:
   if (session.start === undefined || session.end === undefined) {
     return { files: [], before: 0, after: 0, reason: "the transcript has no times to compare git with." };
   }
-  const from = session.start - WINDOW_BEFORE_MS;
+  const from = windowStart(session as typeof session & { start: number });
   const to = session.end + WINDOW_AFTER_MS;
   const fold = opts.ignoreCase ?? (process.platform === "darwin" || process.platform === "win32");
   const key = (rel: string) => (fold ? rel.toLowerCase() : rel);
