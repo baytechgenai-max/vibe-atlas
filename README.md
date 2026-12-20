@@ -70,10 +70,29 @@ Code, Cursor, Codex, anything): files it changes pulse on the map, then fade. Ct
 
 `setup` prints, with this clone's paths and your project's filled in, one command for Claude Code
 (`claude mcp add --scope user ...`, for every project, run from any folder), one for Codex
-(`codex mcp add ...`) and the `.cursor/mcp.json` for Cursor. Then ask the agent to "show me the
-atlas": the reply carries the map's link, and the agent can mark the files it reads, edits and
-plans. It changes nothing on its own; [Let your agent draw on the map](#let-your-agent-draw-on-the-map-mcp)
-says what the agent gets.
+(`codex mcp add ...`), one for Gemini CLI (`gemini mcp add --scope user ...`) and the
+`.cursor/mcp.json` for Cursor. Then ask the agent to "show me the atlas": the reply carries the
+map's link, and the agent can mark the files it reads, edits and plans. It changes nothing on its
+own; [Let your agent draw on the map](#let-your-agent-draw-on-the-map-mcp) says what the agent gets.
+
+<a id="setup-write"></a>**Or let it write the entry.** `setup --write <agent> [dir]` adds Vibe Atlas
+to one agent's config: `claude-code`, `codex`, `cursor` or `gemini`. It first prints the change as
+a diff of that file and asks (`--yes` skips the question; without a terminal it writes nothing
+unless `--yes` is given), copies the file to `<file>.vibe-atlas-<time>.bak`, and changes only the
+`vibe-atlas` entry: other servers, comments and indentation stay as they were. Run again, it says
+there is nothing to change, or updates an entry that points somewhere else (a moved clone).
+`setup --remove <agent>` takes it out the same way. A file that does not parse is left alone.
+
+| Agent | File written | How |
+|---|---|---|
+| Claude Code | `~/.claude.json`, `mcpServers` (user scope; in `$CLAUDE_CONFIG_DIR` when set) | its own `claude mcp add-json --scope user` / `claude mcp remove --scope user` when `claude` is on `PATH`, else the file |
+| Codex | `~/.codex/config.toml` (`$CODEX_HOME` when set), `[mcp_servers.vibe-atlas]` | the file, as `codex mcp add` writes it |
+| Cursor | the project's `.cursor/mcp.json`; `--global`: `~/.cursor/mcp.json` (no `--root`: the map follows the folder Cursor starts it in) | the file |
+| Gemini CLI | `~/.gemini/settings.json` (`$GEMINI_CLI_HOME/.gemini` when set), `mcpServers` | the file (comments kept) |
+
+The paths come from each tool's documentation, cited in `backend/src/setup-write.ts`; the result was
+read back by Claude Code 2.1.351 (`claude mcp get`), codex-cli 0.177.4 (`codex mcp list`) and the
+Cursor CLI 2026.12.15 (`cursor-agent mcp list`) in a scratch home.
 
 After a session, from the clone (`recap` and `sessions` read Claude Code's and Codex's transcripts):
 
@@ -505,7 +524,10 @@ claude mcp add --scope user vibe-atlas -- node /path/to/vibe-atlas/backend/dist/
 `--scope user` matters: without it, `claude mcp add` files the server under the folder you type it
 in, so typed in the clone it would reach no other project. Claude Code, Codex and the Cursor CLI
 start the server in the folder the agent runs in, and it maps that folder, so one entry serves
-every project. For Codex, the same command after `codex mcp add vibe-atlas --`. For Cursor,
+every project. For Codex, the same command after `codex mcp add vibe-atlas --`; for Gemini CLI,
+`gemini mcp add --scope user vibe-atlas node -- /path/to/vibe-atlas/backend/dist/index.js --stdio --live`
+(its documented form: the server's own flags after `--`). `setup --write <agent>` writes any of
+them for you ([above](#setup-write)). For Cursor,
 `setup` prints the project's `.cursor/mcp.json` with an absolute path to Node (an app started
 from the Dock does not see your shell's `PATH`) and `--root` (the Cursor CLI does not expand
 `${workspaceFolder}`). In a terminal agent the map's link comes back in the `show_atlas` reply:

@@ -1,7 +1,8 @@
 /**
- * `vibe-atlas setup [dir]`: the exact lines that add this Vibe Atlas to Claude Code, Codex and
- * Cursor, with this machine's paths filled in, so nobody has to work out where the clone lives or
- * which config scope reaches their project. It prints; it changes nothing.
+ * `vibe-atlas setup [dir]`: the exact lines that add this Vibe Atlas to Claude Code, Codex, Cursor
+ * and Gemini CLI, with this machine's paths filled in, so nobody has to work out where the clone
+ * lives or which config scope reaches their project. It prints; it changes nothing. (`setup --write
+ * <agent>` makes the change itself, after showing it and asking: `setup-write.ts`.)
  *
  * Measured with the clients' own commands (logs/2026-12-20-r6-first-run.md): Claude Code, Codex and
  * the Cursor CLI start a stdio server in the folder the agent runs in, so the Claude Code and Codex
@@ -162,6 +163,9 @@ export function setupText(input: SetupInput): string {
   const cursor = cursorJson(input).split("\n").map((line) => `  ${line}`).join("\n");
   // In the user's own terminal npx needs no `cmd /c`.
   const open = input.npx ? [input.platform === "win32" ? "npx" : input.npx.npx, "-y", input.npx.spec] : [input.node, input.script];
+  // `gemini mcp add <name> <command> [args...]`: server flags go after `--` (its documented form).
+  const [geminiCommand, ...geminiArgs] = serverArgs(input);
+  const gemini = [geminiCommand!, "--", ...geminiArgs].map(q).join(" ");
   return [
     `Add Vibe Atlas to your agent. Each command is complete: paste it as is, in any folder.`,
     ...(input.npx ? [npxNote(input.npx)] : []),
@@ -175,9 +179,16 @@ export function setupText(input: SetupInput): string {
     `Cursor, for this project: put this in ${cursorFile} (merge it if the file exists)`,
     cursor,
     ``,
+    `Gemini CLI, for every project (written to ~/.gemini/settings.json):`,
+    `  gemini mcp add --scope user vibe-atlas ${gemini}`,
+    ``,
+    `Or let Vibe Atlas make the change for one agent (claude-code, codex, cursor or gemini): it shows`,
+    `the change to the config file, asks first and keeps a backup; --remove instead of --write undoes it.`,
+    `  ${[...open, "setup", "--write", "claude-code", input.project].map(q).join(" ")}`,
+    ``,
     `Then start the agent in your project and ask it to "show me the atlas": the reply has the link`,
     `to the map. Files it edits light up as they change; it can also mark what it reads and plans.`,
-    `Check it in the project: codex mcp list, cursor-agent mcp list, or claude mcp list once claude`,
+    `Check it in the project: codex mcp list, cursor-agent mcp list, gemini mcp list, or claude mcp list once claude`,
     `has been started there (before that it says "not trusted").`,
     `"Already exists"? Remove the old entry first: claude mcp remove --scope user vibe-atlas.`,
     ``,

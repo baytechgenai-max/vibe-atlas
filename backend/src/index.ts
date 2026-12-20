@@ -10,7 +10,10 @@
  *                              --export: one HTML file to share)
  *   vibe-atlas sessions [dir]  the folder's agent sessions, newest first (--open: browse them on the map)
  */
+import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
+import os from "node:os";
+import readline from "node:readline/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { HELP, parseArgs, UsageError } from "./cli.ts";
@@ -29,6 +32,7 @@ import { exportMarkdown } from "./recap-markdown.ts";
 import { gitRunner, runRecap, type RecapRun } from "./recap-run.ts";
 import { AtlasStore } from "./store.ts";
 import { setupInput, setupText } from "./setup.ts";
+import { findOnPath, runSetupWrite } from "./setup-write.ts";
 
 /** Finds the bundled UI: next to the built server, or in the frontend build when run from source. */
 function uiLoader(): () => Promise<string> {
@@ -107,7 +111,38 @@ async function main(): Promise<void> {
     if (!(await fs.stat(project).catch(() => null))?.isDirectory()) {
       throw new Error(`Directory not found: ${project}. Give your project's folder: vibe-atlas setup <dir>.`);
     }
-    process.stdout.write(setupText(setupInput(fileURLToPath(import.meta.url), project)));
+    const input = setupInput(fileURLToPath(import.meta.url), project);
+    if (!args.setupWrite) {
+      process.stdout.write(setupText(input));
+      return;
+    }
+    const interactive = process.stdin.isTTY && process.stdout.isTTY;
+    process.exitCode = await runSetupWrite({
+      ...args.setupWrite,
+      yes: args.yes === true,
+      global: args.global === true,
+      input,
+      home: os.homedir(),
+      env: process.env,
+      out: (text) => process.stdout.write(text),
+      confirm: interactive
+        ? async (question) => {
+            const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+            try {
+              return /^y(es)?$/i.test((await rl.question(question)).trim());
+            } finally {
+              rl.close();
+            }
+          }
+        : null,
+      claude: {
+        find: (env, platform) => findOnPath("claude", env, platform),
+        run: (exe, cliArgs, env) => {
+          const result = spawnSync(exe, cliArgs, { env, encoding: "utf8", timeout: 120_000 });
+          return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? (result.error ? String(result.error) : "") };
+        },
+      },
+    });
     return;
   }
   const scan = { maxFiles: args.maxFiles, churnDays: args.churnDays };

@@ -16,6 +16,12 @@ export interface CliOptions {
   limit?: number;
   /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's and Gemini CLI's). */
   agent?: "claude-code" | "codex" | "cursor" | "gemini";
+  /** `setup --write <agent>` / `--remove <agent>`: change that agent's config (`setup-write.ts`). */
+  setupWrite?: { action: "write" | "remove"; agent: "claude-code" | "codex" | "cursor" | "gemini" };
+  /** `setup --write --yes`: write without asking. */
+  yes?: boolean;
+  /** `setup --write cursor --global`: `~/.cursor/mcp.json` instead of the project's file. */
+  global?: boolean;
   /** `recap --open`: also serve the map with the session's edits marked. */
   openMap: boolean;
   /** `recap --git`: recap from git (uncommitted work, plus commits since `since`) for any agent. */
@@ -94,8 +100,16 @@ Usage:
                                   HEAD) that are not in base, as merging them into base would apply
                                   them (merges of base and squash-merged commits left out); with
                                   --markdown for the job summary or a comment
-  vibe-atlas setup [dir]          print the lines that add Vibe Atlas to Claude Code, Codex and
-                                  Cursor, with this machine's paths filled in (changes nothing)
+  vibe-atlas setup [dir]          print the lines that add Vibe Atlas to Claude Code, Codex, Cursor
+                                  and Gemini CLI, with this machine's paths filled in (changes nothing)
+  vibe-atlas setup --write <agent> [dir]
+                                  add Vibe Atlas to one agent's config (claude-code, codex, cursor,
+                                  gemini): shows the change as a diff and asks first (--yes: do not
+                                  ask), backs the file up, touches no other entry; run again to
+                                  update it. cursor writes the project's .cursor/mcp.json, or
+                                  ~/.cursor/mcp.json with --global
+  vibe-atlas setup --remove <agent> [dir]
+                                  take it out again, the same way
   vibe-atlas help                 show this help
 
 Options:
@@ -262,6 +276,20 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         else throw new UsageError("--agent needs claude, codex, cursor or gemini.");
         break;
       }
+      case "--write":
+      case "--remove": {
+        const value = argv[++i];
+        const agent = value === "claude" ? "claude-code" : value;
+        if (agent !== "claude-code" && agent !== "codex" && agent !== "cursor" && agent !== "gemini") {
+          throw new UsageError(`${arg} needs an agent: claude-code, codex, cursor or gemini.`);
+        }
+        if (options.setupWrite) throw new UsageError("give one of --write and --remove, once.");
+        options.setupWrite = { action: arg === "--write" ? "write" : "remove", agent };
+        break;
+      }
+      case "--yes":
+      case "-y": options.yes = true; break;
+      case "--global": options.global = true; break;
       case "--session": {
         const value = argv[++i];
         if (!value || value.startsWith("--")) throw new UsageError("--session needs a session id, an id prefix, latest, or a .jsonl path.");
@@ -319,6 +347,13 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     throw new UsageError(`unknown command ${command}.`);
   }
   const listing = options.command === "sessions";
+  if ((options.setupWrite || options.yes || options.global) && options.command !== "setup") {
+    throw new UsageError("--write, --remove, --yes and --global apply only to setup.");
+  }
+  if ((options.yes || options.global) && !options.setupWrite) throw new UsageError("--yes and --global go with setup --write <agent> or --remove <agent>.");
+  if (options.global && options.setupWrite?.agent !== "cursor") {
+    throw new UsageError("--global is for cursor (~/.cursor/mcp.json); the other agents' entries already serve every project.");
+  }
   if ((options.session !== undefined || options.git || options.exportFile !== undefined || options.markdown) && options.command !== "recap") {
     throw new UsageError("--session, --git, --since, --base, --head, --export and --markdown apply only to recap.");
   }

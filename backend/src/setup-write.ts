@@ -1,0 +1,987 @@
+/**
+ * `vibe-atlas setup --write <agent>` / `--remove <agent>`: add (or take out) the Vibe Atlas MCP
+ * server in one agent's own config, after showing the exact change as a diff and asking. Only the
+ * `vibe-atlas` entry is touched: everything else in the file keeps its bytes (the edit is one splice
+ * of the original text, checked afterwards by parsing both versions and comparing everything but
+ * that entry). The original is copied to `<file>.vibe-atlas-<time>.bak` first. A file that does not
+ * parse is refused and left as it is.
+ *
+ * Where each agent keeps its servers (read 2026-12-21 in each tool's own documentation or source,
+ * and measured with a throwaway HOME where the tool was installed):
+ *
+ * - Claude Code: user scope is `~/.claude.json`, top-level `mcpServers` ("User-scoped servers are
+ *   stored in ~/.claude.json", https://code.claude.com/docs/en/mcp#user-scope); with
+ *   `CLAUDE_CONFIG_DIR` set, the `.claude.json` file lives in that folder instead
+ *   (https://code.claude.com/docs/en/claude-directory). When the `claude` CLI is on PATH the change
+ *   is made by its own command, `claude mcp add-json --scope user <name> <json>` (and `claude mcp
+ *   remove --scope user <name>`), documented on the same page; measured with Claude Code 2.1.351:
+ *   it writes `{"type":"stdio","command":...,"args":[...]}` and refuses a name that exists, so a
+ *   stale entry is removed first. The JSON goes as an argument: Claude Code refuses JSON on stdin
+ *   inside a Claude Code session. On Windows a `claude.cmd` shim cannot take a JSON argument
+ *   through cmd.exe safely, so there the file is edited directly unless `claude.exe` is found.
+ * - Codex: `~/.codex/config.toml`, a `[mcp_servers.<name>]` table with `command` and `args`
+ *   (https://developers.openai.com/codex/mcp; `CODEX_HOME` replaces `~/.codex`, and Codex refuses a
+ *   `CODEX_HOME` that does not exist). Measured with codex-cli 0.177.4: `codex mcp add` writes
+ *   exactly `[mcp_servers.vibe-atlas]` / `command = "node"` / `args = [...]`, replaces a stale table
+ *   whole (its `.env` subtable too) and keeps the rest of the file as it was.
+ * - Cursor: the project's `.cursor/mcp.json` or the global `~/.cursor/mcp.json`, `mcpServers`
+ *   ("Project Configuration: create .cursor/mcp.json in your project", "Global Configuration:
+ *   create ~/.cursor/mcp.json in your home directory", https://cursor.com/docs/context/mcp, which
+ *   now redirects to https://docs.grok.com/build/agents-window/mcp). Measured with the Cursor CLI
+ *   2026.12.15: a global server starts in the folder `cursor-agent` runs in, so the global entry has
+ *   no `--root`; the project entry names the project (the CLI does not expand `${workspaceFolder}`).
+ * - Gemini CLI: `~/.gemini/settings.json`, `mcpServers` with `command` and `args`
+ *   (https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md, "Configure the
+ *   MCP server in settings.json"; user settings file in docs/reference/configuration.md).
+ *   `GEMINI_CLI_HOME` replaces the home folder (same page, and `homedir()` in
+ *   packages/core/src/utils/paths.ts). Gemini CLI reads the file with comments stripped
+ *   (`JSON.parse(stripJsonComments(content))`, packages/cli/src/config/settings.ts), so comments
+ *   are accepted here too, and kept. It starts a stdio server without a `cwd` unless one is given
+ *   (packages/core/src/tools/mcp-client.ts), so in the folder it runs in: no `--root`.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { cursorConfig, launchWords, serverArgs, type SetupInput } from "./setup.ts";
+
+export const SERVER_NAME = "vibe-atlas";
+export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini"] as const;
+export type WriteAgent = (typeof WRITE_AGENTS)[number];
+
+export const AGENT_NAMES: Record<WriteAgent, string> = {
+  "claude-code": "Claude Code",
+  codex: "Codex",
+  cursor: "Cursor",
+  gemini: "Gemini CLI",
+};
+
+/** A config file that does not parse, or holds the entry in a form this does not edit. */
+export class ConfigError extends Error {}
+
+export interface StdioEntry {
+  type?: "stdio";
+  command: string;
+  args: string[];
+}
+
+export interface Target {
+  agent: WriteAgent;
+  file: string;
+  format: "json" | "toml";
+  /** JSON with `//` and `/* *\/` comments allowed (Gemini CLI strips them; Cursor's editor reads JSONC). */
+  comments: boolean;
+  entry: StdioEntry;
+}
+
+export interface TargetOptions {
+  home: string;
+  env: Record<string, string | undefined>;
+  /** Cursor only: `~/.cursor/mcp.json` instead of the project's `.cursor/mcp.json`. */
+  global?: boolean;
+}
+
+/** The file each agent reads its MCP servers from, for the platform the input is for. */
+export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform" | "project">, options: TargetOptions): string {
+  const p = input.platform === "win32" ? path.win32 : path.posix;
+  const { home, env } = options;
+  switch (agent) {
+    case "claude-code":
+      return p.join(env.CLAUDE_CONFIG_DIR || home, ".claude.json");
+    case "codex":
+      return p.join(env.CODEX_HOME || p.join(home, ".codex"), "config.toml");
+    case "cursor":
+      return options.global ? p.join(home, ".cursor", "mcp.json") : p.join(input.project, ".cursor", "mcp.json");
+    case "gemini":
+      return p.join(env.GEMINI_CLI_HOME || home, ".gemini", "settings.json");
+  }
+}
+
+/**
+ * The entry each agent gets. Claude Code, Codex and Gemini CLI start the server in the folder they
+ * run in (terminal agents: `node` from PATH when it is this Node). Cursor's project entry is the
+ * one `setup` prints (absolute Node, `--root` the project); its global entry has no `--root`.
+ */
+export function entryFor(agent: WriteAgent, input: SetupInput, global = false): StdioEntry {
+  if (agent === "cursor") {
+    if (!global) {
+      const server = cursorConfig(input).mcpServers[SERVER_NAME]!;
+      return { command: server.command, args: [...server.args] };
+    }
+    const [command, ...args] = launchWords(input, true);
+    return { command: command!, args: [...args, "--stdio", "--live"] };
+  }
+  const [command, ...args] = serverArgs(input);
+  return agent === "claude-code" ? { type: "stdio", command: command!, args } : { command: command!, args };
+}
+
+export function target(agent: WriteAgent, input: SetupInput, options: TargetOptions): Target {
+  return {
+    agent,
+    file: configFile(agent, input, options),
+    format: agent === "codex" ? "toml" : "json",
+    comments: agent === "gemini" || agent === "cursor",
+    entry: entryFor(agent, input, options.global),
+  };
+}
+
+/** The same server, written either way: `type: "stdio"` and an empty `env` say nothing new. */
+export function sameEntry(existing: unknown, wanted: StdioEntry): boolean {
+  if (!existing || typeof existing !== "object" || Array.isArray(existing)) return false;
+  const record = existing as Record<string, unknown>;
+  for (const [key, value] of Object.entries(record)) {
+    if (key === "command" || key === "args") continue;
+    if (key === "type" && value === "stdio") continue;
+    if (key === "env" && value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0) continue;
+    return false;
+  }
+  return (
+    record.command === wanted.command &&
+    Array.isArray(record.args) &&
+    record.args.length === wanted.args.length &&
+    record.args.every((arg, i) => arg === wanted.args[i])
+  );
+}
+
+export type EditStatus = "add" | "update" | "same" | "remove" | "absent";
+export interface Edit {
+  status: EditStatus;
+  /** The whole new file (the old text when nothing changes). */
+  text: string;
+}
+
+const newline = (text: string) => (text.includes("\r\n") ? "\r\n" : "\n");
+
+// ---------------------------------------------------------------------------------------------
+// JSON (and JSON with comments): one splice of the original text.
+
+/** Comments replaced by spaces (line breaks kept), so offsets still point into the original. */
+export function blankJsonComments(text: string): string {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i]!;
+    if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === "/" && text[i + 1] === "/") {
+      let j = i;
+      while (j < text.length && text[j] !== "\n" && text[j] !== "\r") j++;
+      out += " ".repeat(j - i);
+      i = j;
+    } else if (c === "/" && text[i + 1] === "*") {
+      const close = text.indexOf("*/", i + 2);
+      const j = close === -1 ? text.length : close + 2;
+      out += text.slice(i, j).replace(/[^\r\n]/g, " ");
+      i = j;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+interface JsonMember {
+  key: string;
+  keyStart: number;
+  valueStart: number;
+  valueEnd: number;
+}
+interface JsonObject {
+  start: number;
+  /** Index of the closing `}`. */
+  end: number;
+  members: JsonMember[];
+}
+
+const isWs = (c: string | undefined) => c === " " || c === "\t" || c === "\n" || c === "\r";
+function skipWs(s: string, i: number): number {
+  while (isWs(s[i])) i++;
+  return i;
+}
+function stringEnd(s: string, i: number): number {
+  let j = i + 1;
+  while (s[j] !== '"') j += s[j] === "\\" ? 2 : 1;
+  return j + 1;
+}
+/** End of the value at `i` in text already known to be valid JSON. */
+function jsonValueEnd(s: string, i: number): number {
+  const c = s[i];
+  if (c === '"') return stringEnd(s, i);
+  if (c === "{" || c === "[") {
+    let depth = 0;
+    let j = i;
+    while (j < s.length) {
+      const d = s[j]!;
+      if (d === '"') {
+        j = stringEnd(s, j);
+        continue;
+      }
+      if (d === "{" || d === "[") depth++;
+      else if (d === "}" || d === "]") {
+        depth--;
+        if (depth === 0) return j + 1;
+      }
+      j++;
+    }
+    return j;
+  }
+  let j = i;
+  while (j < s.length && !isWs(s[j]) && s[j] !== "," && s[j] !== "}" && s[j] !== "]") j++;
+  return j;
+}
+function jsonObject(s: string, start: number): JsonObject {
+  const members: JsonMember[] = [];
+  let i = skipWs(s, start + 1);
+  while (s[i] !== "}") {
+    const keyEnd = stringEnd(s, i);
+    const key = JSON.parse(s.slice(i, keyEnd)) as string;
+    const valueStart = skipWs(s, skipWs(s, keyEnd) + 1);
+    const valueEnd = jsonValueEnd(s, valueStart);
+    members.push({ key, keyStart: i, valueStart, valueEnd });
+    i = skipWs(s, valueEnd);
+    if (s[i] === ",") i = skipWs(s, i + 1);
+  }
+  return { start, end: i, members };
+}
+
+function parseJson(text: string, comments: boolean): { blanked: string; value: unknown; offset: number } {
+  // A byte order mark is kept as it is and skipped.
+  const offset = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const body = text.slice(offset);
+  const blanked = comments ? blankJsonComments(body) : body;
+  try {
+    return { blanked, value: JSON.parse(blanked), offset };
+  } catch (error) {
+    throw new ConfigError(`not valid JSON${comments ? " (comments allowed)" : ""}: ${(error as Error).message}`);
+  }
+}
+
+/** The indent unit the file uses (its smallest indent), or two spaces. */
+function indentUnit(text: string): string {
+  let best: string | null = null;
+  for (const match of text.matchAll(/^([ \t]+)\S/gm)) {
+    const ws = match[1]!;
+    if (ws.startsWith("\t")) return "\t";
+    if (best === null || ws.length < best.length) best = ws;
+  }
+  return best && best.length <= 8 ? best : "  ";
+}
+/** The whitespace that starts the line `i` is on. */
+function lineIndent(s: string, i: number): string {
+  let start = i;
+  while (start > 0 && s[start - 1] !== "\n" && s[start - 1] !== "\r") start--;
+  return /^[ \t]*/.exec(s.slice(start))![0];
+}
+/** True when `i` is the first non-blank character on its line. */
+function startsLine(s: string, i: number): boolean {
+  return /^[ \t]*$/.test(s.slice(0, i).split(/\r?\n|\r/).pop()!);
+}
+
+function formatJson(value: unknown, unit: string, indent: string, nl: string): string {
+  return JSON.stringify(value, null, unit).split("\n").join(nl + indent);
+}
+
+/** Inserts `"name": value` as the last member of `obj` (whose text is `s`, offsets into it). */
+function insertMember(s: string, obj: JsonObject, name: string, value: unknown, unit: string, nl: string): { at: number; end: number; text: string } {
+  const multiline = /[\r\n]/.test(s.slice(obj.start, obj.end));
+  const objIndent = lineIndent(s, obj.start);
+  if (obj.members.length === 0) {
+    const inner = objIndent + unit;
+    return { at: obj.start, end: obj.end + 1, text: `{${nl}${inner}${JSON.stringify(name)}: ${formatJson(value, unit, inner, nl)}${nl}${objIndent}}` };
+  }
+  const last = obj.members.at(-1)!;
+  if (!multiline) return { at: last.valueEnd, end: last.valueEnd, text: `, ${JSON.stringify(name)}: ${JSON.stringify(value)}` };
+  const indent = startsLine(s, last.keyStart) ? lineIndent(s, last.keyStart) : objIndent + unit;
+  return { at: last.valueEnd, end: last.valueEnd, text: `,${nl}${indent}${JSON.stringify(name)}: ${formatJson(value, unit, indent, nl)}` };
+}
+
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+/** Everything in the parsed file except `mcpServers[name]`, to check an edit touched nothing else. */
+function withoutEntry(value: unknown, name: string): unknown {
+  const root = { ...(value as Record<string, unknown>) };
+  const servers = root.mcpServers;
+  if (servers && typeof servers === "object" && !Array.isArray(servers)) {
+    const rest = { ...(servers as Record<string, unknown>) };
+    delete rest[name];
+    root.mcpServers = rest;
+    if (Object.keys(rest).length === 0) delete root.mcpServers;
+  }
+  return root;
+}
+
+interface JsonLocation {
+  parsed: Record<string, unknown>;
+  blanked: string;
+  offset: number;
+  root: JsonObject;
+  servers: JsonObject | null;
+  member: JsonMember | null;
+}
+function locateJson(text: string, comments: boolean, name: string): JsonLocation {
+  const { blanked, value, offset } = parseJson(text, comments);
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new ConfigError("the file is not a JSON object.");
+  const root = jsonObject(blanked, skipWs(blanked, 0));
+  // JSON.parse keeps the last of repeated keys: so does this.
+  const serversMember = root.members.filter((m) => m.key === "mcpServers").at(-1);
+  let servers: JsonObject | null = null;
+  if (serversMember) {
+    if (blanked[serversMember.valueStart] !== "{") throw new ConfigError(`"mcpServers" is not an object.`);
+    servers = jsonObject(blanked, serversMember.valueStart);
+  }
+  const copies = servers?.members.filter((m) => m.key === name) ?? [];
+  if (copies.length > 1) throw new ConfigError(`"mcpServers" names "${name}" ${copies.length} times: keep one by hand.`);
+  const member = copies[0] ?? null;
+  return { parsed: value as Record<string, unknown>, blanked, offset, root, servers, member };
+}
+
+function spliceJson(text: string, loc: JsonLocation, at: number, end: number, insert: string): string {
+  return text.slice(0, loc.offset + at) + insert + text.slice(loc.offset + end);
+}
+
+function checkJson(oldText: string | null, newText: string, comments: boolean, name: string, wanted: StdioEntry | null): void {
+  const before = oldText === null || oldText.trim() === "" ? {} : parseJson(oldText, comments).value;
+  const after = parseJson(newText, comments).value as Record<string, unknown>;
+  const entry = (after.mcpServers as Record<string, unknown> | undefined)?.[name];
+  const entryOk = wanted ? sameEntry(entry, wanted) : entry === undefined;
+  if (!entryOk || !deepEqual(withoutEntry(before, name), withoutEntry(after, name))) {
+    throw new Error("internal check failed: the edited file would differ in more than the vibe-atlas entry. Nothing was written.");
+  }
+}
+
+/** Adds or updates `mcpServers[name]`, changing nothing else. */
+export function planJson(text: string | null, entry: StdioEntry, options: { comments?: boolean; name?: string } = {}): Edit {
+  const name = options.name ?? SERVER_NAME;
+  const comments = options.comments ?? false;
+  if (text === null || text.trim() === "") {
+    const created = `${JSON.stringify({ mcpServers: { [name]: entry } }, null, 2)}\n`;
+    return { status: "add", text: created };
+  }
+  const loc = locateJson(text, comments, name);
+  const nl = newline(text);
+  const unit = indentUnit(loc.blanked);
+  let next: string;
+  let status: EditStatus;
+  if (loc.member) {
+    if (sameEntry(JSON.parse(loc.blanked.slice(loc.member.valueStart, loc.member.valueEnd)), entry)) return { status: "same", text };
+    const multiline = /[\r\n]/.test(loc.blanked.slice(loc.servers!.start, loc.servers!.end));
+    const indent = lineIndent(loc.blanked, loc.member.keyStart);
+    const value = multiline ? formatJson(entry, unit, indent, nl) : JSON.stringify(entry);
+    next = spliceJson(text, loc, loc.member.valueStart, loc.member.valueEnd, value);
+    status = "update";
+  } else if (loc.servers) {
+    const ins = insertMember(loc.blanked, loc.servers, name, entry, unit, nl);
+    next = spliceJson(text, loc, ins.at, ins.end, ins.text);
+    status = "add";
+  } else {
+    const ins = insertMember(loc.blanked, loc.root, "mcpServers", { [name]: entry }, unit, nl);
+    next = spliceJson(text, loc, ins.at, ins.end, ins.text);
+    status = "add";
+  }
+  checkJson(text, next, comments, name, entry);
+  return { status, text: next };
+}
+
+/** Takes `mcpServers[name]` out, changing nothing else (an emptied `mcpServers` stays, as `{}`). */
+export function removeJson(text: string | null, options: { comments?: boolean; name?: string } = {}): Edit {
+  const name = options.name ?? SERVER_NAME;
+  const comments = options.comments ?? false;
+  if (text === null || text.trim() === "") return { status: "absent", text: text ?? "" };
+  const loc = locateJson(text, comments, name);
+  if (!loc.member || !loc.servers) return { status: "absent", text };
+  const members = loc.servers.members;
+  const i = members.indexOf(loc.member);
+  let next: string;
+  if (members.length === 1) next = spliceJson(text, loc, loc.servers.start + 1, loc.servers.end, "");
+  // With a member before it: from the end of that member to the end of this one (the comma
+  // between them goes); else from this key to the next member's key.
+  else if (i > 0) next = spliceJson(text, loc, members[i - 1]!.valueEnd, loc.member.valueEnd, "");
+  else next = spliceJson(text, loc, loc.member.keyStart, members[1]!.keyStart, "");
+  checkJson(text, next, comments, name, null);
+  return { status: "remove", text: next };
+}
+
+// ---------------------------------------------------------------------------------------------
+// TOML: a structural scan (enough to refuse a broken file and to find tables and keys), then one
+// splice: the `[mcp_servers.vibe-atlas]` table is replaced, appended or cut.
+
+export interface TomlStatement {
+  kind: "table" | "array" | "kv";
+  /** Full key path: the table's for a header, table + key for a key/value line. */
+  path: string[];
+  /** Offset of the statement's line start. */
+  start: number;
+  /** Offset after the statement's line break (or the end of the text). */
+  end: number;
+  /** Raw value text, for key/value lines. */
+  value?: string;
+}
+
+const BARE_KEY = /[A-Za-z0-9_-]/;
+const SCALAR =
+  /^(?:true|false|[+-]?(?:inf|nan)|[+-]?(?:0|[1-9](?:_?\d)*)(?:\.\d(?:_?\d)*)?(?:[eE][+-]?\d(?:_?\d)*)?|0x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*|0o[0-7](?:_?[0-7])*|0b[01](?:_?[01])*|\d{4}-\d{2}-\d{2}(?:[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}:\d{2})?)?|\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$/;
+
+/** Scans a TOML file into its statements. Throws ConfigError with the line on anything malformed. */
+export function scanToml(text: string): TomlStatement[] {
+  const s = text.charCodeAt(0) === 0xfeff ? ` ${text.slice(1)}` : text;
+  const statements: TomlStatement[] = [];
+  let i = 0;
+  const lineOf = (at: number) => s.slice(0, at).split("\n").length;
+  const fail = (at: number, why: string): never => {
+    throw new ConfigError(`not valid TOML (line ${lineOf(at)}: ${why}).`);
+  };
+  const spaces = () => {
+    while (s[i] === " " || s[i] === "\t") i++;
+  };
+  /** Spaces, line breaks and comments (inside arrays). */
+  const blank = () => {
+    for (;;) {
+      spaces();
+      if (s[i] === "#") while (i < s.length && s[i] !== "\n") i++;
+      else if (s[i] === "\n" || (s[i] === "\r" && s[i + 1] === "\n")) i += s[i] === "\r" ? 2 : 1;
+      else return;
+    }
+  };
+  const lineEnd = () => {
+    spaces();
+    if (s[i] === "#") while (i < s.length && s[i] !== "\n") i++;
+    if (s[i] === "\r" && s[i + 1] === "\n") i += 2;
+    else if (s[i] === "\n") i++;
+    else if (i < s.length) fail(i, `unexpected ${JSON.stringify(s[i])}`);
+  };
+  const basicString = (): string => {
+    const start = i++;
+    while (s[i] !== '"') {
+      if (i >= s.length || s[i] === "\n") fail(start, "a string is not closed");
+      i += s[i] === "\\" ? 2 : 1;
+    }
+    i++;
+    return tomlString(s.slice(start, i)) ?? fail(start, "a bad escape in a string");
+  };
+  const literalString = (): string => {
+    const start = i++;
+    while (s[i] !== "'") {
+      if (i >= s.length || s[i] === "\n") fail(start, "a string is not closed");
+      i++;
+    }
+    i++;
+    return s.slice(start + 1, i - 1);
+  };
+  const key = (): string[] => {
+    const parts: string[] = [];
+    for (;;) {
+      spaces();
+      if (s[i] === '"') parts.push(basicString());
+      else if (s[i] === "'") parts.push(literalString());
+      else {
+        const start = i;
+        while (i < s.length && BARE_KEY.test(s[i]!)) i++;
+        if (i === start) fail(i, "a key is missing");
+        parts.push(s.slice(start, i));
+      }
+      spaces();
+      if (s[i] !== ".") return parts;
+      i++;
+    }
+  };
+  const value = (): void => {
+    spaces();
+    const c = s[i];
+    if (c === '"' || c === "'") {
+      const triple = c.repeat(3);
+      if (s.startsWith(triple, i)) {
+        const start = i;
+        i += 3;
+        for (;;) {
+          if (i >= s.length) fail(start, "a multi-line string is not closed");
+          if (c === '"' && s[i] === "\\") i += 2;
+          else if (s.startsWith(triple, i)) {
+            // Up to two quotes may end the content right before the closing three.
+            for (let extra = 0; extra < 2 && s[i + 3] === c; extra++) i++;
+            i += 3;
+            return;
+          } else i++;
+        }
+      }
+      if (c === '"') basicString();
+      else literalString();
+      return;
+    }
+    if (c === "[") {
+      i++;
+      blank();
+      while (s[i] !== "]") {
+        value();
+        blank();
+        if (s[i] === ",") {
+          i++;
+          blank();
+        } else if (s[i] !== "]") fail(i, "an array is not closed");
+      }
+      i++;
+      return;
+    }
+    if (c === "{") {
+      i++;
+      blank();
+      while (s[i] !== "}") {
+        key();
+        if (s[i] !== "=") fail(i, "expected = in an inline table");
+        i++;
+        value();
+        blank();
+        if (s[i] === ",") {
+          i++;
+          blank();
+        } else if (s[i] !== "}") fail(i, "an inline table is not closed");
+      }
+      i++;
+      return;
+    }
+    const start = i;
+    while (i < s.length && !/[\s,\]}#]/.test(s[i]!)) i++;
+    // A date and a time may be separated by one space.
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s.slice(start, i)) && s[i] === " " && /^\d{2}:/.test(s.slice(i + 1, i + 4))) {
+      i++;
+      while (i < s.length && !/[\s,\]}#]/.test(s[i]!)) i++;
+    }
+    if (!SCALAR.test(s.slice(start, i))) fail(start, i === start ? "a value is missing" : `${JSON.stringify(s.slice(start, i))} is not a TOML value`);
+  };
+
+  let table: string[] = [];
+  const tables = new Set<string>();
+  let keys = new Set<string>();
+  const id = (parts: string[]) => JSON.stringify(parts);
+  for (;;) {
+    blank();
+    if (i >= s.length) break;
+    const lineStart = s.lastIndexOf("\n", i - 1) + 1;
+    if (s[i] === "[") {
+      const array = s[i + 1] === "[";
+      i += array ? 2 : 1;
+      const parts = key();
+      if (s[i] !== "]" || (array && s[i + 1] !== "]")) fail(i, "a table header is not closed");
+      i += array ? 2 : 1;
+      lineEnd();
+      if (!array) {
+        if (tables.has(id(parts))) fail(lineStart, `table [${parts.join(".")}] is defined twice`);
+        tables.add(id(parts));
+      }
+      table = parts;
+      keys = new Set();
+      statements.push({ kind: array ? "array" : "table", path: parts, start: lineStart, end: i });
+    } else {
+      const parts = key();
+      if (s[i] !== "=") fail(i, "expected =");
+      i++;
+      spaces();
+      const valueStart = i;
+      value();
+      const raw = s.slice(valueStart, i);
+      lineEnd();
+      const full = [...table, ...parts];
+      if (keys.has(id(full))) fail(lineStart, `key ${parts.join(".")} is defined twice`);
+      keys.add(id(full));
+      statements.push({ kind: "kv", path: full, start: lineStart, end: i, value: raw });
+    }
+  }
+  return statements;
+}
+
+/** A TOML basic or literal string's value, or undefined. */
+export function tomlString(raw: string): string | undefined {
+  if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'") && !raw.startsWith("'''")) return raw.slice(1, -1);
+  if (!(raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) || raw.startsWith('"""')) return undefined;
+  let out = "";
+  for (let i = 1; i < raw.length - 1; i++) {
+    const c = raw[i]!;
+    if (c !== "\\") {
+      out += c;
+      continue;
+    }
+    const e = raw[++i];
+    const simple: Record<string, string> = { b: "\b", t: "\t", n: "\n", f: "\f", r: "\r", '"': '"', "\\": "\\" };
+    if (e !== undefined && e in simple) out += simple[e];
+    else if (e === "u" || e === "U") {
+      const hex = raw.slice(i + 1, i + 1 + (e === "u" ? 4 : 8));
+      if (!/^[0-9A-Fa-f]+$/.test(hex) || hex.length !== (e === "u" ? 4 : 8)) return undefined;
+      const code = parseInt(hex, 16);
+      if (code > 0x10ffff) return undefined;
+      out += String.fromCodePoint(code);
+      i += hex.length;
+    } else return undefined;
+  }
+  return out;
+}
+
+/** A TOML array of strings (one line), or undefined. */
+function tomlStringArray(raw: string): string[] | undefined {
+  const body = raw.trim();
+  if (!body.startsWith("[") || !body.endsWith("]")) return undefined;
+  const out: string[] = [];
+  const re = /\s*("(?:[^"\\\n]|\\.)*"|'[^'\n]*')\s*(,|$)/y;
+  const inner = body.slice(1, -1).trim();
+  if (inner === "") return out;
+  re.lastIndex = 0;
+  while (re.lastIndex < inner.length) {
+    const match = re.exec(inner);
+    if (!match) return undefined;
+    const value = tomlString(match[1]!);
+    if (value === undefined) return undefined;
+    out.push(value);
+    if (match[2] === "") break;
+  }
+  return out;
+}
+
+/** A TOML basic string: JSON's escaping is TOML's (`\\`, `\"`, `\n`, `\uXXXX`). */
+export function tomlQuote(value: string): string {
+  return JSON.stringify(value);
+}
+
+const isOurs = (p: string[], name: string) => p.length >= 2 && p[0] === "mcp_servers" && p[1] === name;
+
+interface TomlBlock {
+  start: number;
+  end: number;
+  statements: TomlStatement[];
+}
+function tomlBlock(text: string, name: string): { statements: TomlStatement[]; block: TomlBlock | null } {
+  const statements = scanToml(text);
+  const header = statements.findIndex((st) => st.kind === "table" && st.path.length === 2 && isOurs(st.path, name));
+  let block: TomlBlock | null = null;
+  if (header !== -1) {
+    let last = header;
+    for (let j = header + 1; j < statements.length; j++) {
+      const st = statements[j]!;
+      if (st.kind !== "kv" && !isOurs(st.path, name)) break;
+      last = j;
+    }
+    block = { start: statements[header]!.start, end: statements[last]!.end, statements: statements.slice(header, last + 1) };
+  }
+  // The entry in a form a table splice cannot handle: dotted keys or an inline table, or an
+  // array of tables.
+  for (const st of statements) {
+    if (block?.statements.includes(st)) continue;
+    const inline = st.kind === "kv" && (isOurs(st.path, name) || (st.path.length === 1 && st.path[0] === "mcp_servers"));
+    const arrays = st.kind === "array" && st.path[0] === "mcp_servers";
+    if (inline || arrays || (st.kind !== "kv" && isOurs(st.path, name))) {
+      throw new ConfigError(`mcp_servers is written in a form this does not edit (line ${text.slice(0, st.start).split("\n").length}): add or remove the [mcp_servers.${name}] entry by hand.`);
+    }
+  }
+  return { statements, block };
+}
+
+function tomlTable(entry: StdioEntry, name: string, nl: string): string {
+  return [`[mcp_servers.${name}]`, `command = ${tomlQuote(entry.command)}`, `args = [${entry.args.map(tomlQuote).join(", ")}]`, ""].join(nl);
+}
+
+function checkToml(oldText: string, newText: string, name: string, wanted: StdioEntry | null): void {
+  const outside = (text: string) =>
+    scanToml(text)
+      .filter((st) => !isOurs(st.path, name))
+      .map((st) => `${st.kind} ${JSON.stringify(st.path)} ${text.slice(st.start, st.end).trimEnd()}`);
+  const before = outside(oldText);
+  const after = outside(newText);
+  const { block } = tomlBlock(newText, name);
+  const ok = wanted ? block !== null && sameTomlEntry(block, wanted) : block === null;
+  if (!ok || before.length !== after.length || before.some((line, i) => line !== after[i])) {
+    throw new Error("internal check failed: the edited file would differ in more than the vibe-atlas entry. Nothing was written.");
+  }
+}
+
+function sameTomlEntry(block: TomlBlock, entry: StdioEntry): boolean {
+  const kvs = block.statements.filter((st) => st.kind === "kv");
+  if (block.statements.length !== kvs.length + 1 || kvs.length !== 2) return false;
+  const get = (k: string) => kvs.find((st) => st.path.length === 3 && st.path[2] === k)?.value;
+  const command = get("command");
+  const args = get("args");
+  if (command === undefined || args === undefined) return false;
+  const parsedArgs = tomlStringArray(args);
+  return tomlString(command.trim()) === entry.command && parsedArgs !== undefined && parsedArgs.length === entry.args.length && parsedArgs.every((a, i) => a === entry.args[i]);
+}
+
+/** Adds or replaces the `[mcp_servers.<name>]` table, changing nothing else. */
+export function planToml(text: string | null, entry: StdioEntry, name = SERVER_NAME): Edit {
+  const old = text ?? "";
+  const nl = newline(old);
+  const { block } = tomlBlock(old, name);
+  const table = tomlTable(entry, name, nl);
+  let next: string;
+  let status: EditStatus;
+  if (block) {
+    if (sameTomlEntry(block, entry)) return { status: "same", text: old };
+    next = old.slice(0, block.start) + table + old.slice(block.end);
+    status = "update";
+  } else {
+    let base = old;
+    if (base.trim() !== "") {
+      if (!base.endsWith("\n")) base += nl;
+      if (!base.endsWith(nl + nl)) base += nl;
+    } else base = "";
+    next = base + table;
+    status = "add";
+  }
+  checkToml(old, next, name, entry);
+  return { status, text: next };
+}
+
+/** Takes the `[mcp_servers.<name>]` table out (with its subtables), changing nothing else. */
+export function removeToml(text: string | null, name = SERVER_NAME): Edit {
+  if (text === null) return { status: "absent", text: "" };
+  const nl = newline(text);
+  const { block } = tomlBlock(text, name);
+  if (!block) return { status: "absent", text };
+  let before = text.slice(0, block.start);
+  let after = text.slice(block.end);
+  // One blank line between what was around the table, as Codex leaves it.
+  if ((before === "" || before.endsWith(nl + nl)) && after.startsWith(nl)) after = after.slice(nl.length);
+  if (after.trim() === "" && before.endsWith(nl + nl)) before = before.replace(/(\r?\n)+$/, nl);
+  const next = before + after;
+  checkToml(text, next, name, null);
+  return { status: "remove", text: next };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The diff shown before writing.
+
+/**
+ * A unified diff of one change. Every edit here is a single splice, so the changed lines are the
+ * ones between the common first and last lines: no line matching needed, even for a large
+ * `~/.claude.json`.
+ */
+export function unifiedDiff(oldText: string | null, newText: string, file: string, context = 3): string {
+  const split = (text: string) => (text === "" ? [] : text.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n"));
+  const a = split(oldText ?? "");
+  const b = split(newText);
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const from = Math.max(0, head - context);
+  const aEnd = a.length - tail;
+  const bEnd = b.length - tail;
+  const aTo = Math.min(a.length, aEnd + context);
+  const bTo = Math.min(b.length, bEnd + context);
+  const range = (start: number, count: number) => `${count === 0 ? start : start + 1},${count}`;
+  const lines = [
+    `--- ${oldText === null ? "/dev/null" : file}`,
+    `+++ ${file}`,
+    `@@ -${range(from, aTo - from)} +${range(from, bTo - from)} @@`,
+    ...a.slice(from, head).map((l) => ` ${l}`),
+    ...a.slice(head, aEnd).map((l) => `-${l}`),
+    ...b.slice(head, bEnd).map((l) => `+${l}`),
+    ...a.slice(aEnd, aTo).map((l) => ` ${l}`),
+  ];
+  return `${lines.join("\n")}\n`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Running it.
+
+export interface ClaudeCli {
+  /** The `claude` executable on PATH that can be started without a shell, or null. */
+  find(env: Record<string, string | undefined>, platform: NodeJS.Platform): string | null;
+  run(exe: string, args: string[], env: Record<string, string | undefined>): { status: number | null; stdout: string; stderr: string };
+}
+
+export interface SetupWriteRun {
+  action: "write" | "remove";
+  agent: WriteAgent;
+  /** Write without asking. */
+  yes: boolean;
+  /** Cursor: the global file. */
+  global: boolean;
+  input: SetupInput;
+  home: string;
+  env: Record<string, string | undefined>;
+  /** Asks a yes/no question in the terminal; null when there is no terminal to ask in. */
+  confirm: ((question: string) => Promise<boolean>) | null;
+  out: (text: string) => void;
+  claude: ClaudeCli;
+  now?: () => Date;
+}
+
+/** Finds `claude` on PATH. On Windows only `claude.exe`: a `.cmd` shim needs cmd.exe, which mangles a JSON argument. */
+export function findOnPath(name: string, env: Record<string, string | undefined>, platform: NodeJS.Platform): string | null {
+  const p = platform === "win32" ? path.win32 : path.posix;
+  const names = platform === "win32" ? [`${name}.exe`] : [name];
+  for (const dir of (env.PATH ?? env.Path ?? "").split(platform === "win32" ? ";" : ":")) {
+    if (!dir) continue;
+    for (const n of names) {
+      const candidate = p.join(dir, n);
+      try {
+        if (fs.statSync(candidate).isFile()) return candidate;
+      } catch {
+        // not here
+      }
+    }
+  }
+  return null;
+}
+
+function readConfig(file: string): string | null {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw new ConfigError(`cannot read it (${(error as Error).message}).`);
+  }
+}
+
+function stamp(date: Date): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}${two(date.getMonth() + 1)}${two(date.getDate())}-${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`;
+}
+
+/** Copies the file beside itself, with the same permissions (`~/.claude.json` is private). */
+export function backup(file: string, date: Date): string {
+  let copy = `${file}.vibe-atlas-${stamp(date)}.bak`;
+  for (let n = 2; fs.existsSync(copy); n++) copy = `${file}.vibe-atlas-${stamp(date)}-${n}.bak`;
+  const mode = fs.statSync(file).mode & 0o777;
+  fs.copyFileSync(file, copy, fs.constants.COPYFILE_EXCL);
+  fs.chmodSync(copy, mode);
+  return copy;
+}
+
+/** Writes through a temporary file in the same folder and a rename, keeping the file's permissions. */
+function writeAtomic(file: string, text: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  let mode: number | undefined;
+  try {
+    mode = fs.statSync(file).mode & 0o777;
+  } catch {
+    mode = undefined;
+  }
+  const temp = `${file}.vibe-atlas-${process.pid}.tmp`;
+  fs.writeFileSync(temp, text, mode === undefined ? undefined : { mode });
+  if (mode !== undefined) fs.chmodSync(temp, mode);
+  fs.renameSync(temp, file);
+}
+
+/** Claude Code entries for one project (local scope), which win over the user entry there. */
+function localClaudeEntries(text: string | null, name: string): string[] {
+  if (!text) return [];
+  try {
+    const projects = (JSON.parse(text) as { projects?: Record<string, { mcpServers?: Record<string, unknown> }> }).projects ?? {};
+    return Object.entries(projects)
+      .filter(([, project]) => project?.mcpServers && Object.prototype.hasOwnProperty.call(project.mcpServers, name))
+      .map(([folder]) => folder);
+  } catch {
+    return [];
+  }
+}
+
+/** `setup --write` / `--remove`. Returns the exit code. */
+export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
+  const { agent, action, out } = run;
+  const t = target(agent, run.input, { home: run.home, env: run.env, global: run.global });
+  const label = AGENT_NAMES[agent];
+  const say = (line = "") => out(`${line}\n`);
+
+  if (agent === "codex" && run.env.CODEX_HOME && !fs.existsSync(run.env.CODEX_HOME)) {
+    say(`CODEX_HOME is ${run.env.CODEX_HOME}, which does not exist (Codex refuses it too). Nothing changed.`);
+    return 1;
+  }
+  let edit: Edit;
+  let original: string | null;
+  try {
+    if (fs.existsSync(t.file) && !fs.statSync(t.file).isFile()) throw new ConfigError("not a file.");
+    original = readConfig(t.file);
+    if (t.format === "toml") edit = action === "write" ? planToml(original, t.entry) : removeToml(original);
+    else edit = action === "write" ? planJson(original, t.entry, { comments: t.comments }) : removeJson(original, { comments: t.comments });
+  } catch (error) {
+    if (!(error instanceof ConfigError)) throw error;
+    say(`${label}'s config ${t.file}: ${error.message}`);
+    say(`Nothing changed. Fix the file (or move it aside) and run this again, or add the entry by hand (vibe-atlas setup prints it).`);
+    return 1;
+  }
+
+  if (edit.status === "same") {
+    say(`${label} already has this Vibe Atlas entry in ${t.file}: nothing to change.`);
+    return 0;
+  }
+  if (edit.status === "absent") {
+    say(`${label}'s config ${original === null ? `(${t.file}) does not exist` : `${t.file} has no vibe-atlas entry`}: nothing to remove.`);
+    return 0;
+  }
+
+  const cli = agent === "claude-code" ? run.claude.find(run.env, run.input.platform) : null;
+  const json = JSON.stringify(t.entry);
+  const commands: string[][] = [];
+  if (cli) {
+    const exists = edit.status === "update" || edit.status === "remove";
+    if (exists) commands.push(["mcp", "remove", "--scope", "user", SERVER_NAME]);
+    if (action === "write") commands.push(["mcp", "add-json", "--scope", "user", SERVER_NAME, json]);
+  }
+
+  const verb = { add: "Add", update: "Update", remove: "Remove" }[edit.status as "add" | "update" | "remove"];
+  say(`${verb} the vibe-atlas entry ${action === "remove" ? "from" : "in"} ${label}'s config: ${t.file}`);
+  if (cli) say(`Claude Code's own command makes the change (${commands.map((c) => `claude ${c.slice(0, 5).join(" ")}`).join(", then ")}); it may also add its own bookkeeping to the file.`);
+  say();
+  out(unifiedDiff(original, edit.text, t.file));
+  say();
+
+  if (!run.yes) {
+    if (!run.confirm) {
+      say("Nothing written: this is not a terminal, so there is no one to ask. Run it again with --yes to write the change above.");
+      return 1;
+    }
+    if (!(await run.confirm(`Write this change to ${t.file}? [y/N] `))) {
+      say("Nothing changed.");
+      return 0;
+    }
+  }
+
+  const copy = original === null ? null : backup(t.file, (run.now ?? (() => new Date()))());
+  if (copy) say(`Backed up the original to ${copy}`);
+
+  if (cli) {
+    for (const args of commands) {
+      const result = run.claude.run(cli, args, run.env);
+      if (result.status !== 0) {
+        say(`claude ${args.slice(0, 5).join(" ")} failed (exit ${result.status ?? "signal"}): ${(result.stderr || result.stdout).trim()}`);
+        if (copy) say(`The original is in ${copy}.`);
+        return 1;
+      }
+    }
+    // Claude Code wrote the file: check it holds what was shown.
+    let now: string | null = null;
+    try {
+      now = readConfig(t.file);
+      const after = action === "write" ? planJson(now, t.entry) : removeJson(now);
+      if (after.status !== (action === "write" ? "same" : "absent")) throw new ConfigError("the entry is not as expected");
+    } catch {
+      say(`Claude Code's command finished, but ${t.file} does not hold the change shown above.${copy ? ` The original is in ${copy}.` : ""}`);
+      return 1;
+    }
+  } else {
+    writeAtomic(t.file, edit.text);
+  }
+
+  if (action === "remove") {
+    say(`Removed Vibe Atlas from ${label} (${t.file}).`);
+    return 0;
+  }
+  say(`Done: ${label} starts Vibe Atlas from ${t.file}.`);
+  if (agent === "claude-code") {
+    const local = localClaudeEntries(cli ? readConfig(t.file) : edit.text, SERVER_NAME);
+    if (local.length > 0) {
+      say(`Claude Code also has a vibe-atlas entry for ${local.length === 1 ? "this folder" : "these folders"} (local scope), which wins there:`);
+      for (const folder of local) say(`  ${folder}  (remove it there with: claude mcp remove --scope local vibe-atlas)`);
+    }
+    if (!cli) say("The claude command was not found, so the file was edited directly. If Claude Code is running, restart it.");
+  }
+  const where = agent === "cursor" && !run.global ? `Open ${run.input.project} in Cursor (or run cursor-agent there)` : `Start ${label} in your project`;
+  say(`${where} and ask it to "show me the atlas".`);
+  return 0;
+}
