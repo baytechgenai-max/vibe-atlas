@@ -16,8 +16,9 @@
  * serves the map; `setup` prints agent lines that start Vibe Atlas through npx pinned to this
  * commit's short hash, never npx's temporary cache folder; and that printed spec installs and
  * prints the same lines (a short hash is what npm 10 can fetch). Prints the times and sizes.
- * Only the commit is installed, so commit first when running it by hand. POSIX only (it stops
- * `open` by its process group). The scratch folder is removed unless `KEEP=1`.
+ * Only the commit is installed, so commit first when running it by hand. Linux, macOS and Windows
+ * (npx is npx.cmd there, started through cmd.exe, and `open` is stopped with its process tree;
+ * `commands.mjs`). The scratch folder is removed unless `KEEP=1`.
  *
  *   node infra/scripts/git-install-check.mjs
  */
@@ -26,12 +27,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { command, stop, windows } from "./commands.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vibe-atlas-git-install-")));
 const sha = execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const spec = `git+${pathToFileURL(root).href}#${sha}`;
-const npx = process.platform === "win32" ? "npx.cmd" : "npx";
+const npx = (args, options) => command("npx", args, options);
 
 let failures = 0;
 function check(ok, label, detail) {
@@ -55,13 +57,13 @@ git("add", "-A");
 git("commit", "-qm", "init");
 fs.writeFileSync(path.join(project, "tests", "answer.test.ts"), 'it.skip("answers", () => {\n  expect(answer).toBe(42);\n});\n');
 
-console.log(`Node ${process.version}, npm ${execFileSync(npx, ["--version"], { encoding: "utf8", env, shell: process.platform === "win32" }).trim()}; installing ${spec}`);
+console.log(`Node ${process.version}, npm ${execFileSync(...npx(["--version"], { encoding: "utf8", env })).trim()}; installing ${spec}`);
 
 // 1. The first recap: clone, install, build, pack, install, run.
 let started = Date.now();
 let out = "";
 try {
-  out = execFileSync(npx, ["-y", spec, "recap", "--git", project], { encoding: "utf8", env, cwd: scratch, timeout: 10 * 60_000, stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32" });
+  out = execFileSync(...npx(["-y", spec, "recap", "--git", project], { encoding: "utf8", env, cwd: scratch, timeout: 10 * 60_000, stdio: ["ignore", "pipe", "pipe"] }));
 } catch (error) {
   out = `${error.stdout ?? ""}${error.stderr ?? ""}`;
   check(false, "npx git install, first recap", (error.message ?? "").split("\n")[0]);
@@ -93,7 +95,7 @@ check(recorded === spec, "the install records the commit it was built from (back
 
 // 3. `open` from the same spec (now cached): the printed link serves the map of the project.
 started = Date.now();
-const child = spawn(npx, ["-y", spec, "open", project], { env, cwd: scratch, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+const child = spawn(...npx(["-y", spec, "open", project], { env, cwd: scratch, detached: !windows, stdio: ["ignore", "pipe", "pipe"] }));
 let printed = "";
 const link = await new Promise((resolve) => {
   const timer = setTimeout(() => resolve(undefined), 120_000);
@@ -115,11 +117,7 @@ try {
 } catch (error) {
   check(false, "open prints a link that serves the map", error.message);
 } finally {
-  try {
-    process.kill(-child.pid, "SIGTERM");
-  } catch {
-    // already gone
-  }
+  await stop(child, { group: !windows });
 }
 
 // 4. `setup` from the npx install: the agent lines start Vibe Atlas through npx, pinned to this
@@ -129,7 +127,7 @@ const short = sha.slice(0, 12);
 const pinned = `git+${pathToFileURL(root).href}#${short}`;
 const setupFrom = (from) => {
   try {
-    return execFileSync(npx, ["-y", from, "setup", project], { encoding: "utf8", env, cwd: scratch, timeout: 10 * 60_000, stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32" });
+    return execFileSync(...npx(["-y", from, "setup", project], { encoding: "utf8", env, cwd: scratch, timeout: 10 * 60_000, stdio: ["ignore", "pipe", "pipe"] }));
   } catch (error) {
     return `${error.stdout ?? ""}${error.stderr ?? ""}`;
   }
@@ -137,12 +135,14 @@ const setupFrom = (from) => {
 const serverWords = (text) => {
   const line = text.split("\n").find((l) => l.trim().startsWith("claude mcp add")) ?? "";
   const words = line.trim().split(/\s+/);
-  return words.slice(words.indexOf("--") + 1);
+  const server = words.slice(words.indexOf("--") + 1);
+  // On Windows the agent lines start npx through `cmd /c` (npx is a batch file there).
+  return windows && server[0] === "cmd" && server[1]?.toLowerCase() === "/c" ? server.slice(2) : server;
 };
 const setupOut = setupFrom(spec);
 const words = serverWords(setupOut);
 check(
-  /^npx(\.cmd)?$/.test(path.basename(words[0] ?? "")) && words.slice(1).join(" ") === `-y ${pinned} --stdio --live` && setupOut.includes(`codex mcp add vibe-atlas -- ${words.join(" ")}`) && !setupOut.includes("_npx"),
+  /^npx(\.cmd)?$/.test(path.basename(words[0] ?? "")) && words.slice(1).join(" ") === `-y ${pinned} --stdio --live` && setupOut.includes(`codex mcp add vibe-atlas -- ${windows ? "cmd /c " : ""}${words.join(" ")}`) && !setupOut.includes("_npx"),
   "setup from the npx install prints npx lines pinned to this commit, no cache folder",
   words.join(" ") || setupOut.trim().split("\n").pop(),
 );

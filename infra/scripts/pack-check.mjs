@@ -17,13 +17,16 @@
  *    plugin registers it (`npx -y vibe-atlas@^x.y.z --stdio`)
  *    from the scratch project, offline, and list its tools.
  *
- * Exits non-zero when any check fails. The scratch directory is removed unless `KEEP=1`.
+ * Exits non-zero when any check fails. The scratch directory is removed unless `KEEP=1`. Runs on
+ * Linux, macOS and Windows (CI runs it on all three): npm, npx and the installed bin are batch
+ * files on Windows, started through cmd.exe (`commands.mjs`).
  */
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { binPath, command, stop, tar } from "./commands.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const project = path.join(here, "..", "..");
@@ -39,7 +42,7 @@ function check(ok, label, detail) {
 }
 
 const run = (cmd, args, cwd, env = {}) =>
-  execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env } });
+  execFileSync(...command(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env } }));
 
 /** `npm pack --json` into the scratch directory; returns the tarball path and its file list. */
 function pack(packageDir) {
@@ -117,13 +120,13 @@ try {
   }
   const modules = installed ? fs.readdirSync(path.join(app, "node_modules")).filter((n) => !n.startsWith(".")) : [];
   check(installed && modules.length === 1 && modules[0] === "vibe-atlas", "the server installs offline and adds no other package", modules);
-  const bin = path.join(app, "node_modules", ".bin", "vibe-atlas");
+  const bin = binPath(app, "vibe-atlas");
   const version = installed ? run(bin, ["--version"], app).trim() : "";
   check(version === server.version, "the installed bin runs and reports the package version", version);
 
   // 3. MCP over stdio against the installed bin.
   if (installed) {
-    const child = spawn(bin, ["--stdio", "--root", dir], { cwd: app, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(...command(bin, ["--stdio", "--root", dir], { cwd: app, stdio: ["pipe", "pipe", "pipe"] }));
     let stderr = "";
     child.stderr.on("data", (c) => (stderr += c));
     const client = rpc(child);
@@ -155,14 +158,14 @@ try {
     } catch (error) {
       check(false, "MCP session over stdio", `${error.message}; stderr: ${stderr.trim().split("\n").slice(-2).join(" | ")}`);
     } finally {
-      child.kill();
+      await stop(child);
     }
   }
 
   // 4. The dsh plugin from its tarball.
   const pluginDir = path.join(scratch, "plugin");
   fs.mkdirSync(pluginDir);
-  run("tar", ["xzf", plugin.file, "-C", pluginDir], scratch);
+  execFileSync(tar, ["xzf", plugin.file, "-C", pluginDir], { cwd: scratch, stdio: ["ignore", "pipe", "pipe"] });
   const pkgDir = path.join(pluginDir, "package");
   const manifest = JSON.parse(fs.readFileSync(path.join(pkgDir, "package.json"), "utf8"));
   const missing = [...Object.values(manifest.exports ?? {}), manifest.main, manifest.icon, manifest.dsh?.bundle?.patch].filter((p) => p && !fs.existsSync(path.join(pkgDir, p)));
@@ -211,7 +214,8 @@ export default Schema;\n`,
 
   // The exact command the plugin registers, run from the scratch project, offline.
   if (installed && spec) {
-    const child = spawn(spec.command, spec.args, { cwd: app, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...offline } });
+    // As an MCP host starts it: through a shell on Windows, where npx is npx.cmd.
+    const child = spawn(...command(spec.command, spec.args, { cwd: app, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...offline } }));
     let stderr = "";
     child.stderr.on("data", (c) => (stderr += c));
     try {
@@ -222,12 +226,12 @@ export default Schema;\n`,
     } catch (error) {
       check(false, "plugin: the registered command starts the server", `${error.message}; ${stderr.trim().split("\n").slice(-2).join(" | ")}`);
     } finally {
-      child.kill();
+      await stop(child);
     }
   }
 } finally {
   if (process.env.KEEP === "1") console.log(`scratch kept at ${scratch}`);
-  else fs.rmSync(scratch, { recursive: true, force: true });
+  else fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);

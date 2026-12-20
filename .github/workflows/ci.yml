@@ -78,6 +78,11 @@ jobs:
       - run: bun run typecheck
       - run: bun run build
       - run: bun run test
+      # The release rehearsal and the no-clone git install, as on Linux and macOS: npm, npx and the
+      # installed bins are batch files here, started through cmd.exe (infra/scripts/commands.mjs).
+      - run: node infra/scripts/pack-check.mjs
+      - run: node infra/scripts/git-install-check.mjs
+        timeout-minutes: 10
 
   # The README quick start, followed literally on a fresh runner, as a new user would from a clone
   # (D4 launch gate). infra/scripts/quickstart-check.mjs runs the README code blocks marked
