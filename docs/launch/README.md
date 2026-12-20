@@ -20,6 +20,8 @@ Shared facts every post may use (verified 2026-12-15 against `main` at `29d7ec5`
   replaying a scripted session on `anomalyco/opencode`, formerly `sst/opencode`, then showing its recap; nothing leaves the page).
 - Quick start: `npx -y vibe-atlas open .` works **only after the 0.1.0 npm release**; the name is
   not registered on npm yet (404), so no post may show it as runnable before then. Until then:
+  straight from GitHub with no clone, `npx -y github:baytechgenai-max/vibe-atlas#main open .` (Node 20+ and git; the
+  repository is public, so the name cannot be claimed by anyone else; `... setup --write <agent> .` adds it to an agent), or
   from a clone, `npm ci && npm run build:node && node backend/dist/index.js open ../your-project` (Node 20+, no bun needed).
 - Live mode: `vibe-atlas open` pulses each file that changes on disk, with no help from the agent
   (merged into `main`, 2026-12-15).

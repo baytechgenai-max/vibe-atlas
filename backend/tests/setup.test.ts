@@ -160,7 +160,10 @@ describe("setup: run from npx's cache", () => {
     expect(note).toHaveLength(1);
     expect(note[0]).toContain("pinned to commit 0123456789ab");
     expect(note[0]).toContain("a clone gives a faster, fixed path");
+    // The same spec, run once in the terminal, so the app's first start finds it built (npx caches by spec).
+    expect(text).toContain("run this once first, so the build is done.\n  npx -y github:baytechgenai-max/vibe-atlas#0123456789ab --version\n");
     expect(setupText(posix)).not.toContain("about 15 s");
+    expect(setupText(posix)).not.toContain("run this once first");
   });
 
   test("#main when the commit is unknown; Windows starts npx through cmd /c", () => {

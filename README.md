@@ -63,7 +63,7 @@ from an empty npm cache on macOS: 14 s to the first `recap` on Node 20 (npm 10) 
 they start Vibe Atlas through npx, pinned to the short hash of the commit that ran
 (`claude mcp add --scope user vibe-atlas -- npx -y github:baytechgenai-max/vibe-atlas#<hash> --stdio --live`,
 with `cmd /c` before `npx` on Windows), never npx's cache folder, which npm may clean at any time.
-The agent's first start builds that commit once (about 15 s); a clone gives a faster, fixed path.
+The agent's first start builds that commit once (about 15 s), which an app may not wait for: `setup` prints a `--version` line to run once first. A clone gives a faster, fixed path.
 
 `open` prints a `127.0.0.1` link. Open it, then start your agent in that project as usual (Claude
 Code, Cursor, Codex, anything): files it changes pulse on the map, then fade. Ctrl+C stops it.
@@ -90,7 +90,7 @@ there is nothing to change, or updates an entry that points somewhere else (a mo
 | Codex | `~/.codex/config.toml` (`$CODEX_HOME` when set), `[mcp_servers.vibe-atlas]` | the file, as `codex mcp add` writes it |
 | Cursor | the project's `.cursor/mcp.json`; `--global`: `~/.cursor/mcp.json` (no `--root`: the map follows the folder Cursor starts it in) | the file |
 | Gemini CLI | `~/.gemini/settings.json` (`$GEMINI_CLI_HOME/.gemini` when set), `mcpServers` | the file (comments kept) |
-| Claude Desktop | `claude_desktop_config.json`, `mcpServers`: in `~/Library/Application Support/Claude/` (macOS), `%APPDATA%\Claude\` (Windows), `~/.config/Claude/` (Linux, a beta; `$XDG_CONFIG_HOME` when set) | the file, with `--root` your project; quit and reopen Claude Desktop after |
+| Claude Desktop | `claude_desktop_config.json`, `mcpServers`: in `~/Library/Application Support/Claude/` (macOS), `%APPDATA%\Claude\` (Windows), `~/.config/Claude/` (Linux, a beta; `$XDG_CONFIG_HOME` when set) | the file, with `--root` your project (through npx, also `env.PATH` with your Node's folder: Claude Desktop starts servers without your shell's `PATH`); quit and reopen Claude Desktop after |
 | VS Code | the project's `.vscode/mcp.json`, `servers`, `"type": "stdio"`; `--global` writes nothing and prints VS Code's own `code --add-mcp` line (the user-level file has no documented path) | the file (comments kept) |
 
 The paths come from each tool's documentation, cited in `backend/src/setup-write.ts`; the result was

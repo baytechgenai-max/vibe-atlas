@@ -54,7 +54,8 @@
  *   (https://code.visualstudio.com/docs/agents/reference/mcp-configuration, "Automatic MCP server
  *   discovery"). Other platforms are refused. The examples are plain JSON, so comments are refused
  *   too. A GUI app does not see a shell's PATH and does not start the server in a project, so the
- *   entry is the Cursor project one: absolute Node and `--root`.
+ *   entry is the Cursor project one: absolute Node and `--root`; through npx it also carries
+ *   `env.PATH` with this Node's folder, since npx itself is a `#!/usr/bin/env node` script.
  * - VS Code: the workspace's `.vscode/mcp.json`, key `servers`, entries `{ "type": "stdio",
  *   "command", "args" }`, with `inputs` and `sandbox` beside it
  *   (https://code.visualstudio.com/docs/agents/reference/mcp-configuration, "Editor-managed
@@ -67,7 +68,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { cursorConfig, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
+import { claudeDesktopServer, cursorConfig, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
 export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "claude-desktop", "vscode"] as const;
@@ -92,6 +93,8 @@ export interface StdioEntry {
   type?: "stdio";
   command: string;
   args: string[];
+  /** Claude Desktop through npx only: the PATH npx needs to find Node (setup.ts, claudeDesktopServer). */
+  env?: Record<string, string>;
 }
 
 export interface Target {
@@ -144,7 +147,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
  * The entry each agent gets. Claude Code, Codex and Gemini CLI start the server in the folder they
  * run in (terminal agents: `node` from PATH when it is this Node). Cursor's project entry is the
  * one `setup` prints (absolute Node, `--root` the project); its global entry has no `--root`.
- * Claude Desktop and VS Code, GUI apps, get the same project entry (VS Code's with `type`).
+ * Claude Desktop and VS Code, GUI apps, get the same project entry (VS Code's with `type`; Claude
+ * Desktop's with a PATH when it starts through npx).
  */
 export function entryFor(agent: WriteAgent, input: SetupInput, global = false): StdioEntry {
   if (agent === "cursor") {
@@ -155,7 +159,7 @@ export function entryFor(agent: WriteAgent, input: SetupInput, global = false): 
     const [command, ...args] = launchWords(input, true);
     return { command: command!, args: [...args, "--stdio", "--live"] };
   }
-  if (agent === "claude-desktop") return projectServer(input);
+  if (agent === "claude-desktop") return claudeDesktopServer(input);
   if (agent === "vscode") return { type: "stdio", ...projectServer(input) };
   const [command, ...args] = serverArgs(input);
   return agent === "claude-code" ? { type: "stdio", command: command!, args } : { command: command!, args };
@@ -172,16 +176,17 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
   };
 }
 
-/** The same server, written either way: `type: "stdio"` and an empty `env` say nothing new. */
+/** The same server, written either way: `type: "stdio"` and an empty `env` say nothing new (an `env` the entry needs must match). */
 export function sameEntry(existing: unknown, wanted: StdioEntry): boolean {
   if (!existing || typeof existing !== "object" || Array.isArray(existing)) return false;
   const record = existing as Record<string, unknown>;
   for (const [key, value] of Object.entries(record)) {
     if (key === "command" || key === "args") continue;
     if (key === "type" && value === "stdio") continue;
-    if (key === "env" && value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0) continue;
+    if (key === "env" && (wanted.env ? deepEqual(value, wanted.env) : value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0)) continue;
     return false;
   }
+  if (wanted.env && !deepEqual(record.env, wanted.env)) return false;
   return (
     record.command === wanted.command &&
     Array.isArray(record.args) &&

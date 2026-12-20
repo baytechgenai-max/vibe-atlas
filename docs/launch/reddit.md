@@ -7,7 +7,8 @@ the owner's account; never ask anyone to upvote.
 **Before posting:** every `npx -y vibe-atlas …` line below works only after the 0.1.0 npm
 release. Today the name `vibe-atlas` is not registered on npm (404), so anyone could claim it and
 readers would run their code. Post these drafts only after the release, or replace each line
-marked **[after the 0.1.0 npm release]** with the from-clone steps (`npm ci && npm run build:node`,
+marked **[after the 0.1.0 npm release]** with the no-clone line straight from GitHub (`npx -y github:baytechgenai-max/vibe-atlas#main open .`;
+`... setup .` prints each agent's config line and `... setup --write <agent> .` adds it), or with the from-clone steps (`npm ci && npm run build:node`,
 then `node backend/dist/index.js open ../your-project`; `node backend/dist/index.js setup ../your-project` prints each agent's config line). Remove the bracketed markers before posting.
 
 Rules as remembered, to re-check on the day (not verified tonight):

@@ -146,6 +146,19 @@ export function projectServer(input: SetupInput): { command: string; args: strin
   return { command: command!, args: [...args, "--stdio", "--live", "--root", input.project] };
 }
 
+/**
+ * Claude Desktop's entry: the project entry, plus a PATH when it starts through npx. npx is a
+ * `#!/usr/bin/env node` script, and Claude Desktop starts servers with a minimal PATH where `env`
+ * finds no Node from nvm, fnm or Volta (and npx needs git): this Node's folder goes first. Measured
+ * 2026-12-21 under `env -i`: without it, "env: node: No such file or directory".
+ */
+export function claudeDesktopServer(input: SetupInput): { command: string; args: string[]; env?: Record<string, string> } {
+  const server = projectServer(input);
+  if (!input.npx || input.platform === "win32") return server;
+  const dirs = [path.posix.dirname(input.nodeAbsolute), "/usr/local/bin", "/usr/bin", "/bin"];
+  return { ...server, env: { PATH: [...new Set(dirs)].join(":") } };
+}
+
 /** `.cursor/mcp.json` for the project: absolute Node or npx (Cursor may not see nvm's PATH) and `--root`. */
 export function cursorConfig(input: SetupInput): { mcpServers: Record<string, { command: string; args: string[] }> } {
   return { mcpServers: { "vibe-atlas": projectServer(input) } };
@@ -200,7 +213,9 @@ export function setupText(input: SetupInput): string {
   const gemini = [geminiCommand!, "--", ...geminiArgs].map(q).join(" ");
   return [
     `Add Vibe Atlas to your agent. Each command is complete: paste it as is, in any folder.`,
-    ...(input.npx ? [npxNote(input.npx)] : []),
+    ...(input.npx
+      ? [npxNote(input.npx), `An app may not wait that long when it first starts it: run this once first, so the build is done.`, `  ${[...open, "--version"].map(q).join(" ")}`]
+      : []),
     ``,
     `Claude Code, for every project (the map shows the folder you start claude in):`,
     `  claude mcp add --scope user vibe-atlas -- ${server}`,
@@ -217,7 +232,7 @@ export function setupText(input: SetupInput): string {
     `The map draws inside the chat in MCP Apps hosts such as Claude Desktop and VS Code.`,
     `Claude Desktop, mapping this project: add this to "mcpServers" in ${claudeDesktopShownFile(input.platform)},`,
     `then quit Claude Desktop and open it again (it reads the file only when it starts)`,
-    `  ${memberLine(projectServer(input))}`,
+    `  ${memberLine(claudeDesktopServer(input))}`,
     ``,
     `VS Code, for this project: add this to "servers" in ${vscodeFile}`,
     `  ${memberLine({ type: "stdio", ...projectServer(input) })}`,

@@ -285,7 +285,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         const value = argv[++i];
         const agent = value === "claude" ? "claude-code" : value;
         if (agent !== "claude-code" && agent !== "codex" && agent !== "cursor" && agent !== "gemini" && agent !== "claude-desktop" && agent !== "vscode") {
-          throw new UsageError(`${arg} needs an agent: claude-code, codex, cursor, gemini, claude-desktop or vscode.`);
+          const agents = "claude-code, codex, cursor, gemini, claude-desktop or vscode";
+          throw new UsageError(value === undefined || value.startsWith("-") ? `${arg} needs an agent: ${agents}.` : `${arg}: unknown agent "${value}". The agents: ${agents}.`);
         }
         if (options.setupWrite) throw new UsageError("give one of --write and --remove, once.");
         options.setupWrite = { action: arg === "--write" ? "write" : "remove", agent };

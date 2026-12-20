@@ -63,6 +63,10 @@ describe("setup --write: parsing", () => {
     for (const bad of [["setup", "--write"], ["setup", "--write", "aider"], ["setup", "--write", "codex", "--remove", "codex"], ["scan", "--write", "codex"], ["setup", "--yes"], ["setup", "--write", "codex", "--global"], ["setup", "--write", "claude-desktop", "--global"], ["setup", "--write", "code"]]) {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
+    // A missing agent and a misspelt one get different messages, each with the list.
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, claude-desktop or vscode.');
   });
 });
 
@@ -118,6 +122,27 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(entryFor("vscode", posix)).toEqual({ type: "stdio", ...project });
     const viaNpx: SetupInput = { ...win, npx: { spec: "github:baytechgenai-max/vibe-atlas#0123456789ab", commit: "0123456789ab", npx: "npx", npxAbsolute: "npx" } };
     expect(entryFor("gemini", viaNpx)).toEqual({ command: "cmd", args: ["/c", "npx", "-y", "github:baytechgenai-max/vibe-atlas#0123456789ab", "--stdio", "--live"] });
+  });
+
+  test("Claude Desktop through npx gets a PATH: npx is `#!/usr/bin/env node` and the app's PATH has no nvm Node", () => {
+    const bin = "/home/ana/.nvm/versions/node/v20.19.4/bin";
+    const spec = "github:baytechgenai-max/vibe-atlas#0123456789ab";
+    const viaNpx: SetupInput = { ...posix, platform: "darwin", npx: { spec, commit: "0123456789ab", npx: "npx", npxAbsolute: `${bin}/npx` } };
+    const args = ["-y", spec, "--stdio", "--live", "--root", posix.project];
+    expect(entryFor("claude-desktop", viaNpx)).toEqual({ command: `${bin}/npx`, args, env: { PATH: `${bin}:/usr/local/bin:/usr/bin:/bin` } });
+    // Started from a clone (absolute Node), on Windows (`cmd /c npx`) and in VS Code (it reads the shell's environment): no env.
+    expect(entryFor("claude-desktop", posix)).not.toHaveProperty("env");
+    expect(entryFor("claude-desktop", { ...win, npx: { spec, commit: "0123456789ab", npx: "npx", npxAbsolute: "npx" } })).not.toHaveProperty("env");
+    expect(entryFor("vscode", viaNpx)).not.toHaveProperty("env");
+    // An entry written before the PATH was added is updated, not reported as "nothing to change"; written again, it is the same.
+    const old = `${JSON.stringify({ mcpServers: { "vibe-atlas": { command: `${bin}/npx`, args } } }, null, 2)}\n`;
+    const edit = planJson(old, entryFor("claude-desktop", viaNpx));
+    expect(edit.status).toBe("update");
+    expect(JSON.parse(edit.text).mcpServers["vibe-atlas"].env).toEqual({ PATH: `${bin}:/usr/local/bin:/usr/bin:/bin` });
+    expect(planJson(edit.text, entryFor("claude-desktop", viaNpx)).status).toBe("same");
+    // The printed Claude Desktop member is the entry --write writes.
+    const line = setupText(viaNpx).split("\n").find((l) => l.startsWith(`  "vibe-atlas":`))!;
+    expect(JSON.parse(`{${line.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", viaNpx));
   });
 });
 
