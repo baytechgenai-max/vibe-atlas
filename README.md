@@ -1,16 +1,93 @@
 # Vibe Atlas
 
-**Watch your AI agent work on a live map of your codebase.**
+**See what your coding agent did to your codebase, and what to check before you trust it.**
 
-Every file is a tile, sized by lines of code and colored by language, git churn or age. While your
-coding agent works, the files it touches light up: you see where it is reading, what it is
-editing, and how far its changes spread, without scrolling through a transcript.
+You hand Claude Code, Codex or Cursor a task, walk away, and come back to "Done". The diff shows
+the changed lines. It does not show whether the tests passed after the agent's last edit, whether
+it skipped a test to get there, whether it touched CI, `.env`, `package.json` or its own
+instructions, edited outside the repository, or ran `git push --force` or `rm -rf`.
 
-It works with any coding agent: Claude Code, Cursor, Codex, DeepSeek Harness (`dsh`), Aider, or
-your own. The map runs in a browser tab next to your agent and needs nothing from it.
-It watches the working tree, so files light up as soon as they change on disk. Agents that speak
-MCP can do more: open the map themselves, mark the files they plan to touch, and point you at
-hotspots.
+Vibe Atlas reads the agent's own session transcript and answers those questions, each with its
+evidence (`vibe-atlas recap`). And it draws your codebase as a map, every file a tile, where the
+files the agent reads and edits light up as it works, so you see where it is without scrolling a
+transcript. It runs locally, next to any agent; nothing leaves your machine.
+
+- **[Try the live demo](https://vibe-atlas.pages.dev/)**: the real map in your browser, replaying
+  an agent session on [`sst/opencode`](https://github.com/sst/opencode). No install.
+- **[Run it on your own repo](#run-it-on-your-repo)**: from source, with Node 20+ and git (not on
+  npm yet). Six commands, about a minute; then one more line puts it in your agent.
+
+![Vibe Atlas recorded from a real agent session on facebook/react: the whole map of 7,325 files; as the agent edits six files in three packages, each one flashes white, ripples and stays ringed in cyan while a "Changed" chip appears](docs/assets/demo-real.gif)
+
+_Recorded from a real agent session on a fresh clone of
+[`facebook/react`](https://github.com/facebook/react) (7,325 files, the whole map, no zoom):
+`vibe-atlas open` in live mode, colored by language, while an AI coding agent (Claude, in Claude
+Code) added a `shallowEqual` test and documented its `Object.is` semantics where it is used (six
+files in three packages). Nothing is scripted; the middle runs at 2×. [MP4](docs/assets/demo-real.mp4) · [how it was recorded](docs/launch/demo-clip.md#how-the-current-clip-was-made)._
+
+## Run it on your repo
+
+**Pre-release.** `vibe-atlas` is not on npm yet: run it from a clone of this repository. Node 20+
+and npm are all it needs (bun is only for working on Vibe Atlas itself, see
+[Development](#development)); without git the map still works and ranks files by size. Replace
+`../my-project` with your project's folder (quote a path with spaces):
+
+<!-- quickstart -->
+```sh
+git clone https://github.com/baytechgenai-max/vibe-atlas.git
+cd vibe-atlas
+npm ci                                         # the locked versions the test suite runs
+npm run build:node                             # a few seconds; no bun needed
+node backend/dist/index.js open ../my-project  # the map of your project: open the link it prints
+node backend/dist/index.js setup ../my-project # the line that adds it to your agent
+```
+
+`open` prints a `127.0.0.1` link. Open it, then start your agent in that project as usual (Claude
+Code, Cursor, Codex, anything): files it changes pulse on the map, then fade. Ctrl+C stops it.
+
+`setup` prints, with this clone's paths and your project's filled in, one command for Claude Code
+(`claude mcp add --scope user ...`, for every project, run from any folder), one for Codex
+(`codex mcp add ...`) and the `.cursor/mcp.json` for Cursor. Then ask the agent to "show me the
+atlas": the reply carries the map's link, and the agent can mark the files it reads, edits and
+plans. It changes nothing on its own; [Let your agent draw on the map](#let-your-agent-draw-on-the-map-mcp)
+says what the agent gets.
+
+After a session, from the clone (`recap` and `sessions` read Claude Code's and Codex's transcripts):
+
+```sh
+node backend/dist/index.js recap ../my-project          # what the last session did, and what to check
+node backend/dist/index.js sessions ../my-project       # every recorded session there, newest first
+```
+
+Measured from a fresh clone (2026-12-20, macOS, Node 20.19, an empty npm cache): `npm ci` 5 s,
+`npm run build:node` 3 s, the map's link 0.2 s after `open`. CI follows the block above on a
+fresh Ubuntu runner with Node 20 and no bun (`infra/scripts/quickstart-check.mjs`), and the lines
+`setup` prints were run in real Claude Code and Cursor CLI sessions (`infra/scripts/agent-check.mjs`,
+[Verification](#verification)).
+Everywhere below, `node <clone>/backend/dist/index.js` runs what the examples write as
+`vibe-atlas`; replace `npx -y vibe-atlas` with `node <clone>/backend/dist/index.js`.
+<!-- TODO(lead): when the npm package is published, delete this note and move the quickstart marker to the npx block. -->
+
+After the 0.1.0 npm release (not yet), the same in your project, next to your agent:
+
+```sh
+npx -y vibe-atlas open .
+```
+
+The `t=` part of the link is a token that is new on every run, so after a restart open the new
+link (the old tab stops updating). A second `open` while one runs picks another port and says so.
+Until something changes, the map holds still and a line above it says edits will light up there.
+Ignored files, `.git`, dependency folders and build output are left out, and bursts such as a
+branch checkout or a package install are grouped so the map does not flicker. `--no-live` (or
+`VIBE_ATLAS_LIVE=0`) turns live mode off. With Claude Code, an optional hook
+(`code/claude-hook/`) labels each pulse with the tool call that made it, and lights up what
+Claude reads and searches.
+
+Add `&color=churn`, `&focus=src/api`, `&ui=list`, `&theme=dark` or `&density=compact` to the link
+to open a specific view. The page binds to loopback and requires the per-process token from the
+link (details in [Security](#security)).
+
+## What a recap tells you
 
 **What did your agent do, and should you trust it?** `vibe-atlas recap` reads the agent's own
 transcript (Claude Code or Codex) after the fact and opens with a checklist a diff cannot give
@@ -27,66 +104,9 @@ commands changed, what deserves a look; the agent's titles, not your prompts), `
 on the map, and `recap 3 --export recap.html` turns it into one self-contained page to share:
 paths, counts, flags and times, secrets masked. [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
 
-**[Try the live demo](https://vibe-atlas.pages.dev/)**: the real map, in your browser, replaying a
-scripted agent session on the [`sst/opencode`](https://github.com/sst/opencode) repository. No
-install, nothing leaves the page.
-
-![Vibe Atlas recorded from a real agent session on facebook/react: the whole map of 7,325 files; as the agent edits six files in three packages, each one flashes white, ripples and stays ringed in cyan while a "Changed" chip appears](docs/assets/demo-real.gif)
-
-_Recorded from a real agent session on a fresh clone of
-[`facebook/react`](https://github.com/facebook/react) (7,325 files, the whole map, no zoom):
-`vibe-atlas open` in live mode, colored by language, while an AI coding agent (Claude, in Claude
-Code) added a `shallowEqual` test and documented its `Object.is` semantics where it is used (six
-files in three packages). Nothing is scripted; the middle runs at 2×. [MP4](docs/assets/demo-real.mp4) · [how it was recorded](docs/launch/demo-clip.md#how-the-current-clip-was-made)._
-
 The [web demo](https://vibe-atlas.pages.dev/) replays a scripted session with the MCP
 highlights (reading, editing, a failing test, done):
 [GIF](docs/assets/web-demo.gif).
-
-## Quick start
-
-Requires Node 20+ and `git` (without git, the map still works and ranks files by size).
-
-**Pre-release.** `vibe-atlas` is not on npm yet. Until 0.1.0 is published, run it from a clone
-of this repository. Node and npm are all it needs (bun is only for working on Vibe Atlas itself,
-see [Development](#development)). Clone the repository, then run these from its root:
-
-<!-- quickstart -->
-```sh
-npm install
-npm run build:node
-node backend/dist/index.js open .
-```
-
-The last line maps the clone itself; give it your project's path instead of `.` (quote a path
-with spaces). Everywhere below, replace `npx -y vibe-atlas` with
-`node <clone>/backend/dist/index.js` (see [Development](#development)).
-CI follows these lines on a fresh machine (`infra/scripts/quickstart-check.mjs`).
-<!-- TODO(lead): when the npm package is published, delete this note and move the quickstart marker to the npx block. -->
-
-After the 0.1.0 npm release (not yet), the same in your project, next to your agent:
-
-```sh
-npx -y vibe-atlas open .
-```
-
-It prints a `127.0.0.1` link. Open it, then start your agent as usual (Claude Code, Cursor,
-Codex, anything). Keep the tab beside the terminal or editor. Files the agent changes pulse on the
-map, then fade over a few seconds; until something changes, the map holds still and a line
-above it says edits will light up there. Ignored
-files, `.git`, dependency folders and build output are left out, and bursts such as a branch
-checkout or a package install are grouped so the map does not flicker. `--no-live` (or
-`VIBE_ATLAS_LIVE=0`) turns this off.
-With Claude Code, an optional hook (`code/claude-hook/`) labels each pulse with the tool call that
-made it, and lights up what Claude reads and searches.
-
-Ctrl+C stops it. The `t=` part of the link is a token that is new on every run, so after a restart
-open the new link (the old tab stops updating). A second `open` while one runs picks another port
-and says so.
-
-Add `&color=churn`, `&focus=src/api`, `&ui=list`, `&theme=dark` or `&density=compact` to the link
-to open a specific view. The page binds to loopback and requires the per-process token from the
-link (details in [Security](#security)).
 
 ## Live mode
 
@@ -350,20 +370,26 @@ terminal agent you ask "show me the atlas" and open the link. `--no-companion` t
 Add `--live` after `--stdio` to have that page pulse changed files too (live mode is on by default
 only in `vibe-atlas open`).
 
-**Not on npm yet.** The configurations below use `npx -y vibe-atlas`, which works only after the
-0.1.0 npm release. Until then the name is not registered on npm, so do not run them as written:
-build from a clone (see [Quick start](#quick-start)) and use `node`, with the path to
-`<clone>/backend/dist/index.js` as the first argument, in place of `npx -y vibe-atlas`. For Claude
-Code, today:
+**Not on npm yet.** Today, from a clone, `node <clone>/backend/dist/index.js setup <your project>`
+prints every line below with your paths filled in (see [Run it on your repo](#run-it-on-your-repo)).
+For Claude Code it is one command, run from any folder:
 
 ```sh
-claude mcp add vibe-atlas -- node /path/to/vibe-atlas/backend/dist/index.js --stdio
+claude mcp add --scope user vibe-atlas -- node /path/to/vibe-atlas/backend/dist/index.js --stdio --live
 ```
 
-For the JSON and TOML clients below, today: `"command": "node"` and
-`"args": ["/path/to/vibe-atlas/backend/dist/index.js", "--stdio", "--root", "/path/to/project"]`.
-Use absolute paths. In a terminal agent the map's link comes back in the `show_atlas` reply: ask
-the agent to "show me the atlas".
+`--scope user` matters: without it, `claude mcp add` files the server under the folder you type it
+in, so typed in the clone it would reach no other project. Claude Code, Codex and the Cursor CLI
+start the server in the folder the agent runs in, and it maps that folder, so one entry serves
+every project. For Codex, the same command after `codex mcp add vibe-atlas --`. For Cursor,
+`setup` prints the project's `.cursor/mcp.json` with an absolute path to Node (an app started
+from the Dock does not see your shell's `PATH`) and `--root` (the Cursor CLI does not expand
+`${workspaceFolder}`). In a terminal agent the map's link comes back in the `show_atlas` reply:
+ask the agent to "show me the atlas".
+
+The configurations below use `npx -y vibe-atlas`, which works only after the 0.1.0 npm release.
+Until then the name is not registered on npm, so do not run them as written: replace
+`npx -y vibe-atlas` with `node <clone>/backend/dist/index.js`, with absolute paths.
 
 **Claude Code** (after the 0.1.0 npm release)
 
@@ -409,9 +435,13 @@ origin is refused unless you name that origin, for a browser-based host, with
 printed at start-up; send it as `Authorization: Bearer <token>`. `--token <secret>` sets your own.
 Details in [SECURITY.md](SECURITY.md#mcp-transport).
 
-These client configurations follow each client's documented MCP format. The server itself is
-tested with a real MCP client over stdio and HTTP; it has not yet been run inside each of these
-clients (see [Verification](#verification)).
+The lines `setup` prints were run in real agent sessions on 2026-12-20: Claude Code 2.1.351 and
+the Cursor CLI each opened the map, marked a file, fixed a bug and marked it done, with the map's
+link serving that project while they worked; Codex 0.177.4 took its line and started the server
+in the project, but could not reach its model from the test machine's network, so no Codex
+session ran (`infra/scripts/agent-check.mjs`, [Verification](#verification)). The `npx` blocks
+below follow each client's documented MCP format and wait for the npm release; Claude Desktop and
+the Cursor editor (as opposed to its CLI) have not been run.
 
 To have an agent mark files without being asked each time, add a line to its instructions file
 (`CLAUDE.md`, `AGENTS.md`, `.cursor/rules`): _"While you work, call `highlight_files` with the
@@ -587,9 +617,9 @@ dates are in [STATUS.md](STATUS.md); this table says what each check covers.
 | Large repository | React (`facebook/react`, 7,284 files, an earlier clone): scanned in ~0.5 s, 4,000 drawn, the other 3,284 reported as not drawn; synthetic 20k and 100k-file trees |
 | Container | `docker build` of `infra/docker/Dockerfile`, then `scan` on a read-only mount and a real MCP client talking to the server inside the container (last built 2026-12-11, before live mode) |
 | Web demo | `infra/scripts/web-demo-check.mjs` loads the deployed page in headless Chrome: the map draws from the embedded snapshot, the replay reaches the map and moves on, a file's preview opens, no console error or CSP violation. `backend/tests/web-demo.test.ts` checks the page is self-contained (CSP `connect-src 'none'`) and holds no local path |
-| Claude Code, Cursor, Codex | Not yet. The configurations above follow each client's MCP documentation; the server they start is the one tested over stdio |
+| Claude Code, Cursor, Codex | `infra/scripts/agent-check.mjs` (not in CI: needs the agents signed in) runs the lines `setup` prints, from the clone, in a scratch config home, then a real model session in a scratch project with a bug: **Claude Code** 2.1.351 and the **Cursor CLI** 2026.12.15 each called `show_atlas` and `highlight_files`, fixed the bug and ran the tests; the map's link from the agent's reply served that project (not the clone) while it worked; `recap` of the Claude Code session listed the edit and the passing test run. **Codex** 0.177.4 took its line and started the server in the project folder, but its model service answered 403 from the test machine's network, so no Codex session ran (2026-12-20) |
 
-Known gaps: the agent clients above (Claude Code, Cursor, Codex) and the commercial MCP Apps hosts
+Known gaps: a Codex model session with Vibe Atlas, the Cursor editor and Claude Desktop, and the commercial MCP Apps hosts
 (Claude, ChatGPT, VS Code) have not been run with Vibe Atlas yet; the inline-host and
 `_meta`-stripping checks run against our own harness. Core DeepSeek Harness does not render MCP App
 views (community host plugins add that), so inside plain `dsh` the map opens in a browser. On
@@ -608,9 +638,11 @@ bun run start       # build, then the stdio MCP server
 ```
 
 End-to-end tests drive the built server; run `bun run build` before `bun run test`.
-`npm run build:node` (after `npm install`) makes the same single-file server bundle with esbuild
+`npm run build:node` (after `npm ci`) makes the same single-file server bundle with esbuild
 instead of bun, for running from a clone without bun; releases, the test suite and CI's main jobs
-use the bun build.
+use the bun build. `npm ci` installs from `package-lock.json`, which pins every direct dependency
+to its `bun.lock` version (`backend/tests/lockfiles.test.ts`); after changing a dependency with
+bun, run `node infra/scripts/npm-lock.mjs` to regenerate it.
 
 The browser and host checks live in `infra/scripts/` and drive headless Chrome over the DevTools
 protocol, failing on any console error: `ui-check.mjs` (the map), `ui-check-views.mjs` (views,

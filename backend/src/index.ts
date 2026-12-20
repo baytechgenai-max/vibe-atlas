@@ -28,6 +28,7 @@ import { exportHtml } from "./recap-export.ts";
 import { exportMarkdown } from "./recap-markdown.ts";
 import { gitRunner, runRecap, type RecapRun } from "./recap-run.ts";
 import { AtlasStore } from "./store.ts";
+import { setupInput, setupText } from "./setup.ts";
 
 /** Finds the bundled UI: next to the built server, or in the frontend build when run from source. */
 function uiLoader(): () => Promise<string> {
@@ -98,6 +99,15 @@ async function main(): Promise<void> {
   }
   if (args.version) {
     process.stdout.write(`${VERSION}\n`);
+    return;
+  }
+  if (args.command === "setup") {
+    // Print only: no scan, no server. The project must exist, or every printed line would fail.
+    const project = path.resolve(args.dir ?? args.root);
+    if (!(await fs.stat(project).catch(() => null))?.isDirectory()) {
+      throw new Error(`Directory not found: ${project}. Give your project's folder: vibe-atlas setup <dir>.`);
+    }
+    process.stdout.write(setupText(setupInput(fileURLToPath(import.meta.url), project)));
     return;
   }
   const scan = { maxFiles: args.maxFiles, churnDays: args.churnDays };

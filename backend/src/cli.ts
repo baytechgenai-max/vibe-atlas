@@ -3,7 +3,7 @@
  */
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open" | "recap" | "sessions";
+  command: "serve" | "scan" | "open" | "recap" | "sessions" | "setup";
   /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). */
   session?: string;
   /** `recap --export <file>`: also write the recap as one self-contained HTML file (`.md`: GitHub Markdown). */
@@ -83,6 +83,8 @@ Usage:
   vibe-atlas recap --git [--since 2h]
                                   the same from git, for any agent (Cursor, Aider, ...): uncommitted
                                   work, plus commits since --since (90m, 2h, 1d or a date)
+  vibe-atlas setup [dir]          print the lines that add Vibe Atlas to Claude Code, Codex and
+                                  Cursor, with this machine's paths filled in (changes nothing)
   vibe-atlas help                 show this help
 
 Options:
@@ -282,7 +284,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       options.session = picked;
     }
     options.dir = rest.length === 2 || picked === undefined ? rest[0] : undefined;
-  } else if (command === "scan" || command === "open" || command === "sessions") {
+  } else if (command === "scan" || command === "open" || command === "sessions" || command === "setup") {
     options.command = command;
     options.dir = positional[1];
     if (positional.length > 2) throw new UsageError(`unexpected argument ${positional[2]}.`);

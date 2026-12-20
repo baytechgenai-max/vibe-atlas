@@ -6,8 +6,10 @@
  *
  * The commands come from the README itself. Every fenced code block right after a
  * `<!-- quickstart -->` line is run line by line, in order, from the repository root:
- *   - blank lines and `#` comment lines are skipped, and so is a `git clone` line (this checkout is
- *     the clone);
+ *   - blank lines and `#` comment lines are skipped, and so are a `git clone` line and the `cd` into
+ *     the clone that follows it (this checkout is the clone);
+ *   - PROJECT, the folder the README tells people to replace with their own project, is made as a
+ *     small git repository next to the checkout when it does not exist, and removed at the end;
  *   - a command listed in SERVERS keeps running, as it would in its own terminal: it starts in the
  *     background, the check waits for its `ready` line, and it is stopped at the end;
  *   - every other command must exit 0 within COMMAND_TIMEOUT_MS.
@@ -19,7 +21,8 @@
  *   node infra/scripts/quickstart-check.mjs --list   print the commands it would run
  */
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,20 +34,55 @@ const SERVER_READY_MS = 120_000;
 
 // --- What this repository's README promises -------------------------------------------------
 
+// The README's stand-in for the reader's own project, relative to the clone.
+const PROJECT = "../my-project";
+const projectDir = path.resolve(root, PROJECT);
+const OPEN = `node backend/dist/index.js open ${PROJECT}`;
+const SETUP = `node backend/dist/index.js setup ${PROJECT}`;
+
 // Long-running commands, and the output line that says each is ready (its match is kept for CHECKS).
 const SERVERS = {
-  "node backend/dist/index.js open .": /http:\/\/127\.0\.0\.1:\d+\/\S*/,
+  [OPEN]: /http:\/\/127\.0\.0\.1:\d+\/\S*/,
 };
 
 const CHECKS = {
-  async "the printed link serves the map page"(results) {
-    const link = results["node backend/dist/index.js open ."][0];
+  async "the printed link serves the map of the project, not of the clone"(results) {
+    const link = results[OPEN][0];
     await expectPage(link, "Vibe Atlas");
+    const url = new URL(link);
+    const atlas = await (await fetch(`${url.origin}/api/atlas?t=${url.searchParams.get("t")}`, { signal: AbortSignal.timeout(30_000) })).json();
+    if (atlas.snapshot.root !== projectDir) throw new Error(`the map is of ${atlas.snapshot.root}, not ${projectDir}`);
+    console.log(`  /api/atlas: ${atlas.snapshot.files.length} files of ${atlas.snapshot.root}`);
     // "The page binds to loopback and requires the per-process token from the link."
     const bare = new URL(link);
     bare.search = "";
     const res = await fetch(bare, { signal: AbortSignal.timeout(10_000) });
     if (res.ok) throw new Error(`${bare} answered ${res.status} without the token`);
+  },
+  async "setup's Claude Code line: user scope; its server, started in the project as Claude Code starts it, maps the project"(results) {
+    const text = results[SETUP];
+    const line = text.split("\n").map((l) => l.trim()).find((l) => l.startsWith("claude mcp add "));
+    if (!line?.startsWith("claude mcp add --scope user vibe-atlas -- ")) throw new Error(`setup printed no user-scope Claude Code line:\n${text}`);
+    if (!text.includes("codex mcp add vibe-atlas -- ")) throw new Error("setup printed no Codex line");
+    const words = shellWords(line);
+    const [command, ...args] = words.slice(words.indexOf("--") + 1);
+    await withStdioClient(command, [...args, "--no-companion"], async (client) => {
+      const shown = await client.callTool({ name: "show_atlas", arguments: {} });
+      const first = shown.content?.[0]?.text?.split("\n")[0] ?? "";
+      if (shown.isError || !first.includes("my-project")) throw new Error(`show_atlas from the project: ${first || JSON.stringify(shown)}`);
+      console.log(`  show_atlas: ${first}`);
+    }, projectDir);
+  },
+  async "setup's Cursor file: its server maps the project from any folder"(results) {
+    const block = results[SETUP].match(/\n {2}(\{\n[\s\S]*?\n {2}\})\n/)?.[1];
+    if (!block) throw new Error("setup printed no .cursor/mcp.json");
+    const server = JSON.parse(block.replace(/^ {2}/gm, "")).mcpServers["vibe-atlas"];
+    await withStdioClient(server.command, [...server.args, "--no-companion"], async (client) => {
+      const shown = await client.callTool({ name: "show_atlas", arguments: {} });
+      const first = shown.content?.[0]?.text?.split("\n")[0] ?? "";
+      if (shown.isError || !first.includes("my-project")) throw new Error(`show_atlas: ${first || JSON.stringify(shown)}`);
+      console.log(`  show_atlas: ${first}`);
+    });
   },
   async "the MCP server answers over stdio, as `claude mcp add` would start it"() {
     // The README's Claude Code line, with `npx -y vibe-atlas` replaced by the from-clone command, as
@@ -67,6 +105,24 @@ const CHECKS = {
   },
 };
 
+/** POSIX shell words: plain, or single-quoted (with '\\'' inside), as `setup` quotes paths. */
+function shellWords(line) {
+  return [...line.matchAll(/'((?:[^']|'\\'')*)'|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1].replace(/'\\''/g, "'") : m[2]));
+}
+
+/** The reader's project: a small git repository, made when it is not there (false: it was). */
+function makeProject() {
+  if (existsSync(projectDir)) return false;
+  mkdirSync(path.join(projectDir, "src"), { recursive: true });
+  writeFileSync(path.join(projectDir, "README.md"), "# My project\n");
+  writeFileSync(path.join(projectDir, "src", "app.js"), "export const answer = 42;\n");
+  const git = (...args) => execFileSync("git", args, { cwd: projectDir, stdio: "ignore" });
+  git("init", "-q");
+  git("add", ".");
+  git("-c", "user.name=quickstart", "-c", "user.email=quickstart@example.com", "commit", "-qm", "start");
+  return true;
+}
+
 // The repository's own MCP SDK, resolved from the package that depends on it.
 const sdk = createRequire(path.join(root, "backend", "package.json"));
 
@@ -81,9 +137,13 @@ function quickstartCommands(markdown) {
     let j = i + 1;
     while (j < lines.length && lines[j].trim() === "") j++;
     if (!lines[j]?.startsWith("```")) throw new Error(`README line ${i + 1}: <!-- quickstart --> must be followed by a code block`);
+    let cloned = false;
     for (j++; j < lines.length && !lines[j].startsWith("```"); j++) {
       const command = lines[j].replace(/\s+#\s.*$/, "").trim();
-      if (command && !command.startsWith("#") && !command.startsWith("git clone ")) commands.push(command);
+      if (command.startsWith("git clone ")) { cloned = true; continue; }
+      // The `cd` right after the clone enters it: this checkout.
+      if (cloned && /^cd [\w.-]+$/.test(command)) { cloned = false; continue; }
+      if (command && !command.startsWith("#")) commands.push(command);
     }
   });
   if (commands.length === 0) throw new Error("README has no code block marked <!-- quickstart -->");
@@ -157,11 +217,11 @@ async function expectPage(url, title) {
   console.log(`  ${url.split("?")[0].split("#")[0]} -> ${res.status} "${found}"`);
 }
 
-async function withStdioClient(command, args, use) {
+async function withStdioClient(command, args, use, cwd = root) {
   const { Client } = sdk("@modelcontextprotocol/client");
   const { StdioClientTransport } = sdk("@modelcontextprotocol/client/stdio");
   const client = new Client({ name: "quickstart-check", version: "1.0.0" });
-  await client.connect(new StdioClientTransport({ command, args, cwd: root, env: process.env, stderr: "inherit" }));
+  await client.connect(new StdioClientTransport({ command, args, cwd, env: process.env, stderr: "inherit" }));
   try {
     console.log(`  initialize: ${client.getServerVersion()?.name} ${client.getServerVersion()?.version}`);
     await use(client);
@@ -201,6 +261,7 @@ async function main() {
   }
   // What each command left for CHECKS: a server's ready match, another command's stdout.
   const results = {};
+  madeProject = makeProject();
   // For a local run on a machine that is already set up: QUICKSTART_SKIP="^npm install$" skips matches.
   const skip = process.env.QUICKSTART_SKIP ? new RegExp(process.env.QUICKSTART_SKIP) : null;
   for (const command of commands) {
@@ -216,6 +277,7 @@ async function main() {
 }
 
 let failed = false;
+let madeProject = false;
 try {
   await main();
 } catch (error) {
@@ -223,4 +285,5 @@ try {
   console.error(`\nquickstart FAILED: ${error.message}`);
 }
 await stopAll();
+if (madeProject) rmSync(projectDir, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);

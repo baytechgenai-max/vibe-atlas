@@ -22,6 +22,9 @@ Node 20+ and `git` are needed at runtime; Bun builds and tests.
 - Keep the module boundaries `backend/tests/boundaries.test.ts` enforces: views and components never
   import the source, settings runtime or app layer; only `frontend/src/source/mcp.ts` imports the
   MCP SDK; each source module stays under 250 lines.
+- Changed a dependency? `bun.lock` is what the suite installs and `package-lock.json` is what the
+  README's quick start installs (`npm ci`, no bun): run `node infra/scripts/npm-lock.mjs` so they
+  agree (`backend/tests/lockfiles.test.ts` checks).
 - Run the browser checks when you touch the UI. Start `node backend/dist/index.js open <dir>
   --companion-port <port>` and headless Chrome with `--remote-debugging-port=<cdp>`, then run
   `infra/scripts/ui-check.mjs`, `ui-check-views.mjs` and `ui-check-interaction.mjs` (the last needs

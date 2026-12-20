@@ -25,3 +25,11 @@ await build({
 });
 console.log(`Server bundled to ${path.relative(process.cwd(), path.join(backend, "dist", "index.js"))}`);
 await import("./copy-ui.mjs");
+
+// What a person who just built from a clone does next, with this clone's path filled in.
+const bin = path.join(backend, "dist", "index.js");
+const quote = (arg) => (/^[\w@%+=:,./\\-]+$/.test(arg) ? arg : process.platform === "win32" ? `"${arg}"` : `'${arg.replace(/'/g, `'\\''`)}'`);
+console.log(`
+Built. Next, from any folder:
+  node ${quote(bin)} open <your project>     the map in your browser
+  node ${quote(bin)} setup <your project>    the line that adds it to Claude Code, Codex or Cursor`);
