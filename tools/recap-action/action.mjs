@@ -80,10 +80,14 @@ export async function upsertComment({ fetch: f = globalThis.fetch, api = "https:
   if (!repository || !number) return "skipped: not a pull request event (no pull request number)";
   const headers = { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "content-type": "application/json", "user-agent": "vibe-atlas-recap-action" };
   const base = `${api.replace(/\/$/, "")}/repos/${repository}`;
+  const refused = (status) =>
+    status === 403 || status === 404
+      ? `the token cannot write to this pull request (${status}); a pull request from a fork gets a read-only token, and the job needs \`permissions: pull-requests: write\``
+      : `GitHub answered ${status}`;
   let existing;
   for (let page = 1; page <= 20 && !existing; page++) {
     const res = await f(`${base}/issues/${number}/comments?per_page=100&page=${page}`, { headers });
-    if (!res.ok) return `skipped: listing comments answered ${res.status}`;
+    if (!res.ok) return `skipped: ${refused(res.status)}`;
     const list = await res.json();
     existing = list.find((c) => typeof c.body === "string" && c.body.startsWith(MARKER));
     if (list.length < 100) break;
@@ -91,11 +95,7 @@ export async function upsertComment({ fetch: f = globalThis.fetch, api = "https:
   const res = existing
     ? await f(`${base}/issues/comments/${existing.id}`, { method: "PATCH", headers, body: JSON.stringify({ body }) })
     : await f(`${base}/issues/${number}/comments`, { method: "POST", headers, body: JSON.stringify({ body }) });
-  if (res.ok) return existing ? "updated" : "created";
-  const why = res.status === 403 || res.status === 404
-    ? `the token cannot write to this pull request (${res.status}); a pull request from a fork gets a read-only token, and the job needs \`permissions: pull-requests: write\``
-    : `GitHub answered ${res.status}`;
-  return `skipped: ${why}`;
+  return res.ok ? (existing ? "updated" : "created") : `skipped: ${refused(res.status)}`;
 }
 
 /** Cache key of the server build: a hash of what the build reads, so a new commit of the action rebuilds. */
@@ -187,7 +187,15 @@ async function report(env = process.env) {
   return 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/** Run as a script (not imported by the tests): compared by real path, as Node loads the main module by its real path. */
+const real = (file) => {
+  try {
+    return fs.realpathSync(file);
+  } catch {
+    return path.resolve(file);
+  }
+};
+if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
   const command = process.argv[2];
   if (command === "key") process.stdout.write(`${buildKey()}\n`);
   else if (command === "report") process.exitCode = await report();

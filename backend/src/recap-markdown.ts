@@ -108,7 +108,7 @@ export function exportMarkdown(recap: Recap, options: MarkdownOptions = {}): str
   table("Outside the folder", recap.outside);
   out.push("");
   out.push(
-    `<sub>Made with \`vibe-atlas recap\`${options.version ? ` ${options.version}` : ""} from the agent's own transcript${recap.source === "git" ? " (here: from git)" : ""}. ` +
+    `<sub>Made with \`vibe-atlas recap\`${options.version ? ` ${options.version}` : ""} ${recap.source === "git" ? "from git" : "from the agent's own transcript"}. ` +
       "Paths, counts and flags only: no prompts, file contents or command lines; secrets masked.</sub>",
   );
   return `${out.join("\n")}\n`;
