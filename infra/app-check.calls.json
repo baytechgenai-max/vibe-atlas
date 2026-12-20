@@ -1,0 +1,13 @@
+{
+  "show_atlas": { "path": ".", "color_by": "churn", "view": "review", "focus": "backend/src" },
+  "highlight_files": {
+    "files": [
+      { "path": "backend/src/server.ts", "kind": "editing", "note": "Adding the app-check script" },
+      { "path": "README.md", "kind": "reading" }
+    ],
+    "replace": true,
+    "path": "."
+  },
+  "atlas_data": { "path": "." },
+  "file_preview": { "path": ".", "file": "backend/src/server.ts" }
+}

@@ -98,3 +98,27 @@ jobs:
         with:
           node-version: 20
       - run: node infra/scripts/quickstart-check.mjs
+
+  # mcp-app-check, the MCP App checker (run from TripCanvas, pinned to a full commit SHA): the
+  # tools and the view against the MCP Apps spec and host rules, the view loaded in the official
+  # AppBridge in headless Chrome; warnings fail too. Arguments per UI tool:
+  # infra/app-check.calls.json (held to the server by backend/tests/app-check-calls.test.ts).
+  # Locally: `bun run build && bun run check:app`.
+  app-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - uses: baytechgenai-max/tripcanvas/tools/mcp-app-check@c6b0c2d104db202d0e951c0efd87ca4b0646766d
+        with:
+          command: node backend/dist/index.js --stdio
+          calls: infra/app-check.calls.json
+          strict: 'true'
