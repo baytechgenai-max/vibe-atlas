@@ -135,7 +135,7 @@ describe("scans reuse churn at the same HEAD", () => {
     commit(["old.ts", "a.ts"], now - 100 * DAY); // before the 90-day window
     commit(["a.ts", "edge.ts"], now - 89 * DAY); // the oldest commit inside it
     commit(["a.ts"], now - DAY);
-  });
+  }, 30_000); // a git init and three commits can pass bun's 5 s hook limit on a Windows runner
 
   afterEach(() => setSystemTime());
   afterAll(() => removeTempDir(tmp));
