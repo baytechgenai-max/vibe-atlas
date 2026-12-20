@@ -17,10 +17,10 @@ export interface CliOptions {
   /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's, Gemini CLI's and OpenCode's). */
   agent?: "claude-code" | "codex" | "cursor" | "gemini" | "opencode";
   /** `setup --write <agent>` / `--remove <agent>`: change that agent's config (`setup-write.ts`). */
-  setupWrite?: { action: "write" | "remove"; agent: "claude-code" | "codex" | "cursor" | "gemini" | "claude-desktop" | "vscode" };
+  setupWrite?: { action: "write" | "remove"; agent: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "claude-desktop" | "vscode" };
   /** `setup --write --yes`: write without asking. */
   yes?: boolean;
-  /** `setup --write cursor --global`: `~/.cursor/mcp.json` instead of the project's file (vscode: print `code --add-mcp`). */
+  /** `setup --write cursor --global`: `~/.cursor/mcp.json` instead of the project's file (opencode: the global opencode.json; vscode: print `code --add-mcp`). */
   global?: boolean;
   /** `recap --open`: also serve the map with the session's edits marked. */
   openMap: boolean;
@@ -101,14 +101,16 @@ Usage:
                                   them (merges of base and squash-merged commits left out); with
                                   --markdown for the job summary or a comment
   vibe-atlas setup [dir]          print the lines that add Vibe Atlas to Claude Code, Codex, Cursor,
-                                  Gemini CLI, Claude Desktop and VS Code, with this machine's paths
-                                  filled in (changes nothing)
+                                  Gemini CLI, OpenCode, Claude Desktop and VS Code, with this
+                                  machine's paths filled in (changes nothing)
   vibe-atlas setup --write <agent> [dir]
                                   add Vibe Atlas to one agent's config (claude-code, codex, cursor,
-                                  gemini, claude-desktop, vscode): shows the change as a diff and
-                                  asks first (--yes: do not ask), backs the file up, touches no
-                                  other entry; run again to update it. cursor writes the project's
-                                  .cursor/mcp.json, or ~/.cursor/mcp.json with --global; vscode
+                                  gemini, opencode, claude-desktop, vscode): shows the change as a
+                                  diff and asks first (--yes: do not ask), backs the file up,
+                                  touches no other entry; run again to update it. cursor writes the
+                                  project's .cursor/mcp.json, or ~/.cursor/mcp.json with --global;
+                                  opencode, like cursor, writes the project's opencode.json, or
+                                  ~/.config/opencode/opencode.json with --global; vscode
                                   writes the project's .vscode/mcp.json (--global prints VS Code's
                                   own code --add-mcp line instead); claude-desktop writes
                                   claude_desktop_config.json for the project [dir]
@@ -285,8 +287,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--remove": {
         const value = argv[++i];
         const agent = value === "claude" ? "claude-code" : value;
-        if (agent !== "claude-code" && agent !== "codex" && agent !== "cursor" && agent !== "gemini" && agent !== "claude-desktop" && agent !== "vscode") {
-          const agents = "claude-code, codex, cursor, gemini, claude-desktop or vscode";
+        if (agent !== "claude-code" && agent !== "codex" && agent !== "cursor" && agent !== "gemini" && agent !== "opencode" && agent !== "claude-desktop" && agent !== "vscode") {
+          const agents = "claude-code, codex, cursor, gemini, opencode, claude-desktop or vscode";
           throw new UsageError(value === undefined || value.startsWith("-") ? `${arg} needs an agent: ${agents}.` : `${arg}: unknown agent "${value}". The agents: ${agents}.`);
         }
         if (options.setupWrite) throw new UsageError("give one of --write and --remove, once.");
@@ -357,8 +359,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     throw new UsageError("--write, --remove, --yes and --global apply only to setup.");
   }
   if ((options.yes || options.global) && !options.setupWrite) throw new UsageError("--yes and --global go with setup --write <agent> or --remove <agent>.");
-  if (options.global && options.setupWrite?.agent !== "cursor" && options.setupWrite?.agent !== "vscode") {
-    throw new UsageError("--global is for cursor (~/.cursor/mcp.json) and vscode (prints code --add-mcp); the other agents have one config file each.");
+  if (options.global && options.setupWrite?.agent !== "cursor" && options.setupWrite?.agent !== "opencode" && options.setupWrite?.agent !== "vscode") {
+    throw new UsageError("--global is for cursor (~/.cursor/mcp.json), opencode (~/.config/opencode/opencode.json) and vscode (prints code --add-mcp); the other agents have one config file each.");
   }
   if ((options.session !== undefined || options.git || options.exportFile !== undefined || options.markdown) && options.command !== "recap") {
     throw new UsageError("--session, --git, --since, --base, --head, --export and --markdown apply only to recap.");

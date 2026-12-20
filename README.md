@@ -77,7 +77,7 @@ map's link, and the agent can mark the files it reads, edits and plans. It chang
 own; [Let your agent draw on the map](#let-your-agent-draw-on-the-map-mcp) says what the agent gets.
 
 <a id="setup-write"></a>**Or let it write the entry.** `setup --write <agent> [dir]` adds Vibe Atlas
-to one agent's config: `claude-code`, `codex`, `cursor`, `gemini`, `claude-desktop` or `vscode`. It first prints the change as
+to one agent's config: `claude-code`, `codex`, `cursor`, `gemini`, `opencode`, `claude-desktop` or `vscode`. It first prints the change as
 a diff of that file and asks (`--yes` skips the question; without a terminal it writes nothing
 unless `--yes` is given), copies the file to `<file>.vibe-atlas-<time>.bak`, and changes only the
 `vibe-atlas` entry: other servers, comments and indentation stay as they were. Run again, it says
@@ -90,6 +90,7 @@ there is nothing to change, or updates an entry that points somewhere else (a mo
 | Codex | `~/.codex/config.toml` (`$CODEX_HOME` when set), `[mcp_servers.vibe-atlas]` | the file, as `codex mcp add` writes it |
 | Cursor | the project's `.cursor/mcp.json`; `--global`: `~/.cursor/mcp.json` (no `--root`: the map follows the folder Cursor starts it in) | the file |
 | Gemini CLI | `~/.gemini/settings.json` (`$GEMINI_CLI_HOME/.gemini` when set), `mcpServers` | the file (comments kept) |
+| OpenCode | like Cursor: the project's `opencode.json` (or the `opencode.jsonc` / `.opencode/` file it already has); `--global`: `~/.config/opencode/opencode.json` (`$OPENCODE_CONFIG_DIR`, or `$XDG_CONFIG_HOME/opencode`, when set; no `--root`). Key `mcp`, entry `{ "type": "local", "command": [...], "enabled": true }`, the form OpenCode 1.x and 2.x both read | the file (comments and trailing commas kept). OpenCode's terminal does not draw the map: the tools answer in text, with the map's link. `recap --agent opencode` reads OpenCode's sessions |
 | Claude Desktop | `claude_desktop_config.json`, `mcpServers`: in `~/Library/Application Support/Claude/` (macOS), `%APPDATA%\Claude\` (Windows), `~/.config/Claude/` (Linux, a beta; `$XDG_CONFIG_HOME` when set) | the file, with `--root` your project (through npx, also `env.PATH` with your Node's folder: Claude Desktop starts servers without your shell's `PATH`); quit and reopen Claude Desktop after |
 | VS Code | the project's `.vscode/mcp.json`, `servers`, `"type": "stdio"`; `--global` writes nothing and prints VS Code's own `code --add-mcp` line (the user-level file has no documented path) | the file (comments kept) |
 

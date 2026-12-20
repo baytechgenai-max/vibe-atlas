@@ -15,12 +15,14 @@ import { parseArgs, UsageError } from "../src/cli.ts";
 import { setupText, type SetupInput } from "../src/setup.ts";
 import {
   blankJsonComments,
+  blankTrailingCommas,
   ConfigError,
   configFile,
   entryFor,
   planJson,
   planToml,
   removeJson,
+  openCodeServersEntry,
   removeToml,
   runSetupWrite,
   scanToml,
@@ -60,13 +62,14 @@ describe("setup --write: parsing", () => {
     expect(parseArgs(["setup"], {}).setupWrite).toBeUndefined();
     expect(parseArgs(["setup", "--write", "claude-desktop", "../shop"], {})).toMatchObject({ dir: "../shop", setupWrite: { action: "write", agent: "claude-desktop" } });
     expect(parseArgs(["setup", "--remove", "vscode", "--global"], {})).toMatchObject({ global: true, setupWrite: { action: "remove", agent: "vscode" } });
+    expect(parseArgs(["setup", "--write", "opencode", "--global", "--yes"], {})).toMatchObject({ global: true, yes: true, setupWrite: { action: "write", agent: "opencode" } });
     for (const bad of [["setup", "--write"], ["setup", "--write", "aider"], ["setup", "--write", "codex", "--remove", "codex"], ["scan", "--write", "codex"], ["setup", "--yes"], ["setup", "--write", "codex", "--global"], ["setup", "--write", "claude-desktop", "--global"], ["setup", "--write", "code"]]) {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, claude-desktop or vscode.');
   });
 });
 
@@ -81,6 +84,21 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("claude-desktop", posix, options)).toBe("/home/ana/.config/Claude/claude_desktop_config.json");
     expect(configFile("claude-desktop", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/Library/Application Support/Claude/claude_desktop_config.json");
     expect(configFile("vscode", posix, options)).toBe("/home/ana/work/shop/.vscode/mcp.json");
+    expect(configFile("opencode", posix, options)).toBe("/home/ana/work/shop/opencode.json");
+    expect(configFile("opencode", posix, { ...options, global: true })).toBe("/home/ana/.config/opencode/opencode.json");
+    expect(configFile("opencode", { ...posix, platform: "darwin" }, { ...options, global: true })).toBe("/home/ana/.config/opencode/opencode.json");
+  });
+
+  test("OpenCode: the file opencode mcp add would pick, and the folders it lets an environment variable move", () => {
+    const has = (...files: string[]) => ({ home: "/home/ana", env: {}, exists: (file: string) => files.includes(file) });
+    expect(configFile("opencode", posix, has("/home/ana/work/shop/opencode.jsonc"))).toBe("/home/ana/work/shop/opencode.jsonc");
+    expect(configFile("opencode", posix, has("/home/ana/work/shop/opencode.jsonc", "/home/ana/work/shop/opencode.json"))).toBe("/home/ana/work/shop/opencode.json");
+    expect(configFile("opencode", posix, has("/home/ana/work/shop/.opencode/opencode.jsonc"))).toBe("/home/ana/work/shop/.opencode/opencode.jsonc");
+    expect(configFile("opencode", posix, { ...has("/home/ana/.config/opencode/opencode.jsonc"), global: true })).toBe("/home/ana/.config/opencode/opencode.jsonc");
+    expect(configFile("opencode", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "/srv/xdg" }, global: true })).toBe("/srv/xdg/opencode/opencode.json");
+    expect(configFile("opencode", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "/srv/xdg", OPENCODE_CONFIG_DIR: "/srv/oc" }, global: true })).toBe("/srv/oc/opencode.json");
+    // The project file does not move with them.
+    expect(configFile("opencode", posix, { home: "/home/ana", env: { OPENCODE_CONFIG_DIR: "/srv/oc" } })).toBe("/home/ana/work/shop/opencode.json");
   });
 
   test("Claude Desktop on Linux follows an absolute $XDG_CONFIG_HOME; on Windows, %APPDATA%", () => {
@@ -107,6 +125,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("gemini", win, home)).toBe("C:\\Users\\Ana Li\\.gemini\\settings.json");
     expect(configFile("claude-desktop", win, home)).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Claude\\claude_desktop_config.json");
     expect(configFile("vscode", win, home)).toBe("C:\\work\\shop\\.vscode\\mcp.json");
+    expect(configFile("opencode", win, home)).toBe("C:\\work\\shop\\opencode.json");
+    // OpenCode keeps the XDG layout on Windows too.
+    expect(configFile("opencode", win, { ...home, global: true })).toBe("C:\\Users\\Ana Li\\.config\\opencode\\opencode.json");
     expect(configFile("codex", win, { home: "C:\\Users\\Ana Li", env: { CODEX_HOME: "D:\\codex" } })).toBe("D:\\codex\\config.toml");
   });
 
@@ -116,6 +137,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(entryFor("gemini", posix)).toEqual(SERVER);
     expect(entryFor("cursor", posix)).toEqual({ command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", posix.project] });
     expect(entryFor("cursor", posix, true)).toEqual({ command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live"] });
+    // OpenCode: Cursor's two entries, as one command array, switched on.
+    expect(entryFor("opencode", posix)).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live", "--root", posix.project], enabled: true });
+    expect(entryFor("opencode", posix, true)).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live"], enabled: true });
     // The GUI hosts: absolute Node (no shell PATH) and the project as --root; VS Code's with its "type".
     const project = { command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", posix.project] };
     expect(entryFor("claude-desktop", posix)).toEqual(project);
@@ -141,10 +165,14 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(JSON.parse(edit.text).mcpServers["vibe-atlas"].env).toEqual({ PATH: `${bin}:/usr/local/bin:/usr/bin:/bin` });
     expect(planJson(edit.text, entryFor("claude-desktop", viaNpx)).status).toBe("same");
     // The printed Claude Desktop member is the entry --write writes.
-    const line = setupText(viaNpx).split("\n").find((l) => l.startsWith(`  "vibe-atlas":`))!;
+    // The second such line: OpenCode's comes first.
+    const line = setupText(viaNpx).split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`))[1]!;
     expect(JSON.parse(`{${line.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", viaNpx));
   });
 });
+
+/** A value as planJson writes it at this indent (two spaces a level). */
+const formatted = (value: unknown, indent: string) => JSON.stringify(value, null, 2).split("\n").join(`\n${indent}`);
 
 describe("setup --write: JSON files", () => {
   const others = `{\n    "theme": "dark",\n    "mcpServers": {\n        "github": {\n            "command": "gh-mcp",\n            "args": []\n        }\n    },\n    "zeta": [1, 2]\n}\n`;
@@ -236,6 +264,51 @@ describe("setup --write: JSON files", () => {
     expect(JSON.parse(planJson(both, entry, vs).text)).toEqual({ mcpServers: { "vibe-atlas": { command: "x" } }, servers: { "vibe-atlas": entry } });
     expect(removeJson(both, vs).status).toBe("absent");
     expect(() => planJson(`{"servers": []}`, entry, vs)).toThrow(/"servers" is not an object/);
+  });
+
+  test("OpenCode's mcp key: JSONC with comments and trailing commas kept; a stale entry replaced; 2.x's own mcp.servers left alone", () => {
+    const oc = { comments: true, trailingCommas: true, key: "mcp" };
+    const entry = entryFor("opencode", posix);
+    const file = `{\n  "$schema": "https://opencode.ai/config.json",\n  // my servers\n  "mcp": {\n    "github": {\n      "type": "remote",\n      "url": "https://api.githubcopilot.com/mcp/",\n    },\n  },\n  "model": "anthropic/claude-sonnet-5-5",\n}\n`;
+    const added = planJson(file, entry, oc);
+    expect(added.status).toBe("add");
+    expect(added.text).toContain("// my servers");
+    const parsed = JSON.parse(blankTrailingCommas(blankJsonComments(added.text)));
+    expect(parsed.mcp["vibe-atlas"]).toEqual(entry);
+    expect(parsed.mcp.github.url).toBe("https://api.githubcopilot.com/mcp/");
+    expect(parsed.model).toBe("anthropic/claude-sonnet-5-5");
+    expect(planJson(added.text, entry, oc).status).toBe("same");
+    // Written without "enabled", or with an empty environment: the same server.
+    expect(planJson(`{"mcp": {"vibe-atlas": {"type": "local", "command": ${JSON.stringify(entry.command)}, "environment": {}}}}`, entry, oc).status).toBe("same");
+    // Switched off, another command, or a remote entry under the name: stale, replaced whole.
+    const value = formatted(entry, "    ");
+    expect(added.text).toContain(value);
+    for (const stale of [{ ...entry, enabled: false }, { ...entry, command: ["/old/node", "/old/index.js"] }, { type: "remote", url: "https://x" }]) {
+      const text = added.text.replace(value, formatted(stale, "    "));
+      expect(planJson(text, entry, oc)).toEqual({ status: "update", text: added.text });
+    }
+    expect(removeJson(added.text, oc).text).toBe(file);
+    // A fresh file, and a file whose mcp holds only 2.x's servers.
+    expect(JSON.parse(planJson(null, entry, oc).text)).toEqual({ mcp: { "vibe-atlas": entry } });
+    const native = `{\n  "mcp": {\n    "servers": {\n      "vibe-atlas": { "type": "local", "command": ["x"] },\n    },\n  },\n}\n`;
+    const withLegacy = planJson(native, entry, oc);
+    expect(JSON.parse(blankTrailingCommas(withLegacy.text)).mcp).toEqual({ servers: { "vibe-atlas": { type: "local", command: ["x"] } }, "vibe-atlas": entry });
+    expect(openCodeServersEntry(native)).toBe(true);
+    expect(openCodeServersEntry(withLegacy.text)).toBe(true);
+    expect(openCodeServersEntry(added.text)).toBe(false);
+    expect(removeJson(withLegacy.text, oc).text).toBe(native);
+    // Trailing commas only where OpenCode allows them; a comma inside a string is not one.
+    expect(() => planJson(`{"mcp": {"a": {},},}`, SERVER)).toThrow(ConfigError);
+    expect(blankTrailingCommas(`{"a": ",}", "b": [1,],}`)).toBe(`{"a": ",}", "b": [1 ] }`);
+    expect(() => planJson(`{"mcp": [],}`, entry, oc)).toThrow(/"mcp" is not an object/);
+    expect(() => planJson(`{"mcp": {,}}`, entry, oc)).toThrow(/comments and trailing commas allowed/);
+    expect(() => planJson(`{"a": [1,,],}`, entry, oc)).toThrow(ConfigError);
+    // A block comment after the trailing comma that runs on to the next line: the entry goes before it.
+    const block = `{\n  "mcp": {\n    "a": {"type": "remote", "url": "https://a"}, /* one\n    two */\n  },\n}\n`;
+    const intoBlock = planJson(block, entry, oc);
+    expect(intoBlock.text).toContain(`"url": "https://a"},\n    "vibe-atlas": {`);
+    expect(intoBlock.text).toContain(`}, /* one\n    two */\n  },\n}\n`);
+    expect(removeJson(intoBlock.text, oc).text).toBe(block);
   });
 
   test("a malformed file is refused, whatever the edit", () => {
@@ -379,6 +452,7 @@ describe("setup --write: in a temporary HOME", () => {
     codex: () => path.join(home, ".codex", "config.toml"),
     cursor: () => path.join(project, ".cursor", "mcp.json"),
     gemini: () => path.join(home, ".gemini", "settings.json"),
+    opencode: () => path.join(project, "opencode.json"),
     "claude-desktop": () =>
       path.join(
         process.platform === "darwin" ? path.join(home, "Library", "Application Support") : process.platform === "win32" ? desktopEnv().APPDATA : desktopEnv().XDG_CONFIG_HOME,
@@ -392,6 +466,7 @@ describe("setup --write: in a temporary HOME", () => {
     codex: `model = "o3"\n\n[mcp_servers.github]\ncommand = "gh-mcp"\nargs = []\n`,
     cursor: `{\n  "mcpServers": {\n    "github": { "command": "gh-mcp", "args": [] }\n  }\n}\n`,
     gemini: `{\n  // user settings\n  "theme": "GitHub",\n  "mcpServers": {\n    "github": { "command": "gh-mcp" }\n  }\n}\n`,
+    opencode: `{\n  "$schema": "https://opencode.ai/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n}\n`,
     "claude-desktop": `{\n  "globalShortcut": "Alt+Space",\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" }\n    }\n  },\n  "preferences": { "menuBarEnabled": false }\n}\n`,
     vscode: `{\n\t// workspace servers\n\t"inputs": [\n\t\t{ "type": "promptString", "id": "gh-token", "password": true }\n\t],\n\t"servers": {\n\t\t/* the GitHub one */\n\t\t"github": {\n\t\t\t"type": "stdio",\n\t\t\t"command": "gh-mcp",\n\t\t\t"env": { "TOKEN": "\${input:gh-token}" }\n\t\t}\n\t}\n}\n`,
   };
@@ -433,6 +508,12 @@ describe("setup --write: in a temporary HOME", () => {
       const after = fs.readFileSync(file, "utf8");
       expect(after).toContain("gh-mcp");
       if (agent === "gemini") expect(after).toContain("// user settings");
+      if (agent === "opencode") {
+        expect(after).toContain("// project settings");
+        const parsed = JSON.parse(blankTrailingCommas(blankJsonComments(after)));
+        expect(parsed.mcp.github.environment).toEqual({ GITHUB_TOKEN: "{env:GITHUB_TOKEN}" });
+        expect(parsed.mcp["vibe-atlas"]).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live", "--root", project], enabled: true });
+      }
       if (agent === "vscode") {
         for (const kept of ["// workspace servers", "/* the GitHub one */", "${input:gh-token}"]) expect(after).toContain(kept);
         expect(JSON.parse(blankJsonComments(after)).servers["vibe-atlas"]).toEqual({ type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", project] });
@@ -456,7 +537,7 @@ describe("setup --write: in a temporary HOME", () => {
     test(`${agent}: a malformed file is refused and left alone`, async () => {
       const file = files[agent]();
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      const broken = agent === "codex" ? `[mcp_servers.github\ncommand = "gh"` : `{"${agent === "vscode" ? "servers" : "mcpServers"}": {"github": {"command": "gh"}`;
+      const broken = agent === "codex" ? `[mcp_servers.github\ncommand = "gh"` : `{"${agent === "vscode" ? "servers" : agent === "opencode" ? "mcp" : "mcpServers"}": {"github": {"command": "gh"}`;
       fs.writeFileSync(file, broken);
       expect(await run(agent)).toBe(1);
       expect(output).toContain(agent === "codex" ? "not valid TOML" : "not valid JSON");
@@ -566,6 +647,39 @@ describe("setup --write: in a temporary HOME", () => {
     expect(fs.existsSync(path.join(project, ".cursor"))).toBe(false);
   });
 
+  test("OpenCode: the project's opencode.json, or the opencode.jsonc it has; --global the XDG folder; the reply says the map does not draw there", async () => {
+    expect(await run("opencode")).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(project, "opencode.json"), "utf8")).mcp["vibe-atlas"].command.at(-1)).toBe(project);
+    expect(output).toContain(`Start opencode in ${project}`);
+    expect(output).toContain("does not draw MCP Apps views");
+    expect(output).toContain("the tools still answer in text");
+    expect(output).toContain("vibe-atlas recap --agent opencode");
+    expect(await run("opencode", { action: "remove" })).toBe(0);
+    fs.rmSync(path.join(project, "opencode.json"));
+    // An opencode.jsonc already there is the file used (opencode mcp add picks it too).
+    const jsonc = path.join(project, "opencode.jsonc");
+    fs.writeFileSync(jsonc, `{\n  "model": "x", // the default\n}\n`);
+    expect(await run("opencode")).toBe(0);
+    expect(fs.existsSync(path.join(project, "opencode.json"))).toBe(false);
+    expect(fs.readFileSync(jsonc, "utf8")).toContain(`"model": "x", // the default\n  "mcp": {\n    "vibe-atlas": {`);
+    expect(fs.readFileSync(jsonc, "utf8").endsWith(`\n  },\n}\n`)).toBe(true);
+    expect(await run("opencode", { action: "remove" })).toBe(0);
+    expect(fs.readFileSync(jsonc, "utf8")).toBe(`{\n  "model": "x", // the default\n  "mcp": {},\n}\n`);
+    // --global: $XDG_CONFIG_HOME/opencode (inside the temporary HOME here), no --root; then $OPENCODE_CONFIG_DIR.
+    expect(await run("opencode", { global: true })).toBe(0);
+    const global = path.join(desktopEnv().XDG_CONFIG_HOME, "opencode", "opencode.json");
+    expect(JSON.parse(fs.readFileSync(global, "utf8")).mcp["vibe-atlas"]).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live"], enabled: true });
+    const dir = path.join(home, "oc-dir");
+    expect(await run("opencode", { global: true, env: { ...desktopEnv(), OPENCODE_CONFIG_DIR: dir } })).toBe(0);
+    expect(fs.existsSync(path.join(dir, "opencode.json"))).toBe(true);
+    // 2.x's own form of the same name wins in OpenCode 2: pointed out, not edited.
+    fs.writeFileSync(global, `{"mcp": {"servers": {"vibe-atlas": {"type": "local", "command": ["old"]}}}}`);
+    output = "";
+    expect(await run("opencode", { global: true })).toBe(0);
+    expect(output).toContain(`"mcp" > "servers" > "vibe-atlas" (OpenCode 2's own form)`);
+    expect(JSON.parse(fs.readFileSync(global, "utf8")).mcp.servers["vibe-atlas"]).toEqual({ type: "local", command: ["old"] });
+  });
+
   test("CODEX_HOME and GEMINI_CLI_HOME are followed; a CODEX_HOME that does not exist is refused, as Codex refuses it", async () => {
     const codexHome = path.join(home, "codex-home");
     expect(await run("codex", { env: { CODEX_HOME: codexHome } })).toBe(1);
@@ -651,6 +765,13 @@ describe("setup --write: in a temporary HOME", () => {
     expect(cli("--remove", "gemini", "--yes").status).toBe(0);
     expect(JSON.parse(fs.readFileSync(path.join(home, ".gemini", "settings.json"), "utf8"))).toEqual({ mcpServers: {} });
     expect(cli("--write", "aider").status).toBe(2);
+    // OpenCode: the project's opencode.json, written and taken out again.
+    expect(cli("--write", "opencode", "--yes").status).toBe(0);
+    const oc = JSON.parse(fs.readFileSync(path.join(project, "opencode.json"), "utf8"));
+    expect(oc.mcp["vibe-atlas"].command.slice(1)).toEqual([path.resolve(ENTRY), "--stdio", "--live", "--root", project]);
+    expect(cli("--write", "opencode", "--yes").stdout).toContain("nothing to change");
+    expect(cli("--remove", "opencode", "--yes").status).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(project, "opencode.json"), "utf8"))).toEqual({ mcp: {} });
   });
 
   test("the built CLI: claude-desktop and vscode, written with --yes, run again, removed", () => {
@@ -685,9 +806,14 @@ describe("setup: the printed Claude Desktop and VS Code entries", () => {
     expect(text).toContain(`"servers" in /home/ana/work/shop/.vscode/mcp.json`);
     // Two spaces in: the Cursor file's own member is deeper.
     const lines = text.split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`));
-    expect(lines).toHaveLength(2);
-    expect(JSON.parse(`{${lines[0]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
-    expect(JSON.parse(`{${lines[1]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    expect(lines).toHaveLength(3);
+    expect(JSON.parse(`{${lines[0]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("opencode", posix));
+    expect(JSON.parse(`{${lines[1]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
+    expect(JSON.parse(`{${lines[2]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    expect(text).toContain(`"mcp" in /home/ana/work/shop/opencode.json`);
+    expect(setupText(win)).toContain(`"mcp" in C:\\work\\shop\\opencode.json`);
+    expect(text).toContain("OpenCode's terminal does not draw the map");
+    expect(text).toContain("recap --agent opencode /home/ana/work/shop");
     const add = text.split("\n").find((l) => l.includes("code --add-mcp"))!;
     expect(add.trim()).toBe(`or for every workspace: code --add-mcp '${JSON.stringify({ name: "vibe-atlas", type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live"] })}'`);
     expect(text).toContain("claude-desktop");

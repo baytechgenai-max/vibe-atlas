@@ -1,6 +1,6 @@
 /**
  * `vibe-atlas setup [dir]`: the exact lines that add this Vibe Atlas to Claude Code, Codex, Cursor,
- * Gemini CLI, Claude Desktop and VS Code, with this machine's paths filled in, so nobody has to work out where the clone
+ * Gemini CLI, OpenCode, Claude Desktop and VS Code, with this machine's paths filled in, so nobody has to work out where the clone
  * lives or which config scope reaches their project. It prints; it changes nothing. (`setup --write
  * <agent>` makes the change itself, after showing it and asking: `setup-write.ts`.)
  *
@@ -205,6 +205,8 @@ export function setupText(input: SetupInput): string {
   // Join with the separator of the platform the lines are for, not the one this runs on.
   const cursorFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, ".cursor", "mcp.json");
   const vscodeFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, ".vscode", "mcp.json");
+  const openCodeFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, "opencode.json");
+  const cursorServer = projectServer(input);
   const cursor = cursorJson(input).split("\n").map((line) => `  ${line}`).join("\n");
   // In the user's own terminal npx needs no `cmd /c`.
   const open = input.npx ? [input.platform === "win32" ? "npx" : input.npx.npx, "-y", input.npx.spec] : [input.node, input.script];
@@ -229,6 +231,11 @@ export function setupText(input: SetupInput): string {
     `Gemini CLI, for every project (written to ~/.gemini/settings.json):`,
     `  gemini mcp add --scope user vibe-atlas ${gemini}`,
     ``,
+    `OpenCode, for this project: add this to "mcp" in ${openCodeFile} (or opencode.jsonc)`,
+    `  ${memberLine({ type: "local", command: [cursorServer.command, ...cursorServer.args], enabled: true })}`,
+    `  OpenCode's terminal does not draw the map: the tools answer in text, with the link to the map.`,
+    `  OpenCode users can recap too: ${[...open, "recap", "--agent", "opencode", input.project].map(q).join(" ")}`,
+    ``,
     `The map draws inside the chat in MCP Apps hosts such as Claude Desktop and VS Code.`,
     `Claude Desktop, mapping this project: add this to "mcpServers" in ${claudeDesktopShownFile(input.platform)},`,
     `then quit Claude Desktop and open it again (it reads the file only when it starts)`,
@@ -238,14 +245,14 @@ export function setupText(input: SetupInput): string {
     `  ${memberLine({ type: "stdio", ...projectServer(input) })}`,
     `  or for every workspace: code --add-mcp ${q(vscodeAddMcp(input))}`,
     ``,
-    `Or let Vibe Atlas make the change for one agent (claude-code, codex, cursor, gemini, claude-desktop`,
-    `or vscode): it shows the change to the config file, asks first and keeps a backup; --remove instead`,
-    `of --write undoes it.`,
+    `Or let Vibe Atlas make the change for one agent (claude-code, codex, cursor, gemini, opencode,`,
+    `claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
+    `--remove instead of --write undoes it.`,
     `  ${[...open, "setup", "--write", "claude-code", input.project].map(q).join(" ")}`,
     ``,
     `Then start the agent in your project and ask it to "show me the atlas": the reply has the link`,
     `to the map. Files it edits light up as they change; it can also mark what it reads and plans.`,
-    `Check it in the project: codex mcp list, cursor-agent mcp list, gemini mcp list, or claude mcp list once claude`,
+    `Check it in the project: codex mcp list, cursor-agent mcp list, gemini mcp list, opencode mcp list, or claude mcp list once claude`,
     `has been started there (before that it says "not trusted").`,
     `"Already exists"? Remove the old entry first: claude mcp remove --scope user vibe-atlas.`,
     ``,
