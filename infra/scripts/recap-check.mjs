@@ -48,6 +48,10 @@
  *      own reader (`node:sqlite` on 22.13+, else the `sqlite3` command) and, on macOS, by Apple's
  *      `/usr/bin/sqlite3`, which refuses a plain read-only open of it; nothing is added beside the
  *      file and the file is byte for byte the same.
+ *  20. a GitHub Copilot CLI session in a scratch `VIBE_ATLAS_COPILOT_DIR` (the synthetic fixture,
+ *      `session-state/<id>/events.jsonl` with its `workspace.yaml`): recap, sessions and --agent
+ *      copilot; the test runs' outcomes from the exit codes Copilot CLI kept, a sub-agent, a type
+ *      check read back later, a build that never finished; and the log given by path to --session.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -143,7 +147,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -197,7 +201,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI or OpenCode session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode or Copilot CLI session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -826,6 +830,31 @@ try {
       );
     }
   } else console.log("SKIP  opencode: no sqlite3 command here to write the closed database");
+
+  // --- 20. a GitHub Copilot CLI session (2026-12-21) --------------------------------------------------
+  const copilotRepo = newRepo("copilot repo");
+  const copilotId = "4f7c2a91-8b3e-4d6a-9c15-2e7f0b9d3a68";
+  const copilotDir = path.join(scratch, "copilot", "session-state", copilotId);
+  fs.mkdirSync(copilotDir, { recursive: true });
+  fs.writeFileSync(path.join(copilotDir, "events.jsonl"), inRepo("copilot-cli-session.jsonl", copilotRepo));
+  fs.writeFileSync(path.join(copilotDir, "workspace.yaml"), `id: ${copilotId}\ncwd: ${JSON.stringify(copilotRepo)}\nname: Fix sum rounding and add docs\nuser_named: false\nsummary_count: 0\n`);
+  const cpJson = JSON.parse(run("recap", copilotRepo, "--json").stdout || "{}");
+  const cpItem = (id) => cpJson.review?.items?.find((i) => i.id === id);
+  check(
+    "copilot: recap reads a Copilot CLI session; test runs fail then pass by their exit codes; the sub-agent's lint, a type check read back later, a build that never finished; code changed after the last test run; skip, CI file and force push flagged",
+    cpJson.source === "copilot" && cpJson.edited?.length === 4 && cpJson.failedEdits === 1 && cpJson.checks?.map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass,lint:pass,typecheck:fail,build:unknown" && cpItem("tests")?.status === "look" && cpItem("tests-weakened")?.status === "look" && cpItem("sensitive")?.status === "look" && cpItem("commands")?.status === "look",
+    { source: cpJson.source, checks: cpJson.checks?.map((c) => `${c.kind}:${c.outcome}`), items: cpJson.review?.items?.map((i) => `${i.id}:${i.status}`) },
+  );
+  const cpList = run("sessions", copilotRepo);
+  check("copilot: sessions lists it as Copilot CLI, titled by its workspace name", cpList.status === 0 && /\bCopilot CLI\s+4\s+1\b/.test(cpList.stdout) && cpList.stdout.includes("Fix sum rounding and add docs"), cpList.stdout || cpList.stderr);
+  const cpText = run("recap", copilotRepo, "--agent", "copilot");
+  check(
+    "copilot: --agent copilot names the session; the build is unknown with Copilot CLI's reason",
+    cpText.status === 0 && cpText.stdout.includes("Copilot CLI session 4f7c2a91") && cpText.stdout.includes("incl. 1 sub-agent") && cpText.stdout.includes("build unknown (Copilot CLI's log has the call but no result"),
+    cpText.stdout.split("\n").slice(0, 8).join("\n") || cpText.stderr,
+  );
+  const cpPath = run("recap", copilotRepo, "--session", path.join(copilotDir, "events.jsonl"));
+  check("copilot: --session <events.jsonl> is read as Copilot CLI's, named by its own id", cpPath.status === 0 && cpPath.stdout.includes("Copilot CLI session 4f7c2a91"), cpPath.stdout.split("\n")[0] || cpPath.stderr);
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
 } finally {

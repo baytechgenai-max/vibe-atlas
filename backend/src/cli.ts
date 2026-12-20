@@ -14,8 +14,8 @@ export interface CliOptions {
   prompts?: boolean;
   /** `sessions --limit <n>` / `--all` (Infinity): how many rows. */
   limit?: number;
-  /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's, Gemini CLI's and OpenCode's). */
-  agent?: "claude-code" | "codex" | "cursor" | "gemini" | "opencode";
+  /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's, Gemini CLI's, OpenCode's and Copilot CLI's). */
+  agent?: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot";
   /** `setup --write <agent>` / `--remove <agent>`: change that agent's config (`setup-write.ts`). */
   setupWrite?: { action: "write" | "remove"; agent: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "claude-desktop" | "vscode" };
   /** `setup --write --yes`: write without asking. */
@@ -71,21 +71,21 @@ Usage:
   vibe-atlas scan [dir] [--json]  print a summary of a directory and exit
   vibe-atlas open [dir]           serve the interactive map to your browser (default dir: the
                                   current directory); prints a private link, Ctrl+C stops it
-  vibe-atlas recap [dir]          what the last Claude Code, Codex, Cursor, Gemini CLI or OpenCode session
-                                  in a folder did, and a checklist before you trust it: did the last test run pass after
+  vibe-atlas recap [dir]          what the last Claude Code, Codex, Cursor, Gemini CLI, OpenCode or Copilot
+                                  CLI session in a folder did, and a checklist before you trust it: did the last test run pass after
                                   the last code edit, did tests change or get weakened, sensitive
                                   files, risky commands; then files edited and created, lines,
                                   files its shell commands changed (from git), edits outside the
-                                  folder (--agent claude|codex|cursor|gemini|opencode, --session <id|file>, --json,
+                                  folder (--agent claude|codex|cursor|gemini|opencode|copilot, --session <id|file>, --json,
                                   --open to mark them on the map). Run in a subfolder, it uses the
                                   nearest folder above that has sessions; with none, it names the
                                   folders of the newest sessions on this machine
-  vibe-atlas sessions [dir]       the Claude Code, Codex, Cursor, Gemini CLI and OpenCode sessions recorded
-                                  for a folder, newest first: when, how long, files edited and new, files changed by
+  vibe-atlas sessions [dir]       the Claude Code, Codex, Cursor, Gemini CLI, OpenCode and Copilot CLI sessions
+                                  recorded for a folder, newest first: when, how long, files edited and new, files changed by
                                   commands, flags, and the agent's own title (it may paraphrase
                                   your prompt; the prompt itself only with --prompts); --limit <n>
                                   (default 20) or --all, --json,
-                                  --agent claude|codex|cursor|gemini|opencode, --open to browse them on the map
+                                  --agent claude|codex|cursor|gemini|opencode|copilot, --open to browse them on the map
   vibe-atlas recap [dir] <n|id>   recap session number n from that list (or an id prefix)
   vibe-atlas recap --export <file.html|file.md>
                                   also write the recap and its replay as one HTML file to share,
@@ -280,7 +280,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         else if (value === "cursor") options.agent = "cursor";
         else if (value === "gemini") options.agent = "gemini";
         else if (value === "opencode") options.agent = "opencode";
-        else throw new UsageError("--agent needs claude, codex, cursor, gemini or opencode.");
+        else if (value === "copilot") options.agent = "copilot";
+        else throw new UsageError("--agent needs claude, codex, cursor, gemini, opencode or copilot.");
         break;
       }
       case "--write":
