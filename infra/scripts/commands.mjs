@@ -23,9 +23,12 @@ export function quoteArg(arg) {
   return `"${arg.replace(/(\\+)$/, "$1$1")}"`;
 }
 
-/** `[file, args, options]` for execFile / execFileSync / spawn. */
+/** A batch file: `npm`, `npx` (npm.cmd, npx.cmd on Windows) or a `.cmd` / `.bat` path. */
+const batch = (file) => file === "npm" || file === "npx" || /\.(cmd|bat)$/i.test(file);
+
+/** `[file, args, options]` for execFile / execFileSync / spawn; anything but a batch file is left alone. */
 export function command(file, args = [], options = {}) {
-  if (!windows) return [file, args, options];
+  if (!windows || !batch(file)) return [file, args, options];
   return [[file, ...args].map(quoteArg).join(" "), [], { ...options, shell: true, windowsHide: true }];
 }
 
