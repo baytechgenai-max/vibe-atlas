@@ -11,7 +11,7 @@ order. Everything else in [checklist.md](checklist.md) the lead or an agent can 
 3. **npm account:** reserve `vibe-atlas` and `dsh-vibe-atlas` (or one scope) soon: the repository is public
    since 2026-12-20 and the README names them (both were still unregistered on 2026-12-20), turn on 2FA, add the
    repository's release workflow as a trusted publisher for both packages (steps in the header of
-   `infra/github/workflows/release.yml`). Agents are not logged in to npm and must not be.
+   `.github/workflows/release.yml`). Agents are not logged in to npm and must not be.
 4. **D4 real-host run** (about 15 minutes per host): Claude Desktop, ChatGPT and VS Code for the
    inline view; Claude Code, Cursor and Codex with the README's quick start and MCP config. Write
    down what rendered and what broke (checklist A1).

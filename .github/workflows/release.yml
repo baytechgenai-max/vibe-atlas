@@ -1,0 +1,89 @@
+# Publishes vibe-atlas (backend/), then dsh-vibe-atlas (code/dsh-plugin/), to npm with provenance.
+# Owner decision 2026-12-11: publish 0.1.0 from CI with --provenance, and 2FA on the npm account.
+#
+# It runs only when the owner pushes a version tag (v0.1.0, v1.2.3-rc.1); the tag must name both
+# package.json versions. Nothing else triggers it, and it has no manual run.
+#
+# npm side (owner), in this order:
+#   1. First publish (the packages do not exist yet, so no trusted publisher can be set): an npm
+#      granular access token with publish rights as the secret NPM_TOKEN of the repo's `npm`
+#      environment (Settings -> Environments -> npm; add yourself as a required reviewer).
+#   2. Then, for both packages, right before the next release (npm expires a configuration that has not published
+#      within 2 days): npmjs.com -> package -> Settings -> Trusted publisher -> GitHub Actions, this
+#      repo, workflow `release.yml`, environment `npm`. After that release: "Require two-factor
+#      authentication and disallow tokens", and delete the NPM_TOKEN secret. The npm CLI tries OIDC
+#      first and falls back to the token, so this file does not change between the two.
+# Trusted publishing needs npm CLI 11.5.1 or later and Node 22.14.0 or later
+# (https://docs.npmjs.com/trusted-publishers): Node 24 ships npm 11, and a step checks it.
+# Provenance only works from a public repository.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm # add required reviewers to this environment for a human approval step
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # OIDC: npm trusted publishing and provenance
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Tag matches both package versions
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          for p in backend code/dsh-plugin; do
+            v=$(node -p "require('./$p/package.json').version")
+            test "$v" = "$tag" || { echo "tag $GITHUB_REF_NAME does not match $p/package.json $v"; exit 1; }
+          done
+      - name: npm supports trusted publishing (11.5.1 or later)
+        run: |
+          npm --version
+          node -e "const [a,b,c]=process.argv[1].split('.').map(Number); if (a<11||(a===11&&(b<5||(b===5&&c<1)))) { console.error('npm '+process.argv[1]+' is older than 11.5.1, which trusted publishing needs'); process.exit(1) }" "$(npm --version)"
+      - name: Refuse placeholder or foreign repository URLs
+        run: |
+          for p in backend code/dsh-plugin; do
+            node -e "const p=require('./$p/package.json'); const u=(p.repository&&p.repository.url)||''; if(!u.includes('github.com/'+process.env.GITHUB_REPOSITORY+'.git')){console.error('$p: repository.url '+u+' is not '+process.env.GITHUB_REPOSITORY); process.exit(1)}"
+          done
+          if grep -q 'GITHUB-ORG-TBD' backend/package.json code/dsh-plugin/package.json infra/registry/server.json; then
+            echo "repository/homepage/bugs still name GITHUB-ORG-TBD; set the real org first." >&2
+            exit 1
+          fi
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run build
+      - run: bun run test
+        env:
+          VIBE_ATLAS_REQUIRE_SYMLINKS: "1"
+      - run: node infra/scripts/pack-check.mjs
+      # The server first: the plugin's default command asks npm for it.
+      - run: npm publish --provenance --access public
+        working-directory: backend
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }} # unused once trusted publishing is set up
+      # The server is on npm now: let the plugin's default command use npx (code/dsh-plugin/launch.js).
+      - run: npm pkg set vibeAtlas.serverOnNpm=true --json
+        working-directory: code/dsh-plugin
+      - run: npm publish --provenance --access public
+        working-directory: code/dsh-plugin
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

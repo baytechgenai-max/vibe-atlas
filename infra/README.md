@@ -7,10 +7,10 @@
   repository. Typechecks, builds, runs the full test suite and the offline release rehearsal on
   Linux and macOS, on Node 20 and 24, and runs the test suite on Windows (Node 24); every job is
   blocking.
-- `github/workflows/release.yml`: copy to `.github/workflows/release.yml` with `ci.yml`. On a
-  `v<version>` tag it runs every gate and publishes both packages with `npm publish --provenance`.
-  It refuses to run while the packages still name the `GITHUB-ORG-TBD` placeholder. Not run yet;
-  its header lists the npm-side setup (trusted publisher, 2FA).
+- The release workflow is enabled at `.github/workflows/release.yml` (moved from here on
+  2026-12-20). On a `v<version>` tag it runs every gate and publishes both packages with
+  `npm publish --provenance`; its header lists the npm-side setup (first token, then trusted
+  publisher, 2FA).
 - `scripts/make-fixture.mjs`: regenerates `data/fixtures/mini-repo`.
 - `scripts/release.sh`: installs, typechecks, builds, tests, runs the release rehearsal, and packs
   both npm packages. It never publishes. It exits non-zero while the `GITHUB-ORG-TBD` placeholder

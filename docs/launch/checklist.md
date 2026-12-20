@@ -24,7 +24,7 @@ the full list is in [owner-actions.md](owner-actions.md).
       an unregistered name can be claimed by anyone. The GitHub org name (replaces `GITHUB-ORG-TBD` in both
       `package.json` files, `mcpName` and `infra/registry/server.json`), and the npm side: names
       `vibe-atlas` and `dsh-vibe-atlas` still free (`npm view vibe-atlas` → 404), trusted publisher
-      and 2FA set up as listed in the header of `infra/github/workflows/release.yml`.
+      and 2FA set up as listed in the header of `.github/workflows/release.yml`.
 
 ## B. Release (day before launch)
 

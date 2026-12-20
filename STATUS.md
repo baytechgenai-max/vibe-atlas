@@ -173,9 +173,8 @@ tarball (no `dsh` on this machine).
     403. Its `codex mcp add` line and server start are verified (round 6); a Codex run from
     another network (`node infra/scripts/agent-check.mjs codex`) closes it. Claude Desktop and the
     Cursor editor (not its CLI) are unrun.
-12. Not yet published: the release needs the GitHub organization name (the packages hold the
-    `GITHUB-ORG-TBD` placeholder) and the npm-side setup listed in
-    `infra/github/workflows/release.yml`.
+12. Not yet published: the release needs the npm-side setup listed in the header of
+    `.github/workflows/release.yml` (enabled 2026-12-20; it runs only on a version tag).
 13. **`recap` and commits: limits of the reflog rule** (fixed in round 7b: a clone's or a pull's
     upstream commits are no longer listed as the session's). Left: with no usable reflog for HEAD
     (`core.logAllRefUpdates` off, a bare repository) commits are picked by date and the recap says

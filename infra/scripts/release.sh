@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build, verify and pack both npm packages. Publishing is done by CI (infra/github/workflows/release.yml).
+# Build, verify and pack both npm packages. Publishing is done by CI (.github/workflows/release.yml).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -47,6 +47,6 @@ fi
 cat <<'EOF'
 
 Publishing happens in CI, not here: push a v<version> tag and the release workflow
-(infra/github/workflows/release.yml) publishes both packages with --provenance. The npm
+(.github/workflows/release.yml) publishes both packages with --provenance. The npm
 account that owns them must have 2FA on.
 EOF
