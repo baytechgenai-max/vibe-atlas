@@ -6,8 +6,8 @@
 **Before posting:** every `npx -y vibe-atlas …` line below works only after the 0.1.0 npm
 release. Today the name `vibe-atlas` is not registered on npm (404), so anyone could claim it and
 readers would run their code. Post these drafts only after the release, or replace each line
-marked **[after the 0.1.0 npm release]** with the from-clone steps (`bun install && bun run build`,
-then `node backend/dist/index.js open .`). Remove the bracketed markers before posting.
+marked **[after the 0.1.0 npm release]** with the from-clone steps (`npm ci && npm run build:node`,
+then `node backend/dist/index.js open ../your-project`; `node backend/dist/index.js setup ../your-project` prints each agent's config line). Remove the bracketed markers before posting.
 
 **URL field:** the GitHub repository (`https://github.com/baytechgenai-max/vibe-atlas`). The live demo goes in
 the first line of the comment. HN readers try things: the demo is what earns the upvote.
@@ -30,7 +30,7 @@ This note is not part of the comment.]
 > long runs. The transcript tells you one file at a time; I wanted the whole repo on screen with
 > the agent's activity on top of it.
 >
-> Demo, no install (a scripted replay on a map of sst/opencode, runs entirely in your browser):
+> Demo, no install (a scripted session replayed on a map of anomalyco/opencode, then its recap; runs entirely in your browser):
 > https://vibe-atlas.pages.dev/
 >
 > Try it on your own repo:
