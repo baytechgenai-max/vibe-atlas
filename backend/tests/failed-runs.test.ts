@@ -10,7 +10,8 @@ import { reviewOf } from "../src/session-review.ts";
 // so the checklist said "No test command ran"; with `is_error: false` the same output read as failed.
 // The fixtures are synthetic, in the exact shape Claude Code and the Codex CLI write.
 
-const ROOT = path.join(path.sep, "work", "app");
+// Resolved: on Windows that adds the drive letter, as the parsers do for the session folder.
+const ROOT = path.resolve(path.sep, "work", "app");
 const fixture = (name: string) =>
   fs
     .readFileSync(path.join(import.meta.dir, "fixtures", name), "utf8")
