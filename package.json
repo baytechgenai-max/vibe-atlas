@@ -31,7 +31,7 @@
     "typecheck": "bun run --cwd backend typecheck && bun run --cwd frontend typecheck",
     "start": "bun run build && node backend/dist/index.js",
     "start:stdio": "node backend/dist/index.js --stdio",
-    "check:app": "npm exec --yes --package=github:baytechgenai-max/tripcanvas#c6b0c2d -- mcp-app-check --render --strict --calls infra/app-check.calls.json -- node backend/dist/index.js --stdio",
+    "check:app": "npm exec --yes --package=github:baytechgenai-max/tripcanvas#fd48ebd -- mcp-app-check --render --strict --calls infra/app-check.calls.json -- node backend/dist/index.js --stdio",
     "prepare": "node infra/scripts/git-install-prepare.mjs"
   },
   "devDependencies": {
