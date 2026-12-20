@@ -230,7 +230,12 @@ Which agents `recap` reads (the newest session in the folder; `--agent claude|co
 | Cursor (editor Agent and `cursor-agent` CLI) | `~/.cursor/projects/<folder>/agent-transcripts/`, sub-agents included | edits (`StrReplace`, `Write`, `ApplyPatch`, `Delete`), reads, searches, commands, in order, each turn to the minute. Its transcript holds **no tool results**: edits are counted as made (git shows what changed), and every test, build or lint outcome is "unknown, because Cursor's transcript records the command, not its output or exit code"; the checklist still says whether code changed after the last test run |
 
 Cursor's transcript format is not documented (its hooks are handed the file as `transcript_path`);
-the parser reads only the shape above and skips what it does not know. For **any other agent**
+the parser reads only the shape above and skips what it does not know.
+Where Cursor puts them: `<folder>` is your project's absolute path with every run of characters other than letters
+and digits turned into one `-` (so `/Users/ana/my_repo.v2` becomes `Users-ana-my-repo-v2`), and each conversation is
+`agent-transcripts/<id>/<id>.jsonl`, one JSON object per line: `{"role":"user","message":{"content":[{"type":"text",
+"text":"..."}]}}` or `{"role":"assistant","message":{"content":[{"type":"tool_use","name":"Shell","input":{...}}]}}`.
+A transcript somewhere else can be read with `recap --session <file>`. For **any other agent**
 (Aider, Windsurf, a person), `--git` recaps from git: the uncommitted work, plus the commits since
 `--since` (git can't see reads or commands).
 
