@@ -388,16 +388,26 @@ button:focus-visible, input:focus-visible, .preview:focus-visible { outline: 2px
   .live-status .live-label {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
-  .segmented button { min-height: 32px; }
-  .icon { width: 32px; height: 32px; }
-  .notice-close { width: 32px; height: 32px; }
+  /* Touch targets: every control is at least 44 px square on phones. */
+  .segmented button { min-height: 44px; min-width: 44px; }
+  .icon { width: 44px; height: 44px; }
+  .notice-close { width: 44px; height: 44px; }
+  .crumbs button { min-height: 44px; min-width: 44px; }
+  #search { min-height: 44px; }
+  .legend { max-height: 104px; }
+  .legend .chip { min-height: 44px; }
+  .controls .chip.live-retry { min-height: 44px; }
+  .popover select, .popover .reset { min-height: 44px; }
+  .popover .check { min-height: 44px; }
+  .panel-actions button, .panel-head button { min-height: 44px; min-width: 44px; }
+  .legend .item.is-action { min-height: 44px; }
   /* The replay's track takes a row of its own under the buttons. */
   .replay-track { order: 10; flex: 1 1 200px; }
   .replay-exit { order: 11; }
   .replay-label { display: none; }
   .replay-current { flex: 1 1 120px; max-width: none; }
-  .replay button { min-height: 32px; }
-  .replay .segmented button { min-width: 36px; }
+  .replay button { min-height: 44px; }
+  .replay .segmented button { min-width: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

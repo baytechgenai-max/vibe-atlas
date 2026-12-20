@@ -320,23 +320,35 @@ const head = `
     .demo-recap .rc-areas > li + li { margin-top: 6px; }
     .demo-recap .rc-areas ul { margin: 3px 0 0 14px; }
     .demo-recap .rc-areas ul li { margin-top: 2px; }
-    .demo-recap .rc-add { color: #2fa84f; font-variant-numeric: tabular-nums; }
+    /* Green and amber on the recap's light surface fall under 4.5:1; light themes get darker shades. */
+    .demo-recap { --rc-ok: #2fa84f; --rc-look: #ffb020; }
+    :root[data-theme="light"] .demo-recap { --rc-ok: #1d7a35; --rc-look: #8a5a00; }
+    @media (prefers-color-scheme: light) { :root:not([data-theme]) .demo-recap { --rc-ok: #1d7a35; --rc-look: #8a5a00; } }
+    .demo-recap .rc-add { color: var(--rc-ok); font-variant-numeric: tabular-nums; }
     .demo-recap .rc-del { color: var(--danger); font-variant-numeric: tabular-nums; }
     .demo-recap .rc-tag { color: var(--muted); font-size: 12px; }
     .demo-recap ul.review { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
     .demo-recap ul.review li { padding: 7px 10px; border-top: 1px solid var(--border); }
     .demo-recap ul.review li:first-child { border-top: 0; }
     .demo-recap .st { display: inline-block; min-width: 4.6em; font-weight: 700; font-size: 12px; }
-    .demo-recap .st-look { color: #ffb020; } .demo-recap .st-ok { color: #2fa84f; } .demo-recap .st-unknown, .demo-recap .st-note { color: var(--muted); }
+    .demo-recap .st-look { color: var(--rc-look); } .demo-recap .st-ok { color: var(--rc-ok); } .demo-recap .st-unknown, .demo-recap .st-note { color: var(--muted); }
     .demo-recap ul.review .files { display: block; margin: 2px 0 0 4.9em; }
     .demo-recap ul.flags { list-style: disc; padding-left: 18px; }
     .demo-recap .rc-checks li + li { margin-top: 4px; }
     .demo-recap .rc-time { color: var(--muted); font-variant-numeric: tabular-nums; }
-    .demo-recap .rc-fail b { color: var(--danger); } .demo-recap .rc-pass b { color: #2fa84f; }
+    .demo-recap .rc-fail b { color: var(--danger); } .demo-recap .rc-pass b { color: var(--rc-ok); }
     .demo-recap .rc-foot { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; }
     .demo-recap .rc-foot a { color: inherit; text-underline-offset: 2px; }
     @media (min-width: 900px) { body.recap-open .demo-pill { left: calc((100vw - 484px) / 2); width: min(680px, calc(100vw - 508px)); } }
     @media (max-width: 899px) { body.recap-open .demo-pill { display: none; } }
+    /* Phones: every control in the demo chrome is at least 44 px square (touch targets). */
+    @media (max-width: 520px) {
+      .demo-intro-close { width: 44px; height: 44px; margin: -8px -4px -8px 0; }
+      .demo-recap .rc-close { width: 44px; height: 44px; margin: -10px -6px -6px 0; }
+      .demo-pill { padding-top: 0; padding-bottom: 0; }
+      .demo-pill .demo-recap-btn, .demo-pill .demo-close { min-height: 44px; min-width: 44px; }
+      .demo-pill .demo-close { margin-right: -10px; }
+    }
     @media (max-width: 520px) { .demo-recap { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 75vh; max-height: 75dvh; } }
   </style>
   <script type="application/json" id="atlas-demo-data">${scriptJson(data)}</script>
@@ -453,7 +465,10 @@ ${replaySource}
       try { localStorage.setItem("atlas-demo-recap", "closed"); } catch (e) {}
       if (recapButtons[0]) recapButtons[0].focus();
     });
-    if (recap) recap.addEventListener("keydown", function (e) { if (e.key === "Escape") recapClose.click(); });
+    // Escape closes the recap and stops there: the map's own Escape (deselect, zoom out) must not run too.
+    if (recap) recap.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); recapClose.click(); }
+    });
     var recapParam = params.get("recap");
     var recapClosed = false;
     try { recapClosed = localStorage.getItem("atlas-demo-recap") === "closed"; } catch (e) {}

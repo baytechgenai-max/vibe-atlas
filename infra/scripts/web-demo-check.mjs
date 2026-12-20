@@ -277,7 +277,14 @@ try {
     await evaluate(`document.getElementById("demo-recap-open").click()`);
     const reopened = await waitFor(`document.getElementById("demo-recap").hidden === false && document.activeElement?.id === "demo-recap-title" && window.__atlasDemo.recap === "button"`, 3000);
     check("recap closes and reopens from its button", closed && reopened);
-    await evaluate(`document.getElementById("demo-recap-close").click()`);
+    // Escape inside the recap closes it and nothing else: the map stays on the same folder.
+    const crumbsBefore = await evaluate(`document.getElementById("crumbs").textContent`);
+    await evaluate(`document.getElementById("demo-recap-title").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))`);
+    const escClosed = await waitFor(`document.getElementById("demo-recap").hidden === true`, 3000);
+    await sleep(300);
+    const crumbsAfter = await evaluate(`document.getElementById("crumbs").textContent`);
+    check("Escape closes the recap and leaves the map alone", escClosed && crumbsAfter === crumbsBefore, `${crumbsBefore} -> ${crumbsAfter}`);
+    await evaluate(`document.getElementById("demo-recap").hidden || document.getElementById("demo-recap-close").click()`);
   }
 
   // Closing the intro hands its room to the map.
@@ -301,6 +308,39 @@ try {
   }
 
   const served = await evaluate(`window.__atlasDemo?.served ?? 0`);
+
+  // Phones, light theme, recap open: every control is a 44 px touch target (a button or link inside
+  // a sentence is exempt, WCAG 2.5.8) and the recap's colored text keeps 4.5:1 against its panel.
+  await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+  await send("Page.navigate", { url: `${url}${url.includes("?") ? "&" : "?"}recap=open` });
+  await waitFor(`document.getElementById("message")?.hidden === true && !!document.querySelector("#view canvas") && document.getElementById("demo-recap")?.hidden === false`, 20000);
+  await waitFor(`[...document.querySelectorAll("#legend [title]")].some((el) => el.title.startsWith("packages/"))`, 12000);
+  const small = await evaluate(`(() => {
+    const out = [];
+    for (const el of document.querySelectorAll("a[href], button, input, select, textarea, summary, [role=button], [tabindex]:not([tabindex='-1'])")) {
+      if (el.closest("[hidden]")) continue;
+      const r = el.getBoundingClientRect();
+      const st = getComputedStyle(el);
+      if (r.width === 0 || r.height === 0 || st.visibility === "hidden") continue;
+      if (st.display === "inline" && el.parentElement && /^(P|LI|SPAN)$/.test(el.parentElement.tagName)) continue;
+      if (r.width < 44 || r.height < 44) out.push((el.id ? "#" + el.id : el.tagName.toLowerCase()) + " '" + (el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 24) + "' " + Math.round(r.width) + "x" + Math.round(r.height));
+    }
+    return out;
+  })()`);
+  check("phone: controls are at least 44 px", small.length === 0, small.length ? small.slice(0, 8).join("; ") : "390 px wide, recap open");
+  const contrast = await evaluate(`(() => {
+    const lum = (c) => { const v = c.match(/[\\d.]+/g).slice(0, 3).map((x) => { x = x / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+    const bg = getComputedStyle(document.getElementById("demo-recap")).backgroundColor;
+    let worst = 99, what = "";
+    for (const el of document.querySelectorAll("#demo-recap .rc-add, #demo-recap .st, #demo-recap .rc-pass b")) {
+      const [a, b] = [lum(getComputedStyle(el).color), lum(bg)].sort((x, y) => y - x);
+      const ratio = (a + 0.05) / (b + 0.05);
+      if (ratio < worst) { worst = ratio; what = el.className || el.tagName; }
+    }
+    return { worst: Math.round(worst * 100) / 100, what };
+  })()`);
+  check("phone, light: recap colors keep 4.5:1", contrast.worst >= 4.5, `lowest ${contrast.worst}:1 (${contrast.what})`);
   check("shim answered the view", served >= 3, `${served} replies`);
   check("no console errors or CSP violations", problems.length === 0, problems.slice(0, 5).join("; "));
 } catch (error) {
