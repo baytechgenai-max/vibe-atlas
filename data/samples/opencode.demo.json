@@ -1,7 +1,7 @@
 {
   "source": {
-    "repo": "sst/opencode",
-    "url": "https://github.com/sst/opencode",
+    "repo": "anomalyco/opencode",
+    "url": "https://github.com/anomalyco/opencode",
     "commit": "859106eb17d5b840475f5e4b78e64c9622f8750e",
     "branch": "dev",
     "committed": "2026-09-10",

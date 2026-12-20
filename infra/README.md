@@ -26,12 +26,16 @@
 - `web-demo/` and `scripts/build-web-demo.mjs`: the static web demo (live at
   https://vibe-atlas.pages.dev/). The page is the unmodified built view (`backend/dist/ui/atlas.html`)
   plus a small inline shim that answers its companion requests from an embedded snapshot of
-  `sst/opencode` (`data/samples/opencode.*.json`) and replays the scripted session in
+  `anomalyco/opencode` (`data/samples/opencode.*.json`) and replays the scripted session in
   `web-demo/session.json` (pure logic in `web-demo/replay.mjs`). Its CSP sets `connect-src 'none'`.
+  The page also shows the session's recap ("Before you trust it" and what changed, by area): the
+  steps' `call`s are written as a Claude Code transcript (`web-demo/transcript.mjs`) and the real
+  recap code runs on it at build time; the checklist is the section `recap --export` writes. It
+  opens by itself after the first loop, from the Recap buttons, or at once with `?recap=open`.
   `node infra/scripts/build-web-demo.mjs` writes `web-demo/dist/` (`index.html`, `_headers`) and fails on
   any absolute local path (`web-demo/leaks.mjs`), an external resource, or a session that does not fit
   the snapshot; `backend/tests/web-demo.test.ts` pins all of it. Deploy the folder to Cloudflare Pages as is.
-- `scripts/make-demo-snapshot.mjs --repo <clone of sst/opencode>`: regenerates the demo snapshot from a
+- `scripts/make-demo-snapshot.mjs --repo <clone of anomalyco/opencode>`: regenerates the demo snapshot from a
   fresh scratch clone at a pushed commit (so local edits and untracked files never reach it), with
   `root` set to the bare name and the first lines of each file the session touches.
 - `scripts/web-demo-check.mjs (--serve infra/web-demo/dist | --url <deployed url>)`: starts its own

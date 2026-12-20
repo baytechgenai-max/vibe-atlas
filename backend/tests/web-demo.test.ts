@@ -8,6 +8,9 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { exportHtml } from "../src/recap-export.ts";
+import { buildRecap, parseClaudeTranscript, type Recap } from "../src/session-recap.ts";
+import { reviewOf } from "../src/session-review.ts";
 
 const ROOT = path.join(import.meta.dir, "..", "..");
 const BUILD = path.join(ROOT, "infra", "scripts", "build-web-demo.mjs");
@@ -17,11 +20,17 @@ const DEMO = path.join(ROOT, "data", "samples", "opencode.demo.json");
 const SESSION = path.join(ROOT, "infra", "web-demo", "session.json");
 
 type Highlight = { path: string; kind: string; at: number; note?: string };
-type Session = { loopMs: number; idleCaption?: string; view?: Record<string, string>; steps: { at: number; path: string; kind: string }[] };
+type Call = { tool: string; added?: number; removed?: number; command?: string; exit?: number; output?: string; pattern?: string; in?: string };
+type Session = { loopMs: number; idleCaption?: string; view?: Record<string, string>; steps: { at: number; path: string; kind: string; call?: Call }[] };
 interface Replay {
   validateSession(session: unknown, paths: string[]): string[];
   highlightsAt(session: Session, elapsedMs: number, startedAt: number): { highlights: Highlight[]; caption: string; loop: number };
   MAX_ACTIVE: number;
+}
+interface Transcript {
+  validateCalls(session: unknown): string[];
+  transcriptFromSession(session: Session, options: { cwd: string; start: number; id: string }): string;
+  CALL_TOOLS: string[];
 }
 interface Leaks {
   findLocalPaths(text: string, extra?: string[]): string[];
@@ -30,6 +39,7 @@ interface Leaks {
 const modulePath = (file: string) => path.join(ROOT, "infra", "web-demo", file);
 const replay = (await import(modulePath("replay.mjs"))) as Replay;
 const leaks = (await import(modulePath("leaks.mjs"))) as Leaks;
+const transcript = (await import(modulePath("transcript.mjs"))) as Transcript;
 const session = JSON.parse(fs.readFileSync(SESSION, "utf8")) as Session;
 const snapshot = JSON.parse(fs.readFileSync(SNAPSHOT, "utf8")) as { root: string; totals: { dirty: number }; files: [string, number, number, number, number, number, number][] };
 
@@ -94,6 +104,67 @@ describe("replay", () => {
       const active = replay.highlightsAt(session, t, start).highlights.filter((h) => h.kind === "reading" || h.kind === "editing");
       expect(active.length).toBeLessThanOrEqual(replay.MAX_ACTIVE);
     }
+  });
+});
+
+describe("the replayed session's recap (transcript.mjs and the real recap code)", () => {
+  const start = Date.parse("2026-09-10T09:00:00Z");
+  const recapOf = (s: Session): Recap => {
+    const text = transcript.transcriptFromSession(s, { cwd: "/opencode", start, id: "demo" });
+    const recap = buildRecap(parseClaudeTranscript(text, "/opencode"), [path.resolve("/opencode")]);
+    recap.review = reviewOf(recap);
+    return recap;
+  };
+
+  test("every call in session.json is well formed, and the calls are the replay's tool calls", () => {
+    expect(transcript.validateCalls(session)).toEqual([]);
+    const calls = session.steps.filter((step) => step.call);
+    expect(calls.length).toBeGreaterThanOrEqual(6);
+    // A call only on a step that shows the agent acting (reading, editing, or a command's outcome).
+    for (const step of calls) expect(["reading", "editing", "issue", "done"]).toContain(step.kind);
+    for (const step of session.steps.filter((s) => s.kind === "editing")) expect(step.call?.tool).toBe("Edit");
+  });
+
+  test("validateCalls catches an unknown tool, an edit with no lines, a command with no exit code and no calls at all", () => {
+    const one = (call: unknown) => transcript.validateCalls({ steps: [{ at: 0, path: "a.ts", kind: "reading", call }] });
+    expect(one({ tool: "Write" })[0]).toContain("call.tool");
+    expect(one({ tool: "Edit", added: 0, removed: 0 })[0]).toContain("Edit");
+    expect(one({ tool: "Bash", command: "bun test" })[0]).toContain("exit code");
+    expect(one({ tool: "Grep" })[0]).toContain("pattern");
+    expect(transcript.validateCalls({ steps: [{ at: 0, path: "a.ts", kind: "reading" }] })[0]).toContain("no step carries a tool call");
+  });
+
+  test("the recap counts exactly the scripted calls: files, lines, reads, searches, commands", () => {
+    const recap = recapOf(session);
+    const calls = session.steps.flatMap((step) => (step.call ? [{ ...step.call, path: step.path }] : []));
+    expect(recap.toolCalls).toBe(calls.length);
+    const edits = calls.filter((c) => c.tool === "Edit");
+    expect(recap.edited.map((f) => f.path).sort()).toEqual([...new Set(edits.map((c) => c.path))].sort());
+    expect(recap.edited.reduce((n, f) => n + f.added, 0)).toBe(edits.reduce((n, c) => n + c.added!, 0));
+    expect(recap.edited.reduce((n, f) => n + f.removed, 0)).toBe(edits.reduce((n, c) => n + c.removed!, 0));
+    expect(recap.commands).toBe(calls.filter((c) => c.tool === "Bash").length);
+    expect(recap.reads.searches).toBe(calls.filter((c) => c.tool === "Grep").length);
+    expect(recap.outside).toEqual([]);
+    // The story the replay tells: a test run fails, the agent fixes it, the last run passes.
+    expect(recap.checks.map((c) => `${c.kind} ${c.outcome}`)).toEqual(["test fail", "test pass"]);
+    const items = Object.fromEntries(recap.review!.items.map((i) => [i.id, i.status]));
+    expect(items.tests).toBe("ok");
+    expect(items["tests-with-code"]).toBe("look");
+    expect(items.rework).toBe("note");
+  });
+
+  test("the recap follows the steps: a last test run that fails is a Look", () => {
+    const failing = structuredClone(session);
+    const last = [...failing.steps].reverse().find((step) => step.call?.tool === "Bash")!;
+    last.call = { ...last.call!, exit: 1, output: " 41 pass\n 1 fail\n" };
+    const items = Object.fromEntries(recapOf(failing).review!.items.map((i) => [i.id, i.status]));
+    expect(items.tests).toBe("look");
+  });
+
+  test("the transcript holds no local path and no file content", () => {
+    const text = transcript.transcriptFromSession(session, { cwd: "/opencode", start, id: "demo" });
+    expect(leaks.findLocalPaths(text, [ROOT, os.homedir()])).toEqual([]);
+    for (const line of text.trim().split("\n")) expect(() => JSON.parse(line)).not.toThrow();
   });
 });
 
@@ -175,6 +246,49 @@ describe.skipIf(!fs.existsSync(UI))("built page (needs `bun run build`)", () => 
     const publishedHtml = fs.readFileSync(path.join(scratch, "published", "index.html"), "utf8");
     expect(publishedHtml).toContain("npx -y vibe-atlas open .");
     expect(publishedHtml).toMatch(/Get it:<\/strong> in your project, run <code>npx -y vibe-atlas open \.<\/code>/);
+  });
+
+  test("shows the recap of the replayed session: the checklist is the very section `recap --export` writes", () => {
+    const html = fs.readFileSync(path.join(out, "index.html"), "utf8");
+    const panel = /<aside class="demo-recap" id="demo-recap"[^>]*>[\s\S]*?<\/aside>/.exec(html)?.[0] ?? "";
+    expect(panel).toContain(" hidden>");
+    // After the view and before the pill, outside the view's own markup.
+    expect(html.indexOf('id="demo-recap"')).toBeGreaterThan(html.indexOf('id="app"'));
+    expect(html.indexOf('id="demo-recap"')).toBeLessThan(html.indexOf('id="demo-pill"'));
+    // The same recap, computed here from the same steps, exported as `recap --export` would.
+    const demo = JSON.parse(fs.readFileSync(DEMO, "utf8")) as { source: { committed: string } };
+    const start = Date.parse(`${demo.source.committed}T09:00:00Z`);
+    const text = transcript.transcriptFromSession(session, { cwd: "/opencode", start, id: "0c0de000-demo-4000-8000-000000000000" });
+    const recap = buildRecap(parseClaudeTranscript(text, "/opencode"), [path.resolve("/opencode")]);
+    recap.review = reviewOf(recap);
+    const exported = exportHtml(recap, null, { home: "/nonexistent-home", now: start });
+    const checklist = /<section aria-labelledby="h-review">[\s\S]*?<\/section>/.exec(exported)![0];
+    expect(checklist).toContain("Before you trust it (");
+    expect(panel).toContain(checklist);
+    expect((panel.match(/<li><span class="st st-/g) ?? []).length).toBe(recap.review.items.length);
+    // What changed, by area, and the commands.
+    for (const area of recap.areas) expect(panel).toContain(`<b>${area.area.split("/").pop()}/</b>`);
+    for (const file of recap.edited) expect(panel).toContain(`<code>${file.path.split("/").slice(-2).join("/")}</code>`);
+    expect((panel.match(/class="rc-check rc-(?:pass|fail|unknown)"/g) ?? []).length).toBe(recap.checks.length);
+    expect(panel).toContain("Tests failed");
+    expect(panel).toContain("Tests passed");
+    // Reachable from the intro and the replay box, and opened by itself after the first loop.
+    expect(html).toMatch(/id="demo-intro-recap" aria-controls="demo-recap"/);
+    expect(html).toMatch(/id="demo-recap-open" aria-controls="demo-recap"/);
+    const lastStep = session.steps[session.steps.length - 1]!.at;
+    expect(html).toContain(`var RECAP_AT = ${Math.min(session.loopMs - 500, lastStep + 1500)};`);
+    expect(leaks.findLocalPaths(panel, [ROOT, os.homedir()])).toEqual([]);
+  });
+
+  test("refuses a session whose calls cannot be recapped", () => {
+    const bad = structuredClone(session);
+    bad.steps.find((step) => step.call?.tool === "Edit")!.call = { tool: "Edit", added: -1, removed: 0 };
+    const badSession = path.join(scratch, "bad.session.json");
+    fs.writeFileSync(badSession, JSON.stringify(bad));
+    const result = build(path.join(scratch, "bad3"), ["--session", badSession]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("session calls");
+    expect(fs.existsSync(path.join(scratch, "bad3", "index.html"))).toBe(false);
   });
 
   test("refuses to publish a planted local path (snapshot root or preview text)", () => {

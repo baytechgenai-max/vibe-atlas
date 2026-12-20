@@ -1,6 +1,6 @@
 {
-  "repo": "sst/opencode",
-  "about": "A scripted replay, not a recording: the files are real paths in the snapshot, the agent's actions are illustrative. The page says so.",
+  "repo": "anomalyco/opencode",
+  "about": "A scripted replay, not a recording: the files are real paths in the snapshot, the agent’s actions are illustrative. The page says so. Steps with a \"call\" are the tool calls the agent makes; the build writes them as a Claude Code transcript and runs the real recap on it (infra/web-demo/transcript.mjs).",
   "loopMs": 22000,
   "view": {
     "focus": "packages/opencode/src",
@@ -13,28 +13,42 @@
       "path": "packages/opencode/src/session/prompt.ts",
       "kind": "reading",
       "note": "Read: where compaction is triggered",
-      "caption": "Read  src/session/prompt.ts"
+      "caption": "Read  src/session/prompt.ts",
+      "call": {
+        "tool": "Read"
+      }
     },
     {
       "at": 1800,
       "path": "packages/opencode/src/session/compaction.ts",
       "kind": "reading",
       "note": "Read: the compaction step",
-      "caption": "Read  src/session/compaction.ts"
+      "caption": "Read  src/session/compaction.ts",
+      "call": {
+        "tool": "Read"
+      }
     },
     {
       "at": 3300,
       "path": "packages/opencode/src/session/processor.ts",
       "kind": "reading",
       "note": "Read: how results flow back",
-      "caption": "Read  src/session/processor.ts"
+      "caption": "Read  src/session/processor.ts",
+      "call": {
+        "tool": "Read"
+      }
     },
     {
       "at": 4800,
       "path": "packages/opencode/src/provider/transform.ts",
       "kind": "reading",
       "note": "Grep: token counting",
-      "caption": "Grep  \"usage.tokens\"  src/provider"
+      "caption": "Grep  \"usage.tokens\"  src/provider",
+      "call": {
+        "tool": "Grep",
+        "pattern": "usage.tokens",
+        "in": "packages/opencode/src/provider"
+      }
     },
     {
       "at": 6300,
@@ -47,7 +61,12 @@
       "path": "packages/opencode/src/session/compaction.ts",
       "kind": "editing",
       "note": "Edit: pull the threshold into one function",
-      "caption": "Edit  src/session/compaction.ts"
+      "caption": "Edit  src/session/compaction.ts",
+      "call": {
+        "tool": "Edit",
+        "added": 14,
+        "removed": 6
+      }
     },
     {
       "at": 7800,
@@ -60,7 +79,12 @@
       "path": "packages/opencode/src/session/message-v2.ts",
       "kind": "editing",
       "note": "Edit: expose the token totals",
-      "caption": "Edit  src/session/message-v2.ts"
+      "caption": "Edit  src/session/message-v2.ts",
+      "call": {
+        "tool": "Edit",
+        "added": 9,
+        "removed": 2
+      }
     },
     {
       "at": 9300,
@@ -74,7 +98,12 @@
       "path": "packages/opencode/src/config/config.ts",
       "kind": "editing",
       "note": "Edit: new setting",
-      "caption": "Edit  src/config/config.ts"
+      "caption": "Edit  src/config/config.ts",
+      "call": {
+        "tool": "Edit",
+        "added": 12,
+        "removed": 0
+      }
     },
     {
       "at": 10800,
@@ -87,21 +116,38 @@
       "path": "packages/opencode/src/session/compaction.ts",
       "kind": "issue",
       "note": "bun test: 1 failing",
-      "caption": "Bash  bun test test/session  →  1 failing"
+      "caption": "Bash  bun test test/session  →  1 failing",
+      "call": {
+        "tool": "Bash",
+        "command": "cd packages/opencode && bun test test/session",
+        "exit": 1,
+        "output": "test/session/compaction.test.ts:\n(fail) compaction > triggers at the configured threshold\n\n 41 pass\n 1 fail\nRan 42 tests across 6 files."
+      }
     },
     {
       "at": 13800,
       "path": "packages/opencode/src/session/compaction.ts",
       "kind": "editing",
       "note": "Edit: off-by-one in the threshold",
-      "caption": "Edit  src/session/compaction.ts"
+      "caption": "Edit  src/session/compaction.ts",
+      "call": {
+        "tool": "Edit",
+        "added": 2,
+        "removed": 2
+      }
     },
     {
       "at": 15300,
       "path": "packages/opencode/src/session/compaction.ts",
       "kind": "done",
       "note": "bun test: all passing",
-      "caption": "Bash  bun test test/session  →  all passing"
+      "caption": "Bash  bun test test/session  →  all passing",
+      "call": {
+        "tool": "Bash",
+        "command": "cd packages/opencode && bun test test/session",
+        "exit": 0,
+        "output": " 42 pass\n 0 fail\nRan 42 tests across 6 files."
+      }
     },
     {
       "at": 15300,

@@ -1,8 +1,8 @@
 /**
  * Makes the web demo's snapshot from a public repository, reproducibly and without local state.
  *
- *   node infra/scripts/make-demo-snapshot.mjs --repo <path to a clone of sst/opencode> \
- *     [--source sst/opencode] [--name opencode] [--commit <sha>] [--churn-days 365] [--max-files 10000] [--license MIT] [--copyright "Copyright (c) 2025 opencode"] [--out data/samples]
+ *   node infra/scripts/make-demo-snapshot.mjs --repo <path to a clone of anomalyco/opencode> \
+ *     [--source anomalyco/opencode] [--name opencode] [--commit <sha>] [--churn-days 365] [--max-files 10000] [--license MIT] [--copyright "Copyright (c) 2025 opencode"] [--out data/samples]
  *
  * It clones the repository into a scratch directory (so uncommitted or untracked files in the
  * given checkout never reach the demo), checks out the commit (default: the checkout's HEAD,
@@ -31,7 +31,7 @@ if (!repo) {
   console.error("usage: node infra/scripts/make-demo-snapshot.mjs --repo <clone> [--source owner/name] [--name n] [--commit sha] [--churn-days n] [--out dir]");
   process.exit(2);
 }
-const source = args.get("--source") ?? "sst/opencode";
+const source = args.get("--source") ?? "anomalyco/opencode";
 const name = args.get("--name") ?? source.split("/").pop();
 const churnDays = args.get("--churn-days") ?? "365";
 // Draw every file: the demo should not open on the "files left out" note.

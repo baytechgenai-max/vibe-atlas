@@ -5,7 +5,7 @@
   Useful for loading the map without scanning anything: `vibe-atlas scan --json` produces the same
   format.
 - `samples/opencode.snapshot.json` and `samples/opencode.demo.json`: the web demo's data, from the
-  public [`sst/opencode`](https://github.com/sst/opencode) repository at a pushed commit (the commit
+  public [`anomalyco/opencode`](https://github.com/anomalyco/opencode) repository (formerly `sst/opencode`) at a pushed commit (the commit
   and date are in `opencode.demo.json`). The snapshot is the map only (paths, sizes, churn, dates).
   `opencode.demo.json` also holds the first 40 lines of the five files the demo's scripted session
   touches, for the details panel. Those lines are from opencode, MIT License, Copyright (c) 2025

@@ -1,8 +1,9 @@
 /**
  * Checks the static web demo in headless Chrome: the real view renders the snapshot, the
  * scripted session reaches the map (legend chips for the files it touches change over time), a
- * file opens in the details panel, and nothing logs an error or a CSP violation. Saves a
- * screenshot.
+ * file opens in the details panel, the recap of the session (with its "Before you trust it"
+ * checklist) opens once the first loop has played, and nothing logs an error or a CSP violation.
+ * Saves a screenshot of the map and one with the recap open (`-recap.png`).
  *
  *   node infra/scripts/web-demo-check.mjs --serve infra/web-demo/dist [--shot /tmp/demo.png]
  *   node infra/scripts/web-demo-check.mjs --url https://<project>.pages.dev/ [--shot /tmp/demo.png]
@@ -237,6 +238,47 @@ try {
   const shotData = await send("Page.captureScreenshot", { format: "png" });
   fs.writeFileSync(shot, Buffer.from(shotData.data, "base64"));
   check("screenshot saved", fs.statSync(shot).size > 20000, shot);
+
+  // The recap of the replayed session opens by itself once the first loop has played: on screen,
+  // with the "Before you trust it" checklist, the areas and the commands; it closes and reopens.
+  if (!args.has("--query")) {
+    const recapAt = await evaluate(`window.__atlasDemo?.recapAt ?? 0`);
+    const opened = await waitFor(`window.__atlasDemo?.recap === "auto" && document.getElementById("demo-recap")?.hidden === false`, 30000);
+    check("recap opens after the replay", opened, `${Math.round((Date.now() - started) / 100) / 10} s after navigation${recapAt ? `, planned ${Math.round((recapAt - started) / 100) / 10} s` : ""}`);
+    const recapOnScreen = await evaluate(`(() => {
+      const panel = document.getElementById("demo-recap");
+      const title = document.getElementById("demo-recap-title");
+      if (!panel || panel.hidden || !title) return "";
+      const r = panel.getBoundingClientRect();
+      if (r.width < 260 || r.height < 200 || r.left < 0 || r.right > innerWidth + 1 || r.top < 0 || r.bottom > innerHeight + 1) return "";
+      const t = title.getBoundingClientRect();
+      const hit = document.elementFromPoint(t.left + 10, t.top + t.height / 2);
+      if (!hit || !title.contains(hit)) return "";
+      return Math.round(r.width) + "x" + Math.round(r.height) + " at x=" + Math.round(r.left);
+    })()`);
+    check("recap panel is on screen, not covered", recapOnScreen !== "", recapOnScreen);
+    const review = await evaluate(`(() => {
+      const h = document.querySelector("#demo-recap #h-review");
+      const items = [...document.querySelectorAll("#demo-recap ul.review li")].map((li) => li.textContent.replace(/\\s+/g, " ").trim());
+      return { heading: h ? h.textContent : "", items };
+    })()`);
+    check("recap has the Before you trust it checklist", /^Before you trust it \(.+\)$/.test(review.heading) && review.items.length >= 3 && review.items.every((t) => /^(Look|OK|Unknown|Note) /.test(t)),
+      `${review.heading}: ${review.items.map((t) => t.split(":")[0]).join(" | ")}`);
+    const areas = await evaluate(`[...document.querySelectorAll("#demo-recap .rc-areas > li")].map((li) => li.querySelector("b").textContent + " " + li.querySelectorAll("li").length).join(", ")`);
+    check("recap says what changed, by area", areas.length > 0, areas);
+    const commands = await evaluate(`[...document.querySelectorAll("#demo-recap .rc-checks li")].map((li) => li.querySelector("b").textContent).join(", ")`);
+    check("recap lists the commands worth a second look", commands.length > 0, commands);
+    const recapShot = shot.replace(/(\.png)?$/, "-recap.png");
+    const recapData = await send("Page.captureScreenshot", { format: "png" });
+    fs.writeFileSync(recapShot, Buffer.from(recapData.data, "base64"));
+    check("recap screenshot saved", fs.statSync(recapShot).size > 20000, recapShot);
+    await evaluate(`document.getElementById("demo-recap-close").click()`);
+    const closed = await waitFor(`document.getElementById("demo-recap").hidden === true && document.activeElement?.id === "demo-recap-open"`, 3000);
+    await evaluate(`document.getElementById("demo-recap-open").click()`);
+    const reopened = await waitFor(`document.getElementById("demo-recap").hidden === false && document.activeElement?.id === "demo-recap-title" && window.__atlasDemo.recap === "button"`, 3000);
+    check("recap closes and reopens from its button", closed && reopened);
+    await evaluate(`document.getElementById("demo-recap-close").click()`);
+  }
 
   // Closing the intro hands its room to the map.
   const before = await evaluate(`document.getElementById("app").getBoundingClientRect().height`);

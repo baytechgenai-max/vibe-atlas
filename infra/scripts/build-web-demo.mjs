@@ -13,15 +13,25 @@
  * the package is on npm under our account: a page telling visitors to run an unregistered package
  * name with `-y` runs whatever a stranger publishes under that name first.
  *
+ * The page also shows the recap of the session it replays ("what changed, and what to check before
+ * you trust it"): the steps' tool calls are written as a Claude Code transcript
+ * (`infra/web-demo/transcript.mjs`) and the real recap code (`backend/src/session-recap.ts`,
+ * `session-review.ts`, `recap-export.ts`) runs on it here, at build time. The checklist is the
+ * very section `recap --export` writes. Under bun the TypeScript is imported as is; under Node it
+ * is bundled first with the backend's esbuild.
+ *
  * Output: `index.html` (everything inline) and `_headers` (CSP for Cloudflare Pages). The build
  * fails if the output holds an absolute local path, loads anything from the network, or the
  * session does not fit the snapshot. Deploy the folder as is.
  */
 import fs from "node:fs";
+import { createRequire } from "node:module";
+import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { findLocalPaths } from "../web-demo/leaks.mjs";
 import { validateSession } from "../web-demo/replay.mjs";
+import { transcriptFromSession, validateCalls } from "../web-demo/transcript.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const args = new Map();
@@ -67,6 +77,8 @@ for (const [key, value] of Object.entries(session.view ?? {})) {
 }
 if (session.view?.focus && !snapshot.files.some((file) => file[0].startsWith(`${session.view.focus}/`))) fail(`session.view.focus ${session.view.focus} is not a folder in the snapshot`);
 for (const step of session.steps) if (!demo.previews?.[step.path]) fail(`no preview for ${step.path}; rerun make-demo-snapshot.mjs`);
+const callProblems = validateCalls(session);
+if (callProblems.length) fail(`session calls:\n  ${callProblems.join("\n  ")}`);
 
 // The view must load nothing from the network: one inline module script, no external src/href.
 if (/<(?:script|link|img|iframe)\b[^>]*\b(?:src|href)=["']?(?:https?:)?\/\//i.test(ui)) fail("the UI bundle references an external resource");
@@ -88,12 +100,143 @@ const shortCommit = source.commit.slice(0, 7);
 const title = "Vibe Atlas — watch your AI agent work on a live map of your codebase";
 const command = "npx -y vibe-atlas open .";
 const description = npmPublished
-  ? `Live demo: a scripted agent session replayed on a map of the sst/opencode repository. Map your own project with one command: ${command}`
-  : "Live demo: a scripted agent session replayed on a map of the sst/opencode repository. Vibe Atlas 0.1.0 is not on npm yet.";
+  ? `Live demo: a scripted agent session replayed on a map of the ${source.repo} repository. Map your own project with one command: ${command}`
+  : `Live demo: a scripted agent session replayed on a map of the ${source.repo} repository, then its recap: what changed and what to check before you trust it. Vibe Atlas 0.1.0 is not on npm yet.`;
 const ownRepo = npmPublished ? `Map and preview your own project:  ${command}` : repoUrl
   ? `Vibe Atlas is not on npm yet; install it from source: ${repoUrl}`
   : "Vibe Atlas is not on npm yet; install it from source when it launches.";
 const icon = `data:image/svg+xml,${encodeURIComponent(fs.readFileSync(files.icon, "utf8").trim())}`;
+
+// ---------------------------------------------------------------------------------------------
+// The recap of the replayed session, from the real recap code (see the module comment).
+
+/** The recap modules: imported as TypeScript under bun, bundled with the backend's esbuild under Node. */
+async function loadRecapCode() {
+  const src = path.join(ROOT, "backend", "src");
+  const names = ["session-recap.ts", "session-review.ts", "recap-export.ts"];
+  if (process.versions.bun) {
+    const mods = await Promise.all(names.map((name) => import(pathToFileURL(path.join(src, name)).href)));
+    return Object.assign({}, ...mods);
+  }
+  const require = createRequire(path.join(ROOT, "backend", "package.json"));
+  let esbuild;
+  try {
+    esbuild = await import(pathToFileURL(require.resolve("esbuild")).href);
+  } catch {
+    fail("the recap needs the backend's esbuild under Node: run `bun install` (or `npm ci`) first, or build with bun");
+  }
+  const result = await (esbuild.build ?? esbuild.default.build)({
+    stdin: { contents: names.map((name) => `export * from "./${name}";`).join("\n"), resolveDir: src, loader: "ts", sourcefile: "web-demo-recap.ts" },
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node20",
+    write: false,
+    logLevel: "warning",
+  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-demo-recap-"));
+  try {
+    const file = path.join(dir, "recap.mjs");
+    fs.writeFileSync(file, result.outputFiles[0].text);
+    return { ...(await import(pathToFileURL(file).href)) };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const recapCode = await loadRecapCode();
+// The recap opens by itself 1.5 s after the last step of the first loop.
+const recapAt = Math.min(session.loopMs - 500, session.steps[session.steps.length - 1].at + 1500);
+// The folder the scripted agent works in, as its transcript records it: a bare `/<repo>`.
+const recapCwd = `/${snapshot.root}`;
+const recapStart = Number.isFinite(Date.parse(`${source.committed}T09:00:00Z`)) ? Date.parse(`${source.committed}T09:00:00Z`) : 0;
+const transcript = transcriptFromSession(session, { cwd: recapCwd, start: recapStart, id: "0c0de000-demo-4000-8000-000000000000" });
+const parsed = recapCode.parseClaudeTranscript(transcript, recapCwd);
+const recap = recapCode.buildRecap(parsed, [path.resolve(recapCwd)]);
+recap.review = recapCode.reviewOf(recap);
+// Paths as a shared recap writes them; the home folder given here is never on this page.
+const recapHome = "/nonexistent-home";
+const exported = recapCode.exportHtml(recap, null, { home: recapHome, now: recapStart });
+/** One section of the `recap --export` page, verbatim. */
+const exportSection = (id) => new RegExp(`<section aria-labelledby="${id}">[\\s\\S]*?</section>`).exec(exported)?.[0] ?? "";
+const checklistHtml = exportSection("h-review");
+if (!checklistHtml || recap.review.items.length === 0) fail("the recap of the demo session has no \"Before you trust it\" checklist");
+const flagsHtml = exportSection("h-flags");
+if (recap.edited.length === 0) fail("the recap of the demo session lists no edited file");
+
+const plural = (n, one, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+const linesOf = (f) => `<span class="rc-add">+${f.added}</span> <span class="rc-del">\u2212${f.removed}</span>`;
+const clockOf = (ms) => {
+  const s = Math.max(0, Math.round((ms - recapStart) / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+const totals = recap.edited.reduce((t, f) => ({ added: t.added + f.added, removed: t.removed + f.removed }), { added: 0, removed: 0 });
+// Every edit is under one folder: name it once, then each area and file below it (as `recap` does).
+const commonOf = (paths) => {
+  let common = paths[0].split("/").slice(0, -1);
+  for (const p of paths) {
+    const parts = p.split("/").slice(0, -1);
+    let i = 0;
+    while (i < common.length && i < parts.length && common[i] === parts[i]) i++;
+    common = common.slice(0, i);
+  }
+  return common.join("/");
+};
+const common = commonOf(recap.edited.map((f) => f.path));
+const short = (p) => (common && p.startsWith(`${common}/`) ? p.slice(common.length + 1) : p);
+const areasHtml = recap.areas
+  .map((area) => {
+    // The same grouping as the recap's areas: below the shared folder, the next folder down.
+    const areaOf = (f) => {
+      const rest = short(f.path).split("/");
+      return rest.length === 1 ? common || "(top level)" : [common, rest[0]].filter(Boolean).join("/");
+    };
+    const files = recap.edited.filter((f) => areaOf(f) === area.area);
+    const rows = files
+      .map((f) => {
+        const tags = [f.created ? "new" : "", f.edits > 1 ? `${f.edits} edits` : "", f.test ? "test" : "", f.risk ?? ""].filter(Boolean).join(", ");
+        return `<li><code>${escapeHtml(short(f.path))}</code> ${linesOf(f)}${tags ? ` <span class="rc-tag">${escapeHtml(tags)}</span>` : ""}</li>`;
+      })
+      .join("");
+    return `<li class="rc-area"><b>${escapeHtml(area.area === common ? "./" : `${short(area.area)}/`)}</b> <span class="rc-muted">${plural(area.files, "file")}</span> ${linesOf(area)}<ul>${rows}</ul></li>`;
+  })
+  .join("");
+const KIND_WORDS = { test: "Tests", build: "Build", typecheck: "Type check", lint: "Lint" };
+const OUTCOME_WORDS = { pass: "passed", fail: "failed", unknown: "unknown" };
+const checksHtml = recap.checks
+  .map((c) => `<li class="rc-check rc-${c.outcome}"><span class="rc-time">${c.at !== undefined ? clockOf(c.at) : ""}</span> <b>${escapeHtml(KIND_WORDS[c.kind] ?? c.kind)} ${OUTCOME_WORDS[c.outcome]}</b> <code>${escapeHtml(c.command)}</code> <span class="rc-muted">(${escapeHtml(c.why)})</span></li>`)
+  .join("");
+const recapSummary = [
+  `${plural(recap.edited.length, "file")} edited, ${linesOf(totals)} lines`,
+  `${plural(recap.reads.files, "file")} read`,
+  `${plural(recap.commands, "shell command")}`,
+  `${plural(recap.toolCalls, "tool call")}`,
+].join(" · ");
+const recapPanel = `
+  <aside class="demo-recap" id="demo-recap" role="region" aria-labelledby="demo-recap-title" hidden>
+    <div class="rc-head">
+      <span class="demo-tag">RECAP</span>
+      <h2 id="demo-recap-title" tabindex="-1">What the agent changed, and what to check before you trust it</h2>
+      <button type="button" class="rc-close" id="demo-recap-close" aria-label="Hide the recap">\u00d7</button>
+    </div>
+    <div class="rc-body">
+      <p class="rc-lede">What <code>vibe-atlas recap</code> says about the session this page replays: the real recap code,
+        run when the page was built, on the replay's tool calls written as a Claude Code transcript.</p>
+      <p class="rc-summary" id="demo-recap-summary">${recapSummary}.</p>
+      <section aria-labelledby="rc-areas"><h3 id="rc-areas">What changed, by area</h3>
+        <p class="rc-muted">Under <code>${escapeHtml(common || ".")}/</code></p>
+        <ul class="rc-areas">${areasHtml}</ul></section>
+      <div class="rc-review" id="demo-recap-review">${checklistHtml}</div>
+      <section aria-labelledby="rc-look"><h3 id="rc-look">Edits and commands worth a second look</h3>
+        <ul class="rc-checks">${checksHtml}</ul>
+        ${flagsHtml ? `<div class="rc-flags">${flagsHtml}</div>` : `<p class="rc-muted" id="demo-recap-noflags">No file or command flagged: nothing outside the folder, no CI, dependency, secret or agent-instruction file, no push, reset --hard, rm -rf, publish or sudo.</p>`}
+      </section>
+      <p class="rc-foot">On your own machine, after a session: <code>vibe-atlas recap</code> in the terminal,
+        <code>recap --export recap.html</code> for this checklist as a page to share, <code>recap --markdown</code> for a pull request.
+        ${repoUrl ? `<a href="${escapeHtml(repoUrl)}#what-a-recap-tells-you" rel="noopener">How the recap works</a>.` : ""}</p>
+    </div>
+  </aside>
+`;
 
 const data = {
   snapshot,
@@ -153,6 +296,48 @@ const head = `
       .demo-intro-hook { font-size: 14px; } .demo-intro-get { font-size: 12px; } .demo-intro-tip { display: none; } }
     /* Phones: one row, above the legend (which wraps to two rows there). */
     @media (max-width: 520px) { .demo-pill { bottom: 76px; padding: 8px 10px; } .demo-row + .demo-row { display: none; } }
+    .demo-pill .demo-recap-btn { flex: none; font-weight: 600; color: #ffb020; }
+    /* The recap of the replayed session: a panel on the right (a sheet at the bottom on phones). */
+    .demo-recap { position: fixed; z-index: 60; top: 12px; right: 12px; bottom: 12px; width: min(460px, calc(100vw - 24px));
+      box-sizing: border-box; display: flex; flex-direction: column; background: var(--surface); color: var(--text);
+      border: 1px solid var(--border); border-left: 4px solid #ffb020; border-radius: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+      font: 13px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .demo-recap[hidden] { display: none; }
+    .demo-recap .rc-head { flex: none; display: flex; align-items: flex-start; gap: 10px; padding: 12px 10px 10px 14px; border-bottom: 1px solid var(--border); }
+    .demo-recap .rc-head .demo-tag { margin-top: 2px; }
+    .demo-recap h2 { flex: 1; margin: 0; font-size: 14.5px; line-height: 1.35; font-weight: 700; outline: none; }
+    .demo-recap h3, .demo-recap h2#h-review, .demo-recap h2#h-flags { font-size: 13px; font-weight: 700; margin: 14px 0 6px; }
+    .demo-recap .rc-close { flex: none; width: 30px; height: 30px; margin: -4px -2px 0 0; border: 0; border-radius: 8px; background: none;
+      color: var(--muted); font: 20px/1 ui-sans-serif, system-ui, sans-serif; cursor: pointer; }
+    .demo-recap .rc-close:hover, .demo-recap .rc-close:focus-visible { color: var(--text); background: var(--bg); }
+    .demo-recap .rc-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 14px 14px; }
+    .demo-recap p { margin: 8px 0 0; }
+    .demo-recap .rc-lede, .demo-recap .rc-muted, .demo-recap .rc-foot { color: var(--muted); }
+    .demo-recap .rc-summary { font-weight: 600; }
+    .demo-recap code, .demo-recap .path { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+    .demo-recap code { background: var(--bg); border: 1px solid var(--border); border-radius: 5px; padding: 0 4px; word-break: break-all; }
+    .demo-recap ul { list-style: none; margin: 0; padding: 0; }
+    .demo-recap .rc-areas > li + li { margin-top: 6px; }
+    .demo-recap .rc-areas ul { margin: 3px 0 0 14px; }
+    .demo-recap .rc-areas ul li { margin-top: 2px; }
+    .demo-recap .rc-add { color: #2fa84f; font-variant-numeric: tabular-nums; }
+    .demo-recap .rc-del { color: var(--danger); font-variant-numeric: tabular-nums; }
+    .demo-recap .rc-tag { color: var(--muted); font-size: 12px; }
+    .demo-recap ul.review { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
+    .demo-recap ul.review li { padding: 7px 10px; border-top: 1px solid var(--border); }
+    .demo-recap ul.review li:first-child { border-top: 0; }
+    .demo-recap .st { display: inline-block; min-width: 4.6em; font-weight: 700; font-size: 12px; }
+    .demo-recap .st-look { color: #ffb020; } .demo-recap .st-ok { color: #2fa84f; } .demo-recap .st-unknown, .demo-recap .st-note { color: var(--muted); }
+    .demo-recap ul.review .files { display: block; margin: 2px 0 0 4.9em; }
+    .demo-recap ul.flags { list-style: disc; padding-left: 18px; }
+    .demo-recap .rc-checks li + li { margin-top: 4px; }
+    .demo-recap .rc-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .demo-recap .rc-fail b { color: var(--danger); } .demo-recap .rc-pass b { color: #2fa84f; }
+    .demo-recap .rc-foot { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; }
+    .demo-recap .rc-foot a { color: inherit; text-underline-offset: 2px; }
+    @media (min-width: 900px) { body.recap-open .demo-pill { left: calc((100vw - 484px) / 2); width: min(680px, calc(100vw - 508px)); } }
+    @media (max-width: 899px) { body.recap-open .demo-pill { display: none; } }
+    @media (max-width: 520px) { .demo-recap { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 75vh; max-height: 75dvh; } }
   </style>
   <script type="application/json" id="atlas-demo-data">${scriptJson(data)}</script>
   <script>
@@ -174,6 +359,8 @@ ${replaySource}
   if (changed) history.replaceState(null, "", location.pathname + "?" + params.toString() + location.hash);
   var sizes = new Map(snapshot.files.map(function (f) { return [f[0], f[2]]; }));
   window.__atlasDemo = { served: 0, highlights: 0, caption: "" };
+  // When the recap opens by itself: just after the first loop's last step.
+  var RECAP_AT = ${JSON.stringify(recapAt)};
 
   function state() {
     if (off) return { highlights: [], caption: "Replay off. Hover, click and zoom the map." };
@@ -243,6 +430,41 @@ ${replaySource}
     });
     var close = document.getElementById("demo-close");
     if (close) close.addEventListener("click", function () { document.getElementById("demo-pill").hidden = true; });
+    // The recap of the replayed session: opens by itself once the first loop has played (unless
+    // the visitor closed it before, or ?recap=off), at once with ?recap=open, and from its buttons.
+    var recap = document.getElementById("demo-recap");
+    var recapButtons = [document.getElementById("demo-recap-open"), document.getElementById("demo-intro-recap")].filter(Boolean);
+    function setRecap(open, how) {
+      if (!recap) return;
+      recap.hidden = !open;
+      document.body.classList.toggle("recap-open", open);
+      recapButtons.forEach(function (b) { b.setAttribute("aria-expanded", open ? "true" : "false"); });
+      window.__atlasDemo.recap = open ? how : "closed";
+    }
+    recapButtons.forEach(function (b) {
+      b.addEventListener("click", function () {
+        setRecap(recap.hidden, "button");
+        if (!recap.hidden) document.getElementById("demo-recap-title").focus();
+      });
+    });
+    var recapClose = document.getElementById("demo-recap-close");
+    if (recapClose) recapClose.addEventListener("click", function () {
+      setRecap(false);
+      try { localStorage.setItem("atlas-demo-recap", "closed"); } catch (e) {}
+      if (recapButtons[0]) recapButtons[0].focus();
+    });
+    if (recap) recap.addEventListener("keydown", function (e) { if (e.key === "Escape") recapClose.click(); });
+    var recapParam = params.get("recap");
+    var recapClosed = false;
+    try { recapClosed = localStorage.getItem("atlas-demo-recap") === "closed"; } catch (e) {}
+    window.__atlasDemo.recap = "closed";
+    window.__atlasDemo.recapAt = 0;
+    if (recapParam === "open" || recapParam === "1") setRecap(true, "link");
+    else if (!off && recapParam !== "off" && !recapClosed) {
+      var wait = Math.max(0, RECAP_AT - (performance.now() - t0));
+      window.__atlasDemo.recapAt = Date.now() + wait;
+      setTimeout(function () { if (recap && recap.hidden && window.__atlasDemo.recap === "closed") setRecap(true, "auto"); }, wait);
+    }
     show(state().caption);
   });
 })();
@@ -264,7 +486,8 @@ const intro = `
       <p class="demo-intro-hook" id="demo-intro-hook">${escapeHtml(hook)}</p>
       <p class="demo-intro-what">This is a scripted agent session on
         <a href="${escapeHtml(source.url)}" rel="noopener">${escapeHtml(source.repo)}</a>: files light up as the agent
-        reads and edits them.<span class="demo-intro-tip"> Hover, click and zoom the map.</span></p>
+        reads and edits them. Then <button type="button" class="demo-link" id="demo-intro-recap" aria-controls="demo-recap" aria-expanded="false">its recap</button>
+        says what changed and what to check before you trust it.<span class="demo-intro-tip"> Hover, click and zoom the map.</span></p>
       <p class="demo-intro-get">${getIt}</p>
     </div>
     <button type="button" class="demo-intro-close" id="demo-intro-close" aria-label="Hide this introduction">×</button>
@@ -276,6 +499,7 @@ const pill = `
     <div class="demo-row">
       <span class="demo-tag">REPLAY</span>
       <span class="demo-caption" id="demo-caption" aria-live="off"></span>
+      <button type="button" class="demo-recap-btn" id="demo-recap-open" aria-controls="demo-recap" aria-expanded="false">Recap</button>
       <button type="button" class="demo-close" id="demo-close" aria-label="Hide this box">×</button>
     </div>
     <div class="demo-row">
@@ -295,7 +519,7 @@ html = html.replace(/<title>Vibe Atlas<\/title>/, () => `<title>${escapeHtml(tit
 if ((html.match(/<body>/g) ?? []).length !== 1) fail("expected the UI bundle to have one <body>");
 html = html.replace("<body>", () => `<body>${intro}`);
 if (!html.includes("</body>")) fail("the UI bundle has no </body>");
-html = html.replace(/<\/body>(?![\s\S]*<\/body>)/, () => `${pill}</body>`);
+html = html.replace(/<\/body>(?![\s\S]*<\/body>)/, () => `${recapPanel}${pill}</body>`);
 
 const csp = [
   "default-src 'none'",
@@ -322,5 +546,6 @@ for (const [file, text] of Object.entries(outputs)) fs.writeFileSync(path.join(o
 const kb = (bytes) => `${(bytes / 1024).toFixed(1)} KB`;
 console.log(
   `web demo: ${path.relative(ROOT, out) || out}/index.html ${kb(Buffer.byteLength(html))} ` +
-    `(${source.repo}@${shortCommit}, ${snapshot.files.length} files, ${session.steps.length} steps over ${session.loopMs / 1000} s)`,
+    `(${source.repo}@${shortCommit}, ${snapshot.files.length} files, ${session.steps.length} steps over ${session.loopMs / 1000} s; ` +
+    `recap: ${recap.edited.length} files edited, ${recap.review.items.length} checklist items, ${recapCode.reviewCounts(recap.review)})`,
 );

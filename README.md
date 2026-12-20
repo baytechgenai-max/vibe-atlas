@@ -13,7 +13,8 @@ files the agent reads and edits light up as it works, so you see where it is wit
 transcript. It runs locally, next to any agent; nothing leaves your machine.
 
 - **[Try the live demo](https://vibe-atlas.pages.dev/)**: the real map in your browser, replaying
-  an agent session on [`sst/opencode`](https://github.com/sst/opencode). No install.
+  an agent session on [`anomalyco/opencode`](https://github.com/anomalyco/opencode) (formerly `sst/opencode`),
+  then [its recap](https://vibe-atlas.pages.dev/?recap=open): what changed and what to check before you trust it. No install.
 - **[Run it on your own repo](#run-it-on-your-repo)**: from source, with Node 20+ and git (not on
   npm yet). Six commands, about a minute; then one more line puts it in your agent.
 
