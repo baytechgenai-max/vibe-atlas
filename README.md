@@ -1,5 +1,7 @@
 # Vibe Atlas
 
+[![CI: Linux, macOS, Windows](https://github.com/baytechgenai-max/vibe-atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/baytechgenai-max/vibe-atlas/actions/workflows/ci.yml)
+
 **See what your coding agent did to your codebase, and what to check before you trust it.**
 
 You hand Claude Code, Codex or Cursor a task, walk away, and come back to "Done". The diff shows
