@@ -17,7 +17,8 @@
  *      answers 200, and `/api/atlas` maps the project (its file count), not the clone;
  *   5. after it, checks the tool calls the agent made (show_atlas, highlight_files), that the test
  *      now passes, and, for Claude Code and Codex, that `vibe-atlas recap` of that real session
- *      lists the edit and leads with the checklist.
+ *      lists the edit, leads with the checklist, and does not count the project's own commit
+ *      (made seconds before the agent started) as the agent's.
  *
  *   node infra/scripts/agent-check.mjs [claude] [codex] [cursor]   (default: all three)
  *
@@ -61,10 +62,9 @@ function scratchProject(agent) {
   write("src/cart.js", "// The cart's total, in dollars.\nexport function total(items) {\n  return items.reduce((sum, item) => sum + item.price * item.qty, 0);\n}\n");
   write("src/format.js", "export const money = (n) => `$${n.toFixed(2)}`;\n");
   write("test/cart.test.js", 'import test from "node:test";\nimport assert from "node:assert/strict";\nimport { total } from "../src/cart.js";\n\ntest("total rounds to cents", () => {\n  assert.equal(total([{ price: 0.1, qty: 3 }]), 0.3);\n});\n');
-  // Committed an hour ago: a commit made inside the session's window would count as the agent's.
-  const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
-  const gitEnv = { ...process.env, GIT_AUTHOR_DATE: hourAgo, GIT_COMMITTER_DATE: hourAgo };
-  const git = (...args) => execFileSync("git", args, { cwd: project, stdio: "ignore", env: gitEnv });
+  // Committed seconds before the agent starts, as people do: the recap must not count it as the
+  // agent's (it did before 2026-12-20, from this check: the window reached back past the prompt).
+  const git = (...args) => execFileSync("git", args, { cwd: project, stdio: "ignore" });
   git("init", "-q");
   git("add", ".");
   git("-c", "user.name=check", "-c", "user.email=check@example.com", "commit", "-qm", "shop");
@@ -140,6 +140,7 @@ function afterRun(agent, run, project, recapEnv, recapAgent) {
   const recap = spawnSync(process.execPath, [bin, "recap", project, "--agent", recapAgent], { env: recapEnv, encoding: "utf8" });
   const text = recap.stdout ?? "";
   check(agent, "vibe-atlas recap reads the real session: checklist first, src/cart.js edited", recap.status === 0 && /Before you trust it/.test(text) && /cart\.js/.test(text), recap.status === 0 ? text.split("\n").slice(0, 4).join(" | ") : recap.stderr);
+  check(agent, "the recap does not count the project's own commit, made just before the prompt", recap.status === 0 && !/package\.json|Changed by commands/.test(text));
   console.log(text.split("\n").slice(0, 12).map((l) => `    ${l}`).join("\n"));
 }
 

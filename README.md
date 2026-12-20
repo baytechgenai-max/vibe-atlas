@@ -59,8 +59,8 @@ node backend/dist/index.js recap ../my-project          # what the last session 
 node backend/dist/index.js sessions ../my-project       # every recorded session there, newest first
 ```
 
-Measured from a fresh clone (2026-12-20, macOS, Node 20.19, an empty npm cache): `npm ci` 5 s,
-`npm run build:node` 3 s, the map's link 0.2 s after `open`. CI follows the block above on a
+Measured from a fresh clone (2026-12-20, macOS, Node 20.19, an empty npm cache, a busy machine):
+`npm ci` 6 s, `npm run build:node` 2 to 6 s, the map's link 0.2 s after `open`, `setup` 0.1 s. CI follows the block above on a
 fresh Ubuntu runner with Node 20 and no bun (`infra/scripts/quickstart-check.mjs`), and the lines
 `setup` prints were run in real Claude Code and Cursor CLI sessions (`infra/scripts/agent-check.mjs`,
 [Verification](#verification)).
@@ -309,8 +309,9 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
 - **Commands worth a look,** grouped: pushes, force pushes, `reset --hard`, recursive deletes,
   publishes, `sudo`, `curl | sh`. Secrets in them are masked.
 - **Files the shell commands changed.** In a git folder, the files git shows changed during the
-  session (uncommitted with a file time inside it, or in a commit made then) that no edit tool
-  touched are listed apart, with the command that names each one, or the package manager for a
+  session (uncommitted with a file time inside it, or in a commit made then; the session starts a
+  minute before its first tool call, but never before your first message, so a commit you made
+  just before the prompt is yours) that no edit tool touched are listed apart, with the command that names each one, or the package manager for a
   manifest or lockfile, and the same flags:
 
   ```text
