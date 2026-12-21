@@ -15,9 +15,9 @@ export interface CliOptions {
   /** `sessions --limit <n>` / `--all` (Infinity): how many rows. */
   limit?: number;
   /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's, Gemini CLI's, OpenCode's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's, Aider's, Zed's, Continue's, VS Code Copilot Chat's, Goose's, Qwen Code's and Kimi CLI's). */
-  agent?: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo" | "aider" | "zed" | "continue" | "vscode" | "goose" | "qwen" | "kimi";
+  agent?: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo" | "aider" | "zed" | "continue" | "vscode" | "goose" | "qwen" | "kimi" | "crush";
   /** `setup --write <agent>` / `--remove <agent>`: change that agent's config (`setup-write.ts`). */
-  setupWrite?: { action: "write" | "remove"; agent: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo" | "zed" | "continue" | "goose" | "qwen" | "kimi" | "claude-desktop" | "vscode" };
+  setupWrite?: { action: "write" | "remove"; agent: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo" | "zed" | "continue" | "goose" | "qwen" | "kimi" | "crush" | "claude-desktop" | "vscode" };
   /** `setup --write cline --editor code`: Cline 3.x's file in that editor's storage (`shared`: the 4.x file); default: found by looking. `setup --write roo --global --editor cursor`: Roo Code's file in that editor's storage. */
   editor?: "shared" | "code" | "insiders" | "vscodium" | "cursor" | "windsurf";
   /** `setup --write vscode --vscode-file root`: the project's `.mcp.json` instead of `.vscode/mcp.json` (default `vscode`). */
@@ -76,20 +76,20 @@ Usage:
   vibe-atlas open [dir]           serve the interactive map to your browser (default dir: the
                                   current directory); prints a private link, Ctrl+C stops it
   vibe-atlas recap [dir]          what the last Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI,
-                                  Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code or Kimi CLI session in a folder did, and a checklist before you trust it: did the last test run pass after
+                                  Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI or Crush session in a folder did, and a checklist before you trust it: did the last test run pass after
                                   the last code edit, did tests change or get weakened, sensitive
                                   files, risky commands; then files edited and created, lines,
                                   files its shell commands changed (from git), edits outside the
-                                  folder (--agent claude|codex|cursor|gemini|opencode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi, --session <id|file>, --json,
+                                  folder (--agent claude|codex|cursor|gemini|opencode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush, --session <id|file>, --json,
                                   --open to mark them on the map). Run in a subfolder, it uses the
                                   nearest folder above that has sessions; with none, it names the
                                   folders of the newest sessions on this machine
-  vibe-atlas sessions [dir]       the Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code and Kimi CLI sessions
+  vibe-atlas sessions [dir]       the Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI and Crush sessions
                                   recorded for a folder, newest first: when, how long, files edited and new, files changed by
                                   commands, flags, and the agent's own title (it may paraphrase
                                   your prompt; the prompt itself only with --prompts); --limit <n>
                                   (default 20) or --all, --json,
-                                  --agent claude|codex|cursor|gemini|opencode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi, --open to browse them on the map
+                                  --agent claude|codex|cursor|gemini|opencode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush, --open to browse them on the map
   vibe-atlas recap [dir] <n|id>   recap session number n from that list (or an id prefix)
   vibe-atlas recap --export <file.html|file.md>
                                   also write the recap and its replay as one HTML file to share,
@@ -106,11 +106,11 @@ Usage:
                                   --markdown for the job summary or a comment
   vibe-atlas setup [dir]          print the lines that add Vibe Atlas to Claude Code, Codex, Cursor,
                                   Gemini CLI, OpenCode, GitHub Copilot CLI, Cline, Roo Code, Kilo Code, Zed,
-                                  Continue, Goose, Qwen Code, Kimi CLI, Claude Desktop and VS Code, with this machine's paths filled in
+                                  Continue, Goose, Qwen Code, Kimi CLI, Crush, Claude Desktop and VS Code, with this machine's paths filled in
                                   (changes nothing)
   vibe-atlas setup --write <agent> [dir]
                                   add Vibe Atlas to one agent's config (claude-code, codex, cursor,
-                                  gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, claude-desktop, vscode): shows the change as a
+                                  gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, claude-desktop, vscode): shows the change as a
                                   diff and asks first (--yes: do not ask), backs the file up,
                                   touches no other entry; run again to update it. cursor writes the
                                   project's .cursor/mcp.json, or ~/.cursor/mcp.json with --global;
@@ -151,7 +151,11 @@ Usage:
                                   (Kimi CLI) adds mcpServers.vibe-atlas to ~/.kimi/mcp.json
                                   ($KIMI_SHARE_DIR/mcp.json when set), for every project; no
                                   Kimi CLI front end draws MCP Apps, so it answers in text with
-                                  the link to the map. vscode
+                                  the link to the map. crush
+                                  (Crush) adds mcp.vibe-atlas to Crush's global crush.json
+                                  (~/.config/crush/, $CRUSH_GLOBAL_CONFIG, $XDG_CONFIG_HOME), for
+                                  every project; Crush is a terminal and draws no MCP Apps
+                                  views, so it answers in text with the link to the map. vscode
                                   writes the project's .vscode/mcp.json (--global prints VS Code's
                                   own code --add-mcp line instead; --vscode-file root writes the
                                   project's .mcp.json, the file VS Code's docs now point to);
@@ -333,16 +337,17 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         else if (value === "goose") options.agent = "goose";
         else if (value === "qwen") options.agent = "qwen";
         else if (value === "kimi") options.agent = "kimi";
+        else if (value === "crush") options.agent = "crush";
         else if (value === "vscode") options.agent = "vscode";
-        else throw new UsageError("--agent needs claude, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen or kimi.");
+        else throw new UsageError("--agent needs claude, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi or crush.");
         break;
       }
       case "--write":
       case "--remove": {
         const value = argv[++i];
         const agent = value === "claude" ? "claude-code" : value;
-        if (agent !== "claude-code" && agent !== "codex" && agent !== "cursor" && agent !== "gemini" && agent !== "opencode" && agent !== "copilot" && agent !== "cline" && agent !== "roo" && agent !== "kilo" && agent !== "zed" && agent !== "continue" && agent !== "goose" && agent !== "qwen" && agent !== "kimi" && agent !== "claude-desktop" && agent !== "vscode") {
-          const agents = "claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, claude-desktop or vscode";
+        if (agent !== "claude-code" && agent !== "codex" && agent !== "cursor" && agent !== "gemini" && agent !== "opencode" && agent !== "copilot" && agent !== "cline" && agent !== "roo" && agent !== "kilo" && agent !== "zed" && agent !== "continue" && agent !== "goose" && agent !== "qwen" && agent !== "kimi" && agent !== "crush" && agent !== "claude-desktop" && agent !== "vscode") {
+          const agents = "claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, claude-desktop or vscode";
           throw new UsageError(value === undefined || value.startsWith("-") ? `${arg} needs an agent: ${agents}.` : `${arg}: unknown agent "${value}". The agents: ${agents}.`);
         }
         if (options.setupWrite) throw new UsageError("give one of --write and --remove, once.");
@@ -368,7 +373,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       }
       case "--session": {
         const value = argv[++i];
-        if (!value || value.startsWith("--")) throw new UsageError("--session needs a session id, an id prefix, latest, or a .jsonl path (a Cline, Roo Code or Kilo Code task or session: its folder, api_conversation_history.json or <id>.messages.json; Aider: its .aider.chat.history.md; Zed: its threads.db, the newest thread; VS Code Copilot Chat: its chatSessions/<id>.jsonl or .json; Goose: its sessions.db, the newest session).");
+        if (!value || value.startsWith("--")) throw new UsageError("--session needs a session id, an id prefix, latest, or a .jsonl path (a Cline, Roo Code or Kilo Code task or session: its folder, api_conversation_history.json or <id>.messages.json; Aider: its .aider.chat.history.md; Zed: its threads.db, the newest thread; VS Code Copilot Chat: its chatSessions/<id>.jsonl or .json; Goose: its sessions.db, the newest session; Crush: its crush.db, the newest session).");
         options.session = value;
         break;
       }

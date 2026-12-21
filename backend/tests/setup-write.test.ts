@@ -22,6 +22,7 @@ import {
   configFile,
   continueConfigDir,
   continueEnvProblem,
+  crushLiteral,
   entryFor,
   planJson,
   planToml,
@@ -100,9 +101,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, claude-desktop or vscode.');
   });
 });
 
@@ -118,6 +119,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("qwen", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/.qwen/settings.json");
     expect(configFile("kimi", posix, options)).toBe("/home/ana/.kimi/mcp.json");
     expect(configFile("kimi", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/.kimi/mcp.json");
+    expect(configFile("crush", posix, options)).toBe("/home/ana/.config/crush/crush.json");
+    expect(configFile("crush", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/.config/crush/crush.json");
     expect(configFile("claude-desktop", posix, options)).toBe("/home/ana/.config/Claude/claude_desktop_config.json");
     expect(configFile("claude-desktop", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/Library/Application Support/Claude/claude_desktop_config.json");
     expect(configFile("vscode", posix, options)).toBe("/home/ana/work/shop/.vscode/mcp.json");
@@ -263,6 +266,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     // Kimi CLI: $KIMI_SHARE_DIR replaces ~/.kimi, taken as given (Path(...), no ~), a relative path from the current folder.
     expect(configFile("kimi", posix, { home: "/home/ana", env: { KIMI_SHARE_DIR: "/srv/kimi" } })).toBe("/srv/kimi/mcp.json");
     expect(configFile("kimi", posix, { home: "/home/ana", env: { KIMI_SHARE_DIR: "cfg/kimi" } })).toBe("/home/ana/work/shop/cfg/kimi/mcp.json");
+    // Crush: $CRUSH_GLOBAL_CONFIG is the folder itself; else crush/ in $XDG_CONFIG_HOME or ~/.config (load.go GlobalConfig).
+    expect(configFile("crush", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "/x/cfg" } })).toBe("/x/cfg/crush/crush.json");
+    expect(configFile("crush", posix, { home: "/home/ana", env: { CRUSH_GLOBAL_CONFIG: "/srv/crush", XDG_CONFIG_HOME: "/x/cfg" } })).toBe("/srv/crush/crush.json");
   });
 
   test("Windows paths", () => {
@@ -277,6 +283,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("qwen", win, { home: "C:\\Users\\Ana Li", env: { QWEN_HOME: "~\\qwen-config" } })).toBe("C:\\Users\\Ana Li\\qwen-config\\settings.json");
     expect(configFile("kimi", win, home)).toBe("C:\\Users\\Ana Li\\.kimi\\mcp.json");
     expect(configFile("kimi", win, { home: "C:\\Users\\Ana Li", env: { KIMI_SHARE_DIR: "D:\\kimi" } })).toBe("D:\\kimi\\mcp.json");
+    // Crush has no Windows branch: ~/.config there too.
+    expect(configFile("crush", win, home)).toBe("C:\\Users\\Ana Li\\.config\\crush\\crush.json");
+    expect(configFile("crush", win, { home: "C:\\Users\\Ana Li", env: { CRUSH_GLOBAL_CONFIG: "D:\\crush" } })).toBe("D:\\crush\\crush.json");
     expect(configFile("claude-desktop", win, home)).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Claude\\claude_desktop_config.json");
     expect(configFile("vscode", win, home)).toBe("C:\\work\\shop\\.vscode\\mcp.json");
     expect(configFile("opencode", win, home)).toBe("C:\\work\\shop\\opencode.json");
@@ -306,6 +315,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(entryFor("qwen", posix)).toEqual(SERVER);
     // Kimi CLI: `kimi mcp add`'s { command, args }, started in its work folder.
     expect(entryFor("kimi", posix)).toEqual(SERVER);
+    // Crush: { type: "stdio", command, args }, started in its workspace folder; nothing here to escape.
+    expect(entryFor("crush", posix)).toEqual({ type: "stdio", ...SERVER });
+    expect(entryFor("crush", win)).toEqual({ type: "stdio", command: "node", args: [win.script, "--stdio", "--live"] });
     // Copilot CLI: its own `local` type, all tools, no --root (it starts the server in the folder it runs in).
     expect(entryFor("copilot", posix)).toEqual({ type: "local", ...SERVER, tools: ["*"] });
     // Cline: an editor's extension host, so Claude Desktop's entry (absolute Node, --root the project) with Cline's own `type`.
@@ -675,6 +687,7 @@ describe("setup --write: in a temporary HOME", () => {
     gemini: () => path.join(home, ".gemini", "settings.json"),
     qwen: () => path.join(home, ".qwen", "settings.json"),
     kimi: () => path.join(home, ".kimi", "mcp.json"),
+    crush: () => path.join(desktopEnv().XDG_CONFIG_HOME, "crush", "crush.json"),
     opencode: () => path.join(project, "opencode.json"),
     copilot: () => path.join(home, ".copilot", "mcp-config.json"),
     cline: () => path.join(home, ".cline", "data", "settings", "cline_mcp_settings.json"),
@@ -698,6 +711,8 @@ describe("setup --write: in a temporary HOME", () => {
     qwen: `{\n  // Qwen Code user settings\n  "\$version": 3,\n  "general": { "vimMode": false },\n  "mcpServers": {\n    "github": { "command": "gh-mcp", "trust": false }\n  }\n}\n`,
     // As `kimi mcp add` writes it: json.dumps(indent=2), plain JSON.
     kimi: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": {\n        "GITHUB_TOKEN": "x"\n      }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp",\n      "transport": "http",\n      "headers": {\n        "CONTEXT7_API_KEY": "YOUR-API-KEY"\n      }\n    }\n  }\n}`,
+    // As Crush's docs show it (plain JSON), with keys of the user's on an entry.
+    crush: `{\n  "$schema": "https://charm.land/crush.json",\n  "options": { "debug": false },\n  "mcp": {\n    "github": {\n      "type": "stdio",\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "$(cat ~/.gh-token)" },\n      "disabled_tools": ["delete_repo"]\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp"\n    }\n  }\n}\n`,
     opencode: `{\n  "$schema": "https://opencode.ai/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n}\n`,
     copilot: `{\n  // personal servers\n  "mcpServers": {\n    "github": {\n      "type": "local",\n      "command": "gh-mcp",\n      "args": ["--all"],\n      "env": {},\n      "tools": ["*"]\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp",\n      "headers": { "CONTEXT7_API_KEY": "YOUR-API-KEY" },\n      "tools": ["*"]\n    }\n  },\n  "trusted_folders": ["/x"]\n}\n`,
     cline: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "disabled": false,\n      "autoApprove": ["list_issues"],\n      "timeout": 60\n    },\n    "remote": {\n      "url": "https://example.com/mcp",\n      "type": "streamableHttp",\n      "disabled": true,\n      "autoApprove": []\n    }\n  }\n}`,
@@ -761,6 +776,14 @@ describe("setup --write: in a temporary HOME", () => {
         expect(parsed.mcpServers.context7).toEqual({ url: "https://mcp.context7.com/mcp", transport: "http", headers: { CONTEXT7_API_KEY: "YOUR-API-KEY" } });
         expect(parsed.mcpServers["vibe-atlas"]).toEqual(SERVER);
       }
+      if (agent === "crush") {
+        // Crush checks the file with json.Valid: still plain JSON, the other servers and options as they were.
+        const parsed = JSON.parse(after);
+        expect(parsed.options).toEqual({ debug: false });
+        expect(parsed.mcp.github).toEqual({ type: "stdio", command: "gh-mcp", args: [], env: { GITHUB_TOKEN: "$(cat ~/.gh-token)" }, disabled_tools: ["delete_repo"] });
+        expect(parsed.mcp.context7).toEqual({ type: "http", url: "https://mcp.context7.com/mcp" });
+        expect(parsed.mcp["vibe-atlas"]).toEqual({ type: "stdio", ...SERVER });
+      }
       if (agent === "opencode") {
         expect(after).toContain("// project settings");
         const parsed = JSON.parse(blankTrailingCommas(blankJsonComments(after)));
@@ -823,7 +846,7 @@ describe("setup --write: in a temporary HOME", () => {
     test(`${agent}: a malformed file is refused and left alone`, async () => {
       const file = files[agent]();
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      const broken = agent === "codex" ? `[mcp_servers.github\ncommand = "gh"` : `{"${agent === "vscode" ? "servers" : agent === "opencode" || agent === "kilo" ? "mcp" : agent === "zed" ? "context_servers" : "mcpServers"}": {"github": {"command": "gh"}`;
+      const broken = agent === "codex" ? `[mcp_servers.github\ncommand = "gh"` : `{"${agent === "vscode" ? "servers" : agent === "opencode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : "mcpServers"}": {"github": {"command": "gh"}`;
       fs.writeFileSync(file, broken);
       expect(await run(agent)).toBe(1);
       expect(output).toContain(agent === "codex" ? "not valid TOML" : "not valid JSON");
@@ -1542,6 +1565,27 @@ describe("setup --write: in a temporary HOME", () => {
     expect(fs.existsSync(path.join(home, ".kimi"))).toBe(false);
     expect(output).toContain("vibe-atlas recap --agent kimi");
     expect(output).toContain("No Kimi CLI front end");
+    output = "";
+    expect(await run("crush", { env: { CRUSH_GLOBAL_CONFIG: path.join(home, "c") } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(home, "c", "crush.json"), "utf8")).mcp["vibe-atlas"]).toEqual({ type: "stdio", ...SERVER });
+    expect(fs.existsSync(path.join(home, ".config", "crush"))).toBe(false);
+    expect(output).toContain("vibe-atlas recap --agent crush");
+    expect(output).toContain("draws no MCP Apps views");
+  });
+
+  test("crush: the user's own keys on the entry are kept on update; a $ in a path is written so Crush's expansion gives it back", async () => {
+    const file = path.join(home, "c", "crush.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `{\n  "mcp": {\n    "vibe-atlas": {\n      "type": "stdio",\n      "command": "node",\n      "args": ["/old/index.js"],\n      "timeout": 60,\n      "disabled_tools": ["show_atlas"]\n    }\n  }\n}\n`);
+    const script = "/home/ana/$work/`atlas`\\$x/index.js";
+    expect(await run("crush", { env: { CRUSH_GLOBAL_CONFIG: path.dirname(file) }, input: { ...input(), script } })).toBe(0);
+    const entry = JSON.parse(fs.readFileSync(file, "utf8")).mcp["vibe-atlas"];
+    expect(entry.timeout).toBe(60);
+    expect(entry.disabled_tools).toEqual(["show_atlas"]);
+    expect(entry.args[0]).toBe("/home/ana/\\$work/\\`atlas\\`\\\\\\$x/index.js");
+    output = "";
+    expect(await run("crush", { env: { CRUSH_GLOBAL_CONFIG: path.dirname(file) }, input: { ...input(), script } })).toBe(0);
+    expect(output).toContain("nothing to change");
   });
 
   /** A stand-in for the claude CLI: does what `claude mcp add-json` / `remove --scope user` do to the file (measured with 2.1.351). */
@@ -1800,5 +1844,22 @@ describe("setup: the printed Gemini CLI line", () => {
     const winLine = setupText(win).split("\n").find((l) => l.trim().startsWith("kimi mcp add"))!.trim();
     expect(winLine).toBe('kimi mcp add --transport stdio vibe-atlas -- node "C:\\Users\\Ana Li\\vibe-atlas\\backend\\dist\\index.js" --stdio --live');
     expect(setupText(posix)).toContain("recap --agent kimi /home/ana/work/shop");
+  });
+
+  test("crush: the crushrc line (Bash on every system), and setup --write crush for the JSON", () => {
+    const line = setupText(posix).split("\n").find((l) => l.trim().startsWith("mcp add vibe-atlas"))!.trim();
+    expect(line).toBe("mcp add vibe-atlas --command node --args '/home/ana/code/vibe atlas/backend/dist/index.js' --args --stdio --args --live");
+    const winLine = setupText(win).split("\n").find((l) => l.trim().startsWith("mcp add vibe-atlas"))!.trim();
+    expect(winLine).toBe("mcp add vibe-atlas --command node --args 'C:\\Users\\Ana Li\\vibe-atlas\\backend\\dist\\index.js' --args --stdio --args --live");
+    expect(setupText(posix)).toContain("recap --agent crush /home/ana/work/shop");
+  });
+
+  test("crushLiteral: $, backquotes and backslashes before them escaped; anything else as it is", () => {
+    expect(crushLiteral("/home/ana/atlas/index.js")).toBe("/home/ana/atlas/index.js");
+    expect(crushLiteral("C:\\Users\\Ana Li\\index.js")).toBe("C:\\Users\\Ana Li\\index.js");
+    expect(crushLiteral("/a/$HOME")).toBe("/a/\\$HOME");
+    expect(crushLiteral("/a/`x`")).toBe("/a/\\`x\\`");
+    // A backslash before one of the three changes too: every backslash is escaped then.
+    expect(crushLiteral("C:\\a\\\\b")).toBe("C:\\\\a\\\\\\\\b");
   });
 });

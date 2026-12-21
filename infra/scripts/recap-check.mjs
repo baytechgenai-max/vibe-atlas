@@ -112,6 +112,11 @@
  *      sessions, recap and --agent kimi; the edits' lines from Kimi CLI's diff blocks; the test runs' exit codes
  *      from Shell's result messages; a skipped test, a force push and the CI file flagged; the older log by id
  *      prefix; the wire log given by path to --session; --export labels it.
+ *  32. Crush in a scratch project (`<project>/.crush/crush.db` as Crush v1.1.0 writes it, hand-written; scratch
+ *      `VIBE_ATLAS_CRUSH_DATA` / `VIBE_ATLAS_CRUSH_CONFIG` for its global folders): sessions, recap and --agent crush;
+ *      the sub-agent's session read with its parent; the test runs fail then pass from Crush's verdict lines; a force
+ *      push and the CI file flagged; the older session by id prefix; crush.db given by path to --session; --export
+ *      labels it.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -127,6 +132,7 @@ import { fileUri, oldStory, toLog, vscodeStory, writeChatFile } from "../../back
 import { hasZstd, writeThreads, zedStory } from "../../backend/tests/support/zed-fixture.mjs";
 import { cliStory, ideStory, writeContinue } from "../../backend/tests/support/continue-fixture.mjs";
 import { currentStory as gooseStory, oldStory as gooseOldStory, subagentStory as gooseSubStory, T0 as GOOSE_T0, writeLegacy, writeSessions } from "../../backend/tests/support/goose-fixture.mjs";
+import { AGENT_CALL as CRUSH_AGENT, mainStory as crushStory, MAIN_ID as CRUSH_MAIN, OLD_ID as CRUSH_OLD, oldStory as crushOldStory, subagentStory as crushSubStory, T0 as CRUSH_T0, writeCrushDb } from "../../backend/tests/support/crush-fixture.mjs";
 import { backgroundStory as kimiBgStory, BG_AGENT as KIMI_BG, FG_AGENT as KIMI_FG, foregroundStory as kimiFgStory, MAIN_ID as KIMI_MAIN, mainStory as kimiStory, OLD_ID as KIMI_OLD, oldStory as kimiOldStory, writeKimiSession } from "../../backend/tests/support/kimi-fixture.mjs";
 import { legacyStory as qwenLegacyStory, mainStory as qwenStory, MAIN_ID as QWEN_MAIN, subagentStory as qwenSubStory, writeQwenLegacy, writeQwenSession } from "../../backend/tests/support/qwen-fixture.mjs";
 import { besideFile, hasSqlite3, story, v1Sql, v2Sql, writeClosedDb, writeDb, writeStorage } from "../../backend/tests/support/opencode-fixture.mjs";
@@ -214,7 +220,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -268,7 +274,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code or Kimi CLI session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI or Crush session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1267,6 +1273,39 @@ try {
     const kimiExport = run("recap", kimiRepo, "--agent", "kimi", "--export", kimiHtml);
     const kimiExported = fs.existsSync(kimiHtml) ? fs.readFileSync(kimiHtml, "utf8") : "";
     check("kimi: --export labels the file as a Kimi CLI session and does not carry the folder's path", kimiExport.status === 0 && kimiExported.includes("Kimi CLI session") && !kimiExported.includes(kimiRepo), kimiExport.stderr || kimiExport.stdout.slice(0, 300));
+  }
+
+  // --- 32. Crush (2026-12-22) -------------------------------------------------------------------------
+  {
+    const crushRepo = newRepo(path.join("crush-work", "app"));
+    const crushDb = await writeCrushDb(path.join(crushRepo, ".crush"), [
+      { id: CRUSH_MAIN, title: "Handle empty arguments", created: CRUSH_T0, messages: crushStory(crushRepo) },
+      { id: CRUSH_AGENT, title: "New Agent Session", parent: CRUSH_MAIN, messages: crushSubStory() },
+      { id: `title-${CRUSH_MAIN}`, title: "Generate a title", parent: CRUSH_MAIN, messages: [{ role: "user", created: CRUSH_T0 + 1, parts: [{ type: "text", data: { text: "Generate a title" } }] }] },
+      { id: CRUSH_OLD, title: "Untitled Session", created: CRUSH_T0 - 172800, messages: crushOldStory(crushRepo) },
+    ]);
+    const crushList = run("sessions", crushRepo, "--agent", "crush");
+    check("crush: sessions lists the database's two top-level sessions as Crush's, titled (the sub-agent's and the title session are not listed)", crushList.status === 0 && (crushList.stdout.match(/\bCrush\b/g) ?? []).length >= 2 && crushList.stdout.includes("Handle empty arguments"), crushList.stdout || crushList.stderr);
+    const crushJson = JSON.parse(run("recap", crushRepo, "--agent", "crush", "--json").stdout || "{}");
+    check(
+      "crush: recap reads crush.db; the test runs fail then pass from Crush's verdict lines; the sub-agent's file and calls count",
+      crushJson.source === "crush" && crushJson.session === CRUSH_MAIN && crushJson.edited?.length === 5 && crushJson.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && crushJson.toolCalls === 24,
+      { source: crushJson.source, session: crushJson.session, edited: crushJson.edited?.length, toolCalls: crushJson.toolCalls, checks: crushJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const crushText = run("recap", crushRepo, "--agent", "crush");
+    check(
+      "crush: the text recap names the session, flags the force push and says the failed edit changed nothing",
+      crushText.status === 0 && crushText.stdout.includes(`Crush session ${CRUSH_MAIN.slice(0, 8)}`) && crushText.stdout.includes("git push --force origin main  (force push)") && crushText.stdout.includes("1 edit failed and changed nothing."),
+      crushText.stdout.split("\n").slice(0, 10).join("\n") || crushText.stderr,
+    );
+    const crushOld = JSON.parse(run("recap", crushRepo, "--agent", "crush", "--session", CRUSH_OLD.slice(0, 8), "--json").stdout || "{}");
+    check("crush: an older session is read by id prefix; its run printed nothing, so it passed", crushOld.source === "crush" && crushOld.edited?.length === 1 && crushOld.checks?.[0]?.outcome === "pass", { edited: crushOld.edited?.length, checks: crushOld.checks });
+    const crushPath = JSON.parse(run("recap", crushRepo, "--session", crushDb, "--json").stdout || "{}");
+    check("crush: --session <crush.db> is read as Crush's, its newest session", crushPath.source === "crush" && crushPath.session === CRUSH_MAIN, { source: crushPath.source, session: crushPath.session });
+    const crushHtml = path.join(scratch, "crush-recap.html");
+    const crushExport = run("recap", crushRepo, "--agent", "crush", "--export", crushHtml);
+    const crushExported = fs.existsSync(crushHtml) ? fs.readFileSync(crushHtml, "utf8") : "";
+    check("crush: --export labels the file as a Crush session and does not carry the folder's path", crushExport.status === 0 && crushExported.includes("Crush session") && !crushExported.includes(crushRepo), crushExport.stderr || crushExport.stdout.slice(0, 300));
   }
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));

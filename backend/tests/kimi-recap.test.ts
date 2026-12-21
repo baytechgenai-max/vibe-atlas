@@ -217,7 +217,7 @@ describe("Kimi CLI sessions on disk", () => {
     expect(await findSessions([repo], "qwen", env)).toEqual([]);
     expect((await findSessions([repo], "kimi", env)).length).toBe(3);
     expect(parseArgs(["recap", "--agent", "kimi"], {}).agent).toBe("kimi");
-    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/goose, qwen or kimi/);
+    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/goose, qwen, kimi or crush/);
   });
 
   test("loadSession: the session with its foreground sub-agent once and its background one from its own log", async () => {

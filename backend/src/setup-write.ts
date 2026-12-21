@@ -220,6 +220,22 @@
  *   MCP Apps: nothing in Kimi CLI renders a `ui://` resource (its terminal shell, `kimi web`'s browser UI in web/,
  *   `kimi vis`, the ACP server for editors; searched for `ui://`, `resourceUri` and the ext-apps bridge: none), so
  *   the tools answer in text with the link to the map.
+ * - Crush (github.com/charmbracelet/crush, Charm's terminal agent), read at tag v1.1.0 (commit fab3133, 2026-12-17);
+ *   Crush was not run here. Its global JSON config is `$CRUSH_GLOBAL_CONFIG/crush.json`, else `crush/crush.json` in
+ *   `$XDG_CONFIG_HOME`, else in `~/.config`, Windows too (internal/config/load.go `GlobalConfig`, internal/home
+ *   `Config()`, which has no Windows branch). One file for every project: `--global` is not taken. Servers are the
+ *   top-level `mcp` object, a stdio entry `{ "type": "stdio", "command", "args", "env"? }` (internal/config/config.go
+ *   `MCPConfig`; `disabled`, `disabled_tools`, `enabled_tools`, `timeout` and `sessionless` on it are the user's).
+ *   Crush checks the file with `json.Valid`: plain JSON, no comments or trailing commas. Crush now prefers a Bash
+ *   `crushrc` beside it and calls the JSON "legacy", but still reads both and merges them (docs/configuration/index.md;
+ *   a crushrc wins on the same key); Atlas edits the JSON, which it can change and undo without running anyone's
+ *   script, and `setup` prints the crushrc line too (`mcp add <name> --command ... --args ...`,
+ *   docs/configuration/06-commands.md). Crush starts a stdio server in the workspace folder (agent/tools/mcp/init.go
+ *   `createTransport`, `cmd.Dir = cfg.WorkingDir()`): no `--root`. It runs `command` and each of `args` through its
+ *   shell's here-document expansion first (`ResolveValue`, mvdan.cc/sh v3.15.0 `expand.Document`): `$`, a backquote
+ *   and a backslash before one of those three would change, so they are escaped ({@link crushLiteral}). MCP Apps:
+ *   nothing in Crush reads a `ui://` resource or the MCP Apps extension (a terminal UI), so the tools answer in text
+ *   with the link to the map.
  *
  * The two MCP Apps hosts, where the map draws inside the chat (read 2026-12-21; neither app was
  * started here):
@@ -261,7 +277,7 @@ import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./set
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -279,6 +295,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   goose: "Goose",
   qwen: "Qwen Code",
   kimi: "Kimi CLI",
+  crush: "Crush",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -498,6 +515,25 @@ export function kimiShareDirFor(p: path.PlatformPath, home: string, env: Record<
   return p.isAbsolute(value) ? value : p.resolve(cwd, value);
 }
 
+/** Crush's global config folder (`GlobalConfig`): `$CRUSH_GLOBAL_CONFIG`, else `crush` in `$XDG_CONFIG_HOME` or `~/.config` (Windows too). */
+export function crushConfigDirFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>): string {
+  return env.CRUSH_GLOBAL_CONFIG || p.join(env.XDG_CONFIG_HOME || p.join(home, ".config"), "crush");
+}
+
+/**
+ * A value for Crush's `mcp` `command` / `args`, which Crush expands as a here-document word (mvdan.cc/sh v3.15.0
+ * `expand.Document`): there a backslash escapes only `\`, `$` and a backquote, so escaping those three gives the value
+ * back as written. Crush's own crushrc loader escapes the same three (internal/shellconfig/flags.go `templateEscaper`).
+ * A value with no `$`, no backquote and no backslash before one of the three comes back unchanged anyway, and is left
+ * so (a Windows path stays readable).
+ */
+export function crushLiteral(value: string): string {
+  return /[$`]|\\[\\$`]/.test(value) ? value.replace(/[\\$`]/g, "\\$&") : value;
+}
+
+/** Crush's entry keys that are the user's (its MCP screens and docs set them). */
+export const CRUSH_KEEP = ["disabled", "disabled_tools", "enabled_tools", "timeout", "sessionless"] as const;
+
 /** The file each agent reads its MCP servers from, for the platform the input is for. */
 export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform" | "project">, options: TargetOptions): string {
   const p = input.platform === "win32" ? path.win32 : path.posix;
@@ -515,6 +551,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return p.join(qwenGlobalDir(p, home, env, input.project), "settings.json");
     case "kimi":
       return p.join(kimiShareDirFor(p, home, env, input.project), "mcp.json");
+    case "crush":
+      return p.join(crushConfigDirFor(p, home, env), "crush.json");
     case "opencode":
       return openCodeFile(p, options.global ? openCodeConfigDir(p, home, env) : input.project, options.exists);
     case "copilot":
@@ -591,6 +629,8 @@ export function entryFor(agent: WriteAgent, input: SetupInput, global = false): 
   if (agent === "vscode") return { type: "stdio", ...projectServer(input) };
   const [command, ...args] = serverArgs(input);
   if (agent === "copilot") return { type: "local", command: command!, args, tools: ["*"] };
+  // Crush: a terminal agent that starts the server in its workspace folder; it expands $, backquotes and backslashes in both.
+  if (agent === "crush") return { type: "stdio", command: crushLiteral(command!), args: args.map(crushLiteral) };
   return agent === "claude-code" ? { type: "stdio", command: command!, args } : { command: command!, args };
 }
 
@@ -602,9 +642,9 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
     // The root .mcp.json is shared with Claude Code, which reads plain JSON: no comments there.
     comments: agent === "gemini" || agent === "qwen" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "kilo" || agent === "zed",
     trailingCommas: agent === "opencode" || agent === "kilo" || agent === "zed",
-    key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "kilo" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : "mcpServers",
+    key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : "mcpServers",
     entry: entryFor(agent, input, options.global),
-    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : {}),
+    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : {}),
   };
 }
 
@@ -1830,6 +1870,15 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("No Kimi CLI front end (the terminal, kimi web, an editor over ACP) draws MCP Apps views, so the map does not draw in its chat:");
     say("the tools answer in text, with the link to open the map in your browser.");
     say("Kimi CLI users can recap too: vibe-atlas recap --agent kimi reads what a Kimi CLI session there touched.");
+    return 0;
+  }
+  if (agent === "crush") {
+    say("That is Crush's global JSON config: it applies to every project, and Crush starts the server in its workspace folder, so it maps that folder.");
+    say("A crushrc of yours beside it still wins on any key it sets. Crush reads both when it starts: start crush in your project and ask it");
+    say("to \"show me the atlas\"; its sidebar lists vibe-atlas under MCPs.");
+    say("Crush is a terminal and draws no MCP Apps views, so the map does not draw in its chat: the tools answer in text,");
+    say("with the link to open the map in your browser.");
+    say("Crush users can recap too: vibe-atlas recap --agent crush reads what a Crush session there touched.");
     return 0;
   }
   if (agent === "opencode") {
