@@ -25,7 +25,7 @@ import { reviewOf, reviewText, type Review } from "./session-review.ts";
 import { rangeNotes, rangeText, type RangeInfo } from "./git-range.ts";
 
 /** The agents whose transcripts a recap reads. */
-export type Agent = "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline";
+export type Agent = "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo";
 
 /** What a tool call did, as far as the recap is concerned. */
 export type TouchKind = "edit" | "read" | "search" | "run";
@@ -935,7 +935,7 @@ export async function pickSession(
     throw new Error(
       `No ${agents} session found for ${dir}. Recaps read Claude Code's transcripts ` +
         `(${path.join("~", ".claude", "projects")}), Codex's (${path.join("~", ".codex", "sessions")}), Cursor's ` +
-        `(${path.join("~", ".cursor", "projects")}), Gemini CLI's (${path.join("~", ".gemini", "tmp")}), OpenCode's (${path.join("~", ".local", "share", "opencode")}), Copilot CLI's (${path.join("~", ".copilot", "session-state")}) and Cline's (${path.join("~", ".cline", "data", "sessions")} for 4.x; ${path.join("~", ".cline", "data", "tasks")} or VS Code's globalStorage/saoudrizwan.claude-dev/tasks for 3.x); run it in the folder the agent was started in, or pass --session <path to a .jsonl transcript>. ` +
+        `(${path.join("~", ".cursor", "projects")}), Gemini CLI's (${path.join("~", ".gemini", "tmp")}), OpenCode's (${path.join("~", ".local", "share", "opencode")}), Copilot CLI's (${path.join("~", ".copilot", "session-state")}), Cline's (${path.join("~", ".cline", "data", "sessions")} for 4.x; ${path.join("~", ".cline", "data", "tasks")} or VS Code's globalStorage/saoudrizwan.claude-dev/tasks for 3.x), Roo Code's (VS Code's globalStorage/rooveterinaryinc.roo-cline/tasks) and Kilo Code's (${path.join("~", ".local", "share", "kilo", "kilo.db")} for 7.x; VS Code's globalStorage/kilocode.kilo-code/tasks before it); run it in the folder the agent was started in, or pass --session <path to a .jsonl transcript>. ` +
         `For any other agent (Aider, Windsurf, ...), recap from git instead: ${gitHint}`,
     );
   }
@@ -1412,7 +1412,7 @@ function clock(ms: number): string {
 
 const lines = (f: { added: number; removed: number }) => `+${f.added} −${f.removed}`;
 
-const AGENT_NAMES: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline" };
+const AGENT_NAMES: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code" };
 
 /** What a Cursor recap cannot say, printed under it: its transcript holds the calls, not their results. */
 export const CURSOR_LIMITS =
@@ -1479,7 +1479,7 @@ export function recapText(recap: Recap, maxFiles = 12): string {
   const review = reviewText(recap.review ?? reviewOf(recap));
   if (review.length > 0) out.push(...review, "");
   if (recap.edited.length === 0 && recap.outside.length === 0) {
-    out.push(recap.source === "git" ? "No changed files." : `No files edited with ${recap.source === "codex" ? "apply_patch" : recap.source === "cursor" ? "StrReplace, Write, ApplyPatch or Delete" : recap.source === "gemini" ? "write_file or replace" : recap.source === "opencode" ? "edit, write or patch" : recap.source === "copilot" ? "create, edit or apply_patch" : recap.source === "cline" ? "write_to_file, replace_in_file or apply_patch" : "Edit or Write"}.`);
+    out.push(recap.source === "git" ? "No changed files." : `No files edited with ${recap.source === "codex" ? "apply_patch" : recap.source === "cursor" ? "StrReplace, Write, ApplyPatch or Delete" : recap.source === "gemini" ? "write_file or replace" : recap.source === "opencode" ? "edit, write or patch" : recap.source === "copilot" ? "create, edit or apply_patch" : recap.source === "cline" ? "write_to_file, replace_in_file or apply_patch" : recap.source === "roo" ? "write_to_file, apply_diff, edit, edit_file or apply_patch" : recap.source === "kilo" ? "edit, write, apply_patch or write_to_file" : "Edit or Write"}.`);
   } else {
     const total = recap.edited.reduce((t, f) => ({ added: t.added + f.added, removed: t.removed + f.removed }), { added: 0, removed: 0 });
     // Every edit under one folder: name it once, then print paths below it.

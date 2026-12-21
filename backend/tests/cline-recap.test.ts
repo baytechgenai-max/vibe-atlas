@@ -285,6 +285,6 @@ describe("Cline tasks on disk", () => {
 
   test("--agent cline", () => {
     expect(parseArgs(["recap", "--agent", "cline"], {}).agent).toBe("cline");
-    expect(() => parseArgs(["recap", "--agent", "aider"], {})).toThrow(/claude, codex, cursor, gemini, opencode, copilot or cline/);
+    expect(() => parseArgs(["recap", "--agent", "aider"], {})).toThrow(/claude, codex, cursor, gemini, opencode, copilot, cline, roo or kilo/);
   });
 });

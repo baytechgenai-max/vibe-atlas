@@ -61,6 +61,14 @@
  *      from the `Command exited with code N` the tools return, a plan-mode refusal, a timeout, a
  *      sub-agent's file; a task carried over from 3.x listed once; and, with no `sqlite3` command here,
  *      the sessions listed from their manifest files.
+ *  23. a Roo Code task in a scratch `VIBE_ATLAS_ROO_DIR` (the hand-written fixture, `tasks/<taskId>/
+ *      api_conversation_history.json`, native tool_use blocks with a `ts` each): recap, sessions and
+ *      --agent roo; the test runs' outcomes from the exit codes Roo wrote, a command with no exit code
+ *      recorded, a denied and a failed edit, a build with no result; and the task's folder given by
+ *      path to --session.
+ *  24. Kilo Code in a scratch `VIBE_ATLAS_KILO_DIR`: the earlier extension's task (Roo's layout) and,
+ *      when the `sqlite3` command is there, Kilo 7's `kilo.db` (OpenCode 1.x's tables): sessions,
+ *      --agent kilo, recap by id, the sub-agent's file counted.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -72,7 +80,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { migratedStory, sdkStory, writeSdkStore, writeSession } from "../../backend/tests/support/cline-fixture.mjs";
-import { besideFile, hasSqlite3, story, v2Sql, writeClosedDb, writeDb, writeStorage } from "../../backend/tests/support/opencode-fixture.mjs";
+import { besideFile, hasSqlite3, story, v1Sql, v2Sql, writeClosedDb, writeDb, writeStorage } from "../../backend/tests/support/opencode-fixture.mjs";
 
 if (typeof WebSocket === "undefined" && !process.execArgv.includes("--experimental-websocket")) {
   const result = spawnSync(process.execPath, ["--experimental-websocket", fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: "inherit" });
@@ -157,7 +165,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -211,7 +219,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI or Cline session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code or Kilo Code session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -913,6 +921,50 @@ try {
   check("cline 4.x: --agent cline names the session; the build is unknown with Cline's reason", c4Text.status === 0 && c4Text.stdout.includes(`Cline session ${cl4.id.slice(0, 8)}`) && c4Text.stdout.includes("build unknown (Cline's record has the call but no result"), c4Text.stdout.split("\n").slice(0, 3).join(" | ") || c4Text.stderr);
   const c4Path = run("recap", cline4Repo, "--session", path.join(cl4Data, "sessions", cl4.id));
   check("cline 4.x: --session <session folder> is read as Cline's, named by its folder", c4Path.status === 0 && c4Path.stdout.includes(`Cline session ${cl4.id.slice(0, 8)}`), c4Path.stdout.split("\n")[0] || c4Path.stderr);
+  // --- 23. a Roo Code task (2026-12-21) -------------------------------------------------------------
+  const rooRepo = newRepo("roo repo");
+  const rooId = "0193f0a1-7c2e-7b11-9a53-4d6e8f0a1b22";
+  const rooDir = path.join(scratch, "roo", "tasks", rooId);
+  fs.mkdirSync(rooDir, { recursive: true });
+  fs.writeFileSync(path.join(rooDir, "api_conversation_history.json"), inRepo(path.join("roo-task", "api_conversation_history.json"), rooRepo));
+  fs.copyFileSync(path.join(fixtures, "roo-task", "ui_messages.json"), path.join(rooDir, "ui_messages.json"));
+  const rooJson = JSON.parse(run("recap", rooRepo, "--json").stdout || "{}");
+  const rooItem = (id) => rooJson.review?.items?.find((i) => i.id === id);
+  check(
+    "roo: recap reads a Roo Code task; the test runs fail then pass by their exit codes; a skip, the CI file and a force push flagged; the denied and the failed edit changed nothing",
+    rooJson.source === "roo" && rooJson.edited?.length === 4 && rooJson.failedEdits === 2 && rooJson.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && rooItem("tests-weakened")?.status === "look" && rooItem("sensitive")?.status === "look" && rooItem("commands")?.status === "look",
+    { source: rooJson.source, edited: rooJson.edited?.length, failedEdits: rooJson.failedEdits, checks: rooJson.checks?.map((c) => `${c.kind}:${c.outcome}`), items: rooJson.review?.items?.map((i) => `${i.id}:${i.status}`) },
+  );
+  const rooList = run("sessions", rooRepo);
+  check("roo: sessions lists it as Roo Code", rooList.status === 0 && /\bRoo Code\s+4\s+3\b/.test(rooList.stdout), rooList.stdout || rooList.stderr);
+  const rooText = run("recap", rooRepo, "--agent", "roo");
+  check(
+    "roo: --agent roo names the task; the build is unknown with Roo Code's reason",
+    rooText.status === 0 && rooText.stdout.includes(`Roo Code session ${rooId.slice(0, 8)}`) && rooText.stdout.includes("build unknown (Roo Code's record has the call but no result"),
+    rooText.stdout.split("\n").slice(0, 3).join(" | ") || rooText.stderr,
+  );
+  const rooPath = run("recap", rooRepo, "--session", rooDir);
+  check("roo: --session <task folder> is read as Roo Code's, named by its folder", rooPath.status === 0 && rooPath.stdout.includes(`Roo Code session ${rooId.slice(0, 8)}`), rooPath.stdout.split("\n")[0] || rooPath.stderr);
+  // --- 24. Kilo Code (2026-12-21) ---------------------------------------------------------------------
+  const kiloRepo = newRepo("kilo repo");
+  const kiloId = "0193e000-aaaa-7b11-9a53-4d6e8f0a1b66";
+  const kiloDir = path.join(scratch, "kilo", "tasks", kiloId);
+  fs.mkdirSync(kiloDir, { recursive: true });
+  fs.writeFileSync(path.join(kiloDir, "api_conversation_history.json"), inRepo(path.join("roo-task", "api_conversation_history.json"), kiloRepo));
+  const sql = hasSqlite3();
+  if (sql) await writeDb(path.join(scratch, "kilo", "kilo.db"), v1Sql(story("kilo-7x-session.json", kiloRepo)));
+  const kiloList = run("sessions", kiloRepo, "--agent", "kilo");
+  check("kilo: sessions lists the earlier extension's task and, with sqlite3, Kilo 7's session, as Kilo Code", kiloList.status === 0 && (kiloList.stdout.match(/\bKilo Code\b/g) ?? []).length === (sql ? 2 : 1), kiloList.stdout || kiloList.stderr);
+  const kiloText = run("recap", kiloRepo, "--agent", "kilo", "--session", kiloId.slice(0, 8));
+  check("kilo: recap by id reads the earlier extension's task as Kilo Code's", kiloText.status === 0 && kiloText.stdout.includes(`Kilo Code session ${kiloId.slice(0, 8)}`), kiloText.stdout.split("\n")[0] || kiloText.stderr);
+  if (sql) {
+    const k7 = JSON.parse(run("recap", kiloRepo, "--agent", "kilo", "--session", "ses_0kilo7a", "--json").stdout || "{}");
+    check(
+      "kilo 7: recap reads kilo.db; the test runs fail then pass; the sub-agent's file counts; the timeout and the abort are not passes",
+      k7.source === "kilo" && k7.edited?.length === 4 && k7.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass",
+      { source: k7.source, edited: k7.edited?.length, checks: k7.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+  }
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
 } finally {

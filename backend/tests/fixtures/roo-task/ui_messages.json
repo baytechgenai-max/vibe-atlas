@@ -1,0 +1,29 @@
+[
+ {
+  "ts": 1797760800000,
+  "type": "say",
+  "say": "text",
+  "text": "Fix the float rounding in sum and add docs"
+ },
+ {
+  "ts": 1797760801000,
+  "type": "say",
+  "say": "api_req_started",
+  "text": "{}",
+  "conversationHistoryIndex": -1
+ },
+ {
+  "ts": 1797760805000,
+  "type": "ask",
+  "ask": "tool",
+  "text": "{\"tool\":\"readFile\",\"path\":\"src/sum.ts\"}",
+  "conversationHistoryIndex": 0
+ },
+ {
+  "ts": 1797761522000,
+  "type": "say",
+  "say": "api_req_started",
+  "text": "{}",
+  "conversationHistoryIndex": 22
+ }
+]

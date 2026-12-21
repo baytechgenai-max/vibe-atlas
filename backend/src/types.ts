@@ -166,7 +166,7 @@ export interface SessionRow {
   /** 1-based position in the folder's sessions, newest first: what `recap <n>` takes. */
   index: number;
   id: string;
-  agent: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline";
+  agent: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo";
   /** Unix ms of the first and last entry with a time. */
   start?: number;
   end?: number;
