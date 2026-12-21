@@ -32,7 +32,7 @@ export interface SessionsPicker {
   dispose(): void;
 }
 
-const AGENT: Record<SessionRow["agent"], string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue" };
+const AGENT: Record<SessionRow["agent"], string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat" };
 
 const STATUS: Record<NonNullable<SessionRow["review"]>["items"][number]["status"], string> = { look: "Look", ok: "OK", unknown: "Unknown", note: "Note" };
 

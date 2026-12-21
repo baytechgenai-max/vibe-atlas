@@ -4,7 +4,7 @@
 
 **See what your coding agent did to your codebase, and what to check before you trust it.**
 
-You hand Claude Code, Codex, Cursor, Gemini CLI, OpenCode, GitHub Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed or Continue a task, walk away, and come back to "Done". The diff shows
+You hand Claude Code, Codex, Cursor, Gemini CLI, OpenCode, GitHub Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue or VS Code Copilot Chat a task, walk away, and come back to "Done". The diff shows
 the changed lines. It does not show whether the tests passed after the agent's last edit, whether
 it skipped a test to get there, whether it touched CI, `.env`, `package.json` or its own
 instructions, edited outside the repository, or ran `git push --force` or `rm -rf`.
@@ -156,7 +156,7 @@ link (details in [Security](#security)).
 ## What a recap tells you
 
 **What did your agent do, and should you trust it?** `vibe-atlas recap` reads the agent's own
-transcript (Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed or Continue) after the fact and opens with a checklist a diff cannot give
+transcript (Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue or VS Code Copilot Chat) after the fact and opens with a checklist a diff cannot give
 you: did the last test run pass after the last code edit, did tests change with the code or get
 weakened (a `.skip` added, assertions removed), did it touch dependencies, CI, secrets or its own
 instructions, edit outside the folder, force-push or `rm -rf`, and where it went round in
@@ -166,7 +166,7 @@ is no score. `recap --markdown` prints it for a pull request, and the
 [More below](#before-you-trust-it-the-review-checklist).
 
 **Browse, replay and share what your agent sessions did.** `vibe-atlas sessions` lists the Claude
-Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed and Continue sessions recorded for a folder (when, how long, what they edited, what their shell
+Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue and VS Code Copilot Chat sessions recorded for a folder (when, how long, what they edited, what their shell
 commands changed, what deserves a look; the agent's titles, not your prompts), `recap 3 --open` replays one
 on the map, and `recap 3 --export recap.html` turns it into one self-contained page to share:
 paths, counts, flags and times, secrets masked. [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
@@ -280,7 +280,7 @@ started, how long it ran, which agent, files edited and how many of them new, fi
 commands changed (from git), flags worth a look, and a title.
 
 - **Private by default.** The title is the agent's own (a Claude Code `/rename`, else its AI
-  title; Codex's thread name; Gemini CLI's session summary; OpenCode's session title; Copilot CLI's session name; Cline 4.x's session title; Kilo 7's session title; Continue's session title; Cline 3.x, Roo Code, the earlier Kilo Code, Aider and Zed have none) or made from the edits ("5 files edited in src"), **not your
+  title; Codex's thread name; Gemini CLI's session summary; OpenCode's session title; Copilot CLI's session name; Cline 4.x's session title; Kilo 7's session title; Continue's session title; Cline 3.x, Roo Code, the earlier Kilo Code, Aider and Zed have none; VS Code Copilot Chat's is the session's own title when it has one) or made from the edits ("5 files edited in src"), **not your
   prompt**. An agent's title is its summary of the session, so it can paraphrase what you asked
   (it is masked for secrets and cut to 60 characters). `--prompts` adds each session's first
   prompt, shortened to 80 characters with secrets masked, for your own terminal. The export below
@@ -315,9 +315,9 @@ A diff view (Claude Code's `/diff`, `git diff`) shows the changed lines in the r
 adds what a diff leaves out: whether the tests ran and passed after the last edit, tests weakened
 or left alone, edits outside the folder, risky commands, secret, CI and dependency files flagged,
 sub-agents' edits, the files the agent's **shell commands** changed, a replay timeline, and
-**Codex**, **Cursor**, **Gemini CLI**, **OpenCode**, **GitHub Copilot CLI**, **Cline**, **Roo Code**, **Kilo Code**, **Aider**, **Zed** and **Continue** sessions as well as Claude Code's.
+**Codex**, **Cursor**, **Gemini CLI**, **OpenCode**, **GitHub Copilot CLI**, **Cline**, **Roo Code**, **Kilo Code**, **Aider**, **Zed**, **Continue** and **GitHub Copilot Chat in VS Code** sessions as well as Claude Code's.
 
-Which agents `recap` reads (the newest session in the folder; `--agent claude|codex|cursor|gemini|opencode|copilot|cline|roo|kilo|aider|zed|continue` picks one):
+Which agents `recap` reads (the newest session in the folder; `--agent claude|codex|cursor|gemini|opencode|copilot|cline|roo|kilo|aider|zed|continue|vscode` picks one):
 
 | Agent | Where its sessions are | What `recap` knows |
 |---|---|---|
@@ -333,6 +333,7 @@ Which agents `recap` reads (the newest session in the folder; `--agent claude|co
 | Aider (`aider-chat`, the terminal pair programmer) | `.aider.chat.history.md` at the top of the repository (`AIDER_CHAT_HISTORY_FILE`, or `chat-history-file:` in the repository's `.aider.conf.yml`, name another file): every `# aider chat started at` header is one session; one that was started and closed again (only `/exit`, `/add`) is not listed | edits (`Applied edit to <file>`, new when `Create new file?` was answered yes, a commit `/undo` took back dropped), the lines they changed (from the SEARCH/REPLACE, unified diff or patch blocks in Aider's replies; with the repository there, **git's** `--numstat` and commit times for the commits Aider names, which also give the replay its times), files added to the chat (read), commands (`/run`, `!`, `/git`, a shell command Aider suggested and you allowed). **Aider records no exit code**: a `/test <command>` failed when Aider added its output to the chat (it does that only on a non-zero exit) and passed when it did not; a failing auto-lint or auto-test shows in the question to fix it, and a fix that was applied and not asked about again counts as a pass; every other command is "outcome not recorded by Aider". Aider times only the start of a session: the last session ends at the file's last write, the others have no end |
 | Zed (the agent panel of the editor) | `threads/threads.db` in Zed's data folder (macOS `~/Library/Application Support/Zed`, Linux `$XDG_DATA_HOME/zed` or `~/.local/share/zed`, Windows `%LOCALAPPDATA%\Zed`): a SQLite file, one row per thread, the thread's JSON zstd-compressed; a thread is found by the folder it was opened in (its worktree roots), sub-agent threads are read with their parent | edits (`edit_file`, `write_file`: the line counts from the diff Zed itself keeps, new files marked; `move_path`, `copy_path`, `delete_path`), reads (`read_file`), searches (`grep`, `find_path`, `list_directory`, the language-server tools), commands (`terminal`, `sandboxed_terminal`) with the exit code from the result's own words, the test summary, a refused or failed one that never ran, one the person stopped or that ended with no exit code as unknown. **A Zed thread has no time for each step** (only when it was created and last saved): the replay has nothing to play, and the files changed by shell commands are judged over the whole thread. Reading the compressed threads needs Node 22.15 or later, or Bun (Zed's SQLite is read with Node 22.13+, Bun or the `sqlite3` command, as OpenCode's) |
 | Continue (continue.dev: the VS Code and JetBrains extensions, and its `cn` command line) | `sessions/<id>.json` in Continue's global folder (`~/.continue`, or `$CONTINUE_GLOBAL_DIR`), with the `sessions.json` index beside them; a session is found by the folder it was started in (`workspaceDirectory`: the extension's `file:///` URI of the first workspace folder, `cn`'s working directory) | edits (`edit_existing_file`: **counted as made, with no line counts**, Continue keeps the model's snippet and not the merged file; `create_new_file`, `single_find_and_replace`, `multi_edit`: the lines from the call; `cn`'s `Edit`, `MultiEdit` and `Write`: the lines from the diff in the result), reads (`read_file`, `Read`), searches (`ls`, `grep_search`, `file_glob_search`, `Search`), commands (`run_terminal_command`, `Bash`) with the outcome from the status Continue records on the terminal's output (`Command failed with exit code N`, `Command completed`, `Command timed out`, a background one, a remote window's with no output) or, from `cn`, the `Error (exit code N)` error result; a call a person rejected or a policy blocked never ran. **`cn` records no exit code for a command that exited non-zero without writing to stderr**, so such a result is read as done with that said. **A Continue session has no time for each step** (the index has when it was created, the file when it was last saved): the replay has nothing to play, and the files changed by shell commands are judged over the whole session |
+| GitHub Copilot Chat in VS Code (agent mode; the chat view's sessions, not Cursor's) | `<VS Code user data>/User/workspaceStorage/<workspace id>/chatSessions/<session id>.jsonl` (macOS `~/Library/Application Support/Code`, Linux `$XDG_CONFIG_HOME/Code` or `~/.config/Code`, Windows `%APPDATA%\Code`; also `Code - Insiders`, `Code - OSS`, VSCodium, `VSCODE_PORTABLE`'s `user-data`, the Flatpak builds): an append log from VS Code 1.109, `<session id>.json` (the whole session) before it; the `workspace.json` beside the folder names the folder (or, for a multi-root workspace, the `.code-workspace` file whose folders count); a window with no folder keeps its sessions in `globalStorage/emptyWindowChatSessions` and is found only when the session names a `workingDirectory` | edits (the `textEditGroup` parts Copilot's edit tools stream: lines added from the new text, lines removed from the range the edit covered, so an approximation; files created by `create_file` marked; notebook edits; renames, deletes and creates from `workspaceEdit` / `externalEdit`), reads (`read_file`, file links in the tool's messages), searches (`grep_search`, `file_search`, `semantic_search`, `list_dir`, the files the search listed), commands (`run_in_terminal`) with the exit code and the output VS Code's terminal integration kept, the command as the person edited it, the test summary, a refused one that never ran, a background run, a cancelled one (exit code -1) and one that has no exit code as unknown, with the reason; a sub-agent's steps are in the same session. **A request the person took back** (a restored checkpoint) has its edits marked as not happening. Steps have their own times where VS Code kept them (a tool's start and end, a terminal command's time and duration), else follow the last known time; a session with no step times has no replay. Whether you kept or undid an edit in the editor afterwards is not in the record |
 
 Cursor's transcript format is not documented (its hooks are handed the file as `transcript_path`);
 the parser reads only the shape above and skips what it does not know.
@@ -396,6 +397,14 @@ Continue's session files are not documented; the reader follows its public sourc
 `gui/src/redux/thunks/*`, `extensions/cli/src/**`; tag `v2.1.0-vscode` reads the same files). Continue was not installed or run and no real session was captured; the fixtures are written from the source. Replies, tool output and
 file contents are not kept; only paths, line counts, command lines and outcomes. A session saved with no workspace folder, or by a remote window (`vscode-remote://`), is not found from a folder. Continue started with another
 global folder keeps its sessions there: `CONTINUE_GLOBAL_DIR` (or `VIBE_ATLAS_CONTINUE_DIR`) names it.
+
+VS Code's chat sessions are not documented either; the reader follows its public source (github.com/microsoft/vscode, tag `1.151.1`: `chatSessionStore.ts`, `chatModel.ts`,
+`chatService.ts`, `chatSessionOperationLog.ts`, `objectMutationLog.ts`, `storageMain.ts`, `userDataPath.ts`) and the Copilot extension's tools (github.com/microsoft/vscode-copilot-chat, tag
+`v0.43.2026040705`: `package.json` tool ids, `src/extension/tools/node/*.tsx` messages). Neither was installed or run and no real session was captured; the fixtures are written from the source. Replies,
+tool output and file contents are not kept; only paths, line counts, command lines and outcomes. The tool's own input is not in the record (only its messages and, for a terminal command, its
+command line), which is why edits are read from the edit parts and not from the calls. The words of the tool messages are translated, so only their file links are read. A VS Code started with
+`--user-data-dir` keeps its data elsewhere: name it with `VIBE_ATLAS_VSCODE_DIR` (several folders, separated as `PATH` is). Remote windows (SSH, WSL, containers) name their folder with a `vscode-remote:`
+URI and are not found from a local folder.
 GitHub Copilot CLI's session log is not documented as a file format either; the parser follows what the published
 `@github/copilot` package ships (1.0.62's `app.js` and `schemas/session-events.schema.json`; 0.0.345 and 0.0.370 for
 the older layout; `@github/copilot-sdk` 1.0.34's generated event types for 1.0.112's fields) and skips what it does not
@@ -589,6 +598,7 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
   a read, `/run`, `!`, `/git` and `Running <command>` commands with no recorded outcome, `/test` and the auto-lint and auto-test questions the checks (see the table: no exit code exists).
 - **Zed:** a thread's messages, in order: `{ User }` / `{ Agent }` entries, each tool use with its result by id (`tool_results`); `edit_file` and `write_file` take their lines from the `output` Zed stores (the file before and after, and the diff), else from the call's `edits` or content; a result with `is_error` did not happen. Touches are one millisecond apart from the thread's creation time (the order only).
 - **Continue:** the session's `history`, in order: each assistant message's `toolCalls` with the result found by call id (the state's `output` and `status`, else the `tool` message after it); `status` `errored` or `canceled` (a rejected or blocked call) did not happen; a call with no result (`calling`) is a command of unknown outcome. Touches are one millisecond apart from the session's creation time in the index (the order only).
+- **VS Code Copilot Chat:** a session's requests, in order, each with its response parts. A tool call (`toolInvocationSerialized`) is a call; `run_in_terminal`, `read_file` and the search tools are touches; the edits are the `textEditGroup`, `notebookEditGroup`, `externalEdit` and `workspaceEdit` parts that follow the edit tool's call (a call with an error or a refusal streamed none). A request with `shouldBeRemovedOnSend` (a restored checkpoint) has its edits marked as not happening, from the undo stop it names when it names one. A step's time is its tool's `completedAt`, a terminal command's own timestamp plus duration, an edit's its tool's.
 - **GitHub Copilot CLI:** each session's event log, in order, its sub-agents' calls included (they
   are in the same log). `create`, `edit`, `apply_patch` and the older `str_replace_editor` are edits,
   counted from the diff Copilot CLI keeps with each, else from the call (a `create` makes a new file;
@@ -624,7 +634,7 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
 Any agent that speaks [MCP](https://modelcontextprotocol.io) can use the map directly: it opens
 the map (`show_atlas`), marks files as reading, editing, planned, done or issue with a one-line note
 (`highlight_files`), asks where the risky code is (`get_hotspots`), and reviews what a Claude Code session
-touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed or Continue). The model gets a summary of
+touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue or VS Code Copilot Chat). The model gets a summary of
 a few hundred tokens once, and a line or two per highlight call; the full map goes to the view out
 of band, so a 5,000-file repository costs about the same context as a 50-file one (about 300 to
 400 tokens either way).
@@ -805,7 +815,7 @@ node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
 | `show_atlas` | the model | Text summary, compact structured summary (no file list), full map in `_meta` for the view |
 | `highlight_files` | the model | Adds or replaces highlights; a short reply (what it marked, counts, the link), full map in `_meta` for the view |
 | `get_hotspots` | the model | Ranked hotspots as text and structured data |
-| `session_recap` | the model | What a Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed or Continue session in this folder touched: edits, files its shell commands changed (from git), edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id, id prefix or number (never a file path) and `agent`; `session: "list"` lists the folder's sessions, numbered (titles, never prompts) |
+| `session_recap` | the model | What a Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue or VS Code Copilot Chat session in this folder touched: edits, files its shell commands changed (from git), edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id, id prefix or number (never a file path) and `agent`; `session: "list"` lists the folder's sessions, numbered (titles, never prompts) |
 | `atlas_data` | the view only | Full snapshot or current highlights, with optional rescan |
 | `file_preview` | the view only | First lines of a file for the detail panel |
 

@@ -90,6 +90,11 @@
  *      --agent continue; the edits from the tool calls (edit_existing_file with no line counts, cn's diffs),
  *      the test runs' outcomes from the status Continue records, a force push and a skipped test flagged,
  *      no replay (the file keeps no time for each step); a session file given by path to --session.
+ *  29. GitHub Copilot Chat in VS Code in a scratch `VIBE_ATLAS_VSCODE_DIR` (`User/workspaceStorage/<id>/chatSessions`
+ *      with its workspace.json, the hand-written session as the append log of VS Code 1.109+ and as the flat
+ *      file of earlier ones): sessions, recap and --agent vscode; the folder from workspace.json; edits from
+ *      the text edit parts, test runs with VS Code's own exit codes, a command with no exit code unknown,
+ *      a request taken back marked as not happening, the steps' times; the file given by path to --session.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -101,6 +106,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { migratedStory, sdkStory, writeSdkStore, writeSession } from "../../backend/tests/support/cline-fixture.mjs";
+import { fileUri, oldStory, toLog, vscodeStory, writeChatFile } from "../../backend/tests/support/vscode-story.mjs";
 import { hasZstd, writeThreads, zedStory } from "../../backend/tests/support/zed-fixture.mjs";
 import { cliStory, ideStory, writeContinue } from "../../backend/tests/support/continue-fixture.mjs";
 import { besideFile, hasSqlite3, story, v1Sql, v2Sql, writeClosedDb, writeDb, writeStorage } from "../../backend/tests/support/opencode-fixture.mjs";
@@ -188,7 +194,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -242,7 +248,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed or Continue session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue or VS Code Copilot Chat session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1113,6 +1119,38 @@ try {
     const contExport = run("recap", contRepo, "--agent", "continue", "--export", contHtml);
     const contExported = fs.existsSync(contHtml) ? fs.readFileSync(contHtml, "utf8") : "";
     check("continue: --export labels the file as a Continue session and names no folder", contExport.status === 0 && contExported.includes("Continue session") && !contExported.includes(contRepo), contExport.stderr || contExport.stdout.slice(0, 300));
+  }
+  // --- 29. GitHub Copilot Chat in VS Code (2026-12-22) ----------------------------------------------------
+  {
+    const vsRepo = newRepo(path.join("vscode-work", "app"));
+    const vsMain = "6f0c3c1e-7a3d-4c31-9a0e-0c1f5d2f1111";
+    const vsLog = writeChatFile(path.join(scratch, "vscode"), "a1b2c3", `${vsMain}.jsonl`, toLog(vscodeStory(vsRepo)), { folder: fileUri(vsRepo) });
+    const vsOldFile = writeChatFile(path.join(scratch, "vscode"), "a1b2c3", "0d9f0a40-0000-4000-8000-000000000002.json", JSON.stringify(oldStory(vsRepo)));
+    // The log is the newest session, as the story's own times say.
+    fs.utimesSync(vsOldFile, new Date(Date.now() - 3_600_000), new Date(Date.now() - 3_600_000));
+    fs.utimesSync(vsLog, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+    const vsList = run("sessions", vsRepo, "--agent", "vscode");
+    check("vscode: sessions lists the log and the flat file as VS Code Copilot Chat", vsList.status === 0 && (vsList.stdout.match(/VS Code Copilot Chat/g) ?? []).length === 2, vsList.stdout || vsList.stderr);
+    const vsJson = JSON.parse(run("recap", vsRepo, "--agent", "vscode", "--json").stdout || "{}");
+    check(
+      "vscode: recap reads the append log; edits from the text edit parts; the test runs fail then pass; the sub-agent's calls count",
+      vsJson.source === "vscode" && vsJson.session === vsMain && vsJson.edited?.length === 10 && vsJson.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && vsJson.toolCalls === 27,
+      { source: vsJson.source, session: vsJson.session, edited: vsJson.edited?.length, toolCalls: vsJson.toolCalls, checks: vsJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const vsText = run("recap", vsRepo, "--agent", "vscode");
+    check(
+      "vscode: the text recap names the session and flags the force push and the skipped test",
+      vsText.status === 0 && vsText.stdout.includes(`VS Code Copilot Chat session ${vsMain.slice(0, 8)}`) && vsText.stdout.includes("git push --force origin main  (force push)") && vsText.stdout.includes("1 skip added"),
+      vsText.stdout.split("\n").slice(0, 10).join("\n") || vsText.stderr,
+    );
+    const vsOld = JSON.parse(run("recap", vsRepo, "--agent", "vscode", "--session", "0d9f", "--json").stdout || "{}");
+    check("vscode: a session of an earlier VS Code (flat .json, no step times) is read by id prefix", vsOld.source === "vscode" && vsOld.edited?.length === 1, { source: vsOld.source, edited: vsOld.edited?.length });
+    const vsPath = JSON.parse(run("recap", vsRepo, "--session", vsLog, "--json").stdout || "{}");
+    check("vscode: --session <chatSessions/id.jsonl> is read as VS Code's", vsPath.source === "vscode" && vsPath.session === vsMain, { source: vsPath.source, session: vsPath.session });
+    const vsHtml = path.join(scratch, "vscode-recap.html");
+    const vsExport = run("recap", vsRepo, "--agent", "vscode", "--export", vsHtml);
+    const vsExported = fs.existsSync(vsHtml) ? fs.readFileSync(vsHtml, "utf8") : "";
+    check("vscode: --export labels the file as a VS Code Copilot Chat session", vsExport.status === 0 && vsExported.includes("VS Code Copilot Chat session") && !vsExported.includes(vsRepo), vsExport.stderr || vsExport.stdout.slice(0, 300));
   }
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));

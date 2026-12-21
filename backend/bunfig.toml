@@ -1,2 +1,2 @@
 [test]
-preload = ["./tests/support/no-real-opencode.ts", "./tests/support/no-real-copilot.ts", "./tests/support/no-real-cline.ts", "./tests/support/no-real-roo.ts", "./tests/support/no-real-aider.ts", "./tests/support/no-real-zed.ts", "./tests/support/no-real-continue.ts"]
+preload = ["./tests/support/no-real-opencode.ts", "./tests/support/no-real-copilot.ts", "./tests/support/no-real-cline.ts", "./tests/support/no-real-roo.ts", "./tests/support/no-real-aider.ts", "./tests/support/no-real-zed.ts", "./tests/support/no-real-vscode.ts", "./tests/support/no-real-continue.ts"]

@@ -15,7 +15,7 @@ export interface CliOptions {
   /** `sessions --limit <n>` / `--all` (Infinity): how many rows. */
   limit?: number;
   /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's, Gemini CLI's, OpenCode's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's, Aider's, Zed's and Continue's). */
-  agent?: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo" | "aider" | "zed" | "continue";
+  agent?: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo" | "aider" | "zed" | "continue" | "vscode";
   /** `setup --write <agent>` / `--remove <agent>`: change that agent's config (`setup-write.ts`). */
   setupWrite?: { action: "write" | "remove"; agent: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo" | "zed" | "continue" | "claude-desktop" | "vscode" };
   /** `setup --write cline --editor code`: Cline 3.x's file in that editor's storage (`shared`: the 4.x file); default: found by looking. `setup --write roo --global --editor cursor`: Roo Code's file in that editor's storage. */
@@ -76,20 +76,20 @@ Usage:
   vibe-atlas open [dir]           serve the interactive map to your browser (default dir: the
                                   current directory); prints a private link, Ctrl+C stops it
   vibe-atlas recap [dir]          what the last Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI,
-                                  Cline, Roo Code, Kilo Code, Aider, Zed or Continue session in a folder did, and a checklist before you trust it: did the last test run pass after
+                                  Cline, Roo Code, Kilo Code, Aider, Zed, Continue or VS Code Copilot Chat session in a folder did, and a checklist before you trust it: did the last test run pass after
                                   the last code edit, did tests change or get weakened, sensitive
                                   files, risky commands; then files edited and created, lines,
                                   files its shell commands changed (from git), edits outside the
-                                  folder (--agent claude|codex|cursor|gemini|opencode|copilot|cline|roo|kilo|aider|zed|continue, --session <id|file>, --json,
+                                  folder (--agent claude|codex|cursor|gemini|opencode|copilot|cline|roo|kilo|aider|zed|continue|vscode, --session <id|file>, --json,
                                   --open to mark them on the map). Run in a subfolder, it uses the
                                   nearest folder above that has sessions; with none, it names the
                                   folders of the newest sessions on this machine
-  vibe-atlas sessions [dir]       the Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed and Continue sessions
+  vibe-atlas sessions [dir]       the Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue and VS Code Copilot Chat sessions
                                   recorded for a folder, newest first: when, how long, files edited and new, files changed by
                                   commands, flags, and the agent's own title (it may paraphrase
                                   your prompt; the prompt itself only with --prompts); --limit <n>
                                   (default 20) or --all, --json,
-                                  --agent claude|codex|cursor|gemini|opencode|copilot|cline|roo|kilo|aider|zed|continue, --open to browse them on the map
+                                  --agent claude|codex|cursor|gemini|opencode|copilot|cline|roo|kilo|aider|zed|continue|vscode, --open to browse them on the map
   vibe-atlas recap [dir] <n|id>   recap session number n from that list (or an id prefix)
   vibe-atlas recap --export <file.html|file.md>
                                   also write the recap and its replay as one HTML file to share,
@@ -317,7 +317,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         else if (value === "aider") options.agent = "aider";
         else if (value === "zed") options.agent = "zed";
         else if (value === "continue") options.agent = "continue";
-        else throw new UsageError("--agent needs claude, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed or continue.");
+        else if (value === "vscode") options.agent = "vscode";
+        else throw new UsageError("--agent needs claude, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continue or vscode.");
         break;
       }
       case "--write":
@@ -351,7 +352,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       }
       case "--session": {
         const value = argv[++i];
-        if (!value || value.startsWith("--")) throw new UsageError("--session needs a session id, an id prefix, latest, or a .jsonl path (a Cline, Roo Code or Kilo Code task or session: its folder, api_conversation_history.json or <id>.messages.json; Aider: its .aider.chat.history.md; Zed: its threads.db, the newest thread).");
+        if (!value || value.startsWith("--")) throw new UsageError("--session needs a session id, an id prefix, latest, or a .jsonl path (a Cline, Roo Code or Kilo Code task or session: its folder, api_conversation_history.json or <id>.messages.json; Aider: its .aider.chat.history.md; Zed: its threads.db, the newest thread; VS Code Copilot Chat: its chatSessions/<id>.jsonl or .json).");
         options.session = value;
         break;
       }
