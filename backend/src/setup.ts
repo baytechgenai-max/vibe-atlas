@@ -1,6 +1,6 @@
 /**
  * `vibe-atlas setup [dir]`: the exact lines that add this Vibe Atlas to Claude Code, Codex, Cursor,
- * Gemini CLI, OpenCode, GitHub Copilot CLI, Claude Desktop and VS Code, with this machine's paths filled in, so nobody has to work out where the clone
+ * Gemini CLI, OpenCode, GitHub Copilot CLI, Cline, Claude Desktop and VS Code, with this machine's paths filled in, so nobody has to work out where the clone
  * lives or which config scope reaches their project. It prints; it changes nothing. (`setup --write
  * <agent>` makes the change itself, after showing it and asking: `setup-write.ts`.)
  *
@@ -159,6 +159,19 @@ export function claudeDesktopServer(input: SetupInput): { command: string; args:
   return { ...server, env: { PATH: [...new Set(dirs)].join(":") } };
 }
 
+/** Cline's entry: Claude Desktop's (absolute Node or npx, `--root`, a PATH through npx: an editor's extension host has no project folder) with Cline's `type`. */
+export function clineServer(input: SetupInput): { type: "stdio"; command: string; args: string[]; env?: Record<string, string> } {
+  return { type: "stdio", ...claudeDesktopServer(input) };
+}
+
+/** Where Cline 3.x keeps its MCP settings (VS Code's storage), as printed. */
+export function clineShownFile(platform: NodeJS.Platform): string {
+  const tail = "saoudrizwan.claude-dev/settings/cline_mcp_settings.json";
+  if (platform === "win32") return `%APPDATA%\\Code\\User\\globalStorage\\${tail.replace(/\//g, "\\")}`;
+  if (platform === "darwin") return `~/Library/Application Support/Code/User/globalStorage/${tail}`;
+  return `~/.config/Code/User/globalStorage/${tail}`;
+}
+
 /** `.cursor/mcp.json` for the project: absolute Node or npx (Cursor may not see nvm's PATH) and `--root`. */
 export function cursorConfig(input: SetupInput): { mcpServers: Record<string, { command: string; args: string[] }> } {
   return { mcpServers: { "vibe-atlas": projectServer(input) } };
@@ -241,6 +254,12 @@ export function setupText(input: SetupInput): string {
     `  Copilot CLI's terminal does not draw the map: the tools answer in text, with the link to the map.`,
     `  Copilot CLI users can recap too: ${[...open, "recap", "--agent", "copilot", input.project].map(q).join(" ")}`,
     ``,
+    `Cline, mapping this project: add this to "mcpServers" in ~/.cline/data/settings/cline_mcp_settings.json (the file Cline 4.x reads; Cline 3.x reads`,
+    `  ${clineShownFile(input.platform)}; setup --write cline --editor code picks that one)`,
+    `  ${memberLine(clineServer(input))}`,
+    `  Cline's chat does not draw the map: the tools answer in text, with the link to the map.`,
+    `  Cline users can recap too: ${[...open, "recap", "--agent", "cline", input.project].map(q).join(" ")}`,
+    ``,
     `The map draws inside the chat in MCP Apps hosts such as Claude Desktop and VS Code.`,
     `Claude Desktop, mapping this project: add this to "mcpServers" in ${claudeDesktopShownFile(input.platform)},`,
     `then quit Claude Desktop and open it again (it reads the file only when it starts)`,
@@ -252,13 +271,13 @@ export function setupText(input: SetupInput): string {
     `  VS Code's docs mark .vscode/mcp.json deprecated (removed February 2027): setup --write vscode --vscode-file root writes the project's .mcp.json instead.`,
     ``,
     `Or let Vibe Atlas make the change for one agent (claude-code, codex, cursor, gemini, opencode,`,
-    `copilot, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
+    `copilot, cline, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
     `--remove instead of --write undoes it.`,
     `  ${[...open, "setup", "--write", "claude-code", input.project].map(q).join(" ")}`,
     ``,
     `Then start the agent in your project and ask it to "show me the atlas": the reply has the link`,
     `to the map. Files it edits light up as they change; it can also mark what it reads and plans.`,
-    `Check it in the project: codex mcp list, cursor-agent mcp list, gemini mcp list, opencode mcp list, /mcp in copilot, or claude mcp list once claude`,
+    `Check it in the project: codex mcp list, cursor-agent mcp list, gemini mcp list, opencode mcp list, /mcp in copilot, the MCP Servers panel in cline, or claude mcp list once claude`,
     `has been started there (before that it says "not trusted").`,
     `"Already exists"? Remove the old entry first: claude mcp remove --scope user vibe-atlas.`,
     ``,

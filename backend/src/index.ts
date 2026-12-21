@@ -122,6 +122,7 @@ async function main(): Promise<void> {
       yes: args.yes === true,
       global: args.global === true,
       vscodeFile: args.vscodeFile,
+      editor: args.editor,
       input,
       home: os.homedir(),
       env: process.env,

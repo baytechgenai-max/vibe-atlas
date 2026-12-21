@@ -17,7 +17,9 @@ export interface CliOptions {
   /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's, Gemini CLI's, OpenCode's, Copilot CLI's and Cline's). */
   agent?: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline";
   /** `setup --write <agent>` / `--remove <agent>`: change that agent's config (`setup-write.ts`). */
-  setupWrite?: { action: "write" | "remove"; agent: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "claude-desktop" | "vscode" };
+  setupWrite?: { action: "write" | "remove"; agent: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "claude-desktop" | "vscode" };
+  /** `setup --write cline --editor code`: Cline 3.x's file in that editor's storage (`shared`: the 4.x file); default: found by looking. */
+  editor?: "shared" | "code" | "insiders" | "vscodium" | "cursor" | "windsurf";
   /** `setup --write vscode --vscode-file root`: the project's `.mcp.json` instead of `.vscode/mcp.json` (default `vscode`). */
   vscodeFile?: "vscode" | "root";
   /** `setup --write --yes`: write without asking. */
@@ -103,18 +105,24 @@ Usage:
                                   them (merges of base and squash-merged commits left out); with
                                   --markdown for the job summary or a comment
   vibe-atlas setup [dir]          print the lines that add Vibe Atlas to Claude Code, Codex, Cursor,
-                                  Gemini CLI, OpenCode, GitHub Copilot CLI, Claude Desktop and VS Code,
-                                  with this machine's paths filled in (changes nothing)
+                                  Gemini CLI, OpenCode, GitHub Copilot CLI, Cline, Claude Desktop and
+                                  VS Code, with this machine's paths filled in (changes nothing)
   vibe-atlas setup --write <agent> [dir]
                                   add Vibe Atlas to one agent's config (claude-code, codex, cursor,
-                                  gemini, opencode, copilot, claude-desktop, vscode): shows the change as a
+                                  gemini, opencode, copilot, cline, claude-desktop, vscode): shows the change as a
                                   diff and asks first (--yes: do not ask), backs the file up,
                                   touches no other entry; run again to update it. cursor writes the
                                   project's .cursor/mcp.json, or ~/.cursor/mcp.json with --global;
                                   opencode, like cursor, writes the project's opencode.json, or
                                   ~/.config/opencode/opencode.json with --global; copilot
                                   (GitHub Copilot CLI) writes ~/.copilot/mcp-config.json
-                                  ($COPILOT_HOME when set); vscode
+                                  ($COPILOT_HOME when set); cline writes cline_mcp_settings.json
+                                  for the project [dir]: the file Cline 4.x reads (~/.cline/data/settings/,
+                                  or $CLINE_MCP_SETTINGS_PATH, $CLINE_DATA_DIR, $CLINE_DIR), or, when
+                                  only an older VS Code file exists, that one; --editor shared|code|
+                                  insiders|vscodium|cursor|windsurf picks (code..windsurf: Cline 3.x's
+                                  file in that editor's storage). Cline does not draw the map; its tools
+                                  answer in text. vscode
                                   writes the project's .vscode/mcp.json (--global prints VS Code's
                                   own code --add-mcp line instead; --vscode-file root writes the
                                   project's .mcp.json, the file VS Code's docs now point to);
@@ -295,8 +303,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--remove": {
         const value = argv[++i];
         const agent = value === "claude" ? "claude-code" : value;
-        if (agent !== "claude-code" && agent !== "codex" && agent !== "cursor" && agent !== "gemini" && agent !== "opencode" && agent !== "copilot" && agent !== "claude-desktop" && agent !== "vscode") {
-          const agents = "claude-code, codex, cursor, gemini, opencode, copilot, claude-desktop or vscode";
+        if (agent !== "claude-code" && agent !== "codex" && agent !== "cursor" && agent !== "gemini" && agent !== "opencode" && agent !== "copilot" && agent !== "cline" && agent !== "claude-desktop" && agent !== "vscode") {
+          const agents = "claude-code, codex, cursor, gemini, opencode, copilot, cline, claude-desktop or vscode";
           throw new UsageError(value === undefined || value.startsWith("-") ? `${arg} needs an agent: ${agents}.` : `${arg}: unknown agent "${value}". The agents: ${agents}.`);
         }
         if (options.setupWrite) throw new UsageError("give one of --write and --remove, once.");
@@ -306,6 +314,14 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--yes":
       case "-y": options.yes = true; break;
       case "--global": options.global = true; break;
+      case "--editor": {
+        const value = argv[++i];
+        if (value !== "shared" && value !== "code" && value !== "insiders" && value !== "vscodium" && value !== "cursor" && value !== "windsurf") {
+          throw new UsageError("--editor needs shared (the file Cline 4.x, its CLI and JetBrains share), code, insiders, vscodium, cursor or windsurf (Cline 3.x's file in that editor).");
+        }
+        options.editor = value;
+        break;
+      }
       case "--vscode-file": {
         const value = argv[++i];
         if (value !== "root" && value !== "vscode") throw new UsageError("--vscode-file needs root (the project's .mcp.json) or vscode (.vscode/mcp.json, the default).");
@@ -369,10 +385,11 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     throw new UsageError(`unknown command ${command}.`);
   }
   const listing = options.command === "sessions";
-  if ((options.setupWrite || options.yes || options.global || options.vscodeFile) && options.command !== "setup") {
-    throw new UsageError("--write, --remove, --yes, --global and --vscode-file apply only to setup.");
+  if ((options.setupWrite || options.yes || options.global || options.vscodeFile || options.editor) && options.command !== "setup") {
+    throw new UsageError("--write, --remove, --yes, --global, --vscode-file and --editor apply only to setup.");
   }
-  if ((options.yes || options.global || options.vscodeFile) && !options.setupWrite) throw new UsageError("--yes, --global and --vscode-file go with setup --write <agent> or --remove <agent>.");
+  if ((options.yes || options.global || options.vscodeFile || options.editor) && !options.setupWrite) throw new UsageError("--yes, --global, --vscode-file and --editor go with setup --write <agent> or --remove <agent>.");
+  if (options.editor && options.setupWrite?.agent !== "cline") throw new UsageError("--editor is for cline (setup --write cline --editor code).");
   if (options.vscodeFile && options.setupWrite?.agent !== "vscode") throw new UsageError("--vscode-file is for vscode (setup --write vscode --vscode-file root).");
   if (options.vscodeFile === "root" && options.global) throw new UsageError("--vscode-file root is the project's .mcp.json; --global is VS Code's user profile. Use one.");
   if (options.global && options.setupWrite?.agent !== "cursor" && options.setupWrite?.agent !== "opencode" && options.setupWrite?.agent !== "vscode") {

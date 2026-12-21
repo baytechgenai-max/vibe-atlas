@@ -16,6 +16,7 @@ import { setupText, type SetupInput } from "../src/setup.ts";
 import {
   blankJsonComments,
   blankTrailingCommas,
+  clineFiles,
   ConfigError,
   configFile,
   entryFor,
@@ -64,6 +65,13 @@ describe("setup --write: parsing", () => {
     expect(parseArgs(["setup", "--remove", "vscode", "--global"], {})).toMatchObject({ global: true, setupWrite: { action: "remove", agent: "vscode" } });
     expect(parseArgs(["setup", "--write", "opencode", "--global", "--yes"], {})).toMatchObject({ global: true, yes: true, setupWrite: { action: "write", agent: "opencode" } });
     expect(parseArgs(["setup", "--write", "copilot", "--yes"], {})).toMatchObject({ yes: true, setupWrite: { action: "write", agent: "copilot" } });
+    // Cline: --editor picks its settings file; only for cline.
+    expect(parseArgs(["setup", "--write", "cline", "--yes"], {})).toMatchObject({ yes: true, setupWrite: { action: "write", agent: "cline" } });
+    expect(parseArgs(["setup", "--write", "cline"], {}).editor).toBeUndefined();
+    for (const editor of ["shared", "code", "insiders", "vscodium", "cursor", "windsurf"]) expect(parseArgs(["setup", "--remove", "cline", "--editor", editor], {}).editor as string).toBe(editor);
+    for (const bad of [["setup", "--write", "cline", "--editor"], ["setup", "--write", "cline", "--editor", "zed"], ["setup", "--write", "codex", "--editor", "code"], ["setup", "--editor", "code"], ["scan", "--editor", "code"], ["setup", "--write", "cline", "--global"]]) {
+      expect(() => parseArgs(bad, {})).toThrow(UsageError);
+    }
     // --vscode-file: opt-in, for vscode only, not with --global, and the default stays .vscode/mcp.json.
     expect(parseArgs(["setup", "--write", "vscode"], {}).vscodeFile).toBeUndefined();
     expect(parseArgs(["setup", "--write", "vscode", "--vscode-file", "root"], {})).toMatchObject({ vscodeFile: "root", setupWrite: { action: "write", agent: "vscode" } });
@@ -75,9 +83,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, claude-desktop or vscode.');
   });
 });
 
@@ -102,6 +110,39 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("vscode", posix, { ...options, vscodeFile: "vscode" })).toBe("/home/ana/work/shop/.vscode/mcp.json");
     expect(configFile("opencode", posix, { ...options, global: true })).toBe("/home/ana/.config/opencode/opencode.json");
     expect(configFile("opencode", { ...posix, platform: "darwin" }, { ...options, global: true })).toBe("/home/ana/.config/opencode/opencode.json");
+  });
+
+  test("Cline: the shared 4.x file, or an editor's 3.x file; the environment variables Cline's own code reads", () => {
+    const shared = "/home/ana/.cline/data/settings/cline_mcp_settings.json";
+    expect(configFile("cline", posix, options)).toBe(shared);
+    expect(configFile("cline", posix, { ...options, editor: "shared" })).toBe(shared);
+    const under = (folder: string) => `${folder}/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json`;
+    expect(configFile("cline", posix, { ...options, editor: "code" })).toBe(under("/home/ana/.config/Code"));
+    expect(configFile("cline", { ...posix, platform: "darwin" }, { ...options, editor: "code" })).toBe(under("/home/ana/Library/Application Support/Code"));
+    expect(configFile("cline", posix, { ...options, editor: "insiders" })).toBe(under("/home/ana/.config/Code - Insiders"));
+    expect(configFile("cline", posix, { ...options, editor: "vscodium" })).toBe(under("/home/ana/.config/VSCodium"));
+    expect(configFile("cline", posix, { ...options, editor: "cursor" })).toBe(under("/home/ana/.config/Cursor"));
+    expect(configFile("cline", posix, { ...options, editor: "windsurf" })).toBe(under("/home/ana/.config/Windsurf"));
+    // Linux: an absolute $XDG_CONFIG_HOME moves VS Code's folder, a relative one does not.
+    expect(configFile("cline", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "/srv/xdg" }, editor: "code" })).toBe(under("/srv/xdg/Code"));
+    expect(configFile("cline", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "rel" }, editor: "code" })).toBe(under("/home/ana/.config/Code"));
+    // 4.x: CLINE_MCP_SETTINGS_PATH, else CLINE_DATA_DIR/settings, else CLINE_DIR/data/settings (empty counts as unset).
+    expect(configFile("cline", posix, { home: "/home/ana", env: { CLINE_DIR: "/srv/cline" } })).toBe("/srv/cline/data/settings/cline_mcp_settings.json");
+    expect(configFile("cline", posix, { home: "/home/ana", env: { CLINE_DIR: "/srv/cline", CLINE_DATA_DIR: "/srv/data" } })).toBe("/srv/data/settings/cline_mcp_settings.json");
+    expect(configFile("cline", posix, { home: "/home/ana", env: { CLINE_DIR: "/srv/cline", CLINE_DATA_DIR: "/srv/data", CLINE_MCP_SETTINGS_PATH: "/srv/mcp.json" } })).toBe("/srv/mcp.json");
+    expect(configFile("cline", posix, { home: "/home/ana", env: { CLINE_DIR: "", CLINE_DATA_DIR: "  ", CLINE_MCP_SETTINGS_PATH: "" } })).toBe(shared);
+    // Without --editor: the shared file if it exists, else the first 3.x file that exists, else the shared one.
+    const has = (...files: string[]) => ({ home: "/home/ana", env: {}, exists: (file: string) => files.includes(file) });
+    const code3 = under("/home/ana/.config/Code");
+    const cursor3 = under("/home/ana/.config/Cursor");
+    expect(configFile("cline", posix, has())).toBe(shared);
+    expect(configFile("cline", posix, has(code3))).toBe(code3);
+    expect(configFile("cline", posix, has(cursor3, code3))).toBe(code3);
+    expect(configFile("cline", posix, has(cursor3))).toBe(cursor3);
+    expect(configFile("cline", posix, has(code3, shared))).toBe(shared);
+    // --editor wins over what exists.
+    expect(configFile("cline", posix, { ...has(shared), editor: "code" })).toBe(code3);
+    expect(clineFiles(path.posix, "linux", "/home/ana", {}).shared).toBe(shared);
   });
 
   test("OpenCode: the file opencode mcp add would pick, and the folders it lets an environment variable move", () => {
@@ -144,6 +185,10 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("copilot", win, home)).toBe("C:\\Users\\Ana Li\\.copilot\\mcp-config.json");
     expect(configFile("copilot", win, { home: "C:\\Users\\Ana Li", env: { COPILOT_HOME: "D:\\cp" } })).toBe("D:\\cp\\mcp-config.json");
     expect(configFile("vscode", win, { ...home, vscodeFile: "root" })).toBe("C:\\work\\shop\\.mcp.json");
+    expect(configFile("cline", win, home)).toBe("C:\\Users\\Ana Li\\.cline\\data\\settings\\cline_mcp_settings.json");
+    expect(configFile("cline", win, { ...home, editor: "code" })).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Code\\User\\globalStorage\\saoudrizwan.claude-dev\\settings\\cline_mcp_settings.json");
+    expect(configFile("cline", win, { home: "C:\\Users\\Ana Li", env: { APPDATA: "D:\\Roaming", CLINE_DIR: "D:\\cline" }, editor: "vscodium" })).toBe("D:\\Roaming\\VSCodium\\User\\globalStorage\\saoudrizwan.claude-dev\\settings\\cline_mcp_settings.json");
+    expect(configFile("cline", win, { home: "C:\\Users\\Ana Li", env: { CLINE_DIR: "D:\\cline" } })).toBe("D:\\cline\\data\\settings\\cline_mcp_settings.json");
     // OpenCode keeps the XDG layout on Windows too.
     expect(configFile("opencode", win, { ...home, global: true })).toBe("C:\\Users\\Ana Li\\.config\\opencode\\opencode.json");
     expect(configFile("codex", win, { home: "C:\\Users\\Ana Li", env: { CODEX_HOME: "D:\\codex" } })).toBe("D:\\codex\\config.toml");
@@ -155,6 +200,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(entryFor("gemini", posix)).toEqual(SERVER);
     // Copilot CLI: its own `local` type, all tools, no --root (it starts the server in the folder it runs in).
     expect(entryFor("copilot", posix)).toEqual({ type: "local", ...SERVER, tools: ["*"] });
+    // Cline: an editor's extension host, so Claude Desktop's entry (absolute Node, --root the project) with Cline's own `type`.
+    expect(entryFor("cline", posix)).toEqual({ type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", posix.project] });
     expect(entryFor("cursor", posix)).toEqual({ command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", posix.project] });
     expect(entryFor("cursor", posix, true)).toEqual({ command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live"] });
     // OpenCode: Cursor's two entries, as one command array, switched on.
@@ -185,8 +232,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(JSON.parse(edit.text).mcpServers["vibe-atlas"].env).toEqual({ PATH: `${bin}:/usr/local/bin:/usr/bin:/bin` });
     expect(planJson(edit.text, entryFor("claude-desktop", viaNpx)).status).toBe("same");
     // The printed Claude Desktop member is the entry --write writes.
-    // The third such line: OpenCode's and Copilot CLI's come first.
-    const line = setupText(viaNpx).split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`))[2]!;
+    // The fourth such line: OpenCode's, Copilot CLI's and Cline's come first.
+    const line = setupText(viaNpx).split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`))[3]!;
     expect(JSON.parse(`{${line.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", viaNpx));
   });
 });
@@ -474,6 +521,7 @@ describe("setup --write: in a temporary HOME", () => {
     gemini: () => path.join(home, ".gemini", "settings.json"),
     opencode: () => path.join(project, "opencode.json"),
     copilot: () => path.join(home, ".copilot", "mcp-config.json"),
+    cline: () => path.join(home, ".cline", "data", "settings", "cline_mcp_settings.json"),
     "claude-desktop": () =>
       path.join(
         process.platform === "darwin" ? path.join(home, "Library", "Application Support") : process.platform === "win32" ? desktopEnv().APPDATA : desktopEnv().XDG_CONFIG_HOME,
@@ -489,6 +537,7 @@ describe("setup --write: in a temporary HOME", () => {
     gemini: `{\n  // user settings\n  "theme": "GitHub",\n  "mcpServers": {\n    "github": { "command": "gh-mcp" }\n  }\n}\n`,
     opencode: `{\n  "$schema": "https://opencode.ai/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n}\n`,
     copilot: `{\n  // personal servers\n  "mcpServers": {\n    "github": {\n      "type": "local",\n      "command": "gh-mcp",\n      "args": ["--all"],\n      "env": {},\n      "tools": ["*"]\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp",\n      "headers": { "CONTEXT7_API_KEY": "YOUR-API-KEY" },\n      "tools": ["*"]\n    }\n  },\n  "trusted_folders": ["/x"]\n}\n`,
+    cline: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "disabled": false,\n      "autoApprove": ["list_issues"],\n      "timeout": 60\n    },\n    "remote": {\n      "url": "https://example.com/mcp",\n      "type": "streamableHttp",\n      "disabled": true,\n      "autoApprove": []\n    }\n  }\n}`,
     "claude-desktop": `{\n  "globalShortcut": "Alt+Space",\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" }\n    }\n  },\n  "preferences": { "menuBarEnabled": false }\n}\n`,
     vscode: `{\n\t// workspace servers\n\t"inputs": [\n\t\t{ "type": "promptString", "id": "gh-token", "password": true }\n\t],\n\t"servers": {\n\t\t/* the GitHub one */\n\t\t"github": {\n\t\t\t"type": "stdio",\n\t\t\t"command": "gh-mcp",\n\t\t\t"env": { "TOKEN": "\${input:gh-token}" }\n\t\t}\n\t}\n}\n`,
   };
@@ -547,6 +596,12 @@ describe("setup --write: in a temporary HOME", () => {
         expect(parsed.mcpServers.context7.headers).toEqual({ CONTEXT7_API_KEY: "YOUR-API-KEY" });
         expect(parsed.mcpServers["vibe-atlas"]).toEqual({ type: "local", ...SERVER, tools: ["*"] });
       }
+      if (agent === "cline") {
+        const parsed = JSON.parse(after);
+        expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp", args: [], env: { GITHUB_TOKEN: "x" }, disabled: false, autoApprove: ["list_issues"], timeout: 60 });
+        expect(parsed.mcpServers.remote).toEqual({ url: "https://example.com/mcp", type: "streamableHttp", disabled: true, autoApprove: [] });
+        expect(parsed.mcpServers["vibe-atlas"]).toEqual({ type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", project] });
+      }
       if (agent === "claude-desktop") {
         const parsed = JSON.parse(after);
         expect(parsed.preferences).toEqual({ menuBarEnabled: false });
@@ -592,7 +647,7 @@ describe("setup --write: in a temporary HOME", () => {
     expect(fs.readFileSync(file, "utf8")).toContain("[mcp_servers.vibe-atlas]");
   });
 
-  for (const agent of ["claude-desktop", "vscode", "copilot"] as const) {
+  for (const agent of ["claude-desktop", "vscode", "copilot", "cline"] as const) {
     test(`${agent}: without --yes and without a terminal nothing is written; a "no" keeps the file; a "yes" writes it`, async () => {
       const file = files[agent]();
       expect(await run(agent, { yes: false })).toBe(1);
@@ -699,6 +754,119 @@ describe("setup --write: in a temporary HOME", () => {
       expect(await run("copilot", { action: "remove" })).toBe(0);
       expect(fs.statSync(file).mode & 0o777).toBe(0o640);
     }
+  });
+
+  test("Cline: the shared 4.x file by default; the reply says the map does not draw, that the entry maps this project, how to reach Cline 3.x's file, and that recap works", async () => {
+    expect(await run("cline")).toBe(0);
+    const file = files.cline();
+    expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ mcpServers: { "vibe-atlas": { type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", project] } } });
+    expect(output).toContain(`+++ ${file}`);
+    expect(output).toContain("the settings file Cline 4.x reads");
+    expect(output).toContain("--editor code");
+    expect(output).toContain(`The entry maps ${project}`);
+    expect(output).toContain("does not draw MCP Apps views");
+    expect(output).toContain("the tools answer in text");
+    expect(output).toContain("vibe-atlas recap --agent cline");
+    expect(output).toContain("4.x's own session store is not read yet");
+  });
+
+  test("Cline: without --editor an existing 3.x file is the one written (and the reply says how to reach 4.x's); --editor decides; the shared file wins when both exist", async () => {
+    const env = desktopEnv();
+    const legacy = (editor: "code" | "cursor") => configFile("cline", input(), { home, env, editor });
+    fs.mkdirSync(path.dirname(legacy("code")), { recursive: true });
+    fs.writeFileSync(legacy("code"), `{\n  "mcpServers": {}\n}\n`);
+    expect(await run("cline")).toBe(0);
+    expect(JSON.parse(fs.readFileSync(legacy("code"), "utf8")).mcpServers["vibe-atlas"].type).toBe("stdio");
+    expect(fs.existsSync(files.cline())).toBe(false);
+    expect(output).toContain("Cline 3.x's file in VS Code's storage");
+    expect(output).toContain("--editor shared");
+    // --remove finds the entry where it is.
+    output = "";
+    expect(await run("cline", { action: "remove" })).toBe(0);
+    expect(fs.readFileSync(legacy("code"), "utf8")).toBe(`{\n  "mcpServers": {}\n}\n`);
+    expect(fs.existsSync(files.cline())).toBe(false);
+    // --editor cursor makes Cursor's file, though VS Code's exists.
+    output = "";
+    expect(await run("cline", { editor: "cursor" })).toBe(0);
+    expect(fs.existsSync(legacy("cursor"))).toBe(true);
+    expect(output).toContain("Cursor's storage");
+    // --editor shared, and the shared file once it exists, win over the 3.x files.
+    output = "";
+    expect(await run("cline", { editor: "shared" })).toBe(0);
+    expect(fs.existsSync(files.cline())).toBe(true);
+    fs.writeFileSync(legacy("code"), `{\n  "mcpServers": {}\n}\n`);
+    expect(await run("cline", { input: { ...input(), script: "/home/ana/moved/index.js" } })).toBe(0);
+    expect(fs.readFileSync(files.cline(), "utf8")).toContain("/home/ana/moved/index.js");
+    expect(fs.readFileSync(legacy("code"), "utf8")).toBe(`{\n  "mcpServers": {}\n}\n`);
+    // --remove with no --editor takes it out of the first file that has it, and names the others.
+    output = "";
+    expect(await run("cline", { action: "remove" })).toBe(0);
+    expect(output).toContain(`${legacy("cursor")} has a vibe-atlas entry too: run this again with --editor cursor`);
+    expect(fs.readFileSync(files.cline(), "utf8")).not.toContain("vibe-atlas");
+  });
+
+  test("Cline: disabled, autoApprove, timeout and metadata are the user's: not a difference, and kept when the entry is updated; the CLI's nested form is the same entry", async () => {
+    const file = files.cline();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const base = { type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", project] };
+    const mine = { disabled: true, autoApprove: ["show_atlas"], timeout: 120, metadata: { note: "x" } };
+    const text = `${JSON.stringify({ mcpServers: { "vibe-atlas": { ...base, ...mine } } }, null, 2)}\n`;
+    fs.writeFileSync(file, text);
+    expect(await run("cline")).toBe(0);
+    expect(output).toContain("nothing to change");
+    expect(fs.readFileSync(file, "utf8")).toBe(text);
+    // Cline 4's CLI writes { transport: {...}, disabled }: the same server.
+    const nested = `${JSON.stringify({ mcpServers: { "vibe-atlas": { transport: { type: "stdio", command: base.command, args: base.args }, disabled: false } } }, null, 2)}\n`;
+    fs.writeFileSync(file, nested);
+    output = "";
+    expect(await run("cline")).toBe(0);
+    expect(output).toContain("nothing to change");
+    expect(fs.readFileSync(file, "utf8")).toBe(nested);
+    // The clone moved: the command changes, the user's keys stay.
+    fs.writeFileSync(file, text);
+    output = "";
+    expect(await run("cline", { input: { ...input(), script: "/home/ana/moved/index.js" } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).mcpServers["vibe-atlas"]).toEqual({ ...base, args: ["/home/ana/moved/index.js", "--stdio", "--live", "--root", project], ...mine });
+    expect(backups(file)).toHaveLength(1);
+    // An entry another command started (or one with a key that is not Cline's own) is stale.
+    fs.writeFileSync(file, JSON.stringify({ mcpServers: { "vibe-atlas": { ...base, cwd: "/elsewhere" } } }));
+    output = "";
+    expect(await run("cline")).toBe(0);
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).mcpServers["vibe-atlas"]).toEqual(base);
+  });
+
+  test("Cline reads strict JSON: comments are refused and the file is left alone; so is a path Cline would expand (${env:...}) and a relative CLINE_* path", async () => {
+    const file = files.cline();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const commented = `{\n  // mine\n  "mcpServers": {}\n}\n`;
+    fs.writeFileSync(file, commented);
+    expect(await run("cline")).toBe(1);
+    expect(output).toContain("not valid JSON");
+    expect(fs.readFileSync(file, "utf8")).toBe(commented);
+    fs.rmSync(file);
+    output = "";
+    expect(await run("cline", { input: { ...input(), script: "/opt/${env:HOME}/vibe/index.js" } })).toBe(1);
+    expect(output).toContain("Cline reads ${env:NAME}");
+    expect(fs.existsSync(file)).toBe(false);
+    // A plain $ is not Cline's syntax.
+    output = "";
+    expect(await run("cline", { input: { ...input(), script: "/opt/$HOME/vibe/index.js" } })).toBe(0);
+    for (const name of ["CLINE_DIR", "CLINE_DATA_DIR", "CLINE_MCP_SETTINGS_PATH"]) {
+      output = "";
+      expect(await run("cline", { env: { ...desktopEnv(), [name]: "relative/cline" } })).toBe(1);
+      expect(output).toContain(`${name} is "relative/cline", a relative path`);
+      expect(fs.existsSync(path.join(project, "relative"))).toBe(false);
+    }
+  });
+
+  test("Cline: the environment variables Cline reads move the file", async () => {
+    const dir = path.join(home, "cline-dir");
+    expect(await run("cline", { env: { ...desktopEnv(), CLINE_DIR: dir } })).toBe(0);
+    expect(fs.existsSync(path.join(dir, "data", "settings", "cline_mcp_settings.json"))).toBe(true);
+    const exact = path.join(home, "somewhere", "mcp.json");
+    expect(await run("cline", { env: { ...desktopEnv(), CLINE_DIR: dir, CLINE_MCP_SETTINGS_PATH: exact } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(exact, "utf8")).mcpServers["vibe-atlas"].type).toBe("stdio");
+    expect(fs.existsSync(files.cline())).toBe(false);
   });
 
   test("Copilot CLI and the root .mcp.json read $ in a command as a variable: a path with one is refused, nothing written", async () => {
@@ -927,6 +1095,23 @@ describe("setup --write: in a temporary HOME", () => {
     expect(JSON.parse(fs.readFileSync(path.join(project, "opencode.json"), "utf8"))).toEqual({ mcp: {} });
   });
 
+  test("the built CLI: Cline's file, written with --yes, run again, taken out again", () => {
+    const env = { HOME: home, USERPROFILE: home, ...desktopEnv(), PATH: path.join(home, "empty-bin"), SystemRoot: process.env.SystemRoot };
+    const cli = (...args: string[]) => spawnSync(process.execPath, [ENTRY, "setup", ...args, project], { env, encoding: "utf8" });
+    // Cline: ~/.cline/data/settings/cline_mcp_settings.json; --editor code makes VS Code's own (3.x) file.
+    expect(cli("--write", "cline").status).toBe(1);
+    expect(fs.existsSync(path.join(home, ".cline"))).toBe(false);
+    expect(cli("--write", "cline", "--yes").stdout).toContain("vibe-atlas recap --agent cline");
+    const cl = JSON.parse(fs.readFileSync(files.cline(), "utf8")).mcpServers["vibe-atlas"];
+    expect({ ...cl, command: fs.realpathSync(cl.command) }).toEqual({ type: "stdio", command: fs.realpathSync(process.execPath), args: [path.resolve(ENTRY), "--stdio", "--live", "--root", project] });
+    expect(cli("--write", "cline", "--yes").stdout).toContain("nothing to change");
+    expect(cli("--write", "cline", "--editor", "zed").status).toBe(2);
+    expect(cli("--write", "cline", "--editor", "code", "--yes").status).toBe(0);
+    expect(cli("--remove", "cline", "--yes").status).toBe(0);
+    expect(JSON.parse(fs.readFileSync(files.cline(), "utf8"))).toEqual({ mcpServers: {} });
+    expect(cli("--remove", "cline", "--editor", "code", "--yes").status).toBe(0);
+  }, 20000);
+
   test("the built CLI: claude-desktop and vscode, written with --yes, run again, removed", () => {
     const env = { HOME: home, USERPROFILE: home, ...desktopEnv(), PATH: path.join(home, "empty-bin"), SystemRoot: process.env.SystemRoot };
     const cli = (...args: string[]) => spawnSync(process.execPath, [ENTRY, "setup", ...args, project], { env, encoding: "utf8" });
@@ -959,11 +1144,18 @@ describe("setup: the printed Claude Desktop and VS Code entries", () => {
     expect(text).toContain(`"servers" in /home/ana/work/shop/.vscode/mcp.json`);
     // Two spaces in: the Cursor file's own member is deeper.
     const lines = text.split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`));
-    expect(lines).toHaveLength(4);
+    expect(lines).toHaveLength(5);
     expect(JSON.parse(`{${lines[0]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("opencode", posix));
     expect(JSON.parse(`{${lines[1]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("copilot", posix));
-    expect(JSON.parse(`{${lines[2]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
-    expect(JSON.parse(`{${lines[3]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    expect(JSON.parse(`{${lines[2]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("cline", posix));
+    expect(JSON.parse(`{${lines[3]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
+    expect(JSON.parse(`{${lines[4]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    expect(text).toContain(`"mcpServers" in ~/.cline/data/settings/cline_mcp_settings.json`);
+    expect(text).toContain("~/.config/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json");
+    expect(setupText({ ...posix, platform: "darwin" })).toContain("~/Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json");
+    expect(setupText(win)).toContain("%APPDATA%\\Code\\User\\globalStorage\\saoudrizwan.claude-dev\\settings\\cline_mcp_settings.json");
+    expect(text).toContain("Cline's chat does not draw the map");
+    expect(text).toContain("recap --agent cline /home/ana/work/shop");
     expect(text).toContain(`"mcpServers" in ~/.copilot/mcp-config.json ($COPILOT_HOME/mcp-config.json when set)`);
     expect(text).toContain("Copilot CLI's terminal does not draw the map");
     expect(text).toContain("recap --agent copilot /home/ana/work/shop");
