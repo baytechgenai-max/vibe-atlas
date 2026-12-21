@@ -52,7 +52,7 @@ export function scrub(text: string, home = os.homedir()): string {
   return out.split(/([\\/])/).map((part) => (part === "/" || part === "\\" ? part : redactSecrets(part))).join("");
 }
 
-export const AGENT: Record<Recap["source"], string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", git: "Git" };
+export const AGENT: Record<Recap["source"], string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", git: "Git" };
 
 /**
  * Every path the recap names, as a shared file writes it: inside the folder relative, in a home
@@ -207,7 +207,7 @@ export function exportHtml(recap: Recap, timeline: SessionTimeline | null, optio
   const home = options.home ?? os.homedir();
   const folder = scrub(path.basename(recap.root) || recap.root, home);
   const agent = AGENT[recap.source];
-  const edited = files(recap.edited, home, (f) => (f.dirty === false && recap.source !== "git" ? ["committed or undone since"] : []));
+  const edited = files(recap.edited, home, (f) => (f.dirty === false && recap.source !== "git" && recap.source !== "aider" ? ["committed or undone since"] : []));
   // Outside the folder: in a home folder as `~/...`, anywhere else relative to the folder
   // (`../other/x`), so no absolute path leaves the machine.
   const outside = files(recap.outside, home).map((f, i) => {

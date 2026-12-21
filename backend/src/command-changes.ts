@@ -31,6 +31,7 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
+import { isAiderOwnFile } from "./aider-session.ts";
 import { commitsMadeIn, logEach } from "./session-commits.ts";
 import { isTestPath } from "./session-checks.ts";
 import { commandSnippet, parseNumstat, riskOf, testSignalsFromGit, unquoteGitPath, type CommandChanges, type GitRunner, type ParsedSession, type Recap, type RecapFile } from "./session-recap.ts";
@@ -380,7 +381,7 @@ export async function commandChanges(recap: Recap, session: ParsedSession, root:
     if (u.deleted) e.deleted = true;
   }
 
-  const listed = [...files.values()].filter((f) => !byTools.has(key(f.path)) && !f.path.startsWith(".git/"));
+  const listed = [...files.values()].filter((f) => !byTools.has(key(f.path)) && !f.path.startsWith(".git/") && !(session.agent === "aider" && isAiderOwnFile(f.path)));
   for (const file of listed) {
     file.risk = riskOf(file.path);
     const named = namedBy(file.path, commands) ?? (file.deleted ? deletionNamedBy(file.path, commands) : undefined);
@@ -408,7 +409,7 @@ export async function commandChanges(recap: Recap, session: ParsedSession, root:
     to,
     before,
     after,
-    unsure: unsure.filter((rel) => !rel.startsWith(".git/")),
+    unsure: unsure.filter((rel) => !rel.startsWith(".git/") && !(session.agent === "aider" && isAiderOwnFile(rel))),
     ...(arrived ? { arrived } : {}),
     ...(commitsNote ? { commitsNote } : {}),
   };

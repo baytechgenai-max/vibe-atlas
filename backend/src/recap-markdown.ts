@@ -98,7 +98,7 @@ export function exportMarkdown(recap: Recap, options: MarkdownOptions = {}): str
     out.push("");
     out.push("</details>");
   };
-  table(recap.source === "git" ? "Changed files" : "Edited files", recap.edited, (f) => (f.dirty === false && recap.source !== "git" ? ["committed or undone since"] : []));
+  table(recap.source === "git" ? "Changed files" : "Edited files", recap.edited, (f) => (f.dirty === false && recap.source !== "git" && recap.source !== "aider" ? ["committed or undone since"] : []));
   table("Changed by shell commands, not by edit tools (from git)", recap.byCommands?.files ?? [], (f) => [f.committed ? "committed" : ""]);
   const commits = recap.byCommands && !recap.byCommands.reason ? commitsText(recap.byCommands).trim() : "";
   if (commits) {

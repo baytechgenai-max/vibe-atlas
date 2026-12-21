@@ -70,6 +70,13 @@
  *      when the `sqlite3` command is there, Kilo 7's `kilo.db` (OpenCode 1.x's tables): sessions,
  *      --agent kilo, recap by id, the sub-agent's file counted.
  *
+ *  25. Aider in a scratch repository (the hand-written history in `.aider.chat.history.md`, in Aider's
+ *      format from its v0.86.2 source, with the commits it names made for real in the repository):
+ *      recap, sessions and --agent aider; each `# aider chat started at` header a session, one
+ *      started and closed again not listed; the line counts and times from `git show --numstat` for
+ *      the commits Aider names; /test outcomes from Aider's own words (it records no exit code); a
+ *      history named by AIDER_CHAT_HISTORY_FILE; the file given by path to --session.
+ *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
  * Run `bun run build` (or `npm run build:node`) first.
@@ -165,7 +172,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -219,7 +226,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code or Kilo Code session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code or Aider session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -965,6 +972,61 @@ try {
       { source: k7.source, edited: k7.edited?.length, checks: k7.checks?.map((c) => `${c.kind}:${c.outcome}`) },
     );
   }
+  // --- 25. Aider (2026-12-21) -------------------------------------------------------------------------
+  const aiderRepo = newRepo("aider repo");
+  const gitIn = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: aiderRepo, encoding: "utf8" }).trim();
+  gitIn("add", "-A");
+  gitIn("commit", "-q", "-m", "init");
+  // What Aider's one commit holds: sum.ts changed by one line (+1 -1) and a new file of three lines.
+  fs.writeFileSync(path.join(aiderRepo, "src", "sum.ts"), "export function sum(a: number, b: number) {\n  return a + b;\n}\n");
+  fs.writeFileSync(path.join(aiderRepo, "src", "avg.ts"), "export const avg = (xs: number[]) =>\n  xs.reduce((a, b) => a + b, 0) / xs.length;\n// mean\n");
+  gitIn("add", "-A");
+  gitIn("commit", "-q", "-m", "feat: plain sums, and an average");
+  const aiderHash = gitIn("rev-parse", "--short", "HEAD");
+  const q = (t) => `> ${t}  `;
+  const you = (t) => `#### ${t}  `;
+  const fence = (file, a, b) => `${file}\n\`\`\`typescript\n<<<<<<< SEARCH\n${a}\n=======\n${b}\n>>>>>>> REPLACE\n\`\`\``;
+  const header = (at) => `\n# aider chat started at ${at}\n\n${q("Aider v0.86.2")}\n${q("Git repo: .git with 1 files")}\n`;
+  const aiderHistory = [
+    header("2026-12-19 09:00:00"), you("Add a doc comment."), "", fence("src/sum.ts", "export function", "// sums\nexport function"), "", q("Applied edit to src/sum.ts"),
+    header("2026-12-19 18:00:00"), you("/exit"), "",
+    header("2026-12-20 10:00:00"), q("Added src/sum.ts to the chat."),
+    you("Drop the rounding in sum and add an average helper."), "",
+    "On it.", "", fence("src/sum.ts", "  return Math.round((a + b) * 100) / 100;", "  return a + b;"), "", fence("src/avg.ts", "", "export const avg = (xs: number[]) =>\n  xs.reduce((a, b) => a + b, 0) / xs.length;\n// mean"), "",
+    q("Tokens: 2.1k sent, 412 received."), q("src/avg.ts"), q("Create new file? (Y)es/(N)o [Yes]: y"), q("Applied edit to src/sum.ts"), q("Applied edit to src/avg.ts"), q(`Commit ${aiderHash} feat: plain sums, and an average`), "",
+    you("/test npm test"), q("Added 12 lines of output to the chat."), "I will fix it.", "",
+    you("/test npm test"), "",
+    you("/run git push --force origin main"), q("Add 0.1k tokens of command output to the chat? (Y)es/(N)o [Yes]: n"), "",
+    you("/exit"), "",
+  ].join("\n");
+  fs.writeFileSync(path.join(aiderRepo, ".aider.chat.history.md"), aiderHistory);
+  const adJson = JSON.parse(run("recap", aiderRepo, "--json").stdout || "{}");
+  check(
+    "aider: recap reads the repository's history, its last session; the line counts are git's for the commit Aider names; the /test runs fail then pass; the push is flagged",
+    adJson.source === "aider" && adJson.session === "1220-100000" && adJson.edited?.map((f) => `${f.path}:${f.added}:${f.removed}:${f.created ?? false}`).sort().join(",") === "src/avg.ts:3:0:true,src/sum.ts:1:1:false" &&
+      adJson.checks?.map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && adJson.attention?.some((a) => /force/.test(a.what) || /force/.test(a.reason)),
+    { source: adJson.source, session: adJson.session, edited: adJson.edited?.map((f) => [f.path, f.added, f.removed]), checks: adJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+  );
+  const adList = run("sessions", aiderRepo);
+  check("aider: sessions lists two sessions as Aider (the one started and closed again is not one)", adList.status === 0 && (adList.stdout.match(/\bAider\b/g) ?? []).length === 2, adList.stdout || adList.stderr);
+  const adText = run("recap", aiderRepo, "--agent", "aider");
+  check(
+    "aider: --agent aider names the session; no exit code is claimed for the pushed command",
+    adText.status === 0 && adText.stdout.includes("Aider session 1220-100") && adText.stdout.includes("Before you trust it") && adText.stdout.includes("git push --force origin main  (force push)"),
+    adText.stdout.split("\n").slice(0, 8).join("\n") || adText.stderr,
+  );
+  const adOld = run("recap", aiderRepo, "--session", "1219-0900", "--json");
+  check("aider: an older session by id prefix", adOld.status === 0 && JSON.parse(adOld.stdout || "{}").session === "1219-090000", adOld.stderr);
+  const adPath = run("recap", aiderRepo, "--session", path.join(aiderRepo, ".aider.chat.history.md"), "--json");
+  check("aider: --session <history file> is read as Aider's, its newest session with input", adPath.status === 0 && JSON.parse(adPath.stdout || "{}").session === "1220-100000", adPath.stderr);
+  const adHtml = path.join(scratch, "aider-recap.html");
+  const adExport = run("recap", aiderRepo, "--export", adHtml);
+  const adExported = fs.existsSync(adHtml) ? fs.readFileSync(adHtml, "utf8") : "";
+  check("aider: --export labels the file as an Aider session, with the replay from the commit times", adExport.status === 0 && adExported.includes("Aider session 1220-100") && !adExported.includes(aiderRepo), adExport.stderr || adExport.stdout.slice(0, 200));
+  fs.renameSync(path.join(aiderRepo, ".aider.chat.history.md"), path.join(aiderRepo, "chat.md"));
+  const adNone = run("sessions", aiderRepo, "--agent", "aider");
+  const adEnv = spawnSync(process.execPath, [entry, "sessions", aiderRepo, "--agent", "aider"], { encoding: "utf8", env: { ...env, AIDER_CHAT_HISTORY_FILE: "chat.md" } });
+  check("aider: a history moved elsewhere is found only through AIDER_CHAT_HISTORY_FILE", /No .* session found/.test(adNone.stdout + adNone.stderr) && (adEnv.stdout.match(/\bAider\b/g) ?? []).length === 2, adEnv.stdout || adEnv.stderr);
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
 } finally {

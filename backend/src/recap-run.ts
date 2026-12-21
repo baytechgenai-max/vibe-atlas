@@ -73,12 +73,13 @@ export async function runRecap(
     return { session, recap, timeline: replay.timeline, ...(replay.reason ? { reason: replay.reason } : {}), known, meta: {} };
   }
   const meta: TranscriptMeta = {};
-  const session = await loadSession(source.session, store.base, meta);
+  const session = await loadSession(source.session, store.base, meta, snapshot.git.isRepo ? run : undefined);
   const recap = buildRecap(session, roots, dirty);
   // Files the session's shell commands changed: git's changes in the session's window, less the edits.
   if (snapshot.git.isRepo) await attachCommandChanges(recap, session, store.base, run);
   else noGitCommandChanges(recap);
   recap.review = reviewOf(recap);
-  const timeline = withTimeline ? sessionTimeline(session, roots, { canonical }) : null;
-  return { session, recap, timeline, ...(timeline ? {} : { reason: "nothing in this folder has a time in the transcript." }), known, meta };
+  // An Aider history times only a session's start: with no commit times from git there is nothing to replay.
+  const timeline = withTimeline && !session.untimed ? sessionTimeline(session, roots, { canonical }) : null;
+  return { session, recap, timeline, ...(timeline ? {} : { reason: session.untimed ?? "nothing in this folder has a time in the transcript." }), known, meta };
 }

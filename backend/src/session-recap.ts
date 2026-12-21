@@ -25,7 +25,7 @@ import { reviewOf, reviewText, type Review } from "./session-review.ts";
 import { rangeNotes, rangeText, type RangeInfo } from "./git-range.ts";
 
 /** The agents whose transcripts a recap reads. */
-export type Agent = "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo";
+export type Agent = "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo" | "aider";
 
 /** What a tool call did, as far as the recap is concerned. */
 export type TouchKind = "edit" | "read" | "search" | "run";
@@ -66,6 +66,13 @@ export interface Touch {
   summary?: Outcome;
   /** An edit: skip markers and assertions on the lines it added and removed (counts only). */
   signals?: TestSignals;
+  /**
+   * A command that is a check the agent itself ran, whose line does not say which kind (Aider's
+   * `/test`, `/lint` and auto-lint / auto-test): the kind, for the checks list.
+   */
+  checkKind?: CheckKind;
+  /** How the outcome is known when it is not from an exit code the log states (Aider's: no exit code is recorded, the outcome is read from what Aider wrote). */
+  exitWhy?: string;
 }
 
 export interface ParsedSession {
@@ -92,6 +99,14 @@ export interface ParsedSession {
   toolCalls: number;
   subagents: number;
   touches: Touch[];
+  /**
+   * Commits the agent's own log names (Aider's `Commit <hash> <message>` after an edit): each with
+   * the indexes of the edit touches it took in, for `aiderGitDetails` (exact line counts and times
+   * from git, when the repository has them).
+   */
+  namedCommits?: { hash: string; message: string; touches: number[] }[];
+  /** Why the touches carry no real times (Aider's history times only a session's start): their `at` only keeps their order, so there is no replay. */
+  untimed?: string;
 }
 
 export const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
@@ -935,8 +950,8 @@ export async function pickSession(
     throw new Error(
       `No ${agents} session found for ${dir}. Recaps read Claude Code's transcripts ` +
         `(${path.join("~", ".claude", "projects")}), Codex's (${path.join("~", ".codex", "sessions")}), Cursor's ` +
-        `(${path.join("~", ".cursor", "projects")}), Gemini CLI's (${path.join("~", ".gemini", "tmp")}), OpenCode's (${path.join("~", ".local", "share", "opencode")}), Copilot CLI's (${path.join("~", ".copilot", "session-state")}), Cline's (${path.join("~", ".cline", "data", "sessions")} for 4.x; ${path.join("~", ".cline", "data", "tasks")} or VS Code's globalStorage/saoudrizwan.claude-dev/tasks for 3.x), Roo Code's (VS Code's globalStorage/rooveterinaryinc.roo-cline/tasks) and Kilo Code's (${path.join("~", ".local", "share", "kilo", "kilo.db")} for 7.x; VS Code's globalStorage/kilocode.kilo-code/tasks before it); run it in the folder the agent was started in, or pass --session <path to a .jsonl transcript>. ` +
-        `For any other agent (Aider, Windsurf, ...), recap from git instead: ${gitHint}`,
+        `(${path.join("~", ".cursor", "projects")}), Gemini CLI's (${path.join("~", ".gemini", "tmp")}), OpenCode's (${path.join("~", ".local", "share", "opencode")}), Copilot CLI's (${path.join("~", ".copilot", "session-state")}), Cline's (${path.join("~", ".cline", "data", "sessions")} for 4.x; ${path.join("~", ".cline", "data", "tasks")} or VS Code's globalStorage/saoudrizwan.claude-dev/tasks for 3.x), Roo Code's (VS Code's globalStorage/rooveterinaryinc.roo-cline/tasks), Kilo Code's (${path.join("~", ".local", "share", "kilo", "kilo.db")} for 7.x; VS Code's globalStorage/kilocode.kilo-code/tasks before it) and Aider's (${path.join("<repository>", ".aider.chat.history.md")}); run it in the folder the agent was started in, or pass --session <path to a .jsonl transcript>. ` +
+        `For any other agent (Windsurf, ...), recap from git instead: ${gitHint}`,
     );
   }
   if (!wanted || wanted === "latest") return sessions[0]!;
@@ -1372,7 +1387,9 @@ export function buildRecap(session: ParsedSession, roots: readonly string[], dir
  * the reason in words.
  */
 export function checkRuns(touch: Touch): CheckRun[] {
-  const found = checksIn(touch.command ?? "");
+  let found = checksIn(touch.command ?? "");
+  // The agent's own check (Aider's /test, /lint, auto-lint): its kind is known, the command line may not say.
+  if (found.length === 0 && touch.checkKind) found = [{ kind: touch.checkKind, exitIsCheck: true }];
   if (found.length === 0) return [];
   const command = commandSnippet(executedText(touch.command!));
   const sure = found.filter((c) => c.exitIsCheck).length;
@@ -1384,11 +1401,11 @@ export function checkRuns(touch: Touch): CheckRun[] {
     if (kind === "test" && touch.summary) return run(touch.summary, "the test runner's summary");
     if (touch.exit === undefined) {
       // An error result that ran (see `runResult`): a non-zero exit, its code not stated.
-      if (touch.failed && exitIsCheck && sure <= 1) return run("fail", "its result is marked as an error");
+      if (touch.failed && exitIsCheck && sure <= 1) return run("fail", touch.exitWhy ?? "its result is marked as an error");
       return run("unknown", touch.failed ? "its result is marked as an error, and the line does not say which part failed" : "no result recorded");
     }
     if (!exitIsCheck) return run("unknown", "a pipe, ; or || after it hides its exit code");
-    if (touch.exit === 0) return run("pass", "exit code 0");
+    if (touch.exit === 0) return run("pass", touch.exitWhy ?? "exit code 0");
     // Several checks chained with &&: one of them failed, the line does not say which.
     if (sure > 1) return run("unknown", `one of ${sure} checks on the line failed (exit code ${touch.exit})`);
     return run("fail", `exit code ${touch.exit}`);
@@ -1412,7 +1429,7 @@ function clock(ms: number): string {
 
 const lines = (f: { added: number; removed: number }) => `+${f.added} −${f.removed}`;
 
-const AGENT_NAMES: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code" };
+const AGENT_NAMES: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider" };
 
 /** What a Cursor recap cannot say, printed under it: its transcript holds the calls, not their results. */
 export const CURSOR_LIMITS =
@@ -1496,7 +1513,7 @@ export function recapText(recap: Recap, maxFiles = 12): string {
     }
     const pw = Math.min(60, Math.max(...recap.edited.slice(0, maxFiles).map((f) => short(f.path).length), 4));
     for (const file of recap.edited.slice(0, maxFiles)) {
-      const tags = [file.deleted ? "deleted" : file.created ? "new" : "", file.edits > 1 ? `${file.edits} edits` : "", file.dirty === false && recap.source !== "git" ? "committed or undone since" : ""].filter(Boolean).join(", ");
+      const tags = [file.deleted ? "deleted" : file.created ? "new" : "", file.edits > 1 ? `${file.edits} edits` : "", file.dirty === false && recap.source !== "git" && recap.source !== "aider" ? "committed or undone since" : ""].filter(Boolean).join(", ");
       out.push(`  ${short(file.path).padEnd(pw)}  ${lines(file).padEnd(11)}${tags ? ` ${tags}` : ""}`);
     }
     if (recap.edited.length > maxFiles) out.push(`  … ${plural(recap.edited.length - maxFiles, "more file")} (--json lists all)`);

@@ -4,7 +4,7 @@
 
 **See what your coding agent did to your codebase, and what to check before you trust it.**
 
-You hand Claude Code, Codex, Cursor, Gemini CLI, OpenCode, GitHub Copilot CLI, Cline, Roo Code or Kilo Code a task, walk away, and come back to "Done". The diff shows
+You hand Claude Code, Codex, Cursor, Gemini CLI, OpenCode, GitHub Copilot CLI, Cline, Roo Code, Kilo Code or Aider a task, walk away, and come back to "Done". The diff shows
 the changed lines. It does not show whether the tests passed after the agent's last edit, whether
 it skipped a test to get there, whether it touched CI, `.env`, `package.json` or its own
 instructions, edited outside the repository, or ran `git push --force` or `rm -rf`.
@@ -145,7 +145,7 @@ link (details in [Security](#security)).
 ## What a recap tells you
 
 **What did your agent do, and should you trust it?** `vibe-atlas recap` reads the agent's own
-transcript (Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code or Kilo Code) after the fact and opens with a checklist a diff cannot give
+transcript (Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code or Aider) after the fact and opens with a checklist a diff cannot give
 you: did the last test run pass after the last code edit, did tests change with the code or get
 weakened (a `.skip` added, assertions removed), did it touch dependencies, CI, secrets or its own
 instructions, edit outside the folder, force-push or `rm -rf`, and where it went round in
@@ -155,7 +155,7 @@ is no score. `recap --markdown` prints it for a pull request, and the
 [More below](#before-you-trust-it-the-review-checklist).
 
 **Browse, replay and share what your agent sessions did.** `vibe-atlas sessions` lists the Claude
-Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code and Kilo Code sessions recorded for a folder (when, how long, what they edited, what their shell
+Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code and Aider sessions recorded for a folder (when, how long, what they edited, what their shell
 commands changed, what deserves a look; the agent's titles, not your prompts), `recap 3 --open` replays one
 on the map, and `recap 3 --export recap.html` turns it into one self-contained page to share:
 paths, counts, flags and times, secrets masked. [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
@@ -269,7 +269,7 @@ started, how long it ran, which agent, files edited and how many of them new, fi
 commands changed (from git), flags worth a look, and a title.
 
 - **Private by default.** The title is the agent's own (a Claude Code `/rename`, else its AI
-  title; Codex's thread name; Gemini CLI's session summary; OpenCode's session title; Copilot CLI's session name; Cline 4.x's session title; Kilo 7's session title; Cline 3.x, Roo Code and the earlier Kilo Code have none) or made from the edits ("5 files edited in src"), **not your
+  title; Codex's thread name; Gemini CLI's session summary; OpenCode's session title; Copilot CLI's session name; Cline 4.x's session title; Kilo 7's session title; Cline 3.x, Roo Code, the earlier Kilo Code and Aider have none) or made from the edits ("5 files edited in src"), **not your
   prompt**. An agent's title is its summary of the session, so it can paraphrase what you asked
   (it is masked for secrets and cut to 60 characters). `--prompts` adds each session's first
   prompt, shortened to 80 characters with secrets masked, for your own terminal. The export below
@@ -304,9 +304,9 @@ A diff view (Claude Code's `/diff`, `git diff`) shows the changed lines in the r
 adds what a diff leaves out: whether the tests ran and passed after the last edit, tests weakened
 or left alone, edits outside the folder, risky commands, secret, CI and dependency files flagged,
 sub-agents' edits, the files the agent's **shell commands** changed, a replay timeline, and
-**Codex**, **Cursor**, **Gemini CLI**, **OpenCode**, **GitHub Copilot CLI**, **Cline**, **Roo Code** and **Kilo Code** sessions as well as Claude Code's.
+**Codex**, **Cursor**, **Gemini CLI**, **OpenCode**, **GitHub Copilot CLI**, **Cline**, **Roo Code**, **Kilo Code** and **Aider** sessions as well as Claude Code's.
 
-Which agents `recap` reads (the newest session in the folder; `--agent claude|codex|cursor|gemini|opencode|copilot|cline|roo|kilo` picks one):
+Which agents `recap` reads (the newest session in the folder; `--agent claude|codex|cursor|gemini|opencode|copilot|cline|roo|kilo|aider` picks one):
 
 | Agent | Where its sessions are | What `recap` knows |
 |---|---|---|
@@ -319,6 +319,7 @@ Which agents `recap` reads (the newest session in the folder; `--agent claude|co
 | Cline (VS Code extension `saoudrizwan.claude-dev`; also the standalone build) | `<VS Code user data>/User/globalStorage/saoudrizwan.claude-dev/tasks/<taskId>/` (macOS `~/Library/Application Support/Code`, Linux `~/.config/Code`, Windows `%APPDATA%\Code`; Insiders, VSCodium, Cursor and Windsurf too) and `~/.cline/data/tasks/` (`$CLINE_DIR`): `api_conversation_history.json` with `ui_messages.json`; Cline 4.x's own sessions: `~/.cline/data/db/sessions.db` (SQLite) and `~/.cline/data/sessions/<id>/<id>.messages.json` (`$CLINE_DATA_DIR`, `$CLINE_DB_DATA_DIR`, `$CLINE_SESSION_DATA_DIR`; both are listed together, `--agent cline`, a 3.x task resumed in 4.x once) | edits (`write_to_file`, `replace_in_file`, `apply_patch`; lines from the SEARCH/REPLACE blocks or the content written, a new file marked when Cline's own message says so; an edit with no result or a denied one changed nothing), reads (`read_file`), searches (`search_files`, `list_files`, `list_code_definition_names`), commands (`execute_command`) with the exit code Cline writes at the head of the result, the test summary, and "not recorded" when Cline wrote `Command executed.` with no exit code, the command was still running or cancelled, or no result came; a refused command never ran. Times come from `ui_messages.json`. 4.x sessions: the SDK's `editor` (a replacement, an insertion or a new file), `apply_patch`, `read_files`, `search_codebase` and `run_commands` (one result per command, its exit code from `Command exited with code N`, a plan-mode refusal never ran, a timeout), the folder from `cwd` or `workspace_root`, times from the message `ts`, the title from the session, and its sub-agents' files with it. Not read: 3.x sub-agents, MCP tool calls, browser actions |
 | Roo Code (VS Code extension `rooveterinaryinc.roo-cline`; its CLI too) | `<VS Code user data>/User/globalStorage/rooveterinaryinc.roo-cline/tasks/<taskId>/` (same user-data folders as Cline: Code, Insiders, VSCodium, Cursor, Windsurf) and `~/.vscode-mock/global-storage/tasks/` (the Roo CLI): `api_conversation_history.json` (Anthropic messages, a `ts` on each) with `ui_messages.json` and `history_item.json`; a task Roo delegated with `new_task` is read with its parent as a sub-agent | edits (`write_to_file`, `apply_diff`, `edit` / `search_and_replace`, `search_replace`, `edit_file`, `apply_patch`, the older `insert_content`; line counts from the call, new files told by the `operation: created` Roo writes in the result; a denied, failed or result-less edit changed nothing), reads (`read_file`), searches (`search_files`, `list_files`, `codebase_search`), commands (`execute_command`) and how they ended: the exit code Roo writes (`Exit code: N`), the test summary from the output, a signal kill or a timeout, or "unknown" when Roo recorded no exit code, the command was still running, or the task ended on the call. Each call has the time of its result |
 | Kilo Code (VS Code extension `kilocode.kilo-code`) | Kilo 7: `~/.local/share/kilo/kilo.db` (`$XDG_DATA_HOME/kilo`), the same tables and tools as OpenCode 1.x, sub-agents included; the earlier extension (4.x to 5.x, a Roo Code fork): `<VS Code user data>/User/globalStorage/kilocode.kilo-code/tasks/<taskId>/`, read like a Roo Code task | as for OpenCode (Kilo 7: `edit`, `write`, `apply_patch`, `read`, `bash`; a timeout or an abort is in the `<shell_metadata>` block) and for Roo Code (the earlier extension) |
+| Aider (`aider-chat`, the terminal pair programmer) | `.aider.chat.history.md` at the top of the repository (`AIDER_CHAT_HISTORY_FILE`, or `chat-history-file:` in the repository's `.aider.conf.yml`, name another file): every `# aider chat started at` header is one session; one that was started and closed again (only `/exit`, `/add`) is not listed | edits (`Applied edit to <file>`, new when `Create new file?` was answered yes, a commit `/undo` took back dropped), the lines they changed (from the SEARCH/REPLACE, unified diff or patch blocks in Aider's replies; with the repository there, **git's** `--numstat` and commit times for the commits Aider names, which also give the replay its times), files added to the chat (read), commands (`/run`, `!`, `/git`, a shell command Aider suggested and you allowed). **Aider records no exit code**: a `/test <command>` failed when Aider added its output to the chat (it does that only on a non-zero exit) and passed when it did not; a failing auto-lint or auto-test shows in the question to fix it, and a fix that was applied and not asked about again counts as a pass; every other command is "outcome not recorded by Aider". Aider times only the start of a session: the last session ends at the file's last write, the others have no end |
 
 Cursor's transcript format is not documented (its hooks are handed the file as `transcript_path`);
 the parser reads only the shape above and skips what it does not know.
@@ -366,6 +367,13 @@ is `workspace` in `history_item.json` (or `tasks/_index.json`), else the `# Curr
 result. Kilo Code 7 rewrote the extension on the Kilo CLI, a fork of OpenCode: its sessions are read with the OpenCode reader from `kilo*.db` (and
 `$KILO_DB`; tag `v7.10.0`: `packages/core/src/global.ts`, `packages/core/src/session/sql.ts`, `packages/opencode/src/tool/`). The tool result texts
 of the earlier Kilo extension are not in that source; they are assumed to be Roo's.
+Aider's chat history is not documented as a format; the reader follows its source (github.com/Aider-AI/aider, tag `v0.86.2`: `aider/io.py`, `aider/coders/base_coder.py`,
+`aider/commands.py`, `aider/repo.py`, `aider/run_cmd.py`), and follows the reading Baton (the sibling product) did the same day. Aider was not installed or run and no real history was
+captured; the fixtures are written from the source. Each line Aider writes itself ends in two spaces, so a `#### ` or `> ` line without them is a heading or a quote in a reply, not yours or
+Aider's. A command's output never reaches the file. Replies, tool output and file contents are not kept; only paths, line counts, command lines and outcomes. A reply that fails its edit
+blocks writes no `Applied edit to` line even when some blocks landed: git then lists those files as changed by commands. A whole-file edit has no line counts until git gives them. Two Aiders
+writing one history at once interleave their sessions (not told apart). `.aider.llm.history`, `.aider.input.history`, a history named in `.env` or the home folder's `.aider.conf.yml` are not
+read. The `.aider.*` files Aider writes are not listed as changed by commands.
 GitHub Copilot CLI's session log is not documented as a file format either; the parser follows what the published
 `@github/copilot` package ships (1.0.62's `app.js` and `schemas/session-events.schema.json`; 0.0.345 and 0.0.370 for
 the older layout; `@github/copilot-sdk` 1.0.34's generated event types for 1.0.112's fields) and skips what it does not
@@ -377,7 +385,7 @@ marked with `agentId` / `parentToolCallId`. Releases from late 2025 kept one fil
 `recap --session <file>`, not found by folder. The first releases' `history-session-state/*.json` are not read.
 `COPILOT_HOME` and, for releases before 1.0, `$XDG_STATE_HOME/.copilot` are honoured.
 A transcript somewhere else can be read with `recap --session <file>`. For **any other agent**
-(Aider, Windsurf, a person), `--git` recaps from git: the uncommitted work, plus the commits since
+(Windsurf, a person), `--git` recaps from git: the uncommitted work, plus the commits since
 `--since` (git can't see reads or commands).
 
 ```sh
@@ -554,6 +562,9 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
   `search_files`, `list_files` and `codebase_search` search; `execute_command` commands with the exit code from `Exit code: N` (or "not recorded" when
   Roo wrote none, the command was still running, or the task ended on the call; a refused command never ran).
 - **Kilo Code:** Kilo 7's sessions as OpenCode's (above), and the earlier extension's tasks as Roo Code's.
+- **Aider:** one session per `# aider chat started at` header of the repository's history file, in the order of the file (touches are one millisecond apart from the header's time unless git
+  gives the commit times). `Applied edit to <file>` is an edit (lines from the edit blocks of the reply before it, else from git's numstat of the commit Aider names right after), `Added <file> to the chat`
+  a read, `/run`, `!`, `/git` and `Running <command>` commands with no recorded outcome, `/test` and the auto-lint and auto-test questions the checks (see the table: no exit code exists).
 - **GitHub Copilot CLI:** each session's event log, in order, its sub-agents' calls included (they
   are in the same log). `create`, `edit`, `apply_patch` and the older `str_replace_editor` are edits,
   counted from the diff Copilot CLI keeps with each, else from the call (a `create` makes a new file;
@@ -589,7 +600,7 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
 Any agent that speaks [MCP](https://modelcontextprotocol.io) can use the map directly: it opens
 the map (`show_atlas`), marks files as reading, editing, planned, done or issue with a one-line note
 (`highlight_files`), asks where the risky code is (`get_hotspots`), and reviews what a Claude Code session
-touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code or Kilo Code). The model gets a summary of
+touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code or Aider). The model gets a summary of
 a few hundred tokens once, and a line or two per highlight call; the full map goes to the view out
 of band, so a 5,000-file repository costs about the same context as a 50-file one (about 300 to
 400 tokens either way).
@@ -770,7 +781,7 @@ node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
 | `show_atlas` | the model | Text summary, compact structured summary (no file list), full map in `_meta` for the view |
 | `highlight_files` | the model | Adds or replaces highlights; a short reply (what it marked, counts, the link), full map in `_meta` for the view |
 | `get_hotspots` | the model | Ranked hotspots as text and structured data |
-| `session_recap` | the model | What a Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code or Kilo Code session in this folder touched: edits, files its shell commands changed (from git), edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id, id prefix or number (never a file path) and `agent`; `session: "list"` lists the folder's sessions, numbered (titles, never prompts) |
+| `session_recap` | the model | What a Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code or Aider session in this folder touched: edits, files its shell commands changed (from git), edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id, id prefix or number (never a file path) and `agent`; `session: "list"` lists the folder's sessions, numbered (titles, never prompts) |
 | `atlas_data` | the view only | Full snapshot or current highlights, with optional rescan |
 | `file_preview` | the view only | First lines of a file for the detail panel |
 
