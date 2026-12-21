@@ -72,7 +72,8 @@ export const GEMINI_NO_RESULT = "Gemini CLI's session file has the call but no r
 const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
 const obj = (value: unknown): Record<string, unknown> => (value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
 
-const EDIT = new Set(["write_file", "replace"]);
+// `edit` is Qwen Code's name for `replace` (same arguments): its sessions before v0.4.0 are this format (see qwen-session.ts).
+const EDIT = new Set(["write_file", "replace", "edit"]);
 const READ = new Set(["read_file", "read_many_files"]);
 const SEARCH = new Set(["glob", "grep_search", "search_file_content", "list_directory"]);
 const RUN = new Set(["run_shell_command"]);
@@ -204,9 +205,11 @@ export class GeminiSession {
     private readonly cwd: string,
     into?: ParsedSession,
     private readonly meta?: TranscriptMeta,
+    /** Qwen Code before v0.4.0 wrote this format too, its model messages typed `qwen`. */
+    agent: "gemini" | "qwen" = "gemini",
   ) {
-    this.session = into ?? { id: "", agent: "gemini", toolCalls: 0, subagents: 0, touches: [] };
-    this.session.agent = "gemini";
+    this.session = into ?? { id: "", agent, toolCalls: 0, subagents: 0, touches: [] };
+    this.session.agent = agent;
     this.session.cwd ??= cwd;
   }
 
@@ -298,7 +301,7 @@ export class GeminiSession {
       if (this.meta?.wantPrompt && this.meta.prompt === undefined && !/^[/?]/.test(words)) this.meta.prompt = words;
       return;
     }
-    if (m.type !== "gemini") return;
+    if (m.type !== "gemini" && m.type !== "qwen") return;
     this.span(at);
     if (!Array.isArray(m.toolCalls)) return;
     for (const raw of m.toolCalls) {
@@ -525,7 +528,7 @@ async function projectFolders(home: string, dirs: readonly string[]): Promise<st
 }
 
 /** The session id in a session file's first 64 KB (`"sessionId": "..."`), if any. */
-async function headSessionId(file: string): Promise<string | undefined> {
+export async function headSessionId(file: string): Promise<string | undefined> {
   let handle: fs.FileHandle | undefined;
   try {
     handle = await fs.open(file, "r");
@@ -620,7 +623,8 @@ export async function newestGeminiFolders(env: Record<string, string | undefined
   return out.sort((a, b) => b.modified - a.modified);
 }
 
-async function readInto(parser: GeminiSession, file: string): Promise<void> {
+/** Feeds a Gemini-format session file (JSONL, or one old JSON object) to a parser. */
+export async function readGeminiInto(parser: GeminiSession, file: string): Promise<void> {
   let parsed = 0;
   await forEachLine(file, (line) => {
     if (parser.line(line)) parsed++;
@@ -639,14 +643,14 @@ async function readInto(parser: GeminiSession, file: string): Promise<void> {
 export async function loadGeminiSession(session: SessionFile, fallbackCwd: string, meta?: TranscriptMeta): Promise<ParsedSession> {
   const cwd = session.cwd ?? fallbackCwd;
   const main = new GeminiSession(cwd, undefined, meta);
-  await readInto(main, session.file);
+  await readGeminiInto(main, session.file);
   const parsed = main.finish();
   parsed.id = session.id;
   for (const child of session.children ?? []) {
     const before = parsed.toolCalls;
     // Sub-agents' prompts are not the session's: no meta from them.
     const sub = new GeminiSession(cwd, parsed);
-    await readInto(sub, child);
+    await readGeminiInto(sub, child);
     sub.finish();
     if (parsed.toolCalls > before) parsed.subagents++;
   }

@@ -100,6 +100,12 @@
  *      file of earlier ones): sessions, recap and --agent vscode; the folder from workspace.json; edits from
  *      the text edit parts, test runs with VS Code's own exit codes, a command with no exit code unknown,
  *      a request taken back marked as not happening, the steps' times; the file given by path to --session.
+ *  30. Qwen Code in a scratch `VIBE_ATLAS_QWEN_DIR` (`projects/<project>/chats/<id>.jsonl` as Qwen Code's
+ *      ChatRecordingService writes it at tag v0.30.9, hand-written; a sub-agent's transcript under `subagents/`; a
+ *      session from before v0.4.0 in Gemini CLI's older format): sessions, recap and --agent qwen; the edits' lines
+ *      from the diff Qwen Code keeps (one in its deflate display envelope); the test runs' exit codes from the shell
+ *      result; a skipped test, a force push and the CI file flagged; the older format through the Gemini CLI parser;
+ *      the session file given by path to --session; --export labels it.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -115,6 +121,7 @@ import { fileUri, oldStory, toLog, vscodeStory, writeChatFile } from "../../back
 import { hasZstd, writeThreads, zedStory } from "../../backend/tests/support/zed-fixture.mjs";
 import { cliStory, ideStory, writeContinue } from "../../backend/tests/support/continue-fixture.mjs";
 import { currentStory as gooseStory, oldStory as gooseOldStory, subagentStory as gooseSubStory, T0 as GOOSE_T0, writeLegacy, writeSessions } from "../../backend/tests/support/goose-fixture.mjs";
+import { legacyStory as qwenLegacyStory, mainStory as qwenStory, MAIN_ID as QWEN_MAIN, subagentStory as qwenSubStory, writeQwenLegacy, writeQwenSession } from "../../backend/tests/support/qwen-fixture.mjs";
 import { besideFile, hasSqlite3, story, v1Sql, v2Sql, writeClosedDb, writeDb, writeStorage } from "../../backend/tests/support/opencode-fixture.mjs";
 
 if (typeof WebSocket === "undefined" && !process.execArgv.includes("--experimental-websocket")) {
@@ -200,7 +207,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -254,7 +261,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat or Goose session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose or Qwen Code session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1193,6 +1200,36 @@ try {
     const vsExport = run("recap", vsRepo, "--agent", "vscode", "--export", vsHtml);
     const vsExported = fs.existsSync(vsHtml) ? fs.readFileSync(vsHtml, "utf8") : "";
     check("vscode: --export labels the file as a VS Code Copilot Chat session", vsExport.status === 0 && vsExported.includes("VS Code Copilot Chat session") && !vsExported.includes(vsRepo), vsExport.stderr || vsExport.stdout.slice(0, 300));
+  }
+  // --- 30. Qwen Code (2026-12-22) ---------------------------------------------------------------------
+  {
+    const qwenRepo = newRepo(path.join("qwen-work", "app"));
+    const qwenDir = path.join(scratch, "qwen");
+    const qwenFile = writeQwenSession(qwenDir, qwenRepo, QWEN_MAIN, qwenStory(qwenRepo), [qwenSubStory(qwenRepo)]);
+    const qwenOld = writeQwenLegacy(qwenDir, qwenRepo, qwenLegacyStory(qwenRepo));
+    fs.utimesSync(qwenOld, new Date(Date.now() - 86_400_000), new Date(Date.now() - 86_400_000));
+    const qwenList = run("sessions", qwenRepo, "--agent", "qwen");
+    check("qwen: sessions lists the JSONL session and the pre-v0.4.0 file as Qwen Code", qwenList.status === 0 && (qwenList.stdout.match(/Qwen Code/g) ?? []).length >= 2, qwenList.stdout || qwenList.stderr);
+    const qwenJson = JSON.parse(run("recap", qwenRepo, "--agent", "qwen", "--json").stdout || "{}");
+    check(
+      "qwen: recap reads the session's records; the test runs fail then pass from the shell result; the sub-agent's calls count",
+      qwenJson.source === "qwen" && qwenJson.session === QWEN_MAIN && qwenJson.edited?.length === 4 && qwenJson.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && qwenJson.toolCalls === 19,
+      { source: qwenJson.source, session: qwenJson.session, edited: qwenJson.edited?.length, toolCalls: qwenJson.toolCalls, checks: qwenJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const qwenText = run("recap", qwenRepo, "--agent", "qwen");
+    check(
+      "qwen: the text recap names the session and flags the force push and the skipped test (from the enveloped display)",
+      qwenText.status === 0 && qwenText.stdout.includes(`Qwen Code session ${QWEN_MAIN.slice(0, 8)}`) && qwenText.stdout.includes("git push --force origin fix  (force push)") && qwenText.stdout.includes("1 skip added"),
+      qwenText.stdout.split("\n").slice(0, 10).join("\n") || qwenText.stderr,
+    );
+    const qwenLegacy = JSON.parse(run("recap", qwenRepo, "--agent", "qwen", "--session", "aaaabbbb", "--json").stdout || "{}");
+    check("qwen: a session from before v0.4.0 (Gemini CLI's older format, qwen messages) is read by id prefix", qwenLegacy.source === "qwen" && qwenLegacy.edited?.length === 1, { source: qwenLegacy.source, edited: qwenLegacy.edited?.length });
+    const qwenPath = JSON.parse(run("recap", qwenRepo, "--session", qwenFile, "--json").stdout || "{}");
+    check("qwen: --session <chats/id.jsonl> is read as Qwen Code's, not Claude Code's", qwenPath.source === "qwen" && qwenPath.session === QWEN_MAIN, { source: qwenPath.source, session: qwenPath.session });
+    const qwenHtml = path.join(scratch, "qwen-recap.html");
+    const qwenExport = run("recap", qwenRepo, "--agent", "qwen", "--export", qwenHtml);
+    const qwenExported = fs.existsSync(qwenHtml) ? fs.readFileSync(qwenHtml, "utf8") : "";
+    check("qwen: --export labels the file as a Qwen Code session and does not carry the folder's path", qwenExport.status === 0 && qwenExported.includes("Qwen Code session") && !qwenExported.includes(qwenRepo), qwenExport.stderr || qwenExport.stdout.slice(0, 300));
   }
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));

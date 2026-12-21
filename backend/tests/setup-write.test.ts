@@ -100,9 +100,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, claude-desktop or vscode.');
   });
 });
 
@@ -114,6 +114,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("cursor", posix, options)).toBe("/home/ana/work/shop/.cursor/mcp.json");
     expect(configFile("cursor", posix, { ...options, global: true })).toBe("/home/ana/.cursor/mcp.json");
     expect(configFile("gemini", posix, options)).toBe("/home/ana/.gemini/settings.json");
+    expect(configFile("qwen", posix, options)).toBe("/home/ana/.qwen/settings.json");
+    expect(configFile("qwen", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/.qwen/settings.json");
     expect(configFile("claude-desktop", posix, options)).toBe("/home/ana/.config/Claude/claude_desktop_config.json");
     expect(configFile("claude-desktop", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/Library/Application Support/Claude/claude_desktop_config.json");
     expect(configFile("vscode", posix, options)).toBe("/home/ana/work/shop/.vscode/mcp.json");
@@ -252,6 +254,10 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("claude-code", posix, { home: "/home/ana", env })).toBe("/srv/claude-work/.claude.json");
     expect(configFile("codex", posix, { home: "/home/ana", env })).toBe("/srv/codex/config.toml");
     expect(configFile("gemini", posix, { home: "/home/ana", env })).toBe("/srv/gem/.gemini/settings.json");
+    // Qwen Code: $QWEN_HOME replaces ~/.qwen itself; ~ is the home folder, a relative path is from the project.
+    expect(configFile("qwen", posix, { home: "/home/ana", env: { QWEN_HOME: "/srv/qwen" } })).toBe("/srv/qwen/settings.json");
+    expect(configFile("qwen", posix, { home: "/home/ana", env: { QWEN_HOME: "~/qwen-config" } })).toBe("/home/ana/qwen-config/settings.json");
+    expect(configFile("qwen", posix, { home: "/home/ana", env: { QWEN_HOME: "cfg/qwen" } })).toBe("/home/ana/work/shop/cfg/qwen/settings.json");
   });
 
   test("Windows paths", () => {
@@ -261,6 +267,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("cursor", win, home)).toBe("C:\\work\\shop\\.cursor\\mcp.json");
     expect(configFile("cursor", win, { ...home, global: true })).toBe("C:\\Users\\Ana Li\\.cursor\\mcp.json");
     expect(configFile("gemini", win, home)).toBe("C:\\Users\\Ana Li\\.gemini\\settings.json");
+    expect(configFile("qwen", win, home)).toBe("C:\\Users\\Ana Li\\.qwen\\settings.json");
+    expect(configFile("qwen", win, { home: "C:\\Users\\Ana Li", env: { QWEN_HOME: "D:\\qwen" } })).toBe("D:\\qwen\\settings.json");
+    expect(configFile("qwen", win, { home: "C:\\Users\\Ana Li", env: { QWEN_HOME: "~\\qwen-config" } })).toBe("C:\\Users\\Ana Li\\qwen-config\\settings.json");
     expect(configFile("claude-desktop", win, home)).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Claude\\claude_desktop_config.json");
     expect(configFile("vscode", win, home)).toBe("C:\\work\\shop\\.vscode\\mcp.json");
     expect(configFile("opencode", win, home)).toBe("C:\\work\\shop\\opencode.json");
@@ -286,6 +295,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(entryFor("claude-code", posix)).toEqual({ type: "stdio", ...SERVER });
     expect(entryFor("codex", posix)).toEqual(SERVER);
     expect(entryFor("gemini", posix)).toEqual(SERVER);
+    // Qwen Code: Gemini CLI's shape, started in the folder it runs in.
+    expect(entryFor("qwen", posix)).toEqual(SERVER);
     // Copilot CLI: its own `local` type, all tools, no --root (it starts the server in the folder it runs in).
     expect(entryFor("copilot", posix)).toEqual({ type: "local", ...SERVER, tools: ["*"] });
     // Cline: an editor's extension host, so Claude Desktop's entry (absolute Node, --root the project) with Cline's own `type`.
@@ -653,6 +664,7 @@ describe("setup --write: in a temporary HOME", () => {
     codex: () => path.join(home, ".codex", "config.toml"),
     cursor: () => path.join(project, ".cursor", "mcp.json"),
     gemini: () => path.join(home, ".gemini", "settings.json"),
+    qwen: () => path.join(home, ".qwen", "settings.json"),
     opencode: () => path.join(project, "opencode.json"),
     copilot: () => path.join(home, ".copilot", "mcp-config.json"),
     cline: () => path.join(home, ".cline", "data", "settings", "cline_mcp_settings.json"),
@@ -673,6 +685,7 @@ describe("setup --write: in a temporary HOME", () => {
     codex: `model = "o3"\n\n[mcp_servers.github]\ncommand = "gh-mcp"\nargs = []\n`,
     cursor: `{\n  "mcpServers": {\n    "github": { "command": "gh-mcp", "args": [] }\n  }\n}\n`,
     gemini: `{\n  // user settings\n  "theme": "GitHub",\n  "mcpServers": {\n    "github": { "command": "gh-mcp" }\n  }\n}\n`,
+    qwen: `{\n  // Qwen Code user settings\n  "\$version": 3,\n  "general": { "vimMode": false },\n  "mcpServers": {\n    "github": { "command": "gh-mcp", "trust": false }\n  }\n}\n`,
     opencode: `{\n  "$schema": "https://opencode.ai/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n}\n`,
     copilot: `{\n  // personal servers\n  "mcpServers": {\n    "github": {\n      "type": "local",\n      "command": "gh-mcp",\n      "args": ["--all"],\n      "env": {},\n      "tools": ["*"]\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp",\n      "headers": { "CONTEXT7_API_KEY": "YOUR-API-KEY" },\n      "tools": ["*"]\n    }\n  },\n  "trusted_folders": ["/x"]\n}\n`,
     cline: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "disabled": false,\n      "autoApprove": ["list_issues"],\n      "timeout": 60\n    },\n    "remote": {\n      "url": "https://example.com/mcp",\n      "type": "streamableHttp",\n      "disabled": true,\n      "autoApprove": []\n    }\n  }\n}`,
@@ -722,6 +735,13 @@ describe("setup --write: in a temporary HOME", () => {
       const after = fs.readFileSync(file, "utf8");
       expect(after).toContain("gh-mcp");
       if (agent === "gemini") expect(after).toContain("// user settings");
+      if (agent === "qwen") {
+        expect(after).toContain("// Qwen Code user settings");
+        const parsed = JSON.parse(blankJsonComments(after));
+        expect(parsed.general).toEqual({ vimMode: false });
+        expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp", trust: false });
+        expect(parsed.mcpServers["vibe-atlas"]).toEqual(SERVER);
+      }
       if (agent === "opencode") {
         expect(after).toContain("// project settings");
         const parsed = JSON.parse(blankTrailingCommas(blankJsonComments(after)));
@@ -1492,6 +1512,11 @@ describe("setup --write: in a temporary HOME", () => {
     expect(fs.existsSync(path.join(codexHome, "config.toml"))).toBe(true);
     expect(await run("gemini", { env: { GEMINI_CLI_HOME: path.join(home, "g") } })).toBe(0);
     expect(fs.existsSync(path.join(home, "g", ".gemini", "settings.json"))).toBe(true);
+    expect(await run("qwen", { env: { QWEN_HOME: path.join(home, "q") } })).toBe(0);
+    expect(fs.existsSync(path.join(home, "q", "settings.json"))).toBe(true);
+    expect(fs.existsSync(path.join(home, ".qwen"))).toBe(false);
+    expect(output).toContain("vibe-atlas recap --agent qwen");
+    expect(output).toContain("Web Shell");
   });
 
   /** A stand-in for the claude CLI: does what `claude mcp add-json` / `remove --scope user` do to the file (measured with 2.1.351). */
@@ -1736,5 +1761,11 @@ describe("setup: the printed Gemini CLI line", () => {
     expect(setupText(posix)).toContain("setup --write claude-code /home/ana/work/shop");
     const winLine = setupText(win).split("\n").find((l) => l.trim().startsWith("gemini mcp add"))!.trim();
     expect(winLine).toBe('gemini mcp add --scope user vibe-atlas node -- "C:\\Users\\Ana Li\\vibe-atlas\\backend\\dist\\index.js" --stdio --live');
+  });
+
+  test("qwen mcp add takes the same form (its handler appends what follows --)", () => {
+    const line = setupText(posix).split("\n").find((l) => l.trim().startsWith("qwen mcp add"))!.trim();
+    expect(line).toBe("qwen mcp add --scope user vibe-atlas node -- '/home/ana/code/vibe atlas/backend/dist/index.js' --stdio --live");
+    expect(setupText(posix)).toContain("recap --agent qwen /home/ana/work/shop");
   });
 });

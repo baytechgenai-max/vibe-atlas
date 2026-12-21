@@ -194,6 +194,20 @@
  *   (since 1.19: the agent attaches a tool's `_meta.ui.resourceUri` resource to its result, crates/oi-kit-agent/src/mcp/lease.rs,
  *   and ui/desktop/src/components/McpApps renders it in a sandboxed iframe); the CLI is a terminal, so the map
  *   draws in the desktop app only.
+ * - Qwen Code (github.com/QwenLM/qwen-code, an open-source fork of Gemini CLI), read at tag v0.30.9 (commit 07cb75e,
+ *   2026-12-20); Qwen Code was not run here. MCP servers are `mcpServers` in `settings.json`, the same
+ *   `{ command, args, env?, cwd?, timeout?, trust? }` shape as Gemini CLI (packages/settings/src/config/settingsSchema.ts;
+ *   `qwen mcp add`, packages/cli/src/commands/mcp/add.ts; docs/users/features/mcp.md "Where configuration is stored":
+ *   user scope `~/.qwen/settings.json`, project scope `.qwen/settings.json`). The user file is in Qwen Code's global
+ *   folder, `$QWEN_HOME` when set (it replaces `~/.qwen` itself, unlike `GEMINI_CLI_HOME`; a leading `~` is the home
+ *   folder and a relative path is taken from the current folder: `Storage.getGlobalQwenDir`,
+ *   packages/core/src/config/storage.ts). Qwen Code reads it with comments stripped (`stripJsonComments`,
+ *   packages/settings/src/config/settings.ts), so comments are kept. A stdio server starts with the entry's `cwd`, else
+ *   in the folder Qwen Code runs in (packages/core/src/tools/mcp-client.ts): no `--root`. In an untrusted folder Qwen
+ *   Code connects no MCP server, user scope included. MCP Apps: Qwen Code's Web Shell (the browser UI `qwen serve`
+ *   serves, which the desktop app also shows) is a host (packages/web-shell/client/components/messages/McpApp.tsx, the
+ *   ext-apps AppBridge; `rendersMcpApps` in packages/core/src/config/config.ts); the `qwen` terminal is not, so the
+ *   map draws in the Web Shell only.
  *
  * The two MCP Apps hosts, where the map draws inside the chat (read 2026-12-21; neither app was
  * started here):
@@ -235,7 +249,7 @@ import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./set
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -251,6 +265,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   zed: "Zed",
   continue: "Continue",
   goose: "Goose",
+  qwen: "Qwen Code",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -452,6 +467,17 @@ export function gooseConfigDir(p: path.PlatformPath, platform: NodeJS.Platform, 
   return p.join(env.XDG_CONFIG_HOME && p.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : p.join(home, ".config"), "goose");
 }
 
+/**
+ * Qwen Code's global folder (`Storage.getGlobalQwenDir`): `$QWEN_HOME` when set (`~` is the home folder, a relative
+ * path is from `cwd`), else `~/.qwen`.
+ */
+export function qwenGlobalDir(p: path.PlatformPath, home: string, env: Record<string, string | undefined>, cwd: string): string {
+  const value = env.QWEN_HOME;
+  if (!value) return p.join(home, ".qwen");
+  const expanded = value === "~" || value.startsWith("~/") || value.startsWith("~\\") ? p.join(home, ...value.slice(2).split(/[/\\]+/).filter(Boolean)) : value;
+  return p.isAbsolute(expanded) ? expanded : p.resolve(cwd, expanded);
+}
+
 /** The file each agent reads its MCP servers from, for the platform the input is for. */
 export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform" | "project">, options: TargetOptions): string {
   const p = input.platform === "win32" ? path.win32 : path.posix;
@@ -465,6 +491,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return options.global ? p.join(home, ".cursor", "mcp.json") : p.join(input.project, ".cursor", "mcp.json");
     case "gemini":
       return p.join(env.GEMINI_CLI_HOME || home, ".gemini", "settings.json");
+    case "qwen":
+      return p.join(qwenGlobalDir(p, home, env, input.project), "settings.json");
     case "opencode":
       return openCodeFile(p, options.global ? openCodeConfigDir(p, home, env) : input.project, options.exists);
     case "copilot":
@@ -550,7 +578,7 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
     file: configFile(agent, input, options),
     format: agent === "codex" ? "toml" : agent === "continue" ? "yaml" : agent === "goose" ? "goose-yaml" : "json",
     // The root .mcp.json is shared with Claude Code, which reads plain JSON: no comments there.
-    comments: agent === "gemini" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "kilo" || agent === "zed",
+    comments: agent === "gemini" || agent === "qwen" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "kilo" || agent === "zed",
     trailingCommas: agent === "opencode" || agent === "kilo" || agent === "zed",
     key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "kilo" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : "mcpServers",
     entry: entryFor(agent, input, options.global),
@@ -1764,6 +1792,14 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("Zed does not draw MCP Apps views (its MCP client, v1.33.0, never reads ui:// resources), so the map does not draw there: the tools answer in text,");
     say("with the link to open the map in your browser.");
     say("Zed users can recap too: vibe-atlas recap --agent zed reads what a Zed agent thread in this project touched (Zed's threads.db; Node 22.15+ or Bun reads its compressed threads).");
+    return 0;
+  }
+  if (agent === "qwen") {
+    say("That is Qwen Code's user settings: it applies to every project, and Qwen Code starts the server in the folder it runs in, so it maps that folder.");
+    say("Start qwen in your project (a trusted folder: Qwen Code connects no MCP server in an untrusted one) and ask it to \"show me the atlas\"; /mcp or qwen mcp list shows the server.");
+    say("Qwen Code's Web Shell (the browser UI of qwen serve, also in the Qwen Code desktop app) renders MCP Apps views, so the map should draw in its chat there;");
+    say("the qwen terminal does not: its tools answer in text, with the link to open the map in your browser.");
+    say("Qwen Code users can recap too: vibe-atlas recap --agent qwen reads what a Qwen Code session there touched.");
     return 0;
   }
   if (agent === "opencode") {

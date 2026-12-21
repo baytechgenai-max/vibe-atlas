@@ -1,6 +1,6 @@
 /**
  * `vibe-atlas setup [dir]`: the exact lines that add this Vibe Atlas to Claude Code, Codex, Cursor,
- * Gemini CLI, OpenCode, GitHub Copilot CLI, Cline, Claude Desktop and VS Code, with this machine's paths filled in, so nobody has to work out where the clone
+ * Gemini CLI, Qwen Code, OpenCode, GitHub Copilot CLI, Cline, Claude Desktop and VS Code, with this machine's paths filled in, so nobody has to work out where the clone
  * lives or which config scope reaches their project. It prints; it changes nothing. (`setup --write
  * <agent>` makes the change itself, after showing it and asking: `setup-write.ts`.)
  *
@@ -301,7 +301,8 @@ export function setupText(input: SetupInput): string {
   const cursor = cursorJson(input).split("\n").map((line) => `  ${line}`).join("\n");
   // In the user's own terminal npx needs no `cmd /c`.
   const open = input.npx ? [input.platform === "win32" ? "npx" : input.npx.npx, "-y", input.npx.spec] : [input.node, input.script];
-  // `gemini mcp add <name> <command> [args...]`: server flags go after `--` (its documented form).
+  // `gemini mcp add <name> <command> [args...]`: server flags go after `--` (its documented form). `qwen mcp add` takes the
+  // same form: its handler appends what follows `--` to the args (packages/cli/src/commands/mcp/add.ts, v0.30.9).
   const [geminiCommand, ...geminiArgs] = serverArgs(input);
   const gemini = [geminiCommand!, "--", ...geminiArgs].map(q).join(" ");
   return [
@@ -321,6 +322,11 @@ export function setupText(input: SetupInput): string {
     ``,
     `Gemini CLI, for every project (written to ~/.gemini/settings.json):`,
     `  gemini mcp add --scope user vibe-atlas ${gemini}`,
+    ``,
+    `Qwen Code, for every project (written to ~/.qwen/settings.json, $QWEN_HOME/settings.json when set):`,
+    `  qwen mcp add --scope user vibe-atlas ${gemini}`,
+    `  Its Web Shell (qwen serve, the desktop app) draws the map in the chat (MCP Apps); the qwen terminal answers in text, with the link to the map.`,
+    `  Qwen Code users can recap too: ${[...open, "recap", "--agent", "qwen", input.project].map(q).join(" ")}`,
     ``,
     `OpenCode, for this project: add this to "mcp" in ${openCodeFile} (or opencode.jsonc)`,
     `  ${memberLine({ type: "local", command: [cursorServer.command, ...cursorServer.args], enabled: true })}`,
@@ -377,13 +383,13 @@ export function setupText(input: SetupInput): string {
     `  VS Code's docs mark .vscode/mcp.json deprecated (removed February 2027): setup --write vscode --vscode-file root writes the project's .mcp.json instead.`,
     ``,
     `Or let Vibe Atlas make the change for one agent (claude-code, codex, cursor, gemini, opencode,`,
-    `copilot, cline, roo, kilo, zed, continue, goose, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
+    `copilot, cline, roo, kilo, zed, continue, goose, qwen, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
     `--remove instead of --write undoes it.`,
     `  ${[...open, "setup", "--write", "claude-code", input.project].map(q).join(" ")}`,
     ``,
     `Then start the agent in your project and ask it to "show me the atlas": the reply has the link`,
     `to the map. Files it edits light up as they change; it can also mark what it reads and plans.`,
-    `Check it in the project: codex mcp list, cursor-agent mcp list, gemini mcp list, opencode mcp list, /mcp in copilot, the MCP Servers panel in cline or roo, kilo mcp list, the agent panel's MCP Servers settings in zed, Goose's Extensions screen (desktop) or goose info -v (CLI), or claude mcp list once claude`,
+    `Check it in the project: codex mcp list, cursor-agent mcp list, gemini mcp list, qwen mcp list, opencode mcp list, /mcp in copilot, the MCP Servers panel in cline or roo, kilo mcp list, the agent panel's MCP Servers settings in zed, Goose's Extensions screen (desktop) or goose info -v (CLI), or claude mcp list once claude`,
     `has been started there (before that it says "not trusted").`,
     `"Already exists"? Remove the old entry first: claude mcp remove --scope user vibe-atlas.`,
     ``,

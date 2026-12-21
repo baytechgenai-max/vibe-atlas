@@ -4,7 +4,7 @@
 
 **See what your coding agent did to your codebase, and what to check before you trust it.**
 
-You hand Claude Code, Codex, Cursor, Gemini CLI, OpenCode, GitHub Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat or Goose a task, walk away, and come back to "Done". The diff shows
+You hand Claude Code, Codex, Cursor, Gemini CLI, OpenCode, GitHub Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose or Qwen Code a task, walk away, and come back to "Done". The diff shows
 the changed lines. It does not show whether the tests passed after the agent's last edit, whether
 it skipped a test to get there, whether it touched CI, `.env`, `package.json` or its own
 instructions, edited outside the repository, or ran `git push --force` or `rm -rf`.
@@ -70,14 +70,14 @@ Code, Cursor, Codex, anything): files it changes pulse on the map, then fade. Ct
 
 `setup` prints, with this clone's paths and your project's filled in, one command for Claude Code
 (`claude mcp add --scope user ...`, for every project, run from any folder), one for Codex
-(`codex mcp add ...`), one for Gemini CLI (`gemini mcp add --scope user ...`), the
+(`codex mcp add ...`), one for Gemini CLI (`gemini mcp add --scope user ...`) and Qwen Code (`qwen mcp add --scope user ...`), the
 `.cursor/mcp.json` for Cursor, and the entries for Claude Desktop and VS Code, the MCP Apps hosts
 where the map draws inside the chat. Then ask the agent to "show me the atlas": the reply carries the
 map's link, and the agent can mark the files it reads, edits and plans. It changes nothing on its
 own; [Let your agent draw on the map](#let-your-agent-draw-on-the-map-mcp) says what the agent gets.
 
 <a id="setup-write"></a>**Or let it write the entry.** `setup --write <agent> [dir]` adds Vibe Atlas
-to one agent's config: `claude-code`, `codex`, `cursor`, `gemini`, `opencode`, `copilot`, `cline`, `roo`, `kilo`, `zed`, `continue`, `goose`, `claude-desktop` or `vscode`. It first prints the change as
+to one agent's config: `claude-code`, `codex`, `cursor`, `gemini`, `opencode`, `copilot`, `cline`, `roo`, `kilo`, `zed`, `continue`, `goose`, `qwen`, `claude-desktop` or `vscode`. It first prints the change as
 a diff of that file and asks (`--yes` skips the question; without a terminal it writes nothing
 unless `--yes` is given), copies the file to `<file>.vibe-atlas-<time>.bak`, and changes only the
 `vibe-atlas` entry: other servers, comments and indentation stay as they were. Run again, it says
@@ -90,6 +90,7 @@ there is nothing to change, or updates an entry that points somewhere else (a mo
 | Codex | `~/.codex/config.toml` (`$CODEX_HOME` when set), `[mcp_servers.vibe-atlas]` | the file, as `codex mcp add` writes it |
 | Cursor | the project's `.cursor/mcp.json`; `--global`: `~/.cursor/mcp.json` (no `--root`: the map follows the folder Cursor starts it in) | the file |
 | Gemini CLI | `~/.gemini/settings.json` (`$GEMINI_CLI_HOME/.gemini` when set), `mcpServers` | the file (comments kept) |
+| Qwen Code | `~/.qwen/settings.json` (`$QWEN_HOME/settings.json` when set: `$QWEN_HOME` replaces `~/.qwen`), `mcpServers`, entry `{ "command", "args" }` as for Gemini CLI (no `--root`: the map follows the folder you run `qwen` in) | the file (comments kept). Its Web Shell (`qwen serve`, also the Qwen Code desktop app) draws the map in the chat (MCP Apps); the `qwen` terminal answers in text. Qwen Code connects no MCP server in an untrusted folder |
 | OpenCode | like Cursor: the project's `opencode.json` (or the `opencode.jsonc` / `.opencode/` file it already has); `--global`: `~/.config/opencode/opencode.json` (`$OPENCODE_CONFIG_DIR`, or `$XDG_CONFIG_HOME/opencode`, when set; no `--root`). Key `mcp`, entry `{ "type": "local", "command": [...], "enabled": true }`, the form OpenCode 1.x and 2.x both read | the file (comments and trailing commas kept). OpenCode's terminal does not draw the map: the tools answer in text, with the map's link. `recap --agent opencode` reads OpenCode's sessions |
 | GitHub Copilot CLI | `~/.copilot/mcp-config.json` (`$COPILOT_HOME` when set), `mcpServers`, entry `{ "type": "local", "command", "args", "tools": ["*"] }` (no `--root`: the map follows the folder you run `copilot` in) | the file (comments kept; a new file is private, mode 0600). Copilot CLI is a terminal, so the map view does not draw there: the tools answer in text, with the map's link. `recap --agent copilot` reads its sessions too |
 | Cline | `cline_mcp_settings.json`, `mcpServers`, entry `{ "type": "stdio", "command", "args" }` with `--root` your project (the extension host starts it in no project folder; one project at a time, run it again elsewhere and the entry is replaced; through npx also `env.PATH`, as for Claude Desktop). Cline 4.x (VS Code, its CLI and JetBrains) reads `~/.cline/data/settings/` (`$CLINE_MCP_SETTINGS_PATH`, else `$CLINE_DATA_DIR/settings`, else `$CLINE_DIR/data/settings`); Cline 3.x reads `<VS Code user data>/User/globalStorage/saoudrizwan.claude-dev/settings/` (macOS `~/Library/Application Support/Code`, Linux `~/.config/Code`, Windows `%APPDATA%\Code`). Without `--editor` it writes the 4.x file if that exists, else the first 3.x file that exists, else the 4.x file; `--editor shared\|code\|insiders\|vscodium\|cursor\|windsurf` picks (4.x copies the 3.x file's servers once at the upgrade and never again) | the file (plain JSON: Cline reads it with `JSON.parse`, so comments are refused; Cline's own `disabled`, `autoApprove`, `timeout` on the entry are kept). Cline does not draw MCP Apps views (its VS Code extension never reads `ui://` resources), so the map does not draw there: the tools answer in text, with the map's link. `recap --agent cline` reads its task files (not 4.x's own session store yet) |
@@ -111,6 +112,8 @@ read as documented and in `@github/copilot`'s published code, not run. Cline's t
 `chat.mcp.apps.enabled` setting is on.
 
 Goose's `extensions` entry, its config path and the rule that a stdio extension starts in the session's folder come from its source and docs (github.com/block/goose, tag `v1.64.0`: `config/paths.rs`, `config/extensions.rs`, `config/base.rs`, `oi-kit-agent/src/extension.rs`, `documentation/docs/guides/config-files.md`), Goose not run. Its desktop app renders MCP Apps (`ui://`) views since 1.19 (`ui/desktop/src/components/McpApps`, `oi-kit-agent/src/mcp/lease.rs`), so `setup --write goose` says the map should draw there.
+
+Qwen Code's `mcpServers` entry, its user settings path (`$QWEN_HOME`), the comment stripping, the stdio start folder and its MCP Apps host (the Web Shell's `McpApp.tsx`, not the terminal) come from its source and docs (github.com/QwenLM/qwen-code, tag `v0.30.9`, commit `07cb75e`: `packages/settings/src/config/settings.ts`, `packages/core/src/config/storage.ts`, `packages/core/src/tools/mcp-client.ts`, `packages/cli/src/commands/mcp/add.ts`, `packages/web-shell/client/components/messages/McpApp.tsx`, `docs/users/features/mcp.md`), Qwen Code not run.
 
 Zed's `context_servers` entry, its two settings files and the worktree-trust rule come from its source and docs (github.com/zed-industries/zed, tag `v1.33.0`; the entry was nested with a `source` key before
 Zed migrated it), Zed not run. Zed's MCP client has no `ui://` handling, so `setup --write zed` says the map does not draw there.
@@ -159,7 +162,7 @@ link (details in [Security](#security)).
 ## What a recap tells you
 
 **What did your agent do, and should you trust it?** `vibe-atlas recap` reads the agent's own
-transcript (Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat or Goose) after the fact and opens with a checklist a diff cannot give
+transcript (Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose or Qwen Code) after the fact and opens with a checklist a diff cannot give
 you: did the last test run pass after the last code edit, did tests change with the code or get
 weakened (a `.skip` added, assertions removed), did it touch dependencies, CI, secrets or its own
 instructions, edit outside the folder, force-push or `rm -rf`, and where it went round in
@@ -169,7 +172,7 @@ is no score. `recap --markdown` prints it for a pull request, and the
 [More below](#before-you-trust-it-the-review-checklist).
 
 **Browse, replay and share what your agent sessions did.** `vibe-atlas sessions` lists the Claude
-Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat and Goose sessions recorded for a folder (when, how long, what they edited, what their shell
+Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose and Qwen Code sessions recorded for a folder (when, how long, what they edited, what their shell
 commands changed, what deserves a look; the agent's titles, not your prompts), `recap 3 --open` replays one
 on the map, and `recap 3 --export recap.html` turns it into one self-contained page to share:
 paths, counts, flags and times, secrets masked. [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
@@ -283,13 +286,13 @@ started, how long it ran, which agent, files edited and how many of them new, fi
 commands changed (from git), flags worth a look, and a title.
 
 - **Private by default.** The title is the agent's own (a Claude Code `/rename`, else its AI
-  title; Codex's thread name; Gemini CLI's session summary; OpenCode's session title; Copilot CLI's session name; Cline 4.x's session title; Kilo 7's session title; Continue's session title; Cline 3.x, Roo Code, the earlier Kilo Code, Aider and Zed have none; Goose's is its session name, which you can set yourself; VS Code Copilot Chat's is the session's own title when it has one) or made from the edits ("5 files edited in src"), **not your
+  title; Codex's thread name; Gemini CLI's session summary; OpenCode's session title; Copilot CLI's session name; Cline 4.x's session title; Kilo 7's session title; Continue's session title; Qwen Code's title (its /rename or the one its model writes); Cline 3.x, Roo Code, the earlier Kilo Code, Aider and Zed have none; Goose's is its session name, which you can set yourself; VS Code Copilot Chat's is the session's own title when it has one) or made from the edits ("5 files edited in src"), **not your
   prompt**. An agent's title is its summary of the session, so it can paraphrase what you asked
   (it is masked for secrets and cut to 60 characters). `--prompts` adds each session's first
   prompt, shortened to 80 characters with secrets masked, for your own terminal. The export below
   carries neither titles nor prompts (Cursor's transcripts carry no title: its rows are titled from
   the edits). `--json` for scripts; `--limit <n>` (default 20) or `--all`;
-  `--agent claude|codex|cursor|gemini|opencode|copilot`.
+  `--agent claude|codex|cursor|gemini|opencode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen`.
 - **Pick one** by its number (`recap 3`, `recap <dir> 3`, `--session 3`) or an id prefix
   (`recap <dir> 1111aaaa`). A folder named only with digits: write `./3`.
 - **Browse them on the map:** `recap --open` and `sessions --open` show a session bar above the
@@ -318,9 +321,9 @@ A diff view (Claude Code's `/diff`, `git diff`) shows the changed lines in the r
 adds what a diff leaves out: whether the tests ran and passed after the last edit, tests weakened
 or left alone, edits outside the folder, risky commands, secret, CI and dependency files flagged,
 sub-agents' edits, the files the agent's **shell commands** changed, a replay timeline, and
-**Codex**, **Cursor**, **Gemini CLI**, **OpenCode**, **GitHub Copilot CLI**, **Cline**, **Roo Code**, **Kilo Code**, **Aider**, **Zed**, **Continue** and **GitHub Copilot Chat in VS Code** sessions as well as Claude Code's.
+**Codex**, **Cursor**, **Gemini CLI**, **OpenCode**, **GitHub Copilot CLI**, **Cline**, **Roo Code**, **Kilo Code**, **Aider**, **Zed**, **Continue**, **GitHub Copilot Chat in VS Code**, **Goose** and **Qwen Code** sessions as well as Claude Code's.
 
-Which agents `recap` reads (the newest session in the folder; `--agent claude|codex|cursor|gemini|opencode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose` picks one):
+Which agents `recap` reads (the newest session in the folder; `--agent claude|codex|cursor|gemini|opencode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen` picks one):
 
 | Agent | Where its sessions are | What `recap` knows |
 |---|---|---|
@@ -338,6 +341,7 @@ Which agents `recap` reads (the newest session in the folder; `--agent claude|co
 | Continue (continue.dev: the VS Code and JetBrains extensions, and its `cn` command line) | `sessions/<id>.json` in Continue's global folder (`~/.continue`, or `$CONTINUE_GLOBAL_DIR`), with the `sessions.json` index beside them; a session is found by the folder it was started in (`workspaceDirectory`: the extension's `file:///` URI of the first workspace folder, `cn`'s working directory) | edits (`edit_existing_file`: **counted as made, with no line counts**, Continue keeps the model's snippet and not the merged file; `create_new_file`, `single_find_and_replace`, `multi_edit`: the lines from the call; `cn`'s `Edit`, `MultiEdit` and `Write`: the lines from the diff in the result), reads (`read_file`, `Read`), searches (`ls`, `grep_search`, `file_glob_search`, `Search`), commands (`run_terminal_command`, `Bash`) with the outcome from the status Continue records on the terminal's output (`Command failed with exit code N`, `Command completed`, `Command timed out`, a background one, a remote window's with no output) or, from `cn`, the `Error (exit code N)` error result; a call a person rejected or a policy blocked never ran. **`cn` records no exit code for a command that exited non-zero without writing to stderr**, so such a result is read as done with that said. **A Continue session has no time for each step** (the index has when it was created, the file when it was last saved): the replay has nothing to play, and the files changed by shell commands are judged over the whole session |
 | GitHub Copilot Chat in VS Code (agent mode; the chat view's sessions, not Cursor's) | `<VS Code user data>/User/workspaceStorage/<workspace id>/chatSessions/<session id>.jsonl` (macOS `~/Library/Application Support/Code`, Linux `$XDG_CONFIG_HOME/Code` or `~/.config/Code`, Windows `%APPDATA%\Code`; also `Code - Insiders`, `Code - OSS`, VSCodium, `VSCODE_PORTABLE`'s `user-data`, the Flatpak builds): an append log from VS Code 1.109, `<session id>.json` (the whole session) before it; the `workspace.json` beside the folder names the folder (or, for a multi-root workspace, the `.code-workspace` file whose folders count); a window with no folder keeps its sessions in `globalStorage/emptyWindowChatSessions` and is found only when the session names a `workingDirectory` | edits (the `textEditGroup` parts Copilot's edit tools stream: lines added from the new text, lines removed from the range the edit covered, so an approximation; files created by `create_file` marked; notebook edits; renames, deletes and creates from `workspaceEdit` / `externalEdit`), reads (`read_file`, file links in the tool's messages), searches (`grep_search`, `file_search`, `semantic_search`, `list_dir`, the files the search listed), commands (`run_in_terminal`) with the exit code and the output VS Code's terminal integration kept, the command as the person edited it, the test summary, a refused one that never ran, a background run, a cancelled one (exit code -1) and one that has no exit code as unknown, with the reason; a sub-agent's steps are in the same session. **A request the person took back** (a restored checkpoint) has its edits marked as not happening. Steps have their own times where VS Code kept them (a tool's start and end, a terminal command's time and duration), else follow the last known time; a session with no step times has no replay. Whether you kept or undid an edit in the editor afterwards is not in the record |
 | Goose (Block's open-source agent: the `goose` CLI and Goose Desktop) | `sessions/sessions.db` in Goose's data folder (`~/.local/share/goose` or `$XDG_DATA_HOME/goose` on macOS and Linux, `%APPDATA%\Block\goose\data` on Windows, `$GOOSE_PATH_ROOT/data` when set): a SQLite file, one row per session with its working folder, the messages in a second table; a session is found by its working folder, sub-agent sessions are read with their parent; the `.jsonl` files of Goose before 1.10 (left on disk after the import) are read too, when the database does not already hold them | edits (`write`, `edit`; the older `text_editor` `write`, `str_replace` with its input or a `diff` of several files, `insert`, `undo_edit`), reads (`read_image`, `view`), searches (`tree`, `analyze`), commands (`shell`) with the exit code from the shell's structured result (a timeout, a command the person declined, a command with no result are told apart; the older shell records no exit code, so its test runs are "unknown"), a time for each step (the result message's), sub-agent sessions | the content a `write` replaced (only the new lines count), whether the person undid an edit afterwards, files read through the shell; tools of other extensions are counted, not read |
+| Qwen Code (QwenLM's open-source agent, a fork of Gemini CLI: the `qwen` terminal, its Web Shell and desktop app) | `~/.qwen/projects/<project>/chats/<session id>.jsonl` (`<project>` is the folder's path with every other character as `-`; `$QWEN_RUNTIME_DIR`, the `advanced.runtimeOutputDir` setting or `$QWEN_HOME` move `~/.qwen`), background sub-agents' `subagents/<session id>/` included; before v0.4.0, Gemini CLI's older `tmp/<SHA-256>/chats/session-*.json` | edits (`edit`, `write_file`, line counts from the diff Qwen Code keeps, new files marked), reads (`read_file`), searches (`grep_search`, `glob`, `list_directory`), commands with the exit code from Qwen Code's shell result (a timeout, a declined command that never ran, one stopped while it ran or with no result unknown), test summaries, each call's time |
 
 Cursor's transcript format is not documented (its hooks are handed the file as `transcript_path`);
 the parser reads only the shape above and skips what it does not know.
@@ -355,6 +359,15 @@ its `toolCalls` changes: `{"id","name","args","status","result","resultDisplay",
 `{"$set"}`, `{"$patch"}` or `{"$rewindTo"}` record. A rewind or a masked result changes what the model sees
 next, not what ran: calls and their first result are kept. Checkpoints and `/chat save` files are copies of
 the conversation and are not read. `GEMINI_CLI_HOME` is honoured.
+Qwen Code's session format is not documented either; the parser follows its writer (`ChatRecordingService` in QwenLM/qwen-code,
+read at tag v0.30.9, commit `07cb75e`). Each line is a record `{"uuid","parentUuid","sessionId","timestamp","type","cwd",...}`:
+`user` (the prompt, its typed words in `systemPayload.displayText`), `assistant` (`message.parts` with `functionCall`s),
+`tool_result` (a `functionResponse` and `toolCallResult { callId, status, resultDisplay }`; a display over 8 KB is kept
+as a `$qwenDisplayEnvelope`, raw DEFLATE in base64, which is opened) or `system` (title, compression, rewind). Its
+records share `uuid` / `parentUuid` with Claude Code's but hold Gemini-style `parts`, which is how a file given by
+path is told apart. Records copied by `/branch` (`forkedFrom`) ran in their own session and are skipped; a rewind
+changes what the model sees next, not what ran. Sessions from before v0.4.0 are Gemini CLI's older one-object
+format with `qwen` messages and are read by the Gemini CLI parser.
 OpenCode's store is not documented either; the parser follows OpenCode's own schemas (anomalyco/opencode, read at
 v1.1.65, v1.2.0, v1.19.6 and v2.6.6) and skips what it does not know. It has kept sessions three ways, all read: JSON
 files under `storage/` (1.0 to 1.1: `session/<project>/<id>.json`, `message/<session>/<id>.json`,
@@ -606,6 +619,7 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
 - **Continue:** the session's `history`, in order: each assistant message's `toolCalls` with the result found by call id (the state's `output` and `status`, else the `tool` message after it); `status` `errored` or `canceled` (a rejected or blocked call) did not happen; a call with no result (`calling`) is a command of unknown outcome. Touches are one millisecond apart from the session's creation time in the index (the order only).
 - **VS Code Copilot Chat:** a session's requests, in order, each with its response parts. A tool call (`toolInvocationSerialized`) is a call; `run_in_terminal`, `read_file` and the search tools are touches; the edits are the `textEditGroup`, `notebookEditGroup`, `externalEdit` and `workspaceEdit` parts that follow the edit tool's call (a call with an error or a refusal streamed none). A request with `shouldBeRemovedOnSend` (a restored checkpoint) has its edits marked as not happening, from the undo stop it names when it names one. A step's time is its tool's `completedAt`, a terminal command's own timestamp plus duration, an edit's its tool's.
 - **Goose:** a session's messages, in order: a tool request and its result by id; `write` and `edit` take their lines from the call (`write` is new when the result says "Created"), a result with `isError` did not happen; a `shell` result's `structuredContent` gives the exit code, a timeout, or none (killed). Touches carry the time of their result message.
+- **Qwen Code:** a session's records, in order, its background sub-agents' files included. `edit` (older `replace`) and `write_file` are edits, counted from the unified diff Qwen Code keeps in the result's display (else from the call; a new file when the result says "Successfully created" or "Created new file"; a failed or cancelled edit changed nothing); `read_file` reads; `grep_search`, `glob`, `list_directory` searches; `run_shell_command` commands with the exit code its `shell_result` display states (a sub-agent's result, which has no display, from the closing `Exit Code:` line), a timeout, a background start, a declined call that never ran, and "unknown" for a run stopped while it ran or one with no result. Each call has the time of its result. Calls made inside `exec` (code mode) are recorded without the call: only their edits are kept.
 - **GitHub Copilot CLI:** each session's event log, in order, its sub-agents' calls included (they
   are in the same log). `create`, `edit`, `apply_patch` and the older `str_replace_editor` are edits,
   counted from the diff Copilot CLI keeps with each, else from the call (a `create` makes a new file;
@@ -641,7 +655,7 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
 Any agent that speaks [MCP](https://modelcontextprotocol.io) can use the map directly: it opens
 the map (`show_atlas`), marks files as reading, editing, planned, done or issue with a one-line note
 (`highlight_files`), asks where the risky code is (`get_hotspots`), and reviews what a Claude Code session
-touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat or Goose). The model gets a summary of
+touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose or Qwen Code). The model gets a summary of
 a few hundred tokens once, and a line or two per highlight call; the full map goes to the view out
 of band, so a 5,000-file repository costs about the same context as a 50-file one (about 300 to
 400 tokens either way).
@@ -664,7 +678,7 @@ in, so typed in the clone it would reach no other project. Claude Code, Codex an
 start the server in the folder the agent runs in, and it maps that folder, so one entry serves
 every project. For Codex, the same command after `codex mcp add vibe-atlas --`; for Gemini CLI,
 `gemini mcp add --scope user vibe-atlas node -- /path/to/vibe-atlas/backend/dist/index.js --stdio --live`
-(its documented form: the server's own flags after `--`). `setup --write <agent>` writes any of
+(its documented form: the server's own flags after `--`); for Qwen Code the same with `qwen` in place of `gemini`. `setup --write <agent>` writes any of
 them for you ([above](#setup-write)). For Cursor,
 `setup` prints the project's `.cursor/mcp.json` with an absolute path to Node (an app started
 from the Dock does not see your shell's `PATH`) and `--root` (the Cursor CLI does not expand
@@ -822,7 +836,7 @@ node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
 | `show_atlas` | the model | Text summary, compact structured summary (no file list), full map in `_meta` for the view |
 | `highlight_files` | the model | Adds or replaces highlights; a short reply (what it marked, counts, the link), full map in `_meta` for the view |
 | `get_hotspots` | the model | Ranked hotspots as text and structured data |
-| `session_recap` | the model | What a Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat or Goose session in this folder touched: edits, files its shell commands changed (from git), edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id, id prefix or number (never a file path) and `agent`; `session: "list"` lists the folder's sessions, numbered (titles, never prompts) |
+| `session_recap` | the model | What a Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose or Qwen Code session in this folder touched: edits, files its shell commands changed (from git), edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id, id prefix or number (never a file path) and `agent`; `session: "list"` lists the folder's sessions, numbered (titles, never prompts) |
 | `atlas_data` | the view only | Full snapshot or current highlights, with optional rescan |
 | `file_preview` | the view only | First lines of a file for the detail panel |
 
