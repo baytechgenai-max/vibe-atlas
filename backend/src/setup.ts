@@ -190,6 +190,36 @@ export function zedShownFile(platform: NodeJS.Platform): string {
   return platform === "win32" ? "%APPDATA%\\Zed\\settings.json" : "~/.config/zed/settings.json";
 }
 
+/** Where Continue keeps the block files of its global folder, as printed (the project's are `.continue/mcpServers/` too). */
+export function continueShownFile(platform: NodeJS.Platform): string {
+  return platform === "win32" ? "%USERPROFILE%\\.continue\\mcpServers\\vibe-atlas.yaml" : "~/.continue/mcpServers/vibe-atlas.yaml";
+}
+
+/** A YAML double-quoted string (JSON's escapes are YAML's). */
+const yamlString = (value: string) => JSON.stringify(value);
+
+/**
+ * Vibe Atlas's own Continue block file: `name`, `version` and `schema` as Continue's docs say a block file needs
+ * (docs/customize/deep-dives/mcp.mdx, "Quick Start"), and one `mcpServers` entry (a block holds exactly one,
+ * `blockSchema` in packages/config-yaml). `connectionTimeout` (seconds) is the user's, kept when given.
+ */
+export function continueYaml(entry: { command: string; args: string[]; env?: Record<string, string> }, nl = "\n", connectionTimeout?: string): string {
+  const lines = [
+    "name: Vibe Atlas",
+    "version: 0.0.1",
+    "schema: v1",
+    "mcpServers:",
+    "  - name: vibe-atlas",
+    ...(connectionTimeout !== undefined ? [`    connectionTimeout: ${connectionTimeout}`] : []),
+    "    type: stdio",
+    `    command: ${yamlString(entry.command)}`,
+    "    args:",
+    ...entry.args.map((arg) => `      - ${yamlString(arg)}`),
+    ...(entry.env && Object.keys(entry.env).length > 0 ? ["    env:", ...Object.entries(entry.env).map(([key, value]) => `      ${key}: ${yamlString(value)}`)] : []),
+  ];
+  return lines.join(nl) + nl;
+}
+
 /** `.cursor/mcp.json` for the project: absolute Node or npx (Cursor may not see nvm's PATH) and `--root`. */
 export function cursorConfig(input: SetupInput): { mcpServers: Record<string, { command: string; args: string[] }> } {
   return { mcpServers: { "vibe-atlas": projectServer(input) } };
@@ -241,6 +271,7 @@ export function setupText(input: SetupInput): string {
   const kiloFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, "kilo.json");
   const kiloServer = claudeDesktopServer(input);
   const zedFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, ".zed", "settings.json");
+  const continueFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, ".continue", "mcpServers", "vibe-atlas.yaml");
   const cursorServer = projectServer(input);
   const cursor = cursorJson(input).split("\n").map((line) => `  ${line}`).join("\n");
   // In the user's own terminal npx needs no `cmd /c`.
@@ -297,6 +328,11 @@ export function setupText(input: SetupInput): string {
     `  Zed starts a project's server only in a trusted worktree. Zed does not draw the map: the tools answer in text, with the link to the map.`,
     `  Zed users can recap too: ${[...open, "recap", "--agent", "zed", input.project].map(q).join(" ")}  (it reads Zed's threads.db)`,
     ``,
+    `Continue, mapping this project: save this as ${continueFile} (every project: ${continueShownFile(input.platform)}, setup --write continue --global)`,
+    ...continueYaml(claudeDesktopServer(input)).trimEnd().split("\n").map((line) => `  ${line}`),
+    `  Continue's extension (VS Code, JetBrains) reads that folder in agent mode and draws the map in its chat; its cn command line reads config.yaml instead (put the same mcpServers entry there).`,
+    `  Continue users can recap too: ${[...open, "recap", "--agent", "continue", input.project].map(q).join(" ")}  (it reads ~/.continue/sessions)`,
+    ``,
     `Aider has no MCP client, so it cannot call Vibe Atlas. Read what an Aider session in this project did afterwards:`,
     `  ${[...open, "recap", "--agent", "aider", input.project].map(q).join(" ")}  (it reads the repository's .aider.chat.history.md)`,
     ``,
@@ -311,7 +347,7 @@ export function setupText(input: SetupInput): string {
     `  VS Code's docs mark .vscode/mcp.json deprecated (removed February 2027): setup --write vscode --vscode-file root writes the project's .mcp.json instead.`,
     ``,
     `Or let Vibe Atlas make the change for one agent (claude-code, codex, cursor, gemini, opencode,`,
-    `copilot, cline, roo, kilo, zed, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
+    `copilot, cline, roo, kilo, zed, continue, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
     `--remove instead of --write undoes it.`,
     `  ${[...open, "setup", "--write", "claude-code", input.project].map(q).join(" ")}`,
     ``,

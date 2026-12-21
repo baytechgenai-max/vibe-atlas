@@ -84,6 +84,13 @@
  *      exit codes from the result's words; a command with no exit code unknown; no replay (Zed keeps no
  *      time for each step); the database given by path to --session.
  *
+ *  27. Continue in a scratch `VIBE_ATLAS_CONTINUE_DIR` (`sessions/<id>.json` and the `sessions.json` index as
+ *      Continue's core/util/history.ts writes them, hand-written from its types): an agent-mode chat of the
+ *      extension (workspace as a file URI) and a `cn` session (workspace as a path), sessions, recap and
+ *      --agent continue; the edits from the tool calls (edit_existing_file with no line counts, cn's diffs),
+ *      the test runs' outcomes from the status Continue records, a force push and a skipped test flagged,
+ *      no replay (the file keeps no time for each step); a session file given by path to --session.
+ *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
  * Run `bun run build` (or `npm run build:node`) first.
@@ -95,6 +102,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { migratedStory, sdkStory, writeSdkStore, writeSession } from "../../backend/tests/support/cline-fixture.mjs";
 import { hasZstd, writeThreads, zedStory } from "../../backend/tests/support/zed-fixture.mjs";
+import { cliStory, ideStory, writeContinue } from "../../backend/tests/support/continue-fixture.mjs";
 import { besideFile, hasSqlite3, story, v1Sql, v2Sql, writeClosedDb, writeDb, writeStorage } from "../../backend/tests/support/opencode-fixture.mjs";
 
 if (typeof WebSocket === "undefined" && !process.execArgv.includes("--experimental-websocket")) {
@@ -180,7 +188,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -234,7 +242,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider or Zed session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed or Continue session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1067,6 +1075,44 @@ try {
     const zedExport = run("recap", zedRepo, "--agent", "zed", "--export", zedHtml);
     const zedExported = fs.existsSync(zedHtml) ? fs.readFileSync(zedHtml, "utf8") : "";
     check("zed: --export labels the file as a Zed session and says why there is no replay", zedExport.status === 0 && zedExported.includes("Zed session") && !zedExported.includes(zedRepo), zedExport.stderr || zedExport.stdout.slice(0, 300));
+  }
+  // --- 27. Continue (2026-12-22) ----------------------------------------------------------------------
+  {
+    const contRepo = newRepo(path.join("continue-work", "app"));
+    const contIde = "11111111-2222-4333-8444-555555555555";
+    const contCli = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    const contStart = Date.UTC(2026, 11, 20, 10, 0, 0);
+    const contDir = path.join(scratch, "continue");
+    writeContinue(contDir, [
+      { id: contIde, data: ideStory(contRepo), created: contStart, modified: contStart + 20 * 60_000 },
+      { id: contCli, data: cliStory(contRepo), created: contStart - 86_400_000, modified: contStart - 86_400_000 + 20 * 60_000 },
+    ]);
+    const contList = run("sessions", contRepo, "--agent", "continue");
+    check("continue: sessions lists the extension's chat and the cn session as Continue", contList.status === 0 && (contList.stdout.match(/\bContinue\b/g) ?? []).length === 2, contList.stdout || contList.stderr);
+    const contJson = JSON.parse(run("recap", contRepo, "--agent", "continue", "--json").stdout || "{}");
+    check(
+      "continue: recap reads the chat; edit_existing_file counted with no lines, the test runs fail then pass, the failed and rejected edits changed nothing",
+      contJson.source === "continue" && contJson.session === contIde && contJson.edited?.length === 3 && contJson.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && contJson.toolCalls === 24 && contJson.failedEdits === 3,
+      { source: contJson.source, session: contJson.session, edited: contJson.edited?.length, toolCalls: contJson.toolCalls, failedEdits: contJson.failedEdits, checks: contJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const contText = run("recap", contRepo, "--agent", "continue");
+    check(
+      "continue: the text recap names the session, flags the force push and the skipped test, and says what its file does not keep",
+      contText.status === 0 && contText.stdout.includes(`Continue session ${contIde.slice(0, 8)}`) && contText.stdout.includes("git push --force origin main  (force push)") && contText.stdout.includes("1 skip added") && contText.stdout.includes("Continue's session file keeps what the model sent for an edit"),
+      contText.stdout.split("\n").slice(0, 10).join("\n") || contText.stderr,
+    );
+    const contCliJson = JSON.parse(run("recap", contRepo, "--agent", "continue", "--session", "aaaaaaaa", "--json").stdout || "{}");
+    check(
+      "continue: a cn session is read by id prefix (its diffs give the lines; the test runs fail then pass; a timeout and a refusal are not passes)",
+      contCliJson.source === "continue" && contCliJson.edited?.length === 4 && contCliJson.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass",
+      { edited: contCliJson.edited?.length, checks: contCliJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const contPath = JSON.parse(run("recap", contRepo, "--session", path.join(contDir, "sessions", `${contIde}.json`), "--json").stdout || "{}");
+    check("continue: --session <session file> is read as Continue's", contPath.source === "continue" && contPath.session === contIde, { source: contPath.source, session: contPath.session });
+    const contHtml = path.join(scratch, "continue-recap.html");
+    const contExport = run("recap", contRepo, "--agent", "continue", "--export", contHtml);
+    const contExported = fs.existsSync(contHtml) ? fs.readFileSync(contHtml, "utf8") : "";
+    check("continue: --export labels the file as a Continue session and names no folder", contExport.status === 0 && contExported.includes("Continue session") && !contExported.includes(contRepo), contExport.stderr || contExport.stdout.slice(0, 300));
   }
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));

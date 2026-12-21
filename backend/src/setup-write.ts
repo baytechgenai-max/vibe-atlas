@@ -213,10 +213,10 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { claudeDesktopServer, clineServer, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
+import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -230,6 +230,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   roo: "Roo Code",
   kilo: "Kilo Code",
   zed: "Zed",
+  continue: "Continue",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -262,7 +263,7 @@ export interface OpenCodeEntry {
 export interface Target {
   agent: WriteAgent;
   file: string;
-  format: "json" | "toml";
+  format: "json" | "toml" | "yaml";
   /** JSON with `//` and `/* *\/` comments allowed (Gemini CLI strips them; Cursor's, VS Code's and OpenCode's editors read JSONC). */
   comments: boolean;
   /** Trailing commas allowed too (OpenCode's JSONC). */
@@ -403,6 +404,21 @@ export function zedConfigDir(p: path.PlatformPath, platform: NodeJS.Platform, ho
   return p.join(absolute(env.FLATPAK_XDG_CONFIG_HOME) ?? absolute(env.XDG_CONFIG_HOME) ?? p.join(home, ".config"), "zed");
 }
 
+/**
+ * Continue's global folder (core/util/paths.ts `CONTINUE_GLOBAL_DIR`): `$CONTINUE_GLOBAL_DIR` or `~/.continue`.
+ * A relative `$CONTINUE_GLOBAL_DIR` is taken from the folder Continue was started in, which is not known here: see `continueEnvProblem`.
+ */
+export function continueConfigDir(p: path.PlatformPath, home: string, env: Record<string, string | undefined>): string {
+  return env.CONTINUE_GLOBAL_DIR && p.isAbsolute(env.CONTINUE_GLOBAL_DIR) ? env.CONTINUE_GLOBAL_DIR : p.join(home, ".continue");
+}
+
+/** A relative `$CONTINUE_GLOBAL_DIR` (Continue resolves it from the folder it starts in) names no one folder: the user file is refused then. */
+export function continueEnvProblem(p: path.PlatformPath, env: Record<string, string | undefined>): string | null {
+  const given = env.CONTINUE_GLOBAL_DIR;
+  if (given && !p.isAbsolute(given)) return `CONTINUE_GLOBAL_DIR is "${given}", a relative path: Continue reads it from the folder it was started in, which this cannot know.`;
+  return null;
+}
+
 /** The file each agent reads its MCP servers from, for the platform the input is for. */
 export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform" | "project">, options: TargetOptions): string {
   const p = input.platform === "win32" ? path.win32 : path.posix;
@@ -428,6 +444,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
         : p.join(input.project, ".roo", "mcp.json");
     case "kilo":
       return kiloFile(p, options.global ? kiloConfigDir(p, home, env) : input.project, options.global === true, options.exists);
+    case "continue":
+      return options.global ? p.join(continueConfigDir(p, home, env), "mcpServers", "vibe-atlas.yaml") : p.join(input.project, ".continue", "mcpServers", "vibe-atlas.yaml");
     case "zed":
       return options.global ? p.join(zedConfigDir(p, input.platform, home, env), "settings.json") : p.join(input.project, ".zed", "settings.json");
     case "claude-desktop": {
@@ -478,6 +496,8 @@ export function entryFor(agent: WriteAgent, input: SetupInput, global = false): 
   }
   // Zed: a GUI app, the Cursor entries (absolute Node, --root in the project file, none in the user file), with the PATH npx needs; no `type` key.
   if (agent === "zed") return global ? guiGlobalServer(input) : claudeDesktopServer(input);
+  // Continue: starts a stdio server in the first workspace folder with the PATH of the user's shell; the project's block file names the project (`--root`), the global one does not.
+  if (agent === "continue") return global ? guiGlobalServer(input) : claudeDesktopServer(input);
   if (agent === "claude-desktop") return claudeDesktopServer(input);
   // Cline: a GUI extension host, as for Claude Desktop (absolute Node, --root, PATH through npx); its own `type`.
   if (agent === "cline") return clineServer(input);
@@ -491,7 +511,7 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
   return {
     agent,
     file: configFile(agent, input, options),
-    format: agent === "codex" ? "toml" : "json",
+    format: agent === "codex" ? "toml" : agent === "continue" ? "yaml" : "json",
     // The root .mcp.json is shared with Claude Code, which reads plain JSON: no comments there.
     comments: agent === "gemini" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "kilo" || agent === "zed",
     trailingCommas: agent === "opencode" || agent === "kilo" || agent === "zed",
@@ -1245,6 +1265,32 @@ export function removeToml(text: string | null, name = SERVER_NAME): Edit {
  * ones between the common first and last lines: no line matching needed, even for a large
  * `~/.claude.json`.
  */
+// ---------------------------------------------------------------------------------------------
+// Continue's block file (YAML): a file of Vibe Atlas's own, written whole; no other file is edited.
+
+const CONTINUE_OURS = /^name:[ \t]*["']?Vibe Atlas["']?[ \t]*$/m;
+const CONTINUE_SERVER = /^[ \t]*-[ \t]*name:[ \t]*["']?vibe-atlas["']?[ \t]*$/m;
+const isContinueBlock = (text: string) => CONTINUE_OURS.test(text) && CONTINUE_SERVER.test(text);
+
+/**
+ * The block file `vibe-atlas.yaml` (see `continueYaml`). A missing or blank file is made; our own is rewritten when it differs
+ * (the user's `connectionTimeout` stays; anything else added by hand is replaced, and the backup has it); a file of that name that is
+ * not ours is refused, not overwritten.
+ */
+export function planYaml(text: string | null, entry: StdioEntry): Edit {
+  if (text === null || text.trim() === "") return { status: "add", text: continueYaml(entry) };
+  if (!isContinueBlock(text)) throw new ConfigError('it is not the file Vibe Atlas writes (no "name: Vibe Atlas" block with a vibe-atlas server).');
+  const timeout = /^[ \t]+connectionTimeout:[ \t]*([0-9.]+)[ \t]*$/m.exec(text)?.[1];
+  const next = continueYaml(entry, newline(text), timeout);
+  return { status: next === text ? "same" : "update", text: next };
+}
+
+/** Removes the block file when it is ours: the new text is empty, and the file is deleted. */
+export function removeYaml(text: string | null): Edit {
+  if (text === null || !isContinueBlock(text)) return { status: "absent", text: text ?? "" };
+  return { status: "remove", text: "" };
+}
+
 export function unifiedDiff(oldText: string | null, newText: string, file: string, context = 3): string {
   const split = (text: string) => (text === "" ? [] : text.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n"));
   const a = split(oldText ?? "");
@@ -1415,6 +1461,13 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
       return 1;
     }
   }
+  if (agent === "continue" && run.global) {
+    const problem = continueEnvProblem(platformPath, run.env);
+    if (problem) {
+      say(`${problem} Nothing changed.`);
+      return 1;
+    }
+  }
   if (agent === "roo" && run.editor === "shared") {
     say("--editor shared is Cline's own file. Roo Code keeps its settings in the editor's storage: use --editor code, insiders, vscodium, cursor or windsurf. Nothing changed.");
     return 1;
@@ -1436,9 +1489,9 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     return 1;
   }
   // Roo Code expands ${env:NAME} and ${workspaceFolder} over the whole entry; Kilo substitutes {env:NAME} and {file:path} in the config text.
-  const expands = agent === "roo" ? ["${env:", "${workspaceFolder}"] : agent === "kilo" ? ["{env:", "{file:"] : [];
+  const expands = agent === "roo" ? ["${env:", "${workspaceFolder}"] : agent === "kilo" ? ["{env:", "{file:"] : agent === "continue" ? ["${{"] : [];
   if (action === "write" && expands.some((pattern) => JSON.stringify(t.entry).includes(pattern))) {
-    say(`${agent === "roo" ? "Roo Code reads ${env:NAME} and ${workspaceFolder} in a server's entry" : "Kilo Code reads {env:NAME} and {file:path} in its config"} as a variable, and a path here has one, so the entry would start the wrong thing. Nothing changed.`);
+    say(`${agent === "roo" ? "Roo Code reads ${env:NAME} and ${workspaceFolder} in a server's entry" : agent === "continue" ? "Continue reads ${{ ... }} in a block file as a template (a secret or an input)" : "Kilo Code reads {env:NAME} and {file:path} in its config"} as a variable, and a path here has one, so the entry would start the wrong thing. Nothing changed.`);
     say("Move or copy Vibe Atlas to a folder without that in its path, or add the entry by hand (vibe-atlas setup prints it).");
     return 1;
   }
@@ -1457,6 +1510,7 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     if (fs.existsSync(t.file) && !fs.statSync(t.file).isFile()) throw new ConfigError("not a file.");
     original = readConfig(t.file);
     if (t.format === "toml") edit = action === "write" ? planToml(original, t.entry as StdioEntry) : removeToml(original);
+    else if (t.format === "yaml") edit = action === "write" ? planYaml(original, t.entry as StdioEntry) : removeYaml(original);
     else {
       const json = { comments: t.comments, key: t.key, trailingCommas: t.trailingCommas, keep: t.keep };
       edit = action === "write" ? planJson(original, t.entry, json) : removeJson(original, json);
@@ -1535,8 +1589,10 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
       return 1;
     }
   } else {
+    // Continue's block file is ours: removing the entry removes the file (the backup has it).
+    if (agent === "continue" && action === "remove") fs.rmSync(t.file);
     // Copilot CLI keeps its file private (mode 0600); a file made here is too.
-    writeAtomic(t.file, edit.text, agent === "copilot" ? 0o600 : undefined);
+    else writeAtomic(t.file, edit.text, agent === "copilot" ? 0o600 : undefined);
   }
 
   const restart = "Quit Claude Desktop completely and open it again: it reads this file only when it starts.";
@@ -1627,6 +1683,18 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("Copilot CLI is a terminal, so the map view does not draw there: the tools still answer in text,");
     say("with the link to open the map in your browser.");
     say("Copilot CLI users can recap too: vibe-atlas recap --agent copilot reads what a Copilot CLI session there touched.");
+    return 0;
+  }
+  if (agent === "continue") {
+    if (run.global) {
+      say("That is the block file in Continue's global folder: it applies to every project, and Continue starts the server in the first folder open in the window, so Atlas maps that one.");
+    } else {
+      say(`That is the project's .continue/mcpServers/vibe-atlas.yaml, read when ${run.input.project} is the workspace folder open in the window; the entry maps ${run.input.project}.`);
+    }
+    say(`Continue should pick the file up by itself (its config watcher covers .yaml files under .continue); if it does not, reload the window. Switch the chat to Agent mode (MCP tools work only there) and ask it to "show me the atlas"; Continue asks before it runs a tool unless you allow it.`);
+    say("Continue's chat view (v1.5.45 and the v2.1.0 extension, as read in its source; it was not run here) renders MCP Apps views in a sandboxed frame, so the map should draw in the chat.");
+    say("The cn command line reads ~/.continue/config.yaml and not these folders: add the same entry under mcpServers there to use Atlas from cn (vibe-atlas setup prints it).");
+    say("Continue users can recap too: vibe-atlas recap --agent continue reads what a Continue session there touched (~/.continue/sessions).");
     return 0;
   }
   if (agent === "zed") {

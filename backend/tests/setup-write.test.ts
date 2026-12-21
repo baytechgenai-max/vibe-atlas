@@ -20,10 +20,14 @@ import {
   ConfigError,
   rooFiles,
   configFile,
+  continueConfigDir,
+  continueEnvProblem,
   entryFor,
   planJson,
   planToml,
+  planYaml,
   removeJson,
+  removeYaml,
   openCodeServersEntry,
   removeToml,
   runSetupWrite,
@@ -35,6 +39,7 @@ import {
   type WriteAgent,
   WRITE_AGENTS,
 } from "../src/setup-write.ts";
+import { continueYaml } from "../src/setup.ts";
 import { removeTempDir } from "./support/tmp.ts";
 
 const ENTRY = path.join(import.meta.dir, "..", "dist", "index.js");
@@ -95,9 +100,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, claude-desktop or vscode.');
   });
 });
 
@@ -209,6 +214,16 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("zed", win, { home: "C:\\Users\\Ana Li", env: { APPDATA: "D:\\Roaming" }, global: true })).toBe("D:\\Roaming\\Zed\\settings.json");
     expect(configFile("zed", win, { home: "C:\\Users\\Ana Li", env: {}, global: true })).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Zed\\settings.json");
     expect(configFile("zed", win, { home: "C:\\Users\\Ana Li", env: {} })).toBe("C:\\work\\shop\\.zed\\settings.json");
+    // Continue: .continue/mcpServers/vibe-atlas.yaml in the project; in Continue's global folder (~/.continue, or an absolute $CONTINUE_GLOBAL_DIR) with --global.
+    expect(configFile("continue", posix, options)).toBe(`${project}/.continue/mcpServers/vibe-atlas.yaml`);
+    expect(configFile("continue", posix, { ...options, global: true })).toBe("/home/ana/.continue/mcpServers/vibe-atlas.yaml");
+    expect(configFile("continue", posix, { home: "/home/ana", env: { CONTINUE_GLOBAL_DIR: "/srv/continue" }, global: true })).toBe("/srv/continue/mcpServers/vibe-atlas.yaml");
+    expect(configFile("continue", win, { home: "C:\\Users\\Ana Li", env: {}, global: true })).toBe("C:\\Users\\Ana Li\\.continue\\mcpServers\\vibe-atlas.yaml");
+    expect(configFile("continue", win, { home: "C:\\Users\\Ana Li", env: {} })).toBe("C:\\work\\shop\\.continue\\mcpServers\\vibe-atlas.yaml");
+    expect(continueConfigDir(path.posix, "/home/ana", { CONTINUE_GLOBAL_DIR: "rel" })).toBe("/home/ana/.continue");
+    expect(continueEnvProblem(path.posix, { CONTINUE_GLOBAL_DIR: "rel" })).toContain("relative path");
+    expect(continueEnvProblem(path.posix, { CONTINUE_GLOBAL_DIR: "/abs" })).toBeNull();
+    expect(continueEnvProblem(path.posix, {})).toBeNull();
     expect(configFile("kilo", posix, { home: "/home/ana", env: { KILO_CONFIG_DIR: "/srv/kc" } })).toBe(`${project}/kilo.json`);
   });
 
@@ -289,6 +304,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     // Zed: the project file names the project; the user file serves every project (Zed starts the server in the open project's folder).
     expect(entryFor("zed", posix)).toEqual({ command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", posix.project] });
     expect(entryFor("zed", posix, true)).toEqual({ command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live"] });
+    expect(entryFor("continue", posix)).toEqual({ command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", posix.project] });
+    expect(entryFor("continue", posix, true)).toEqual({ command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live"] });
     // The GUI hosts: absolute Node (no shell PATH) and the project as --root; VS Code's with its "type".
     const project = { command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", posix.project] };
     expect(entryFor("claude-desktop", posix)).toEqual(project);
@@ -563,6 +580,29 @@ describe("setup --write: Codex's TOML", () => {
   });
 });
 
+describe("setup --write: Continue's block file", () => {
+  const entry = { command: "/n/node", args: ["/a/index.js", "--stdio", "--live"], env: { PATH: "/n" } };
+  test("the YAML: Continue's block shape, strings double-quoted, the user's connectionTimeout kept", () => {
+    expect(continueYaml(entry)).toBe(
+      'name: Vibe Atlas\nversion: 0.0.1\nschema: v1\nmcpServers:\n  - name: vibe-atlas\n    type: stdio\n    command: "/n/node"\n    args:\n      - "/a/index.js"\n      - "--stdio"\n      - "--live"\n    env:\n      PATH: "/n"\n',
+    );
+    expect(continueYaml({ command: "C:\\Program Files\\nodejs\\node.exe", args: [] }, "\r\n", "30")).toContain('    connectionTimeout: 30\r\n    type: stdio\r\n    command: "C:\\\\Program Files\\\\nodejs\\\\node.exe"\r\n');
+  });
+
+  test("plan: add, same, update (line endings kept), refused when it is another file's; remove only ours", () => {
+    expect(planYaml(null, entry)).toEqual({ status: "add", text: continueYaml(entry) });
+    expect(planYaml("  \n", entry).status).toBe("add");
+    expect(planYaml(continueYaml(entry), entry).status).toBe("same");
+    const crlf = continueYaml({ ...entry, command: "/old/node" }, "\r\n");
+    expect(planYaml(crlf, entry)).toEqual({ status: "update", text: continueYaml(entry, "\r\n") });
+    expect(() => planYaml("name: Other\nmcpServers:\n  - name: vibe-atlas\n", entry)).toThrow(ConfigError);
+    expect(() => planYaml("name: Vibe Atlas\nversion: 1\n", entry)).toThrow(ConfigError);
+    expect(removeYaml(continueYaml(entry))).toEqual({ status: "remove", text: "" });
+    expect(removeYaml(null).status).toBe("absent");
+    expect(removeYaml("name: Other\nmcpServers:\n  - name: vibe-atlas\n").status).toBe("absent");
+  });
+});
+
 describe("setup --write: the diff", () => {
   test("one hunk with three lines of context; a new file is from /dev/null", () => {
     const before = "a\nb\nc\nd\ne\nf\ng\n";
@@ -618,6 +658,7 @@ describe("setup --write: in a temporary HOME", () => {
     roo: () => path.join(project, ".roo", "mcp.json"),
     kilo: () => path.join(project, "kilo.json"),
     zed: () => path.join(project, ".zed", "settings.json"),
+    continue: () => path.join(project, ".continue", "mcpServers", "vibe-atlas.yaml"),
     "claude-desktop": () =>
       path.join(
         process.platform === "darwin" ? path.join(home, "Library", "Application Support") : process.platform === "win32" ? desktopEnv().APPDATA : desktopEnv().XDG_CONFIG_HOME,
@@ -637,11 +678,13 @@ describe("setup --write: in a temporary HOME", () => {
     roo: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "alwaysAllow": ["list_issues"],\n      "disabled": false,\n      "timeout": 60\n    },\n    "remote": {\n      "type": "streamable-http",\n      "url": "https://example.com/mcp",\n      "headers": {},\n      "disabled": true\n    }\n  }\n}`,
     kilo: `{\n  "$schema": "https://app.kilo.ai/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n  "model": "kilo/auto",\n}\n`,
     zed: `// Zed settings\n//\n// For information on how to configure Zed, see the Zed\n// documentation: https://zed.dev/docs/configuring-zed\n{\n  "theme": "One Dark",\n  "context_servers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n    },\n    "remote": {\n      "url": "https://example.com/mcp",\n      "headers": { "Authorization": "Bearer x" }\n    }\n  },\n  "agent": { "default_model": { "provider": "anthropic", "model": "claude-sonnet-4" } }\n}\n`,
+    continue: "name: Vibe Atlas\nversion: 0.0.1\nschema: v1\nmcpServers:\n  - name: vibe-atlas\n    connectionTimeout: 90\n    command: node\n    args:\n      - /old/index.js\n",
     "claude-desktop": `{\n  "globalShortcut": "Alt+Space",\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" }\n    }\n  },\n  "preferences": { "menuBarEnabled": false }\n}\n`,
     vscode: `{\n\t// workspace servers\n\t"inputs": [\n\t\t{ "type": "promptString", "id": "gh-token", "password": true }\n\t],\n\t"servers": {\n\t\t/* the GitHub one */\n\t\t"github": {\n\t\t\t"type": "stdio",\n\t\t\t"command": "gh-mcp",\n\t\t\t"env": { "TOKEN": "\${input:gh-token}" }\n\t\t}\n\t}\n}\n`,
   };
 
-  for (const agent of WRITE_AGENTS) {
+  // Continue writes a block file of its own (YAML): its tests are further down.
+  for (const agent of WRITE_AGENTS.filter((a) => a !== "continue")) {
     test(`${agent}: fresh file, re-run, update, remove`, async () => {
       const file = files[agent]();
       expect(await run(agent)).toBe(0);
@@ -1189,6 +1232,104 @@ describe("setup --write: in a temporary HOME", () => {
     expect(JSON.parse(blankJsonComments(after))).toMatchObject({ theme: "One Light", mcpServers: { not: "zed's" }, context_servers: { "vibe-atlas": { command: posix.nodeAbsolute } } });
   });
 
+  // Continue (continue.dev): a block file of Vibe Atlas's own, .continue/mcpServers/vibe-atlas.yaml in the project or in
+  // Continue's global folder; the YAML is Continue's block shape (name, version, schema, one mcpServers entry).
+  const yamlOf = (text: string): any => ((globalThis as any).Bun?.YAML?.parse as ((s: string) => unknown) | undefined)?.(text);
+  const continueEntry = () => ({ command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", project] });
+
+  test("Continue: the project's block file is written whole; nothing else is; the reply says agent mode, the map, cn and recap", async () => {
+    expect(await run("continue")).toBe(0);
+    const file = files.continue();
+    const text = fs.readFileSync(file, "utf8");
+    expect(text).toBe(continueYaml(entryFor("continue", input())));
+    expect(yamlOf(text)).toEqual({ name: "Vibe Atlas", version: "0.0.1", schema: "v1", mcpServers: [{ name: "vibe-atlas", type: "stdio", ...entryFor("continue", input()) }] });
+    expect(output).toContain(`--- /dev/null\n+++ ${file}`);
+    expect(output).toContain("Agent mode");
+    expect(output).toContain("should draw in the chat");
+    expect(output).toContain("cn command line reads ~/.continue/config.yaml");
+    expect(output).toContain("vibe-atlas recap --agent continue");
+    expect(fs.readdirSync(path.join(project, ".continue"))).toEqual(["mcpServers"]);
+    expect(fs.readdirSync(path.join(project, ".continue", "mcpServers"))).toEqual(["vibe-atlas.yaml"]);
+    expect(fs.existsSync(path.join(home, ".continue"))).toBe(false);
+  });
+
+  test("Continue: re-run changes nothing, a moved clone is an update with a backup, remove deletes the file (the backup keeps it)", async () => {
+    const file = files.continue();
+    expect(await run("continue")).toBe(0);
+    const written = fs.readFileSync(file, "utf8");
+    output = "";
+    expect(await run("continue")).toBe(0);
+    expect(output).toContain("nothing to change");
+    expect(backups(file)).toEqual([]);
+    output = "";
+    expect(await run("continue", { input: { ...input(), script: "/home/ana/moved/backend/dist/index.js" } })).toBe(0);
+    expect(output).toContain("Update the vibe-atlas entry");
+    expect(fs.readFileSync(file, "utf8")).toContain("/home/ana/moved/backend/dist/index.js");
+    const [copy] = backups(file);
+    expect(fs.readFileSync(path.join(path.dirname(file), copy!), "utf8")).toBe(written);
+    output = "";
+    expect(await run("continue", { action: "remove" })).toBe(0);
+    expect(output).toContain("Removed Vibe Atlas");
+    expect(fs.existsSync(file)).toBe(false);
+    // The update's backup and the removal's.
+    expect(backups(file).length).toBe(2);
+    output = "";
+    expect(await run("continue", { action: "remove" })).toBe(0);
+    expect(output).toContain("nothing to remove");
+  });
+
+  test("Continue --global: the block file in ~/.continue (or an absolute $CONTINUE_GLOBAL_DIR), without --root; a relative $CONTINUE_GLOBAL_DIR is refused", async () => {
+    const userFile = path.join(home, ".continue", "mcpServers", "vibe-atlas.yaml");
+    expect(await run("continue", { global: true })).toBe(0);
+    expect(yamlOf(fs.readFileSync(userFile, "utf8"))?.mcpServers[0].args).toEqual([posix.script, "--stdio", "--live"]);
+    expect(fs.existsSync(files.continue())).toBe(false);
+    expect(output).toContain("applies to every project");
+    expect(await run("continue", { global: true, action: "remove" })).toBe(0);
+    expect(fs.existsSync(userFile)).toBe(false);
+    const custom = path.join(home, "elsewhere", "continue-data");
+    expect(await run("continue", { global: true, env: { ...desktopEnv(), CONTINUE_GLOBAL_DIR: custom } })).toBe(0);
+    expect(fs.existsSync(path.join(custom, "mcpServers", "vibe-atlas.yaml"))).toBe(true);
+    output = "";
+    expect(await run("continue", { global: true, env: { ...desktopEnv(), CONTINUE_GLOBAL_DIR: "rel/dir" } })).toBe(1);
+    expect(output).toContain("relative path");
+    expect(output).toContain("Nothing changed");
+    // The project's file does not depend on it.
+    expect(await run("continue", { env: { ...desktopEnv(), CONTINUE_GLOBAL_DIR: "rel/dir" } })).toBe(0);
+  });
+
+  test("Continue: the user's connectionTimeout stays, and the same file is 'nothing to change'; a file of that name that is not ours is refused and left alone; a blank one is filled", async () => {
+    const file = files.continue();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, continueYaml(continueEntry(), "\n", "90"));
+    expect(await run("continue")).toBe(0);
+    expect(output).toContain("nothing to change");
+    fs.writeFileSync(file, `name: Vibe Atlas\nversion: 0.0.1\nschema: v1\nmcpServers:\n  - name: vibe-atlas\n    connectionTimeout: 90\n    command: node\n    args:\n      - /old/index.js\n`);
+    output = "";
+    expect(await run("continue")).toBe(0);
+    expect(fs.readFileSync(file, "utf8")).toBe(continueYaml(continueEntry(), "\n", "90"));
+    expect(yamlOf(fs.readFileSync(file, "utf8"))?.mcpServers[0].connectionTimeout).toBe(90);
+    // Not ours: Continue's own docs example under our file name.
+    const theirs = `name: Playwright mcpServer\nversion: 0.0.1\nschema: v1\nmcpServers:\n  - name: Browser search\n    command: npx\n    args:\n      - "@playwright/mcp@latest"\n`;
+    fs.writeFileSync(file, theirs);
+    output = "";
+    expect(await run("continue")).toBe(1);
+    expect(output).toContain("not the file Vibe Atlas writes");
+    expect(output).toContain("Nothing changed");
+    expect(fs.readFileSync(file, "utf8")).toBe(theirs);
+    expect(await run("continue", { action: "remove" })).toBe(0);
+    expect(fs.readFileSync(file, "utf8")).toBe(theirs);
+    fs.writeFileSync(file, "\n");
+    expect(await run("continue")).toBe(0);
+    expect(fs.readFileSync(file, "utf8")).toBe(continueYaml(continueEntry()));
+  });
+
+  test("Continue reads ${{ ... }} in a block file as a template: a path with one is refused and nothing is written", async () => {
+    expect(await run("continue", { input: { ...input(), script: "/home/ana/${{ x }}/index.js" } })).toBe(1);
+    expect(output).toContain("template");
+    expect(output).toContain("Nothing changed");
+    expect(fs.existsSync(files.continue())).toBe(false);
+  });
+
   test("Cline reads strict JSON: comments are refused and the file is left alone; so is a path Cline would expand (${env:...}) and a relative CLINE_* path", async () => {
     const file = files.cline();
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -1489,6 +1630,22 @@ describe("setup --write: in a temporary HOME", () => {
     expect(cli("--remove", "kilo", "--yes").stdout).toContain("nothing to remove");
   }, 30000);
 
+  test("the built CLI: Continue's block file, written with --yes, run again, taken out again (the file goes); --global writes the user's", () => {
+    const env = { HOME: home, USERPROFILE: home, ...desktopEnv(), PATH: path.join(home, "empty-bin"), SystemRoot: process.env.SystemRoot };
+    const cli = (...args: string[]) => spawnSync(process.execPath, [ENTRY, "setup", ...args, project], { env, encoding: "utf8" });
+    expect(cli("--write", "continue").status).toBe(1);
+    expect(fs.existsSync(path.dirname(files.continue()))).toBe(false);
+    expect(cli("--write", "continue", "--yes").stdout).toContain("vibe-atlas recap --agent continue");
+    expect(fs.readFileSync(files.continue(), "utf8")).toContain("name: Vibe Atlas");
+    expect(cli("--write", "continue", "--yes").stdout).toContain("nothing to change");
+    expect(cli("--write", "continue", "--editor", "code", "--yes").status).toBe(2);
+    expect(cli("--remove", "continue", "--yes").status).toBe(0);
+    expect(fs.existsSync(files.continue())).toBe(false);
+    expect(cli("--write", "continue", "--global", "--yes").status).toBe(0);
+    expect(fs.existsSync(path.join(home, ".continue", "mcpServers", "vibe-atlas.yaml"))).toBe(true);
+    expect(cli("--remove", "continue", "--global", "--yes").status).toBe(0);
+  }, 30000);
+
   test("the built CLI: claude-desktop and vscode, written with --yes, run again, removed", () => {
     const env = { HOME: home, USERPROFILE: home, ...desktopEnv(), PATH: path.join(home, "empty-bin"), SystemRoot: process.env.SystemRoot };
     const cli = (...args: string[]) => spawnSync(process.execPath, [ENTRY, "setup", ...args, project], { env, encoding: "utf8" });
@@ -1534,6 +1691,12 @@ describe("setup: the printed Claude Desktop and VS Code entries", () => {
     expect(text).toContain(`"context_servers" in /home/ana/work/shop/.zed/settings.json (every project: ~/.config/zed/settings.json, setup --write zed --global)`);
     expect(setupText(win)).toContain(`"context_servers" in C:\\work\\shop\\.zed\\settings.json (every project: %APPDATA%\\Zed\\settings.json`);
     expect(text).toContain("recap --agent zed");
+    // Continue: the block file, project and user, the YAML to paste, and that cn reads config.yaml.
+    expect(text).toContain("save this as /home/ana/work/shop/.continue/mcpServers/vibe-atlas.yaml (every project: ~/.continue/mcpServers/vibe-atlas.yaml, setup --write continue --global)");
+    expect(setupText(win)).toContain("save this as C:\\work\\shop\\.continue\\mcpServers\\vibe-atlas.yaml (every project: %USERPROFILE%\\.continue\\mcpServers\\vibe-atlas.yaml");
+    expect(text).toContain("  name: Vibe Atlas\n  version: 0.0.1\n  schema: v1\n  mcpServers:\n    - name: vibe-atlas\n");
+    expect(text).toContain("cn command line reads config.yaml");
+    expect(text).toContain("recap --agent continue");
     // Roo Code and Kilo Code: the project's file, the user's, and what they do not draw.
     expect(text).toContain(`"mcpServers" in /home/ana/work/shop/.roo/mcp.json`);
     expect(setupText(win)).toContain(`"mcpServers" in C:\\work\\shop\\.roo\\mcp.json`);

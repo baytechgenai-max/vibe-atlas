@@ -226,9 +226,9 @@ export function createServer(deps: ServerDeps): McpServer {
   server.registerTool(
     "session_recap",
     {
-      title: "Recap a Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider or Zed session",
+      title: "Recap a Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed or Continue session",
       description:
-        "What a finished (or running) Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider or Zed session in this folder touched, read from the agent's own " +
+        "What a finished (or running) Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed or Continue session in this folder touched, read from the agent's own " +
         "transcripts, with a review checklist (did the last test run pass after the last code edit, did tests change with the " +
         "code or get weakened, sensitive files, risky commands): files edited and created with line counts, files its shell commands changed (from git), edits " +
         "outside the folder, edits worth a second look (CI, dependencies, secrets, the agent's own settings) and risky " +
@@ -243,7 +243,7 @@ export function createServer(deps: ServerDeps): McpServer {
           .optional()
           .describe("Which session: latest (default), a number from the list, a session id or an id prefix of 4+ characters; list = the folder's sessions, numbered, newest first."),
         agent: z
-          .enum(["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "aider", "zed"])
+          .enum(["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "aider", "zed", "continue"])
           .optional()
           .describe("Whose transcripts to read. Default: the newest session of any. Cursor's record no command results, so its test outcomes are unknown; Aider records no exit code, so only its /test and auto-lint failures show."),
         from_git: z
