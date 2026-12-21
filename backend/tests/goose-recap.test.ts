@@ -193,13 +193,15 @@ describe("Goose's data folder is found the way its source finds it", () => {
     delete process.env.VIBE_ATLAS_GOOSE_DIR;
     try {
       const home = path.join(tmp, "home");
-      for (const platform of ["darwin", "linux"] as const) expect(gooseDataDir({ HOME: home }, platform)).toBe(path.join(home, ".local", "share", "goose"));
-      expect(gooseDataDir({ HOME: home, XDG_DATA_HOME: "/x/data" }, "linux")).toBe(path.join("/x/data", "goose"));
-      expect(gooseDataDir({ HOME: home, XDG_DATA_HOME: "rel" }, "linux")).toBe(path.join(home, ".local", "share", "goose"));
+      // macOS and Linux paths are posix paths on every host, Windows CI included.
+      const P = path.posix;
+      for (const platform of ["darwin", "linux"] as const) expect(gooseDataDir({ HOME: home }, platform)).toBe(P.join(home, ".local", "share", "goose"));
+      expect(gooseDataDir({ HOME: home, XDG_DATA_HOME: "/x/data" }, "linux")).toBe(P.join("/x/data", "goose"));
+      expect(gooseDataDir({ HOME: home, XDG_DATA_HOME: "rel" }, "linux")).toBe(P.join(home, ".local", "share", "goose"));
       expect(gooseDataDir({ HOME: home, APPDATA: "C:\\Users\\a\\AppData\\Roaming" }, "win32")).toBe(path.win32.join("C:\\Users\\a\\AppData\\Roaming", "Block", "goose", "data"));
-      expect(gooseDataDir({ HOME: home, GOOSE_PATH_ROOT: "/srv/goose" }, "linux")).toBe(path.join("/srv/goose", "data"));
+      expect(gooseDataDir({ HOME: home, GOOSE_PATH_ROOT: "/srv/goose" }, "linux")).toBe(P.join("/srv/goose", "data"));
       // Goose ignores a GOOSE_PATH_ROOT that is not absolute.
-      expect(gooseDataDir({ HOME: home, GOOSE_PATH_ROOT: "rel" }, "linux")).toBe(path.join(home, ".local", "share", "goose"));
+      expect(gooseDataDir({ HOME: home, GOOSE_PATH_ROOT: "rel" }, "linux")).toBe(P.join(home, ".local", "share", "goose"));
       expect(gooseDataDir({ VIBE_ATLAS_GOOSE_DIR: "/o" }, "darwin")).toBe("/o");
       expect(gooseSessionsDb({ VIBE_ATLAS_GOOSE_DIR: "/o" })).toBe(path.join("/o", "sessions", "sessions.db"));
     } finally {
