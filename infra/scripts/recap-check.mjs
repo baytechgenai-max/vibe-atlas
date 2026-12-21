@@ -90,6 +90,11 @@
  *      --agent continue; the edits from the tool calls (edit_existing_file with no line counts, cn's diffs),
  *      the test runs' outcomes from the status Continue records, a force push and a skipped test flagged,
  *      no replay (the file keeps no time for each step); a session file given by path to --session.
+ *  28. Goose in a scratch `VIBE_ATLAS_GOOSE_DIR` (`sessions/sessions.db` as Goose's session_manager.rs declares
+ *      it, the hand-written messages in Goose's own JSON): sessions, recap and --agent goose; the session found
+ *      by its working folder, a sub-agent's session read with its parent, an older session whose shell records
+ *      no exit code, a legacy `.jsonl` file the database did not import; the test runs' exit codes from the
+ *      shell's structured output; a declined command that never ran; the database given by path to --session.
  *  29. GitHub Copilot Chat in VS Code in a scratch `VIBE_ATLAS_VSCODE_DIR` (`User/workspaceStorage/<id>/chatSessions`
  *      with its workspace.json, the hand-written session as the append log of VS Code 1.109+ and as the flat
  *      file of earlier ones): sessions, recap and --agent vscode; the folder from workspace.json; edits from
@@ -109,6 +114,7 @@ import { migratedStory, sdkStory, writeSdkStore, writeSession } from "../../back
 import { fileUri, oldStory, toLog, vscodeStory, writeChatFile } from "../../backend/tests/support/vscode-story.mjs";
 import { hasZstd, writeThreads, zedStory } from "../../backend/tests/support/zed-fixture.mjs";
 import { cliStory, ideStory, writeContinue } from "../../backend/tests/support/continue-fixture.mjs";
+import { currentStory as gooseStory, oldStory as gooseOldStory, subagentStory as gooseSubStory, T0 as GOOSE_T0, writeLegacy, writeSessions } from "../../backend/tests/support/goose-fixture.mjs";
 import { besideFile, hasSqlite3, story, v1Sql, v2Sql, writeClosedDb, writeDb, writeStorage } from "../../backend/tests/support/opencode-fixture.mjs";
 
 if (typeof WebSocket === "undefined" && !process.execArgv.includes("--experimental-websocket")) {
@@ -194,7 +200,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -248,7 +254,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue or VS Code Copilot Chat session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat or Goose session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1119,6 +1125,42 @@ try {
     const contExport = run("recap", contRepo, "--agent", "continue", "--export", contHtml);
     const contExported = fs.existsSync(contHtml) ? fs.readFileSync(contHtml, "utf8") : "";
     check("continue: --export labels the file as a Continue session and names no folder", contExport.status === 0 && contExported.includes("Continue session") && !contExported.includes(contRepo), contExport.stderr || contExport.stdout.slice(0, 300));
+  }
+  // --- 28. Goose (2026-12-22) -------------------------------------------------------------------------
+  if (hasSqlite3()) {
+    const gooseRepo = newRepo(path.join("goose-work", "app"));
+    const gooseMain = "20261220_1";
+    const gooseDir = path.join(scratch, "goose");
+    await writeSessions(gooseDir, [
+      { id: gooseMain, name: "Handle empty arguments", cwd: gooseRepo, created: GOOSE_T0, messages: gooseStory(gooseRepo) },
+      { id: "20261220_1_sub", name: "write src/avg.ts", cwd: gooseRepo, type: "sub_agent", parent: gooseMain, messages: gooseSubStory() },
+      { id: "20261218_1", name: "Refactor the parser", cwd: gooseRepo, userSet: true, created: GOOSE_T0 - 172800, messages: gooseOldStory(gooseRepo).map((m) => ({ ...m, created: m.created - 172800 })) },
+    ]);
+    writeLegacy(gooseDir, "20250310_2", gooseRepo, gooseOldStory(gooseRepo).map((m) => ({ ...m, created: m.created - 86400 * 300 })));
+    const gooseList = run("sessions", gooseRepo, "--agent", "goose");
+    check("goose: sessions lists the database's two top-level sessions and the legacy file as Goose (the sub-agent's session is read with its parent)", gooseList.status === 0 && (gooseList.stdout.match(/\bGoose\b/g) ?? []).length === 3, gooseList.stdout || gooseList.stderr);
+    const gooseJson = JSON.parse(run("recap", gooseRepo, "--agent", "goose", "--json").stdout || "{}");
+    check(
+      "goose: recap reads sessions.db; the test runs fail then pass from the shell's exit codes; the sub-agent's file and calls count",
+      gooseJson.source === "goose" && gooseJson.session === gooseMain && gooseJson.edited?.length === 4 && gooseJson.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && gooseJson.toolCalls === 20,
+      { source: gooseJson.source, session: gooseJson.session, edited: gooseJson.edited?.length, toolCalls: gooseJson.toolCalls, checks: gooseJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const gooseText = run("recap", gooseRepo, "--agent", "goose");
+    check(
+      "goose: the text recap names the session, flags the force push and says the failed edit changed nothing",
+      gooseText.status === 0 && gooseText.stdout.includes(`Goose session ${gooseMain.slice(0, 8)}`) && gooseText.stdout.includes("git push --force origin main  (force push)") && gooseText.stdout.includes("1 edit failed and changed nothing."),
+      gooseText.stdout.split("\n").slice(0, 10).join("\n") || gooseText.stderr,
+    );
+    const gooseOld = JSON.parse(run("recap", gooseRepo, "--agent", "goose", "--session", "20261218", "--json").stdout || "{}");
+    check("goose: an older session is read by id prefix; its shell recorded no exit code, so its test run is unknown", gooseOld.source === "goose" && gooseOld.edited?.length === 4 && gooseOld.checks?.[0]?.outcome === "unknown", { edited: gooseOld.edited?.length, checks: gooseOld.checks });
+    const gooseLegacy = JSON.parse(run("recap", gooseRepo, "--agent", "goose", "--session", "20250310", "--json").stdout || "{}");
+    check("goose: a legacy .jsonl file the database does not hold is read by id prefix", gooseLegacy.source === "goose" && gooseLegacy.edited?.length === 4, { source: gooseLegacy.source, edited: gooseLegacy.edited?.length });
+    const goosePath = JSON.parse(run("recap", gooseRepo, "--session", path.join(gooseDir, "sessions", "sessions.db"), "--json").stdout || "{}");
+    check("goose: --session <sessions.db> is read as Goose's, its newest session", goosePath.source === "goose" && goosePath.session === gooseMain, { source: goosePath.source, session: goosePath.session });
+    const gooseHtml = path.join(scratch, "goose-recap.html");
+    const gooseExport = run("recap", gooseRepo, "--agent", "goose", "--export", gooseHtml);
+    const gooseExported = fs.existsSync(gooseHtml) ? fs.readFileSync(gooseHtml, "utf8") : "";
+    check("goose: --export labels the file as a Goose session and does not carry the folder's path", gooseExport.status === 0 && gooseExported.includes("Goose session") && !gooseExported.includes(gooseRepo), gooseExport.stderr || gooseExport.stdout.slice(0, 300));
   }
   // --- 29. GitHub Copilot Chat in VS Code (2026-12-22) ----------------------------------------------------
   {

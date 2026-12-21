@@ -176,6 +176,24 @@
  *   user's `enabled`, `remote` and `timeout` on the entry are kept. MCP Apps: Zed's MCP client
  *   (crates/context_server) declares only sampling, roots and experimental capabilities and has no
  *   `ui://` handling, so the map does not draw there; the tools answer in text.
+ * - Goose (Block's open-source agent: the `goose` CLI and Goose Desktop, one engine; the repository is
+ *   github.com/block/goose, now redirecting to aaif-goose/goose), read at tag v1.64.0 (2026-12-17) with the docs at
+ *   that tag; Goose was not run here. MCP servers are "extensions" in `config.yaml`, key `extensions`, a map of key to
+ *   entry (documentation/docs/guides/config-files.md, crates/goose/src/config/extensions.rs `ExtensionEntry { enabled,
+ *   ..config }`; the stdio variant in crates/oi-kit-agent/src/extension.rs: `type: stdio`, `name`, `cmd`, `args`,
+ *   `envs` (alias `env`), `env_keys`, `timeout` (default 300), `description`, `cwd`, `available_tools`; `enabled` has no
+ *   default, an entry without it is skipped as malformed). The file is `Paths::config_dir()/config.yaml`
+ *   (crates/goose/src/config/paths.rs, base.rs): `$GOOSE_PATH_ROOT/config` when that is an absolute path, else
+ *   `~/.config/goose` (`$XDG_CONFIG_HOME/goose`) on macOS and Linux and `%APPDATA%\Block\goose\config` on Windows
+ *   (the docs print the same two). There is no project-level file, so the entry has no `--root`: a stdio extension
+ *   starts in the session's working folder (crates/oi-kit-agent/src/mcp/mod.rs: the `cwd` key, else the session's
+ *   folder), which is the folder Atlas then maps. Goose itself rewrites the whole file through serde_yaml when an
+ *   extension changes (base.rs `save_values`), so its comments do not last; this edit keeps them while the file is
+ *   Goose's own plain block style, and refuses anything else (setup-yaml.ts lists what). A missing file is not
+ *   created: Goose's first run (provider, default extensions) is what makes it. MCP Apps: Goose Desktop is a host
+ *   (since 1.19: the agent attaches a tool's `_meta.ui.resourceUri` resource to its result, crates/oi-kit-agent/src/mcp/lease.rs,
+ *   and ui/desktop/src/components/McpApps renders it in a sandboxed iframe); the CLI is a terminal, so the map
+ *   draws in the desktop app only.
  *
  * The two MCP Apps hosts, where the map draws inside the chat (read 2026-12-21; neither app was
  * started here):
@@ -213,10 +231,11 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./setup-yaml.ts";
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -231,6 +250,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   kilo: "Kilo Code",
   zed: "Zed",
   continue: "Continue",
+  goose: "Goose",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -263,7 +283,7 @@ export interface OpenCodeEntry {
 export interface Target {
   agent: WriteAgent;
   file: string;
-  format: "json" | "toml" | "yaml";
+  format: "json" | "toml" | "yaml" | "goose-yaml";
   /** JSON with `//` and `/* *\/` comments allowed (Gemini CLI strips them; Cursor's, VS Code's and OpenCode's editors read JSONC). */
   comments: boolean;
   /** Trailing commas allowed too (OpenCode's JSONC). */
@@ -290,6 +310,8 @@ export const ROO_KEEP = ["disabled", "alwaysAllow", "timeout", "watchPaths", "di
 export const KILO_KEEP = ["timeout"] as const;
 /** Zed's `enabled` (switched off in its MCP Servers screen), `remote` and `timeout` on the entry are the user's. */
 export const ZED_KEEP = ["enabled", "remote", "timeout"] as const;
+/** Goose's entry keys that are the user's (setup-yaml.ts). */
+export const GOOSE_KEEP_KEYS = GOOSE_KEEP;
 
 export interface TargetOptions {
   home: string;
@@ -419,6 +441,17 @@ export function continueEnvProblem(p: path.PlatformPath, env: Record<string, str
   return null;
 }
 
+/**
+ * Goose's config folder (`Paths::config_dir()`): `$GOOSE_PATH_ROOT/config` when that is an absolute path,
+ * else etcetera's app strategy for ("Block", "Block", "goose"): `%APPDATA%\Block\goose\config` on Windows,
+ * `$XDG_CONFIG_HOME/goose` or `~/.config/goose` elsewhere (macOS too).
+ */
+export function gooseConfigDir(p: path.PlatformPath, platform: NodeJS.Platform, home: string, env: Record<string, string | undefined>): string {
+  if (env.GOOSE_PATH_ROOT && p.isAbsolute(env.GOOSE_PATH_ROOT)) return p.join(env.GOOSE_PATH_ROOT, "config");
+  if (platform === "win32") return p.join(env.APPDATA || p.join(home, "AppData", "Roaming"), "Block", "goose", "config");
+  return p.join(env.XDG_CONFIG_HOME && p.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : p.join(home, ".config"), "goose");
+}
+
 /** The file each agent reads its MCP servers from, for the platform the input is for. */
 export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform" | "project">, options: TargetOptions): string {
   const p = input.platform === "win32" ? path.win32 : path.posix;
@@ -444,6 +477,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
         : p.join(input.project, ".roo", "mcp.json");
     case "kilo":
       return kiloFile(p, options.global ? kiloConfigDir(p, home, env) : input.project, options.global === true, options.exists);
+    case "goose":
+      return p.join(gooseConfigDir(p, input.platform, home, env), "config.yaml");
     case "continue":
       return options.global ? p.join(continueConfigDir(p, home, env), "mcpServers", "vibe-atlas.yaml") : p.join(input.project, ".continue", "mcpServers", "vibe-atlas.yaml");
     case "zed":
@@ -498,6 +533,8 @@ export function entryFor(agent: WriteAgent, input: SetupInput, global = false): 
   if (agent === "zed") return global ? guiGlobalServer(input) : claudeDesktopServer(input);
   // Continue: starts a stdio server in the first workspace folder with the PATH of the user's shell; the project's block file names the project (`--root`), the global one does not.
   if (agent === "continue") return global ? guiGlobalServer(input) : claudeDesktopServer(input);
+  // Goose: one config for every project, and it starts a stdio server in the session's folder: no --root; a GUI app's PATH, as for Zed.
+  if (agent === "goose") return guiGlobalServer(input);
   if (agent === "claude-desktop") return claudeDesktopServer(input);
   // Cline: a GUI extension host, as for Claude Desktop (absolute Node, --root, PATH through npx); its own `type`.
   if (agent === "cline") return clineServer(input);
@@ -511,13 +548,13 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
   return {
     agent,
     file: configFile(agent, input, options),
-    format: agent === "codex" ? "toml" : agent === "continue" ? "yaml" : "json",
+    format: agent === "codex" ? "toml" : agent === "continue" ? "yaml" : agent === "goose" ? "goose-yaml" : "json",
     // The root .mcp.json is shared with Claude Code, which reads plain JSON: no comments there.
     comments: agent === "gemini" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "kilo" || agent === "zed",
     trailingCommas: agent === "opencode" || agent === "kilo" || agent === "zed",
-    key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "kilo" ? "mcp" : agent === "zed" ? "context_servers" : "mcpServers",
+    key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "kilo" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : "mcpServers",
     entry: entryFor(agent, input, options.global),
-    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : {}),
+    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : {}),
   };
 }
 
@@ -1510,7 +1547,16 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     if (fs.existsSync(t.file) && !fs.statSync(t.file).isFile()) throw new ConfigError("not a file.");
     original = readConfig(t.file);
     if (t.format === "toml") edit = action === "write" ? planToml(original, t.entry as StdioEntry) : removeToml(original);
-    else if (t.format === "yaml") edit = action === "write" ? planYaml(original, t.entry as StdioEntry) : removeYaml(original);
+    else if (t.format === "goose-yaml") {
+      // Goose's first run (provider, default extensions) looks for config.yaml: a file made here with only this entry could stand in for it.
+      if (action === "write" && original === null) throw new ConfigError("does not exist. Goose has not been set up on this machine: run goose configure (or start Goose Desktop) once, then run this again. This does not create the file.");
+      try {
+        edit = action === "write" ? planGooseConfig(original, t.entry as StdioEntry) : removeGooseConfig(original);
+      } catch (error) {
+        if (error instanceof YamlError) throw new ConfigError(error.message);
+        throw error;
+      }
+    } else if (t.format === "yaml") edit = action === "write" ? planYaml(original, t.entry as StdioEntry) : removeYaml(original);
     else {
       const json = { comments: t.comments, key: t.key, trailingCommas: t.trailingCommas, keep: t.keep };
       edit = action === "write" ? planJson(original, t.entry, json) : removeJson(original, json);
@@ -1695,6 +1741,15 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("Continue's chat view (v1.5.45 and the v2.1.0 extension, as read in its source; it was not run here) renders MCP Apps views in a sandboxed frame, so the map should draw in the chat.");
     say("The cn command line reads ~/.continue/config.yaml and not these folders: add the same entry under mcpServers there to use Atlas from cn (vibe-atlas setup prints it).");
     say("Continue users can recap too: vibe-atlas recap --agent continue reads what a Continue session there touched (~/.continue/sessions).");
+    return 0;
+  }
+  if (agent === "goose") {
+    say("That is Goose's user config: it applies to every project, and Goose starts the server in the folder of the session, so it maps that folder.");
+    say("Goose reads config.yaml when a session starts: start a new session (goose session, or a new chat in Goose Desktop); Goose Desktop's Extensions screen and goose info -v list vibe-atlas.");
+    say(`Then ask it to "show me the atlas". Goose Desktop renders MCP Apps views (since 1.19, from its source: it reads the tool's ui:// resource and shows it in the chat), so the map should draw there;`);
+    say("the Goose CLI is a terminal and does not: its tools answer in text, with the link to open the map in your browser.");
+    say("Goose rewrites config.yaml (without comments) whenever you change an extension in its own screens; the entry survives that.");
+    say("Goose users can recap too: vibe-atlas recap --agent goose reads what a Goose session there touched (Goose's sessions.db).");
     return 0;
   }
   if (agent === "zed") {

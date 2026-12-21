@@ -25,7 +25,7 @@ import { reviewOf, reviewText, type Review } from "./session-review.ts";
 import { rangeNotes, rangeText, type RangeInfo } from "./git-range.ts";
 
 /** The agents whose transcripts a recap reads. */
-export type Agent = "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo" | "aider" | "zed" | "continue" | "vscode";
+export type Agent = "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo" | "aider" | "zed" | "continue" | "vscode" | "goose";
 
 /** What a tool call did, as far as the recap is concerned. */
 export type TouchKind = "edit" | "read" | "search" | "run";
@@ -951,7 +951,7 @@ export async function pickSession(
     throw new Error(
       `No ${agents} session found for ${dir}. Recaps read Claude Code's transcripts ` +
         `(${path.join("~", ".claude", "projects")}), Codex's (${path.join("~", ".codex", "sessions")}), Cursor's ` +
-        `(${path.join("~", ".cursor", "projects")}), Gemini CLI's (${path.join("~", ".gemini", "tmp")}), OpenCode's (${path.join("~", ".local", "share", "opencode")}), Copilot CLI's (${path.join("~", ".copilot", "session-state")}), Cline's (${path.join("~", ".cline", "data", "sessions")} for 4.x; ${path.join("~", ".cline", "data", "tasks")} or VS Code's globalStorage/saoudrizwan.claude-dev/tasks for 3.x), Roo Code's (VS Code's globalStorage/rooveterinaryinc.roo-cline/tasks), Kilo Code's (${path.join("~", ".local", "share", "kilo", "kilo.db")} for 7.x; VS Code's globalStorage/kilocode.kilo-code/tasks before it), Aider's (${path.join("<repository>", ".aider.chat.history.md")}), Zed's (${path.join("~", "Library", "Application Support", "Zed", "threads", "threads.db")} on macOS; ${path.join("~", ".local", "share", "zed", "threads", "threads.db")} on Linux; ${path.join("%LOCALAPPDATA%", "Zed", "threads", "threads.db")} on Windows), Continue's (${path.join("~", ".continue", "sessions")}, or $CONTINUE_GLOBAL_DIR/sessions) and VS Code Copilot Chat's (${path.join("<VS Code user data>", "User", "workspaceStorage", "<workspace>", "chatSessions")}; Code, Insiders and VSCodium); run it in the folder the agent was started in, or pass --session <path to a .jsonl transcript>. ` +
+        `(${path.join("~", ".cursor", "projects")}), Gemini CLI's (${path.join("~", ".gemini", "tmp")}), OpenCode's (${path.join("~", ".local", "share", "opencode")}), Copilot CLI's (${path.join("~", ".copilot", "session-state")}), Cline's (${path.join("~", ".cline", "data", "sessions")} for 4.x; ${path.join("~", ".cline", "data", "tasks")} or VS Code's globalStorage/saoudrizwan.claude-dev/tasks for 3.x), Roo Code's (VS Code's globalStorage/rooveterinaryinc.roo-cline/tasks), Kilo Code's (${path.join("~", ".local", "share", "kilo", "kilo.db")} for 7.x; VS Code's globalStorage/kilocode.kilo-code/tasks before it), Aider's (${path.join("<repository>", ".aider.chat.history.md")}), Zed's (${path.join("~", "Library", "Application Support", "Zed", "threads", "threads.db")} on macOS; ${path.join("~", ".local", "share", "zed", "threads", "threads.db")} on Linux; ${path.join("%LOCALAPPDATA%", "Zed", "threads", "threads.db")} on Windows), Continue's (${path.join("~", ".continue", "sessions")}, or $CONTINUE_GLOBAL_DIR/sessions) and VS Code Copilot Chat's (${path.join("<VS Code user data>", "User", "workspaceStorage", "<workspace>", "chatSessions")}; Code, Insiders and VSCodium) and Goose's (${path.join("~", ".local", "share", "goose", "sessions", "sessions.db")} on macOS and Linux; ${path.join("%APPDATA%", "Block", "goose", "data", "sessions", "sessions.db")} on Windows); run it in the folder the agent was started in, or pass --session <path to a .jsonl transcript>. ` +
         `For any other agent (Windsurf, ...), recap from git instead: ${gitHint}`,
     );
   }
@@ -1430,7 +1430,7 @@ function clock(ms: number): string {
 
 const lines = (f: { added: number; removed: number }) => `+${f.added} −${f.removed}`;
 
-const AGENT_NAMES: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat" };
+const AGENT_NAMES: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose" };
 
 /** What a Continue recap cannot say, printed under it: its session file keeps what the model sent for an edit, not the result. */
 export const CONTINUE_LIMITS =

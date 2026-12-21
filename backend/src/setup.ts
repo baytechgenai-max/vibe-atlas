@@ -220,6 +220,31 @@ export function continueYaml(entry: { command: string; args: string[]; env?: Rec
   return lines.join(nl) + nl;
 }
 
+/** Where Goose keeps its config (and so its `extensions:`), as printed: `~/.config/goose/config.yaml`, on Windows `%APPDATA%\\Block\\goose\\config\\config.yaml`. */
+export function gooseShownFile(platform: NodeJS.Platform): string {
+  return platform === "win32" ? "%APPDATA%\\Block\\goose\\config\\config.yaml" : "~/.config/goose/config.yaml";
+}
+
+/**
+ * Goose's `extensions:` entry for Vibe Atlas, as YAML lines (no indent): the stdio form of its docs
+ * (documentation/docs/guides/config-files.md), every string and list in JSON's quoting, which YAML reads
+ * as it is. `timeout` is Goose's own default (300); `enabled` must be there, Goose has no default for it.
+ */
+export function gooseEntryLines(server: { command: string; args: string[]; env?: Record<string, string> }, name = "vibe-atlas"): string[] {
+  const q = (value: string) => JSON.stringify(value);
+  return [
+    `${name}:`,
+    `  name: ${name}`,
+    `  type: stdio`,
+    `  enabled: true`,
+    `  description: ${q("Live map of this project's files and what the agent touched")}`,
+    `  cmd: ${q(server.command)}`,
+    `  args: [${server.args.map(q).join(", ")}]`,
+    ...(server.env ? [`  envs: {${Object.entries(server.env).map(([k, v]) => `${q(k)}: ${q(v)}`).join(", ")}}`] : []),
+    `  timeout: 300`,
+  ];
+}
+
 /** `.cursor/mcp.json` for the project: absolute Node or npx (Cursor may not see nvm's PATH) and `--root`. */
 export function cursorConfig(input: SetupInput): { mcpServers: Record<string, { command: string; args: string[] }> } {
   return { mcpServers: { "vibe-atlas": projectServer(input) } };
@@ -333,6 +358,11 @@ export function setupText(input: SetupInput): string {
     `  Continue's extension (VS Code, JetBrains) reads that folder in agent mode and draws the map in its chat; its cn command line reads config.yaml instead (put the same mcpServers entry there).`,
     `  Continue users can recap too: ${[...open, "recap", "--agent", "continue", input.project].map(q).join(" ")}  (it reads ~/.continue/sessions)`,
     ``,
+    `Goose, every project (Goose starts the server in the folder of the session): add this under "extensions:" in ${gooseShownFile(input.platform)}, setup --write goose does it`,
+    ...gooseEntryLines(guiGlobalServer(input)).map((line) => `  ${line}`),
+    `  Goose Desktop draws the map inside the chat (it renders MCP Apps views); the Goose CLI is a terminal: its tools answer in text, with the link to the map.`,
+    `  Goose users can recap too: ${[...open, "recap", "--agent", "goose", input.project].map(q).join(" ")}  (it reads Goose's sessions.db)`,
+    ``,
     `Aider has no MCP client, so it cannot call Vibe Atlas. Read what an Aider session in this project did afterwards:`,
     `  ${[...open, "recap", "--agent", "aider", input.project].map(q).join(" ")}  (it reads the repository's .aider.chat.history.md)`,
     ``,
@@ -347,13 +377,13 @@ export function setupText(input: SetupInput): string {
     `  VS Code's docs mark .vscode/mcp.json deprecated (removed February 2027): setup --write vscode --vscode-file root writes the project's .mcp.json instead.`,
     ``,
     `Or let Vibe Atlas make the change for one agent (claude-code, codex, cursor, gemini, opencode,`,
-    `copilot, cline, roo, kilo, zed, continue, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
+    `copilot, cline, roo, kilo, zed, continue, goose, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
     `--remove instead of --write undoes it.`,
     `  ${[...open, "setup", "--write", "claude-code", input.project].map(q).join(" ")}`,
     ``,
     `Then start the agent in your project and ask it to "show me the atlas": the reply has the link`,
     `to the map. Files it edits light up as they change; it can also mark what it reads and plans.`,
-    `Check it in the project: codex mcp list, cursor-agent mcp list, gemini mcp list, opencode mcp list, /mcp in copilot, the MCP Servers panel in cline or roo, kilo mcp list, the agent panel's MCP Servers settings in zed, or claude mcp list once claude`,
+    `Check it in the project: codex mcp list, cursor-agent mcp list, gemini mcp list, opencode mcp list, /mcp in copilot, the MCP Servers panel in cline or roo, kilo mcp list, the agent panel's MCP Servers settings in zed, Goose's Extensions screen (desktop) or goose info -v (CLI), or claude mcp list once claude`,
     `has been started there (before that it says "not trusted").`,
     `"Already exists"? Remove the old entry first: claude mcp remove --scope user vibe-atlas.`,
     ``,

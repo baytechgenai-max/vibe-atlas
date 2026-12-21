@@ -100,9 +100,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, claude-desktop or vscode.');
   });
 });
 
@@ -647,7 +647,8 @@ describe("setup --write: in a temporary HOME", () => {
     });
   const backups = (file: string) => fs.readdirSync(path.dirname(file)).filter((f) => f.startsWith(`${path.basename(file)}.vibe-atlas-`));
 
-  const files: Record<WriteAgent, () => string> = {
+  // Goose (YAML edited in place, a file that must exist) has its own tests: setup-write-goose.test.ts.
+  const files: Record<Exclude<WriteAgent, "goose">, () => string> = {
     "claude-code": () => path.join(home, ".claude.json"),
     codex: () => path.join(home, ".codex", "config.toml"),
     cursor: () => path.join(project, ".cursor", "mcp.json"),
@@ -667,7 +668,7 @@ describe("setup --write: in a temporary HOME", () => {
       ),
     vscode: () => path.join(project, ".vscode", "mcp.json"),
   };
-  const existing: Record<WriteAgent, string> = {
+  const existing: Record<Exclude<WriteAgent, "goose">, string> = {
     "claude-code": `{\n  "numStartups": 3,\n  "mcpServers": {\n    "github": {\n      "type": "stdio",\n      "command": "gh-mcp",\n      "args": []\n    }\n  }\n}`,
     codex: `model = "o3"\n\n[mcp_servers.github]\ncommand = "gh-mcp"\nargs = []\n`,
     cursor: `{\n  "mcpServers": {\n    "github": { "command": "gh-mcp", "args": [] }\n  }\n}\n`,
@@ -684,7 +685,7 @@ describe("setup --write: in a temporary HOME", () => {
   };
 
   // Continue writes a block file of its own (YAML): its tests are further down.
-  for (const agent of WRITE_AGENTS.filter((a) => a !== "continue")) {
+  for (const agent of WRITE_AGENTS.filter((a): a is Exclude<WriteAgent, "goose" | "continue"> => a !== "continue" && a !== "goose")) {
     test(`${agent}: fresh file, re-run, update, remove`, async () => {
       const file = files[agent]();
       expect(await run(agent)).toBe(0);

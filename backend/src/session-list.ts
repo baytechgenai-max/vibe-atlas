@@ -44,6 +44,7 @@ import { isAiderOwnFile, loadAiderSession } from "./aider-session.ts";
 import { loadZedSession } from "./zed-session.ts";
 import { loadVsCodeSession } from "./vscode-chat-session.ts";
 import { loadContinueSession } from "./continue-session.ts";
+import { loadGooseSession } from "./goose-session.ts";
 import { loadCopilotSession } from "./copilot-session.ts";
 import { agentOfFile, findSessions, type AgentChoice } from "./sessions.ts";
 import type { SessionReview, SessionRow } from "./types.ts";
@@ -140,7 +141,9 @@ export async function loadForRow(session: SessionFile, fallbackCwd: string, want
                           ? await loadContinueSession(session, fallbackCwd, meta)
                           : agent === "vscode"
                             ? await loadVsCodeSession(session, fallbackCwd, meta)
-                          : await loadClaudeSession(session, fallbackCwd, options);
+                            : agent === "goose"
+                              ? await loadGooseSession(session, fallbackCwd, meta)
+                              : await loadClaudeSession(session, fallbackCwd, options);
   parsed.agent = agent;
   return { parsed, meta };
 }
@@ -365,7 +368,7 @@ export function viewReview(recap: Recap): SessionReview {
   };
 }
 
-const AGENT_SHORT: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat" };
+const AGENT_SHORT: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose" };
 
 function clock(ms: number): string {
   const d = new Date(ms);
@@ -386,7 +389,7 @@ export function took(ms: number | undefined): string {
 /** The list as a table for a terminal. */
 export function sessionsText(list: SessionList, folderName = path.basename(list.root) || list.root): string {
   const out: string[] = [];
-  if (list.total === 0) return `No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue or VS Code Copilot Chat session found for ${folderName}.`;
+  if (list.total === 0) return `No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat or Goose session found for ${folderName}.`;
   const shown = list.rows.length;
   out.push(`Sessions in ${folderName}: ${shown === list.total ? list.total : `newest ${shown} of ${list.total}`}, newest first.`);
   out.push("");
