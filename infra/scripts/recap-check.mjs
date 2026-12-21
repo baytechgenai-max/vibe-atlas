@@ -106,6 +106,12 @@
  *      from the diff Qwen Code keeps (one in its deflate display envelope); the test runs' exit codes from the shell
  *      result; a skipped test, a force push and the CI file flagged; the older format through the Gemini CLI parser;
  *      the session file given by path to --session; --export labels it.
+ *  31. Kimi CLI in a scratch `VIBE_ATLAS_KIMI_DIR` (`sessions/<MD5 of the folder>/<id>/wire.jsonl` as Kimi CLI writes it
+ *      at tag 1.52.0, hand-written; `kimi.json` naming the folder; a foreground sub-agent's messages in the parent's
+ *      log and a background one's in `subagents/<id>/wire.jsonl`; a session from 0.59 with no metadata line):
+ *      sessions, recap and --agent kimi; the edits' lines from Kimi CLI's diff blocks; the test runs' exit codes
+ *      from Shell's result messages; a skipped test, a force push and the CI file flagged; the older log by id
+ *      prefix; the wire log given by path to --session; --export labels it.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -121,6 +127,7 @@ import { fileUri, oldStory, toLog, vscodeStory, writeChatFile } from "../../back
 import { hasZstd, writeThreads, zedStory } from "../../backend/tests/support/zed-fixture.mjs";
 import { cliStory, ideStory, writeContinue } from "../../backend/tests/support/continue-fixture.mjs";
 import { currentStory as gooseStory, oldStory as gooseOldStory, subagentStory as gooseSubStory, T0 as GOOSE_T0, writeLegacy, writeSessions } from "../../backend/tests/support/goose-fixture.mjs";
+import { backgroundStory as kimiBgStory, BG_AGENT as KIMI_BG, FG_AGENT as KIMI_FG, foregroundStory as kimiFgStory, MAIN_ID as KIMI_MAIN, mainStory as kimiStory, OLD_ID as KIMI_OLD, oldStory as kimiOldStory, writeKimiSession } from "../../backend/tests/support/kimi-fixture.mjs";
 import { legacyStory as qwenLegacyStory, mainStory as qwenStory, MAIN_ID as QWEN_MAIN, subagentStory as qwenSubStory, writeQwenLegacy, writeQwenSession } from "../../backend/tests/support/qwen-fixture.mjs";
 import { besideFile, hasSqlite3, story, v1Sql, v2Sql, writeClosedDb, writeDb, writeStorage } from "../../backend/tests/support/opencode-fixture.mjs";
 
@@ -207,7 +214,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -261,7 +268,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose or Qwen Code session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code or Kimi CLI session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1230,6 +1237,36 @@ try {
     const qwenExport = run("recap", qwenRepo, "--agent", "qwen", "--export", qwenHtml);
     const qwenExported = fs.existsSync(qwenHtml) ? fs.readFileSync(qwenHtml, "utf8") : "";
     check("qwen: --export labels the file as a Qwen Code session and does not carry the folder's path", qwenExport.status === 0 && qwenExported.includes("Qwen Code session") && !qwenExported.includes(qwenRepo), qwenExport.stderr || qwenExport.stdout.slice(0, 300));
+  }
+  // --- 31. Kimi CLI (2026-12-22) ----------------------------------------------------------------------
+  {
+    const kimiRepo = newRepo(path.join("kimi-work", "app"));
+    const kimiDir = path.join(scratch, "kimi");
+    const kimiFile = writeKimiSession(kimiDir, kimiRepo, KIMI_MAIN, kimiStory(kimiRepo), { state: { custom_title: "Fix sum rounding", title_generated: true }, subagents: { [KIMI_FG]: kimiFgStory(kimiRepo), [KIMI_BG]: kimiBgStory(kimiRepo) } });
+    const kimiOld = writeKimiSession(kimiDir, kimiRepo, KIMI_OLD, kimiOldStory(kimiRepo));
+    fs.utimesSync(kimiOld, new Date(Date.now() - 86_400_000), new Date(Date.now() - 86_400_000));
+    const kimiList = run("sessions", kimiRepo, "--agent", "kimi");
+    check("kimi: sessions lists the wire logs as Kimi CLI's, titled from state.json", kimiList.status === 0 && (kimiList.stdout.match(/Kimi CLI/g) ?? []).length >= 2 && kimiList.stdout.includes("Fix sum rounding"), kimiList.stdout || kimiList.stderr);
+    const kimiJson = JSON.parse(run("recap", kimiRepo, "--agent", "kimi", "--json").stdout || "{}");
+    check(
+      "kimi: recap reads the wire log; the test runs fail then pass from Shell's messages; both sub-agents' calls count once",
+      kimiJson.source === "kimi" && kimiJson.session === KIMI_MAIN && kimiJson.edited?.length === 4 && kimiJson.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && kimiJson.toolCalls === 21,
+      { source: kimiJson.source, session: kimiJson.session, edited: kimiJson.edited?.length, toolCalls: kimiJson.toolCalls, checks: kimiJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const kimiText = run("recap", kimiRepo, "--agent", "kimi");
+    check(
+      "kimi: the text recap names the session and flags the force push and the skipped test (from the diff block)",
+      kimiText.status === 0 && kimiText.stdout.includes(`Kimi CLI session ${KIMI_MAIN.slice(0, 8)}`) && kimiText.stdout.includes("git push --force origin fix  (force push)") && kimiText.stdout.includes("1 skip added"),
+      kimiText.stdout.split("\n").slice(0, 10).join("\n") || kimiText.stderr,
+    );
+    const kimiOlder = JSON.parse(run("recap", kimiRepo, "--agent", "kimi", "--session", KIMI_OLD.slice(0, 8), "--json").stdout || "{}");
+    check("kimi: a 0.59 log (no metadata line, no diff blocks) is read by id prefix, lines from the arguments", kimiOlder.source === "kimi" && kimiOlder.edited?.length === 1 && kimiOlder.edited?.[0]?.added === 3, { source: kimiOlder.source, edited: kimiOlder.edited });
+    const kimiPath = JSON.parse(run("recap", kimiRepo, "--session", kimiFile, "--json").stdout || "{}");
+    check("kimi: --session <id>/wire.jsonl is read as Kimi CLI's, not Claude Code's", kimiPath.source === "kimi" && kimiPath.session === KIMI_MAIN, { source: kimiPath.source, session: kimiPath.session });
+    const kimiHtml = path.join(scratch, "kimi-recap.html");
+    const kimiExport = run("recap", kimiRepo, "--agent", "kimi", "--export", kimiHtml);
+    const kimiExported = fs.existsSync(kimiHtml) ? fs.readFileSync(kimiHtml, "utf8") : "";
+    check("kimi: --export labels the file as a Kimi CLI session and does not carry the folder's path", kimiExport.status === 0 && kimiExported.includes("Kimi CLI session") && !kimiExported.includes(kimiRepo), kimiExport.stderr || kimiExport.stdout.slice(0, 300));
   }
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));

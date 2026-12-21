@@ -356,6 +356,6 @@ describe("Copilot CLI sessions on disk", () => {
 
   test("--agent copilot", () => {
     expect(parseArgs(["recap", "--agent", "copilot"], {}).agent).toBe("copilot");
-    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/claude, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose or qwen/);
+    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/claude, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen or kimi/);
   });
 });

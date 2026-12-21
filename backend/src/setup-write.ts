@@ -208,6 +208,18 @@
  *   serves, which the desktop app also shows) is a host (packages/web-shell/client/components/messages/McpApp.tsx, the
  *   ext-apps AppBridge; `rendersMcpApps` in packages/core/src/config/config.ts); the `qwen` terminal is not, so the
  *   map draws in the Web Shell only.
+ * - Kimi CLI (github.com/MoonshotAI/kimi-cli), read at tag 1.52.0 (commit 9ab1286, 2026-09-22, the newest release tag on
+ *   2026-12-22); Kimi CLI was not run here. MCP servers are `mcpServers` in one user file, `<share>/mcp.json`
+ *   (src/kimi_cli/cli/mcp.py `get_global_mcp_config_file`), `<share>` being `$KIMI_SHARE_DIR` taken as given (no `~`;
+ *   a relative path from the current folder) or `~/.kimi` (src/kimi_cli/share.py). There is no project file: the
+ *   `--mcp-config-file` / `--mcp-config` flags replace it for one run. `kimi mcp add --transport stdio <name> --
+ *   <command> [args...]` writes `{ "command", "args", "env"? }` (HTTP servers: `{ "url", "transport": "http",
+ *   "headers"?, "auth"? }`), checked with fastmcp's `MCPConfig`. Kimi CLI reads the file with `json.loads` and
+ *   rewrites it with `json.dumps(indent=2)`: plain JSON, no comments, no trailing commas. A stdio server starts in
+ *   the work folder (Kimi CLI changes to it before loading MCP servers, src/kimi_cli/app.py `_env`): no `--root`.
+ *   MCP Apps: nothing in Kimi CLI renders a `ui://` resource (its terminal shell, `kimi web`'s browser UI in web/,
+ *   `kimi vis`, the ACP server for editors; searched for `ui://`, `resourceUri` and the ext-apps bridge: none), so
+ *   the tools answer in text with the link to the map.
  *
  * The two MCP Apps hosts, where the map draws inside the chat (read 2026-12-21; neither app was
  * started here):
@@ -249,7 +261,7 @@ import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./set
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -266,6 +278,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   continue: "Continue",
   goose: "Goose",
   qwen: "Qwen Code",
+  kimi: "Kimi CLI",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -478,6 +491,13 @@ export function qwenGlobalDir(p: path.PlatformPath, home: string, env: Record<st
   return p.isAbsolute(expanded) ? expanded : p.resolve(cwd, expanded);
 }
 
+/** Kimi CLI's share folder (`get_share_dir`): `$KIMI_SHARE_DIR` as given (a relative path is from `cwd`; no `~`), else `~/.kimi`. */
+export function kimiShareDirFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>, cwd: string): string {
+  const value = env.KIMI_SHARE_DIR;
+  if (!value) return p.join(home, ".kimi");
+  return p.isAbsolute(value) ? value : p.resolve(cwd, value);
+}
+
 /** The file each agent reads its MCP servers from, for the platform the input is for. */
 export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform" | "project">, options: TargetOptions): string {
   const p = input.platform === "win32" ? path.win32 : path.posix;
@@ -493,6 +513,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return p.join(env.GEMINI_CLI_HOME || home, ".gemini", "settings.json");
     case "qwen":
       return p.join(qwenGlobalDir(p, home, env, input.project), "settings.json");
+    case "kimi":
+      return p.join(kimiShareDirFor(p, home, env, input.project), "mcp.json");
     case "opencode":
       return openCodeFile(p, options.global ? openCodeConfigDir(p, home, env) : input.project, options.exists);
     case "copilot":
@@ -1800,6 +1822,14 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("Qwen Code's Web Shell (the browser UI of qwen serve, also in the Qwen Code desktop app) renders MCP Apps views, so the map should draw in its chat there;");
     say("the qwen terminal does not: its tools answer in text, with the link to open the map in your browser.");
     say("Qwen Code users can recap too: vibe-atlas recap --agent qwen reads what a Qwen Code session there touched.");
+    return 0;
+  }
+  if (agent === "kimi") {
+    say("That is Kimi CLI's MCP file: it applies to every project, and Kimi CLI starts the server in its work folder, so it maps that folder.");
+    say("Start kimi in your project and ask it to \"show me the atlas\"; kimi mcp list shows the server (kimi mcp test vibe-atlas tries it).");
+    say("No Kimi CLI front end (the terminal, kimi web, an editor over ACP) draws MCP Apps views, so the map does not draw in its chat:");
+    say("the tools answer in text, with the link to open the map in your browser.");
+    say("Kimi CLI users can recap too: vibe-atlas recap --agent kimi reads what a Kimi CLI session there touched.");
     return 0;
   }
   if (agent === "opencode") {

@@ -100,9 +100,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, claude-desktop or vscode.');
   });
 });
 
@@ -116,6 +116,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("gemini", posix, options)).toBe("/home/ana/.gemini/settings.json");
     expect(configFile("qwen", posix, options)).toBe("/home/ana/.qwen/settings.json");
     expect(configFile("qwen", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/.qwen/settings.json");
+    expect(configFile("kimi", posix, options)).toBe("/home/ana/.kimi/mcp.json");
+    expect(configFile("kimi", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/.kimi/mcp.json");
     expect(configFile("claude-desktop", posix, options)).toBe("/home/ana/.config/Claude/claude_desktop_config.json");
     expect(configFile("claude-desktop", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/Library/Application Support/Claude/claude_desktop_config.json");
     expect(configFile("vscode", posix, options)).toBe("/home/ana/work/shop/.vscode/mcp.json");
@@ -258,6 +260,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("qwen", posix, { home: "/home/ana", env: { QWEN_HOME: "/srv/qwen" } })).toBe("/srv/qwen/settings.json");
     expect(configFile("qwen", posix, { home: "/home/ana", env: { QWEN_HOME: "~/qwen-config" } })).toBe("/home/ana/qwen-config/settings.json");
     expect(configFile("qwen", posix, { home: "/home/ana", env: { QWEN_HOME: "cfg/qwen" } })).toBe("/home/ana/work/shop/cfg/qwen/settings.json");
+    // Kimi CLI: $KIMI_SHARE_DIR replaces ~/.kimi, taken as given (Path(...), no ~), a relative path from the current folder.
+    expect(configFile("kimi", posix, { home: "/home/ana", env: { KIMI_SHARE_DIR: "/srv/kimi" } })).toBe("/srv/kimi/mcp.json");
+    expect(configFile("kimi", posix, { home: "/home/ana", env: { KIMI_SHARE_DIR: "cfg/kimi" } })).toBe("/home/ana/work/shop/cfg/kimi/mcp.json");
   });
 
   test("Windows paths", () => {
@@ -270,6 +275,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("qwen", win, home)).toBe("C:\\Users\\Ana Li\\.qwen\\settings.json");
     expect(configFile("qwen", win, { home: "C:\\Users\\Ana Li", env: { QWEN_HOME: "D:\\qwen" } })).toBe("D:\\qwen\\settings.json");
     expect(configFile("qwen", win, { home: "C:\\Users\\Ana Li", env: { QWEN_HOME: "~\\qwen-config" } })).toBe("C:\\Users\\Ana Li\\qwen-config\\settings.json");
+    expect(configFile("kimi", win, home)).toBe("C:\\Users\\Ana Li\\.kimi\\mcp.json");
+    expect(configFile("kimi", win, { home: "C:\\Users\\Ana Li", env: { KIMI_SHARE_DIR: "D:\\kimi" } })).toBe("D:\\kimi\\mcp.json");
     expect(configFile("claude-desktop", win, home)).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Claude\\claude_desktop_config.json");
     expect(configFile("vscode", win, home)).toBe("C:\\work\\shop\\.vscode\\mcp.json");
     expect(configFile("opencode", win, home)).toBe("C:\\work\\shop\\opencode.json");
@@ -297,6 +304,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(entryFor("gemini", posix)).toEqual(SERVER);
     // Qwen Code: Gemini CLI's shape, started in the folder it runs in.
     expect(entryFor("qwen", posix)).toEqual(SERVER);
+    // Kimi CLI: `kimi mcp add`'s { command, args }, started in its work folder.
+    expect(entryFor("kimi", posix)).toEqual(SERVER);
     // Copilot CLI: its own `local` type, all tools, no --root (it starts the server in the folder it runs in).
     expect(entryFor("copilot", posix)).toEqual({ type: "local", ...SERVER, tools: ["*"] });
     // Cline: an editor's extension host, so Claude Desktop's entry (absolute Node, --root the project) with Cline's own `type`.
@@ -665,6 +674,7 @@ describe("setup --write: in a temporary HOME", () => {
     cursor: () => path.join(project, ".cursor", "mcp.json"),
     gemini: () => path.join(home, ".gemini", "settings.json"),
     qwen: () => path.join(home, ".qwen", "settings.json"),
+    kimi: () => path.join(home, ".kimi", "mcp.json"),
     opencode: () => path.join(project, "opencode.json"),
     copilot: () => path.join(home, ".copilot", "mcp-config.json"),
     cline: () => path.join(home, ".cline", "data", "settings", "cline_mcp_settings.json"),
@@ -686,6 +696,8 @@ describe("setup --write: in a temporary HOME", () => {
     cursor: `{\n  "mcpServers": {\n    "github": { "command": "gh-mcp", "args": [] }\n  }\n}\n`,
     gemini: `{\n  // user settings\n  "theme": "GitHub",\n  "mcpServers": {\n    "github": { "command": "gh-mcp" }\n  }\n}\n`,
     qwen: `{\n  // Qwen Code user settings\n  "\$version": 3,\n  "general": { "vimMode": false },\n  "mcpServers": {\n    "github": { "command": "gh-mcp", "trust": false }\n  }\n}\n`,
+    // As `kimi mcp add` writes it: json.dumps(indent=2), plain JSON.
+    kimi: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": {\n        "GITHUB_TOKEN": "x"\n      }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp",\n      "transport": "http",\n      "headers": {\n        "CONTEXT7_API_KEY": "YOUR-API-KEY"\n      }\n    }\n  }\n}`,
     opencode: `{\n  "$schema": "https://opencode.ai/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n}\n`,
     copilot: `{\n  // personal servers\n  "mcpServers": {\n    "github": {\n      "type": "local",\n      "command": "gh-mcp",\n      "args": ["--all"],\n      "env": {},\n      "tools": ["*"]\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp",\n      "headers": { "CONTEXT7_API_KEY": "YOUR-API-KEY" },\n      "tools": ["*"]\n    }\n  },\n  "trusted_folders": ["/x"]\n}\n`,
     cline: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "disabled": false,\n      "autoApprove": ["list_issues"],\n      "timeout": 60\n    },\n    "remote": {\n      "url": "https://example.com/mcp",\n      "type": "streamableHttp",\n      "disabled": true,\n      "autoApprove": []\n    }\n  }\n}`,
@@ -740,6 +752,13 @@ describe("setup --write: in a temporary HOME", () => {
         const parsed = JSON.parse(blankJsonComments(after));
         expect(parsed.general).toEqual({ vimMode: false });
         expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp", trust: false });
+        expect(parsed.mcpServers["vibe-atlas"]).toEqual(SERVER);
+      }
+      if (agent === "kimi") {
+        // Kimi CLI reads it with json.loads: still plain JSON, the other servers as they were.
+        const parsed = JSON.parse(after);
+        expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp", args: [], env: { GITHUB_TOKEN: "x" } });
+        expect(parsed.mcpServers.context7).toEqual({ url: "https://mcp.context7.com/mcp", transport: "http", headers: { CONTEXT7_API_KEY: "YOUR-API-KEY" } });
         expect(parsed.mcpServers["vibe-atlas"]).toEqual(SERVER);
       }
       if (agent === "opencode") {
@@ -1517,6 +1536,12 @@ describe("setup --write: in a temporary HOME", () => {
     expect(fs.existsSync(path.join(home, ".qwen"))).toBe(false);
     expect(output).toContain("vibe-atlas recap --agent qwen");
     expect(output).toContain("Web Shell");
+    output = "";
+    expect(await run("kimi", { env: { KIMI_SHARE_DIR: path.join(home, "k") } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(home, "k", "mcp.json"), "utf8")).mcpServers["vibe-atlas"]).toEqual(SERVER);
+    expect(fs.existsSync(path.join(home, ".kimi"))).toBe(false);
+    expect(output).toContain("vibe-atlas recap --agent kimi");
+    expect(output).toContain("No Kimi CLI front end");
   });
 
   /** A stand-in for the claude CLI: does what `claude mcp add-json` / `remove --scope user` do to the file (measured with 2.1.351). */
@@ -1767,5 +1792,13 @@ describe("setup: the printed Gemini CLI line", () => {
     const line = setupText(posix).split("\n").find((l) => l.trim().startsWith("qwen mcp add"))!.trim();
     expect(line).toBe("qwen mcp add --scope user vibe-atlas node -- '/home/ana/code/vibe atlas/backend/dist/index.js' --stdio --live");
     expect(setupText(posix)).toContain("recap --agent qwen /home/ana/work/shop");
+  });
+
+  test("kimi mcp add: the name, then the command after -- (src/kimi_cli/cli/mcp.py, tag 1.52.0)", () => {
+    const line = setupText(posix).split("\n").find((l) => l.trim().startsWith("kimi mcp add"))!.trim();
+    expect(line).toBe("kimi mcp add --transport stdio vibe-atlas -- node '/home/ana/code/vibe atlas/backend/dist/index.js' --stdio --live");
+    const winLine = setupText(win).split("\n").find((l) => l.trim().startsWith("kimi mcp add"))!.trim();
+    expect(winLine).toBe('kimi mcp add --transport stdio vibe-atlas -- node "C:\\Users\\Ana Li\\vibe-atlas\\backend\\dist\\index.js" --stdio --live');
+    expect(setupText(posix)).toContain("recap --agent kimi /home/ana/work/shop");
   });
 });
