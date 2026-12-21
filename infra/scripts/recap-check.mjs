@@ -52,6 +52,10 @@
  *      `session-state/<id>/events.jsonl` with its `workspace.yaml`): recap, sessions and --agent
  *      copilot; the test runs' outcomes from the exit codes Copilot CLI kept, a sub-agent, a type
  *      check read back later, a build that never finished; and the log given by path to --session.
+ *  21. a Cline task in a scratch `VIBE_ATLAS_CLINE_DIR` (the hand-written fixture, `tasks/<taskId>/
+ *      api_conversation_history.json` with `ui_messages.json`): recap, sessions and --agent cline; the
+ *      test runs' outcomes from the exit codes Cline wrote, a command with no exit code recorded, one
+ *      still running, a build with no result; and the task's folder given by path to --session.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -147,7 +151,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -201,7 +205,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode or Copilot CLI session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI or Cline session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -855,6 +859,30 @@ try {
   );
   const cpPath = run("recap", copilotRepo, "--session", path.join(copilotDir, "events.jsonl"));
   check("copilot: --session <events.jsonl> is read as Copilot CLI's, named by its own id", cpPath.status === 0 && cpPath.stdout.includes("Copilot CLI session 4f7c2a91"), cpPath.stdout.split("\n")[0] || cpPath.stderr);
+  // --- 21. a Cline task (2026-12-21) ---------------------------------------------------------------
+  const clineRepo = newRepo("cline repo");
+  const clineId = "1797760800000";
+  const clineDir = path.join(scratch, "cline", "tasks", clineId);
+  fs.mkdirSync(clineDir, { recursive: true });
+  fs.writeFileSync(path.join(clineDir, "api_conversation_history.json"), inRepo(path.join("cline-task", "api_conversation_history.json"), clineRepo));
+  fs.copyFileSync(path.join(fixtures, "cline-task", "ui_messages.json"), path.join(clineDir, "ui_messages.json"));
+  const clJson = JSON.parse(run("recap", clineRepo, "--json").stdout || "{}");
+  const clItem = (id) => clJson.review?.items?.find((i) => i.id === id);
+  check(
+    "cline: recap reads a Cline task; the test runs fail then pass by their exit codes; a build with no result; a skip, the CI file and a force push flagged; the denied edit changed nothing",
+    clJson.source === "cline" && clJson.edited?.length === 3 && clJson.failedEdits === 1 && clJson.checks?.map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass,build:unknown" && clItem("tests-weakened")?.status === "look" && clItem("sensitive")?.status === "look" && clItem("commands")?.status === "look",
+    { source: clJson.source, checks: clJson.checks?.map((c) => `${c.kind}:${c.outcome}`), items: clJson.review?.items?.map((i) => `${i.id}:${i.status}`) },
+  );
+  const clList = run("sessions", clineRepo);
+  check("cline: sessions lists it as Cline", clList.status === 0 && /\bCline\s+3\s+1\b/.test(clList.stdout), clList.stdout || clList.stderr);
+  const clText = run("recap", clineRepo, "--agent", "cline");
+  check(
+    "cline: --agent cline names the task; the build is unknown with Cline's reason",
+    clText.status === 0 && clText.stdout.includes(`Cline session ${clineId.slice(0, 8)}`) && clText.stdout.includes("build unknown (Cline's record has the call but no result"),
+    clText.stdout.split("\n").slice(0, 3).join(" | ") || clText.stderr,
+  );
+  const clPath = run("recap", clineRepo, "--session", clineDir);
+  check("cline: --session <task folder> is read as Cline's, named by its folder", clPath.status === 0 && clPath.stdout.includes(`Cline session ${clineId.slice(0, 8)}`), clPath.stdout.split("\n")[0] || clPath.stderr);
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
 } finally {

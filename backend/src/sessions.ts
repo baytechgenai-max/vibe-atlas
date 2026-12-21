@@ -1,6 +1,6 @@
 /**
  * Which agent's sessions a recap reads: Claude Code's transcripts, Codex's rollouts, Cursor's
- * agent transcripts, Gemini CLI's session files, OpenCode's sessions, Copilot CLI's session logs, or all of them (the newest
+ * agent transcripts, Gemini CLI's session files, OpenCode's sessions, Copilot CLI's session logs, Cline's task files, or all of them (the newest
  * session of any wins).
  */
 import fs from "node:fs/promises";
@@ -10,17 +10,19 @@ import { findCodexSessions, loadCodexSession, readCodexHead } from "./codex-sess
 import { findCursorSessions, isCursorTranscript, loadCursorSession } from "./cursor-session.ts";
 import { findGeminiSessions, isGeminiSession, loadGeminiSession, newestGeminiFolders } from "./gemini-session.ts";
 import { findOpenCodeSessions, loadOpenCodeSession, newestOpenCodeFolders } from "./opencode-session.ts";
+import { findClineSessions, isClineTaskFile, loadClineSession, newestClineFolders } from "./cline-session.ts";
 import { findCopilotSessions, isCopilotSession, loadCopilotSession, newestCopilotFolders } from "./copilot-session.ts";
 import { claudeConfigDir, findClaudeSessions, loadClaudeSession, type Agent, type ParsedSession, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
 
 /** `auto`: every agent's sessions for the folder, newest first. */
 export type AgentChoice = Agent | "auto";
 
-export const AGENT_LABELS: Record<AgentChoice, string> = { auto: "Claude Code, Codex, Cursor, Gemini CLI, OpenCode or Copilot CLI", "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI" };
+export const AGENT_LABELS: Record<AgentChoice, string> = { auto: "Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI or Cline", "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline" };
 
-/** Whose transcript a file is, when it was given by path: Codex's, Cursor's, Gemini CLI's and Copilot CLI's are told by their first line. */
+/** Whose transcript a file is, when it was given by path: Codex's, Cursor's, Gemini CLI's and Copilot CLI's are told by their first line, Cline's by its file name. */
 export async function agentOfFile(file: string): Promise<Agent> {
   if (await readCodexHead(file)) return "codex";
+  if (await isClineTaskFile(file)) return "cline";
   if (await isCopilotSession(file)) return "copilot";
   if (await isCursorTranscript(file)) return "cursor";
   if (await isGeminiSession(file)) return "gemini";
@@ -30,15 +32,16 @@ export async function agentOfFile(file: string): Promise<Agent> {
 /** The sessions recorded for `dirs` by the chosen agent(s), newest first. */
 export async function findSessions(dirs: readonly string[], agent: AgentChoice = "auto", env: Record<string, string | undefined> = process.env): Promise<SessionFile[]> {
   const want = (a: Agent) => agent === "auto" || agent === a;
-  const [claude, codex, cursor, gemini, opencode, copilot] = await Promise.all([
+  const [claude, codex, cursor, gemini, opencode, copilot, cline] = await Promise.all([
     want("claude-code") ? findClaudeSessions(dirs, env) : [],
     want("codex") ? findCodexSessions(dirs, env) : [],
     want("cursor") ? findCursorSessions(dirs, env) : [],
     want("gemini") ? findGeminiSessions(dirs, env) : [],
     want("opencode") ? findOpenCodeSessions(dirs, env) : [],
     want("copilot") ? findCopilotSessions(dirs, env) : [],
+    want("cline") ? findClineSessions(dirs, env) : [],
   ]);
-  return [...claude, ...codex, ...cursor, ...gemini, ...opencode, ...copilot].sort((a, b) => b.modified - a.modified);
+  return [...claude, ...codex, ...cursor, ...gemini, ...opencode, ...copilot, ...cline].sort((a, b) => b.modified - a.modified);
 }
 
 /**
@@ -58,7 +61,9 @@ export async function loadSession(session: SessionFile, fallbackCwd: string, met
             ? await loadOpenCodeSession(session, fallbackCwd, meta)
             : agent === "copilot"
               ? await loadCopilotSession(session, fallbackCwd, meta)
-              : await loadClaudeSession(session, fallbackCwd, meta ? { meta } : {});
+              : agent === "cline"
+                ? await loadClineSession(session, fallbackCwd, meta)
+                : await loadClaudeSession(session, fallbackCwd, meta ? { meta } : {});
   parsed.agent = agent;
   return parsed;
 }
@@ -83,7 +88,7 @@ export async function nearestSessionFolder(
   if (ancestors.length === 0) return undefined;
   const real = await Promise.all(ancestors.map((a) => fs.realpath(a).catch(() => a)));
   const want = (a: Agent) => agent === "auto" || agent === a;
-  const [claude, codex, cursor, gemini, opencode, copilot] = await Promise.all([
+  const [claude, codex, cursor, gemini, opencode, copilot, cline] = await Promise.all([
     want("claude-code") ? Promise.all(ancestors.map((a, i) => findClaudeSessions([a, real[i]!], env))) : Promise.resolve([]),
     want("codex") ? findCodexSessions([...ancestors, ...real], env, true) : Promise.resolve([]),
     want("cursor") ? Promise.all(ancestors.map((a, i) => findCursorSessions([a, real[i]!], env))) : Promise.resolve([]),
@@ -92,8 +97,10 @@ export async function nearestSessionFolder(
     want("opencode") ? findOpenCodeSessions([...ancestors, ...real], env) : Promise.resolve([]),
     // Copilot CLI keeps each session's folder too.
     want("copilot") ? findCopilotSessions([...ancestors, ...real], env) : Promise.resolve([]),
+    // So does Cline (the folder its first message names).
+    want("cline") ? findClineSessions([...ancestors, ...real], env) : Promise.resolve([]),
   ]);
-  const ranIn = new Set([...codex, ...opencode, ...copilot].map((s) => (s.cwd ? path.resolve(s.cwd) : "")));
+  const ranIn = new Set([...codex, ...opencode, ...copilot, ...cline].map((s) => (s.cwd ? path.resolve(s.cwd) : "")));
   for (let i = 0; i < ancestors.length; i++) {
     if ((claude[i]?.length ?? 0) > 0 || (cursor[i]?.length ?? 0) > 0 || (gemini[i]?.length ?? 0) > 0 || ranIn.has(ancestors[i]!) || ranIn.has(real[i]!)) return ancestors[i];
   }
@@ -164,6 +171,10 @@ export async function newestSessionFolders(
   // Copilot CLI writes each session's folder in its workspace.yaml and first event.
   if (agent === "auto" || agent === "copilot") {
     for (const c of await newestCopilotFolders(env, max * 2)) found.push({ dir: c.dir, agent: "copilot", modified: c.modified });
+  }
+  // Cline's tasks name their folder in the first message (or state/taskHistory.json).
+  if (agent === "auto" || agent === "cline") {
+    for (const c of await newestClineFolders(env, max * 2)) found.push({ dir: c.dir, agent: "cline", modified: c.modified });
   }
   const seen = new Set<string>();
   return found

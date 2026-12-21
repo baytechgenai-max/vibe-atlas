@@ -14,8 +14,8 @@ export interface CliOptions {
   prompts?: boolean;
   /** `sessions --limit <n>` / `--all` (Infinity): how many rows. */
   limit?: number;
-  /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's, Gemini CLI's, OpenCode's and Copilot CLI's). */
-  agent?: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot";
+  /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's, Gemini CLI's, OpenCode's, Copilot CLI's and Cline's). */
+  agent?: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline";
   /** `setup --write <agent>` / `--remove <agent>`: change that agent's config (`setup-write.ts`). */
   setupWrite?: { action: "write" | "remove"; agent: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "claude-desktop" | "vscode" };
   /** `setup --write vscode --vscode-file root`: the project's `.mcp.json` instead of `.vscode/mcp.json` (default `vscode`). */
@@ -73,21 +73,21 @@ Usage:
   vibe-atlas scan [dir] [--json]  print a summary of a directory and exit
   vibe-atlas open [dir]           serve the interactive map to your browser (default dir: the
                                   current directory); prints a private link, Ctrl+C stops it
-  vibe-atlas recap [dir]          what the last Claude Code, Codex, Cursor, Gemini CLI, OpenCode or Copilot
-                                  CLI session in a folder did, and a checklist before you trust it: did the last test run pass after
+  vibe-atlas recap [dir]          what the last Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI or
+                                  Cline session in a folder did, and a checklist before you trust it: did the last test run pass after
                                   the last code edit, did tests change or get weakened, sensitive
                                   files, risky commands; then files edited and created, lines,
                                   files its shell commands changed (from git), edits outside the
-                                  folder (--agent claude|codex|cursor|gemini|opencode|copilot, --session <id|file>, --json,
+                                  folder (--agent claude|codex|cursor|gemini|opencode|copilot|cline, --session <id|file>, --json,
                                   --open to mark them on the map). Run in a subfolder, it uses the
                                   nearest folder above that has sessions; with none, it names the
                                   folders of the newest sessions on this machine
-  vibe-atlas sessions [dir]       the Claude Code, Codex, Cursor, Gemini CLI, OpenCode and Copilot CLI sessions
+  vibe-atlas sessions [dir]       the Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI and Cline sessions
                                   recorded for a folder, newest first: when, how long, files edited and new, files changed by
                                   commands, flags, and the agent's own title (it may paraphrase
                                   your prompt; the prompt itself only with --prompts); --limit <n>
                                   (default 20) or --all, --json,
-                                  --agent claude|codex|cursor|gemini|opencode|copilot, --open to browse them on the map
+                                  --agent claude|codex|cursor|gemini|opencode|copilot|cline, --open to browse them on the map
   vibe-atlas recap [dir] <n|id>   recap session number n from that list (or an id prefix)
   vibe-atlas recap --export <file.html|file.md>
                                   also write the recap and its replay as one HTML file to share,
@@ -287,7 +287,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         else if (value === "gemini") options.agent = "gemini";
         else if (value === "opencode") options.agent = "opencode";
         else if (value === "copilot") options.agent = "copilot";
-        else throw new UsageError("--agent needs claude, codex, cursor, gemini, opencode or copilot.");
+        else if (value === "cline") options.agent = "cline";
+        else throw new UsageError("--agent needs claude, codex, cursor, gemini, opencode, copilot or cline.");
         break;
       }
       case "--write":
@@ -313,7 +314,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       }
       case "--session": {
         const value = argv[++i];
-        if (!value || value.startsWith("--")) throw new UsageError("--session needs a session id, an id prefix, latest, or a .jsonl path.");
+        if (!value || value.startsWith("--")) throw new UsageError("--session needs a session id, an id prefix, latest, or a .jsonl path (a Cline task: its folder or api_conversation_history.json).");
         options.session = value;
         break;
       }

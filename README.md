@@ -4,7 +4,7 @@
 
 **See what your coding agent did to your codebase, and what to check before you trust it.**
 
-You hand Claude Code, Codex, Cursor, Gemini CLI, OpenCode or GitHub Copilot CLI a task, walk away, and come back to "Done". The diff shows
+You hand Claude Code, Codex, Cursor, Gemini CLI, OpenCode, GitHub Copilot CLI or Cline a task, walk away, and come back to "Done". The diff shows
 the changed lines. It does not show whether the tests passed after the agent's last edit, whether
 it skipped a test to get there, whether it touched CI, `.env`, `package.json` or its own
 instructions, edited outside the repository, or ran `git push --force` or `rm -rf`.
@@ -142,7 +142,7 @@ link (details in [Security](#security)).
 ## What a recap tells you
 
 **What did your agent do, and should you trust it?** `vibe-atlas recap` reads the agent's own
-transcript (Claude Code, Codex, Cursor, Gemini CLI, OpenCode or Copilot CLI) after the fact and opens with a checklist a diff cannot give
+transcript (Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI or Cline) after the fact and opens with a checklist a diff cannot give
 you: did the last test run pass after the last code edit, did tests change with the code or get
 weakened (a `.skip` added, assertions removed), did it touch dependencies, CI, secrets or its own
 instructions, edit outside the folder, force-push or `rm -rf`, and where it went round in
@@ -152,7 +152,7 @@ is no score. `recap --markdown` prints it for a pull request, and the
 [More below](#before-you-trust-it-the-review-checklist).
 
 **Browse, replay and share what your agent sessions did.** `vibe-atlas sessions` lists the Claude
-Code, Codex, Cursor, Gemini CLI, OpenCode and Copilot CLI sessions recorded for a folder (when, how long, what they edited, what their shell
+Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI and Cline sessions recorded for a folder (when, how long, what they edited, what their shell
 commands changed, what deserves a look; the agent's titles, not your prompts), `recap 3 --open` replays one
 on the map, and `recap 3 --export recap.html` turns it into one self-contained page to share:
 paths, counts, flags and times, secrets masked. [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
@@ -266,7 +266,7 @@ started, how long it ran, which agent, files edited and how many of them new, fi
 commands changed (from git), flags worth a look, and a title.
 
 - **Private by default.** The title is the agent's own (a Claude Code `/rename`, else its AI
-  title; Codex's thread name; Gemini CLI's session summary; OpenCode's session title; Copilot CLI's session name) or made from the edits ("5 files edited in src"), **not your
+  title; Codex's thread name; Gemini CLI's session summary; OpenCode's session title; Copilot CLI's session name; Cline has none) or made from the edits ("5 files edited in src"), **not your
   prompt**. An agent's title is its summary of the session, so it can paraphrase what you asked
   (it is masked for secrets and cut to 60 characters). `--prompts` adds each session's first
   prompt, shortened to 80 characters with secrets masked, for your own terminal. The export below
@@ -301,9 +301,9 @@ A diff view (Claude Code's `/diff`, `git diff`) shows the changed lines in the r
 adds what a diff leaves out: whether the tests ran and passed after the last edit, tests weakened
 or left alone, edits outside the folder, risky commands, secret, CI and dependency files flagged,
 sub-agents' edits, the files the agent's **shell commands** changed, a replay timeline, and
-**Codex**, **Cursor**, **Gemini CLI**, **OpenCode** and **GitHub Copilot CLI** sessions as well as Claude Code's.
+**Codex**, **Cursor**, **Gemini CLI**, **OpenCode**, **GitHub Copilot CLI** and **Cline** sessions as well as Claude Code's.
 
-Which agents `recap` reads (the newest session in the folder; `--agent claude|codex|cursor|gemini|opencode|copilot` picks one):
+Which agents `recap` reads (the newest session in the folder; `--agent claude|codex|cursor|gemini|opencode|copilot|cline` picks one):
 
 | Agent | Where its sessions are | What `recap` knows |
 |---|---|---|
@@ -313,6 +313,7 @@ Which agents `recap` reads (the newest session in the folder; `--agent claude|co
 | Gemini CLI | `~/.gemini/tmp/<project>/chats/`, sub-agents included (older `session-*.json` files too) | edits (`write_file`, `replace`, line counts from the diff Gemini CLI keeps, new files marked), reads (`read_file`, `read_many_files`), searches (`glob`, `grep_search`, `list_directory`), commands (`run_shell_command`) and how they ended: the exit code from the closing lines of the output Gemini CLI keeps (`Exit Code: N`, none when 0) and the test runner's summary. Unknown, with the reason, when Gemini CLI summarized the output before keeping it, or the session ended before the result came |
 | OpenCode | `~/.local/share/opencode/` (`$XDG_DATA_HOME/opencode`): `opencode.db` from 1.2 on, `storage/` JSON files before; sub-agents included | edits (`edit`, `write`, `multiedit`, `apply_patch` / `patch`, line counts from the diff OpenCode keeps, new and deleted files marked), reads (`read`), searches (`glob`, `grep`, `list`), commands (`bash`, 2.x `shell`) and how they ended: the exit code OpenCode keeps with each and the test runner's summary; a timeout, a background run, a refused call. Unknown, with the reason, when the session ended before the result came or OpenCode lost the process |
 | GitHub Copilot CLI | `~/.copilot/session-state/` (`$COPILOT_HOME`): `<id>/events.jsonl` with `workspace.yaml`; sub-agents included (in the same log) | edits (`create`, `edit`, `apply_patch`, older `str_replace_editor`; line counts from the diff Copilot CLI keeps, else from the call; new and deleted files marked), reads (`view`), searches (`glob`, `grep`), commands (`bash`, `powershell`) and how they ended: the exit code Copilot CLI writes (`shellExecution`, or the `<... exit code N>` line closing the output), also for a command still running after its wait or started in the background when its end is in the log later (`read_bash`, a completion notice); the test runner's summary; a refused call. Unknown, with the reason, when the session ended before the result, the agent stopped the command, or the output was kept without its exit code |
+| Cline (VS Code extension `saoudrizwan.claude-dev`; also the standalone build) | `<VS Code user data>/User/globalStorage/saoudrizwan.claude-dev/tasks/<taskId>/` (macOS `~/Library/Application Support/Code`, Linux `~/.config/Code`, Windows `%APPDATA%\Code`; Insiders, VSCodium, Cursor and Windsurf too) and `~/.cline/data/tasks/` (`$CLINE_DIR`): `api_conversation_history.json` with `ui_messages.json` | edits (`write_to_file`, `replace_in_file`, `apply_patch`; lines from the SEARCH/REPLACE blocks or the content written, a new file marked when Cline's own message says so; an edit with no result or a denied one changed nothing), reads (`read_file`), searches (`search_files`, `list_files`, `list_code_definition_names`), commands (`execute_command`) with the exit code Cline writes at the head of the result, the test summary, and "not recorded" when Cline wrote `Command executed.` with no exit code, the command was still running or cancelled, or no result came; a refused command never ran. Times come from `ui_messages.json`. Not read: Cline 4.x's own sessions (`~/.cline/data/sessions`), sub-agents, MCP tool calls, browser actions |
 
 Cursor's transcript format is not documented (its hooks are handed the file as `transcript_path`);
 the parser reads only the shape above and skips what it does not know.
@@ -339,6 +340,14 @@ and keeps the old tables). A session found in more than one is read once, from t
 (other release channels) and `OPENCODE_DB` are read too. SQLite is read with Node's own (22.13 and later), Bun's,
 or the `sqlite3` command (macOS has it); with none of them, OpenCode's database sessions are not listed and
 `recap` says why.
+Cline's task files are not documented as a format either; the parser follows Cline's source (github.com/cline/cline, tag `v3.88.1`, the last
+release before its SDK rewrite: `core/storage/disk.ts`, `shared/ExtensionMessage.ts`, `core/task/tools/utils/ToolResultUtils.ts`,
+`integrations/terminal/CommandOrchestrator.ts`) and skips what it does not know. Cline was not run: the fixtures are written from those
+types. `api_conversation_history.json` is the Anthropic message list (a `tool_use` block per call, or the XML tags of the older prompt, and
+its result in the next user message); it has no times, so each call takes the time of the `ui_messages.json` rows written while the model
+answered. The task's folder is the `# Current Working Directory` line of its first message, else `state/taskHistory.json`. Cline 4.x keeps
+new tasks in its SDK's own store (`~/.cline/data/sessions`), which is not read: only tasks in the folders above are listed. A
+`write_to_file` over an existing file counts all its lines as added (Cline does not keep the old file).
 GitHub Copilot CLI's session log is not documented as a file format either; the parser follows what the published
 `@github/copilot` package ships (1.0.62's `app.js` and `schemas/session-events.schema.json`; 0.0.345 and 0.0.370 for
 the older layout; `@github/copilot-sdk` 1.0.34's generated event types for 1.0.112's fields) and skips what it does not
@@ -517,6 +526,11 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
   output, a timeout, a command moved to the background, a refused call that never ran. Each call has
   the time it ended. The `!` shell commands a person types into OpenCode are not the agent's and
   are not counted.
+- **Cline:** each task's API file and UI file. `write_to_file`, `replace_in_file`, `apply_patch` and `new_rule` are edits (a denied
+  or failed one, or one with no result, changed nothing); `read_file` reads; `search_files`, `list_files` and
+  `list_code_definition_names` search; `execute_command` commands with the exit code Cline writes (`Command failed with exit code N.`),
+  the test summary from the output, or "not recorded" when Cline wrote no exit code, the command was still running or cancelled, or the
+  task ended on the call. Each call has the time of its turn.
 - **GitHub Copilot CLI:** each session's event log, in order, its sub-agents' calls included (they
   are in the same log). `create`, `edit`, `apply_patch` and the older `str_replace_editor` are edits,
   counted from the diff Copilot CLI keeps with each, else from the call (a `create` makes a new file;
@@ -552,7 +566,7 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
 Any agent that speaks [MCP](https://modelcontextprotocol.io) can use the map directly: it opens
 the map (`show_atlas`), marks files as reading, editing, planned, done or issue with a one-line note
 (`highlight_files`), asks where the risky code is (`get_hotspots`), and reviews what a Claude Code session
-touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex, Cursor, Gemini CLI, OpenCode or Copilot CLI). The model gets a summary of
+touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI or Cline). The model gets a summary of
 a few hundred tokens once, and a line or two per highlight call; the full map goes to the view out
 of band, so a 5,000-file repository costs about the same context as a 50-file one (about 300 to
 400 tokens either way).
@@ -733,7 +747,7 @@ node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
 | `show_atlas` | the model | Text summary, compact structured summary (no file list), full map in `_meta` for the view |
 | `highlight_files` | the model | Adds or replaces highlights; a short reply (what it marked, counts, the link), full map in `_meta` for the view |
 | `get_hotspots` | the model | Ranked hotspots as text and structured data |
-| `session_recap` | the model | What a Claude Code, Codex, Cursor, Gemini CLI, OpenCode or Copilot CLI session in this folder touched: edits, files its shell commands changed (from git), edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id, id prefix or number (never a file path) and `agent`; `session: "list"` lists the folder's sessions, numbered (titles, never prompts) |
+| `session_recap` | the model | What a Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI or Cline session in this folder touched: edits, files its shell commands changed (from git), edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id, id prefix or number (never a file path) and `agent`; `session: "list"` lists the folder's sessions, numbered (titles, never prompts) |
 | `atlas_data` | the view only | Full snapshot or current highlights, with optional rescan |
 | `file_preview` | the view only | First lines of a file for the detail panel |
 

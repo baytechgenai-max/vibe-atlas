@@ -1,5 +1,5 @@
 /**
- * `vibe-atlas sessions`: the agent sessions recorded for a folder (Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI), newest
+ * `vibe-atlas sessions`: the agent sessions recorded for a folder (Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline), newest
  * first, one row each: when, how long, which agent, files edited and created, files changed by
  * shell commands (from git), flags worth a look, and a short title.
  *
@@ -38,6 +38,7 @@ import { readHeadReflog, sessionCommits, type ReflogEntry } from "./session-comm
 import { loadCursorSession } from "./cursor-session.ts";
 import { loadGeminiSession } from "./gemini-session.ts";
 import { loadOpenCodeSession } from "./opencode-session.ts";
+import { loadClineSession } from "./cline-session.ts";
 import { loadCopilotSession } from "./copilot-session.ts";
 import { agentOfFile, findSessions, type AgentChoice } from "./sessions.ts";
 import type { SessionReview, SessionRow } from "./types.ts";
@@ -120,7 +121,9 @@ export async function loadForRow(session: SessionFile, fallbackCwd: string, want
             ? await loadOpenCodeSession(session, fallbackCwd, meta)
             : agent === "copilot"
               ? await loadCopilotSession(session, fallbackCwd, meta)
-              : await loadClaudeSession(session, fallbackCwd, options);
+              : agent === "cline"
+                ? await loadClineSession(session, fallbackCwd, meta)
+                : await loadClaudeSession(session, fallbackCwd, options);
   parsed.agent = agent;
   return { parsed, meta };
 }
@@ -345,7 +348,7 @@ export function viewReview(recap: Recap): SessionReview {
   };
 }
 
-const AGENT_SHORT: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI" };
+const AGENT_SHORT: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline" };
 
 function clock(ms: number): string {
   const d = new Date(ms);
@@ -366,7 +369,7 @@ export function took(ms: number | undefined): string {
 /** The list as a table for a terminal. */
 export function sessionsText(list: SessionList, folderName = path.basename(list.root) || list.root): string {
   const out: string[] = [];
-  if (list.total === 0) return `No Claude Code, Codex, Cursor, Gemini CLI, OpenCode or Copilot CLI session found for ${folderName}.`;
+  if (list.total === 0) return `No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI or Cline session found for ${folderName}.`;
   const shown = list.rows.length;
   out.push(`Sessions in ${folderName}: ${shown === list.total ? list.total : `newest ${shown} of ${list.total}`}, newest first.`);
   out.push("");
