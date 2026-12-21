@@ -153,13 +153,26 @@ export function projectServer(input: SetupInput): { command: string; args: strin
  * 2026-12-21 under `env -i`: without it, "env: node: No such file or directory".
  */
 export function claudeDesktopServer(input: SetupInput): { command: string; args: string[]; env?: Record<string, string> } {
-  const server = projectServer(input);
+  return withNpxPath(input, projectServer(input));
+}
+
+/** The server with the PATH npx needs (see `claudeDesktopServer`) when it starts through npx on macOS or Linux. */
+function withNpxPath(input: SetupInput, server: { command: string; args: string[] }): { command: string; args: string[]; env?: Record<string, string> } {
   if (!input.npx || input.platform === "win32") return server;
   const dirs = [path.posix.dirname(input.nodeAbsolute), "/usr/local/bin", "/usr/bin", "/bin"];
   return { ...server, env: { PATH: [...new Set(dirs)].join(":") } };
 }
 
-/** Cline's entry: Claude Desktop's (absolute Node or npx, `--root`, a PATH through npx: an editor's extension host has no project folder) with Cline's `type`. */
+/**
+ * The same entry without `--root`, for a config file that serves every project (Roo Code's and Kilo
+ * Code's user files): both start a server in the workspace folder, so Atlas maps the open project.
+ */
+export function guiGlobalServer(input: SetupInput): { command: string; args: string[]; env?: Record<string, string> } {
+  const [command, ...args] = launchWords(input, true);
+  return withNpxPath(input, { command: command!, args: [...args, "--stdio", "--live"] });
+}
+
+/** Cline's entry (Roo Code's project entry too: it reads `type: stdio` the same way): Claude Desktop's (absolute Node or npx, `--root`, a PATH through npx: an editor's extension host has no project folder) with Cline's `type`. */
 export function clineServer(input: SetupInput): { type: "stdio"; command: string; args: string[]; env?: Record<string, string> } {
   return { type: "stdio", ...claudeDesktopServer(input) };
 }
@@ -219,6 +232,9 @@ export function setupText(input: SetupInput): string {
   const cursorFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, ".cursor", "mcp.json");
   const vscodeFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, ".vscode", "mcp.json");
   const openCodeFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, "opencode.json");
+  const rooFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, ".roo", "mcp.json");
+  const kiloFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, "kilo.json");
+  const kiloServer = claudeDesktopServer(input);
   const cursorServer = projectServer(input);
   const cursor = cursorJson(input).split("\n").map((line) => `  ${line}`).join("\n");
   // In the user's own terminal npx needs no `cmd /c`.
@@ -260,6 +276,16 @@ export function setupText(input: SetupInput): string {
     `  Cline's chat does not draw the map: the tools answer in text, with the link to the map.`,
     `  Cline users can recap too: ${[...open, "recap", "--agent", "cline", input.project].map(q).join(" ")}`,
     ``,
+    `Roo Code, mapping this project: add this to "mcpServers" in ${rooFile} (every project: mcp_settings.json in Roo's storage folder, setup --write roo --global)`,
+    `  ${memberLine(clineServer(input))}`,
+    `  Roo Code's chat does not draw the map: the tools answer in text, with the link to the map.`,
+    `  Roo Code users can recap too: ${[...open, "recap", "--agent", "roo", input.project].map(q).join(" ")}`,
+    ``,
+    `Kilo Code, mapping this project: add this to "mcp" in ${kiloFile} (or .kilo/kilo.jsonc; every project: ~/.config/kilo/kilo.json, setup --write kilo --global)`,
+    `  ${memberLine({ type: "local", command: [kiloServer.command, ...kiloServer.args], enabled: true, ...(kiloServer.env ? { environment: kiloServer.env } : {}) })}`,
+    `  Kilo Code does not draw the map: the tools answer in text, with the link to the map.`,
+    `  Kilo Code users can recap too: ${[...open, "recap", "--agent", "kilo", input.project].map(q).join(" ")}`,
+    ``,
     `The map draws inside the chat in MCP Apps hosts such as Claude Desktop and VS Code.`,
     `Claude Desktop, mapping this project: add this to "mcpServers" in ${claudeDesktopShownFile(input.platform)},`,
     `then quit Claude Desktop and open it again (it reads the file only when it starts)`,
@@ -271,13 +297,13 @@ export function setupText(input: SetupInput): string {
     `  VS Code's docs mark .vscode/mcp.json deprecated (removed February 2027): setup --write vscode --vscode-file root writes the project's .mcp.json instead.`,
     ``,
     `Or let Vibe Atlas make the change for one agent (claude-code, codex, cursor, gemini, opencode,`,
-    `copilot, cline, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
+    `copilot, cline, roo, kilo, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
     `--remove instead of --write undoes it.`,
     `  ${[...open, "setup", "--write", "claude-code", input.project].map(q).join(" ")}`,
     ``,
     `Then start the agent in your project and ask it to "show me the atlas": the reply has the link`,
     `to the map. Files it edits light up as they change; it can also mark what it reads and plans.`,
-    `Check it in the project: codex mcp list, cursor-agent mcp list, gemini mcp list, opencode mcp list, /mcp in copilot, the MCP Servers panel in cline, or claude mcp list once claude`,
+    `Check it in the project: codex mcp list, cursor-agent mcp list, gemini mcp list, opencode mcp list, /mcp in copilot, the MCP Servers panel in cline or roo, kilo mcp list, or claude mcp list once claude`,
     `has been started there (before that it says "not trusted").`,
     `"Already exists"? Remove the old entry first: claude mcp remove --scope user vibe-atlas.`,
     ``,

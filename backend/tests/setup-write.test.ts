@@ -18,6 +18,7 @@ import {
   blankTrailingCommas,
   clineFiles,
   ConfigError,
+  rooFiles,
   configFile,
   entryFor,
   planJson,
@@ -72,6 +73,13 @@ describe("setup --write: parsing", () => {
     for (const bad of [["setup", "--write", "cline", "--editor"], ["setup", "--write", "cline", "--editor", "zed"], ["setup", "--write", "codex", "--editor", "code"], ["setup", "--editor", "code"], ["scan", "--editor", "code"], ["setup", "--write", "cline", "--global"]]) {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
+    // Roo Code and Kilo Code: --global for their user files; --editor only for Roo's, and only with --global.
+    expect(parseArgs(["setup", "--write", "roo", "--yes"], {})).toMatchObject({ yes: true, setupWrite: { action: "write", agent: "roo" } });
+    expect(parseArgs(["setup", "--remove", "kilo", "--global"], {})).toMatchObject({ global: true, setupWrite: { action: "remove", agent: "kilo" } });
+    expect(parseArgs(["setup", "--write", "roo", "--global", "--editor", "cursor"], {})).toMatchObject({ global: true, editor: "cursor", setupWrite: { agent: "roo" } });
+    for (const bad of [["setup", "--write", "roo", "--editor", "code"], ["setup", "--write", "roo", "--global", "--editor", "shared"], ["setup", "--write", "kilo", "--global", "--editor", "code"], ["setup", "--write", "roo", "--global", "--editor", "zed"]]) {
+      expect(() => parseArgs(bad, {})).toThrow(UsageError);
+    }
     // --vscode-file: opt-in, for vscode only, not with --global, and the default stays .vscode/mcp.json.
     expect(parseArgs(["setup", "--write", "vscode"], {}).vscodeFile).toBeUndefined();
     expect(parseArgs(["setup", "--write", "vscode", "--vscode-file", "root"], {})).toMatchObject({ vscodeFile: "root", setupWrite: { action: "write", agent: "vscode" } });
@@ -83,9 +91,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, claude-desktop or vscode.');
   });
 });
 
@@ -145,6 +153,51 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(clineFiles(path.posix, "linux", "/home/ana", {}).shared).toBe(shared);
   });
 
+  test("Roo Code: the project's .roo/mcp.json, or mcp_settings.json in an editor's globalStorage; the first editor that has one", () => {
+    expect(configFile("roo", posix, options)).toBe("/home/ana/work/shop/.roo/mcp.json");
+    const under = (folder: string) => `${folder}/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json`;
+    const global = { ...options, global: true };
+    // No file anywhere: VS Code's.
+    expect(configFile("roo", posix, global)).toBe(under("/home/ana/.config/Code"));
+    expect(configFile("roo", { ...posix, platform: "darwin" }, global)).toBe(under("/home/ana/Library/Application Support/Code"));
+    for (const [editor, folder] of [["code", "Code"], ["insiders", "Code - Insiders"], ["vscodium", "VSCodium"], ["cursor", "Cursor"], ["windsurf", "Windsurf"]] as const) {
+      expect(configFile("roo", posix, { ...global, editor })).toBe(under(`/home/ana/.config/${folder}`));
+    }
+    expect(configFile("roo", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "/srv/xdg" }, global: true })).toBe(under("/srv/xdg/Code"));
+    expect(configFile("roo", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "rel" }, global: true })).toBe(under("/home/ana/.config/Code"));
+    const has = (...files: string[]) => ({ ...global, exists: (file: string) => files.includes(file) });
+    const cursor = under("/home/ana/.config/Cursor");
+    const insiders = under("/home/ana/.config/Code - Insiders");
+    expect(configFile("roo", posix, has(cursor))).toBe(cursor);
+    expect(configFile("roo", posix, has(cursor, insiders))).toBe(insiders);
+    expect(configFile("roo", posix, { ...has(cursor), editor: "vscodium" })).toBe(under("/home/ana/.config/VSCodium"));
+    // The project file does not move with the editor, nor with what exists.
+    expect(configFile("roo", posix, { ...options, editor: "cursor", exists: () => true })).toBe("/home/ana/work/shop/.roo/mcp.json");
+    expect(rooFiles(path.posix, "linux", "/home/ana", {}).windsurf).toBe(under("/home/ana/.config/Windsurf"));
+  });
+
+  test("Kilo Code: the file kilo mcp add would pick (.kilo, .kilocode, the folder; kilo before opencode, jsonc before json); the XDG folder or $KILO_CONFIG_DIR for --global", () => {
+    const has = (...files: string[]) => ({ home: "/home/ana", env: {}, exists: (file: string) => files.includes(file) });
+    const project = "/home/ana/work/shop";
+    expect(configFile("kilo", posix, options)).toBe(`${project}/kilo.json`);
+    expect(configFile("kilo", posix, has(`${project}/kilo.jsonc`))).toBe(`${project}/kilo.jsonc`);
+    expect(configFile("kilo", posix, has(`${project}/kilo.jsonc`, `${project}/kilo.json`))).toBe(`${project}/kilo.jsonc`);
+    expect(configFile("kilo", posix, has(`${project}/opencode.json`, `${project}/kilo.json`))).toBe(`${project}/kilo.json`);
+    expect(configFile("kilo", posix, has(`${project}/opencode.jsonc`))).toBe(`${project}/opencode.jsonc`);
+    expect(configFile("kilo", posix, has(`${project}/kilo.json`, `${project}/.kilo/kilo.jsonc`))).toBe(`${project}/.kilo/kilo.jsonc`);
+    expect(configFile("kilo", posix, has(`${project}/kilo.json`, `${project}/.kilocode/kilo.json`))).toBe(`${project}/.kilocode/kilo.json`);
+    expect(configFile("kilo", posix, has(`${project}/.kilocode/kilo.json`, `${project}/.kilo/opencode.json`))).toBe(`${project}/.kilo/opencode.json`);
+    // --global: the four names in the user folder only; the project's files do not count.
+    expect(configFile("kilo", posix, { ...options, global: true })).toBe("/home/ana/.config/kilo/kilo.json");
+    expect(configFile("kilo", posix, { ...has("/home/ana/.config/kilo/kilo.jsonc"), global: true })).toBe("/home/ana/.config/kilo/kilo.jsonc");
+    expect(configFile("kilo", posix, { ...has(`${project}/kilo.jsonc`, "/home/ana/.config/kilo/.kilo/kilo.jsonc"), global: true })).toBe("/home/ana/.config/kilo/kilo.json");
+    expect(configFile("kilo", { ...posix, platform: "darwin" }, { ...options, global: true })).toBe("/home/ana/.config/kilo/kilo.json");
+    expect(configFile("kilo", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "/srv/xdg" }, global: true })).toBe("/srv/xdg/kilo/kilo.json");
+    expect(configFile("kilo", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "/srv/xdg", KILO_CONFIG_DIR: "/srv/kc" }, global: true })).toBe("/srv/kc/kilo.json");
+    expect(configFile("kilo", posix, { home: "/home/ana", env: { KILO_CONFIG_DIR: "" }, global: true })).toBe("/home/ana/.config/kilo/kilo.json");
+    expect(configFile("kilo", posix, { home: "/home/ana", env: { KILO_CONFIG_DIR: "/srv/kc" } })).toBe(`${project}/kilo.json`);
+  });
+
   test("OpenCode: the file opencode mcp add would pick, and the folders it lets an environment variable move", () => {
     const has = (...files: string[]) => ({ home: "/home/ana", env: {}, exists: (file: string) => files.includes(file) });
     expect(configFile("opencode", posix, has("/home/ana/work/shop/opencode.jsonc"))).toBe("/home/ana/work/shop/opencode.jsonc");
@@ -189,6 +242,12 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("cline", win, { ...home, editor: "code" })).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Code\\User\\globalStorage\\saoudrizwan.claude-dev\\settings\\cline_mcp_settings.json");
     expect(configFile("cline", win, { home: "C:\\Users\\Ana Li", env: { APPDATA: "D:\\Roaming", CLINE_DIR: "D:\\cline" }, editor: "vscodium" })).toBe("D:\\Roaming\\VSCodium\\User\\globalStorage\\saoudrizwan.claude-dev\\settings\\cline_mcp_settings.json");
     expect(configFile("cline", win, { home: "C:\\Users\\Ana Li", env: { CLINE_DIR: "D:\\cline" } })).toBe("D:\\cline\\data\\settings\\cline_mcp_settings.json");
+    expect(configFile("roo", win, home)).toBe("C:\\work\\shop\\.roo\\mcp.json");
+    expect(configFile("roo", win, { ...home, global: true })).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Code\\User\\globalStorage\\rooveterinaryinc.roo-cline\\settings\\mcp_settings.json");
+    expect(configFile("roo", win, { home: "C:\\Users\\Ana Li", env: { APPDATA: "D:\\Roaming" }, global: true, editor: "cursor" })).toBe("D:\\Roaming\\Cursor\\User\\globalStorage\\rooveterinaryinc.roo-cline\\settings\\mcp_settings.json");
+    expect(configFile("kilo", win, home)).toBe("C:\\work\\shop\\kilo.json");
+    expect(configFile("kilo", win, { ...home, global: true })).toBe("C:\\Users\\Ana Li\\.config\\kilo\\kilo.json");
+    expect(configFile("kilo", win, { home: "C:\\Users\\Ana Li", env: { KILO_CONFIG_DIR: "D:\\kc" }, global: true })).toBe("D:\\kc\\kilo.json");
     // OpenCode keeps the XDG layout on Windows too.
     expect(configFile("opencode", win, { ...home, global: true })).toBe("C:\\Users\\Ana Li\\.config\\opencode\\opencode.json");
     expect(configFile("codex", win, { home: "C:\\Users\\Ana Li", env: { CODEX_HOME: "D:\\codex" } })).toBe("D:\\codex\\config.toml");
@@ -207,6 +266,12 @@ describe("setup --write: where each agent keeps its servers", () => {
     // OpenCode: Cursor's two entries, as one command array, switched on.
     expect(entryFor("opencode", posix)).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live", "--root", posix.project], enabled: true });
     expect(entryFor("opencode", posix, true)).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live"], enabled: true });
+    // Roo Code: Cline's entry for the project file; the user file serves every project, so no --root (Roo starts the server in the workspace folder).
+    expect(entryFor("roo", posix)).toEqual({ type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", posix.project] });
+    expect(entryFor("roo", posix, true)).toEqual({ type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live"] });
+    // Kilo Code: OpenCode's entry, the same two forms.
+    expect(entryFor("kilo", posix)).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live", "--root", posix.project], enabled: true });
+    expect(entryFor("kilo", posix, true)).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live"], enabled: true });
     // The GUI hosts: absolute Node (no shell PATH) and the project as --root; VS Code's with its "type".
     const project = { command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", posix.project] };
     expect(entryFor("claude-desktop", posix)).toEqual(project);
@@ -225,6 +290,13 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(entryFor("claude-desktop", posix)).not.toHaveProperty("env");
     expect(entryFor("claude-desktop", { ...win, npx: { spec, commit: "0123456789ab", npx: "npx", npxAbsolute: "npx" } })).not.toHaveProperty("env");
     expect(entryFor("vscode", viaNpx)).not.toHaveProperty("env");
+    // Roo Code (`env`) and Kilo Code (`environment`) get the same PATH through npx, in both forms of the entry.
+    const path3 = { PATH: `${bin}:/usr/local/bin:/usr/bin:/bin` };
+    expect(entryFor("roo", viaNpx)).toEqual({ type: "stdio", command: `${bin}/npx`, args, env: path3 });
+    expect(entryFor("roo", viaNpx, true)).toEqual({ type: "stdio", command: `${bin}/npx`, args: args.slice(0, 4), env: path3 });
+    expect(entryFor("kilo", viaNpx)).toEqual({ type: "local", command: [`${bin}/npx`, ...args], enabled: true, environment: path3 });
+    expect(entryFor("kilo", viaNpx, true)).toEqual({ type: "local", command: [`${bin}/npx`, ...args.slice(0, 4)], enabled: true, environment: path3 });
+    expect(entryFor("roo", { ...viaNpx, platform: "win32" })).not.toHaveProperty("env");
     // An entry written before the PATH was added is updated, not reported as "nothing to change"; written again, it is the same.
     const old = `${JSON.stringify({ mcpServers: { "vibe-atlas": { command: `${bin}/npx`, args } } }, null, 2)}\n`;
     const edit = planJson(old, entryFor("claude-desktop", viaNpx));
@@ -232,8 +304,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(JSON.parse(edit.text).mcpServers["vibe-atlas"].env).toEqual({ PATH: `${bin}:/usr/local/bin:/usr/bin:/bin` });
     expect(planJson(edit.text, entryFor("claude-desktop", viaNpx)).status).toBe("same");
     // The printed Claude Desktop member is the entry --write writes.
-    // The fourth such line: OpenCode's, Copilot CLI's and Cline's come first.
-    const line = setupText(viaNpx).split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`))[3]!;
+    // The sixth such line: OpenCode's, Copilot CLI's, Cline's, Roo Code's and Kilo Code's come first.
+    const line = setupText(viaNpx).split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`))[5]!;
     expect(JSON.parse(`{${line.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", viaNpx));
   });
 });
@@ -522,6 +594,8 @@ describe("setup --write: in a temporary HOME", () => {
     opencode: () => path.join(project, "opencode.json"),
     copilot: () => path.join(home, ".copilot", "mcp-config.json"),
     cline: () => path.join(home, ".cline", "data", "settings", "cline_mcp_settings.json"),
+    roo: () => path.join(project, ".roo", "mcp.json"),
+    kilo: () => path.join(project, "kilo.json"),
     "claude-desktop": () =>
       path.join(
         process.platform === "darwin" ? path.join(home, "Library", "Application Support") : process.platform === "win32" ? desktopEnv().APPDATA : desktopEnv().XDG_CONFIG_HOME,
@@ -538,6 +612,8 @@ describe("setup --write: in a temporary HOME", () => {
     opencode: `{\n  "$schema": "https://opencode.ai/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n}\n`,
     copilot: `{\n  // personal servers\n  "mcpServers": {\n    "github": {\n      "type": "local",\n      "command": "gh-mcp",\n      "args": ["--all"],\n      "env": {},\n      "tools": ["*"]\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp",\n      "headers": { "CONTEXT7_API_KEY": "YOUR-API-KEY" },\n      "tools": ["*"]\n    }\n  },\n  "trusted_folders": ["/x"]\n}\n`,
     cline: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "disabled": false,\n      "autoApprove": ["list_issues"],\n      "timeout": 60\n    },\n    "remote": {\n      "url": "https://example.com/mcp",\n      "type": "streamableHttp",\n      "disabled": true,\n      "autoApprove": []\n    }\n  }\n}`,
+    roo: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "alwaysAllow": ["list_issues"],\n      "disabled": false,\n      "timeout": 60\n    },\n    "remote": {\n      "type": "streamable-http",\n      "url": "https://example.com/mcp",\n      "headers": {},\n      "disabled": true\n    }\n  }\n}`,
+    kilo: `{\n  "$schema": "https://app.kilo.ai/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n  "model": "kilo/auto",\n}\n`,
     "claude-desktop": `{\n  "globalShortcut": "Alt+Space",\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" }\n    }\n  },\n  "preferences": { "menuBarEnabled": false }\n}\n`,
     vscode: `{\n\t// workspace servers\n\t"inputs": [\n\t\t{ "type": "promptString", "id": "gh-token", "password": true }\n\t],\n\t"servers": {\n\t\t/* the GitHub one */\n\t\t"github": {\n\t\t\t"type": "stdio",\n\t\t\t"command": "gh-mcp",\n\t\t\t"env": { "TOKEN": "\${input:gh-token}" }\n\t\t}\n\t}\n}\n`,
   };
@@ -602,6 +678,18 @@ describe("setup --write: in a temporary HOME", () => {
         expect(parsed.mcpServers.remote).toEqual({ url: "https://example.com/mcp", type: "streamableHttp", disabled: true, autoApprove: [] });
         expect(parsed.mcpServers["vibe-atlas"]).toEqual({ type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", project] });
       }
+      if (agent === "roo") {
+        const parsed = JSON.parse(after);
+        expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp", args: [], env: { GITHUB_TOKEN: "x" }, alwaysAllow: ["list_issues"], disabled: false, timeout: 60 });
+        expect(parsed.mcpServers.remote).toEqual({ type: "streamable-http", url: "https://example.com/mcp", headers: {}, disabled: true });
+        expect(parsed.mcpServers["vibe-atlas"]).toEqual({ type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", project] });
+      }
+      if (agent === "kilo") {
+        for (const kept of ["// project settings", `"$schema": "https://app.kilo.ai/config.json"`, `"model": "kilo/auto",`]) expect(after).toContain(kept);
+        const parsed = JSON.parse(blankTrailingCommas(blankJsonComments(after)));
+        expect(parsed.mcp.github.environment).toEqual({ GITHUB_TOKEN: "{env:GITHUB_TOKEN}" });
+        expect(parsed.mcp["vibe-atlas"]).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live", "--root", project], enabled: true });
+      }
       if (agent === "claude-desktop") {
         const parsed = JSON.parse(after);
         expect(parsed.preferences).toEqual({ menuBarEnabled: false });
@@ -621,7 +709,7 @@ describe("setup --write: in a temporary HOME", () => {
     test(`${agent}: a malformed file is refused and left alone`, async () => {
       const file = files[agent]();
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      const broken = agent === "codex" ? `[mcp_servers.github\ncommand = "gh"` : `{"${agent === "vscode" ? "servers" : agent === "opencode" ? "mcp" : "mcpServers"}": {"github": {"command": "gh"}`;
+      const broken = agent === "codex" ? `[mcp_servers.github\ncommand = "gh"` : `{"${agent === "vscode" ? "servers" : agent === "opencode" || agent === "kilo" ? "mcp" : "mcpServers"}": {"github": {"command": "gh"}`;
       fs.writeFileSync(file, broken);
       expect(await run(agent)).toBe(1);
       expect(output).toContain(agent === "codex" ? "not valid TOML" : "not valid JSON");
@@ -833,6 +921,186 @@ describe("setup --write: in a temporary HOME", () => {
     output = "";
     expect(await run("cline")).toBe(0);
     expect(JSON.parse(fs.readFileSync(file, "utf8")).mcpServers["vibe-atlas"]).toEqual(base);
+  });
+
+  test("Roo Code: the project's .roo/mcp.json by default; the reply says the map does not draw, that the entry maps this project, that the file wins over the global one, and that recap works", async () => {
+    expect(await run("roo")).toBe(0);
+    const file = files.roo();
+    expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ mcpServers: { "vibe-atlas": { type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", project] } } });
+    expect(output).toContain(`--- /dev/null\n+++ ${file}`);
+    expect(output).toContain("Edit Project MCP");
+    expect(output).toContain("wins over the global file");
+    expect(output).toContain("does not draw MCP Apps views");
+    expect(output).toContain("alwaysAllow");
+    expect(output).toContain("vibe-atlas recap --agent roo");
+    // No global file was made.
+    expect(fs.existsSync(configFile("roo", input(), { home, env: desktopEnv(), global: true }))).toBe(false);
+  });
+
+  test("Roo Code --global: mcp_settings.json in VS Code's storage (no --root: Roo starts the server in the workspace folder); the first editor that has one; --editor decides; other copies are named", async () => {
+    const env = desktopEnv();
+    const roo = (editor?: "code" | "insiders" | "cursor") => configFile("roo", input(), { home, env, global: true, editor });
+    // No file anywhere: VS Code's, said so.
+    expect(await run("roo", { global: true })).toBe(0);
+    expect(output).toContain("No Roo Code settings file was found");
+    expect(output).toContain("global settings file in VS Code's storage");
+    expect(roo("code")).toContain(path.join("globalStorage", "rooveterinaryinc.roo-cline", "settings", "mcp_settings.json"));
+    expect(JSON.parse(fs.readFileSync(roo("code"), "utf8"))).toEqual({ mcpServers: { "vibe-atlas": { type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live"] } } });
+    expect(fs.existsSync(files.roo())).toBe(false);
+    // Cursor has a file too; Roo's own existing file is the one written, and the other is named.
+    fs.rmSync(roo("code"));
+    fs.mkdirSync(path.dirname(roo("cursor")), { recursive: true });
+    fs.writeFileSync(roo("cursor"), `{\n  "mcpServers": {}\n}\n`);
+    fs.mkdirSync(path.dirname(roo("insiders")), { recursive: true });
+    fs.writeFileSync(roo("insiders"), `{\n  "mcpServers": {}\n}\n`);
+    output = "";
+    expect(await run("roo", { global: true })).toBe(0);
+    expect(output).not.toContain("No Roo Code settings file");
+    expect(JSON.parse(fs.readFileSync(roo("insiders"), "utf8")).mcpServers["vibe-atlas"].type).toBe("stdio");
+    expect(fs.existsSync(roo("code"))).toBe(false);
+    expect(output).toContain("VS Code Insiders's storage");
+    expect(output).toContain(`${roo("cursor")} exists too: run this again with --editor cursor`);
+    expect(output).toContain("roo-cline.customStoragePath");
+    // --editor decides, whatever exists.
+    output = "";
+    expect(await run("roo", { global: true, editor: "cursor" })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(roo("cursor"), "utf8")).mcpServers["vibe-atlas"].args).toEqual([posix.script, "--stdio", "--live"]);
+    // --remove finds the entry where it is, and names the other copy.
+    output = "";
+    expect(await run("roo", { global: true, action: "remove" })).toBe(0);
+    expect(fs.readFileSync(roo("insiders"), "utf8")).not.toContain("vibe-atlas");
+    expect(output).toContain(`${roo("cursor")} has a vibe-atlas entry too: run this again with --editor cursor`);
+    expect(await run("roo", { global: true, action: "remove" })).toBe(0);
+    expect(fs.readFileSync(roo("cursor"), "utf8")).toBe(`{\n  "mcpServers": {}\n}\n`);
+    // --editor shared is Cline's, not Roo's.
+    output = "";
+    expect(await run("roo", { global: true, editor: "shared" })).toBe(1);
+    expect(output).toContain("Cline's own file");
+  });
+
+  test("Roo Code: disabled, alwaysAllow, timeout, watchPaths and disabledTools are the user's: not a difference, and kept when the entry is updated; cwd and a url entry are stale", async () => {
+    const file = files.roo();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const base = { type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", project] };
+    const mine = { disabled: false, alwaysAllow: ["show_atlas"], timeout: 120, watchPaths: ["/x"], disabledTools: ["mark"] };
+    const text = `${JSON.stringify({ mcpServers: { "vibe-atlas": { ...base, ...mine } } }, null, 2)}\n`;
+    fs.writeFileSync(file, text);
+    expect(await run("roo")).toBe(0);
+    expect(output).toContain("nothing to change");
+    expect(fs.readFileSync(file, "utf8")).toBe(text);
+    // Roo reads a missing type as stdio when there is a command.
+    const untyped = `${JSON.stringify({ mcpServers: { "vibe-atlas": { command: base.command, args: base.args, ...mine } } }, null, 2)}\n`;
+    fs.writeFileSync(file, untyped);
+    output = "";
+    expect(await run("roo")).toBe(0);
+    expect(output).toContain("nothing to change");
+    // The clone moved: the command changes, the user's keys stay.
+    fs.writeFileSync(file, text);
+    output = "";
+    expect(await run("roo", { input: { ...input(), script: "/home/ana/moved/index.js" } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).mcpServers["vibe-atlas"]).toEqual({ ...base, args: ["/home/ana/moved/index.js", "--stdio", "--live", "--root", project], ...mine });
+    expect(backups(file)).toHaveLength(1);
+    // A cwd (the global entry relies on Roo's default) or another transport is not ours.
+    for (const stale of [{ ...base, cwd: "/elsewhere" }, { type: "streamable-http", url: "https://example.com/mcp" }]) {
+      fs.writeFileSync(file, JSON.stringify({ mcpServers: { "vibe-atlas": stale } }));
+      output = "";
+      expect(await run("roo")).toBe(0);
+      expect(JSON.parse(fs.readFileSync(file, "utf8")).mcpServers["vibe-atlas"]).toEqual(base);
+    }
+  });
+
+  test("Roo Code reads strict JSON: comments are refused and the file is left alone; so is a path Roo would expand (${env:...}, ${workspaceFolder}); --editor needs --global", async () => {
+    const file = files.roo();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const commented = `{\n  // mine\n  "mcpServers": {}\n}\n`;
+    fs.writeFileSync(file, commented);
+    expect(await run("roo")).toBe(1);
+    expect(output).toContain("not valid JSON");
+    expect(fs.readFileSync(file, "utf8")).toBe(commented);
+    fs.rmSync(file);
+    for (const script of ["/opt/${env:HOME}/vibe/index.js", "/opt/${workspaceFolder}/vibe/index.js"]) {
+      output = "";
+      expect(await run("roo", { input: { ...input(), script } })).toBe(1);
+      expect(output).toContain("Roo Code reads ${env:NAME} and ${workspaceFolder}");
+      expect(output).toContain("Nothing changed");
+      expect(fs.existsSync(file)).toBe(false);
+    }
+    // A plain $ is not Roo's syntax.
+    output = "";
+    expect(await run("roo", { input: { ...input(), script: "/opt/$HOME/vibe/index.js" } })).toBe(0);
+  });
+
+  test("Roo Code: an existing .roo/mcp.json with a server of the same name from another tool is replaced; a file with no mcpServers gets the key", async () => {
+    const file = files.roo();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `{\n  "other": 1\n}\n`);
+    expect(await run("roo")).toBe(0);
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+    expect(parsed.other).toBe(1);
+    expect(parsed.mcpServers["vibe-atlas"].type).toBe("stdio");
+    expect(await run("roo", { action: "remove" })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ other: 1, mcpServers: {} });
+  });
+
+  test("Kilo Code: the project's kilo.json, or the file it already has; the reply says the map does not draw, how to check, and that recap works", async () => {
+    expect(await run("kilo")).toBe(0);
+    expect(JSON.parse(fs.readFileSync(files.kilo(), "utf8"))).toEqual({ mcp: { "vibe-atlas": { type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live", "--root", project], enabled: true } } });
+    expect(output).toContain("kilo mcp list");
+    expect(output).toContain("does not draw MCP Apps views");
+    expect(output).toContain("vibe-atlas recap --agent kilo");
+    // An existing .kilo/kilo.jsonc is the file kilo mcp add would use: comments and trailing commas stay.
+    fs.rmSync(files.kilo());
+    const jsonc = path.join(project, ".kilo", "kilo.jsonc");
+    fs.mkdirSync(path.dirname(jsonc), { recursive: true });
+    const text = `{\n  // mine\n  "mcp": {\n    "github": { "type": "local", "command": ["gh-mcp"], },\n  },\n}\n`;
+    fs.writeFileSync(jsonc, text);
+    output = "";
+    expect(await run("kilo")).toBe(0);
+    expect(output).toContain(`+++ ${jsonc}`);
+    expect(fs.existsSync(files.kilo())).toBe(false);
+    const after = fs.readFileSync(jsonc, "utf8");
+    expect(after).toContain("// mine");
+    expect(JSON.parse(blankTrailingCommas(blankJsonComments(after))).mcp["vibe-atlas"].enabled).toBe(true);
+    // --remove finds the file that has the entry, even when kilo mcp add would pick another one first.
+    fs.writeFileSync(path.join(project, "kilo.jsonc"), `{}\n`);
+    output = "";
+    expect(await run("kilo", { action: "remove" })).toBe(0);
+    expect(fs.readFileSync(jsonc, "utf8")).toBe(text);
+    expect(fs.readFileSync(path.join(project, "kilo.jsonc"), "utf8")).toBe(`{}\n`);
+  });
+
+  test("Kilo Code --global: kilo.json in ~/.config/kilo, $XDG_CONFIG_HOME/kilo or $KILO_CONFIG_DIR, without --root; a user-set timeout is kept, a disabled entry is switched on", async () => {
+    const dir = path.join(home, ".config", "kilo");
+    expect(await run("kilo", { global: true, env: { ...desktopEnv(), XDG_CONFIG_HOME: undefined } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "kilo.json"), "utf8")).mcp["vibe-atlas"]).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live"], enabled: true });
+    expect(fs.existsSync(files.kilo())).toBe(false);
+    const other = path.join(home, "kilo-profile");
+    output = "";
+    expect(await run("kilo", { global: true, env: { ...desktopEnv(), KILO_CONFIG_DIR: other } })).toBe(0);
+    expect(fs.existsSync(path.join(other, "kilo.json"))).toBe(true);
+    const xdg = path.join(home, "xdg-kilo");
+    expect(await run("kilo", { global: true, env: { ...desktopEnv(), XDG_CONFIG_HOME: xdg } })).toBe(0);
+    expect(fs.existsSync(path.join(xdg, "kilo", "kilo.json"))).toBe(true);
+    // timeout is the user's; enabled: false is not (it is switched on).
+    const file = files.kilo();
+    const base = { type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live", "--root", project] };
+    fs.writeFileSync(file, JSON.stringify({ mcp: { "vibe-atlas": { ...base, enabled: true, timeout: 20000 } } }));
+    output = "";
+    expect(await run("kilo")).toBe(0);
+    expect(output).toContain("nothing to change");
+    fs.writeFileSync(file, JSON.stringify({ mcp: { "vibe-atlas": { ...base, enabled: false, timeout: 20000 } } }));
+    output = "";
+    expect(await run("kilo")).toBe(0);
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).mcp["vibe-atlas"]).toEqual({ ...base, enabled: true, timeout: 20000 });
+  });
+
+  test("Kilo Code substitutes {env:NAME} and {file:path} in its config: a path with either is refused", async () => {
+    for (const script of ["/opt/{env:HOME}/vibe/index.js", "/opt/{file:x}/vibe/index.js"]) {
+      output = "";
+      expect(await run("kilo", { input: { ...input(), script } })).toBe(1);
+      expect(output).toContain("Kilo Code reads {env:NAME} and {file:path}");
+      expect(fs.existsSync(files.kilo())).toBe(false);
+    }
   });
 
   test("Cline reads strict JSON: comments are refused and the file is left alone; so is a path Cline would expand (${env:...}) and a relative CLINE_* path", async () => {
@@ -1112,6 +1380,29 @@ describe("setup --write: in a temporary HOME", () => {
     expect(cli("--remove", "cline", "--editor", "code", "--yes").status).toBe(0);
   }, 20000);
 
+  test("the built CLI: Roo Code's and Kilo Code's files, written with --yes, run again, taken out again; --editor goes with --global", () => {
+    const env = { HOME: home, USERPROFILE: home, ...desktopEnv(), PATH: path.join(home, "empty-bin"), SystemRoot: process.env.SystemRoot };
+    const cli = (...args: string[]) => spawnSync(process.execPath, [ENTRY, "setup", ...args, project], { env, encoding: "utf8" });
+    expect(cli("--write", "roo").status).toBe(1);
+    expect(fs.existsSync(path.dirname(files.roo()))).toBe(false);
+    expect(cli("--write", "roo", "--yes").stdout).toContain("vibe-atlas recap --agent roo");
+    const roo = JSON.parse(fs.readFileSync(files.roo(), "utf8")).mcpServers["vibe-atlas"];
+    expect({ ...roo, command: fs.realpathSync(roo.command) }).toEqual({ type: "stdio", command: fs.realpathSync(process.execPath), args: [path.resolve(ENTRY), "--stdio", "--live", "--root", project] });
+    expect(cli("--write", "roo", "--yes").stdout).toContain("nothing to change");
+    expect(cli("--write", "roo", "--editor", "code", "--yes").status).toBe(2);
+    expect(cli("--write", "roo", "--global", "--editor", "shared", "--yes").status).toBe(2);
+    expect(cli("--remove", "roo", "--yes").status).toBe(0);
+    expect(JSON.parse(fs.readFileSync(files.roo(), "utf8"))).toEqual({ mcpServers: {} });
+    expect(cli("--write", "kilo", "--yes").stdout).toContain("vibe-atlas recap --agent kilo");
+    const kilo = JSON.parse(fs.readFileSync(files.kilo(), "utf8")).mcp["vibe-atlas"];
+    expect(kilo.enabled).toBe(true);
+    expect(fs.realpathSync(kilo.command[0])).toBe(fs.realpathSync(process.execPath));
+    expect(kilo.command.slice(1)).toEqual([path.resolve(ENTRY), "--stdio", "--live", "--root", project]);
+    expect(cli("--write", "kilo", "--yes").stdout).toContain("nothing to change");
+    expect(cli("--remove", "kilo", "--yes").status).toBe(0);
+    expect(cli("--remove", "kilo", "--yes").stdout).toContain("nothing to remove");
+  }, 30000);
+
   test("the built CLI: claude-desktop and vscode, written with --yes, run again, removed", () => {
     const env = { HOME: home, USERPROFILE: home, ...desktopEnv(), PATH: path.join(home, "empty-bin"), SystemRoot: process.env.SystemRoot };
     const cli = (...args: string[]) => spawnSync(process.execPath, [ENTRY, "setup", ...args, project], { env, encoding: "utf8" });
@@ -1144,12 +1435,25 @@ describe("setup: the printed Claude Desktop and VS Code entries", () => {
     expect(text).toContain(`"servers" in /home/ana/work/shop/.vscode/mcp.json`);
     // Two spaces in: the Cursor file's own member is deeper.
     const lines = text.split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`));
-    expect(lines).toHaveLength(5);
+    expect(lines).toHaveLength(7);
     expect(JSON.parse(`{${lines[0]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("opencode", posix));
     expect(JSON.parse(`{${lines[1]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("copilot", posix));
     expect(JSON.parse(`{${lines[2]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("cline", posix));
-    expect(JSON.parse(`{${lines[3]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
-    expect(JSON.parse(`{${lines[4]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    expect(JSON.parse(`{${lines[3]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("roo", posix));
+    expect(JSON.parse(`{${lines[4]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("kilo", posix));
+    expect(JSON.parse(`{${lines[5]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
+    expect(JSON.parse(`{${lines[6]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    // Roo Code and Kilo Code: the project's file, the user's, and what they do not draw.
+    expect(text).toContain(`"mcpServers" in /home/ana/work/shop/.roo/mcp.json`);
+    expect(setupText(win)).toContain(`"mcpServers" in C:\\work\\shop\\.roo\\mcp.json`);
+    expect(text).toContain(`"mcp" in /home/ana/work/shop/kilo.json`);
+    expect(setupText(win)).toContain(`"mcp" in C:\\work\\shop\\kilo.json`);
+    expect(text).toContain("Roo Code's chat does not draw the map");
+    expect(text).toContain("Kilo Code does not draw the map");
+    expect(text).toContain("recap --agent roo /home/ana/work/shop");
+    expect(text).toContain("recap --agent kilo /home/ana/work/shop");
+    expect(text).toContain("setup --write roo --global");
+    expect(text).toContain("setup --write kilo --global");
     expect(text).toContain(`"mcpServers" in ~/.cline/data/settings/cline_mcp_settings.json`);
     expect(text).toContain("~/.config/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json");
     expect(setupText({ ...posix, platform: "darwin" })).toContain("~/Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json");

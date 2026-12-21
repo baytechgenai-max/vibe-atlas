@@ -17,14 +17,14 @@ export interface CliOptions {
   /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's, Gemini CLI's, OpenCode's, Copilot CLI's, Cline's, Roo Code's and Kilo Code's). */
   agent?: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo";
   /** `setup --write <agent>` / `--remove <agent>`: change that agent's config (`setup-write.ts`). */
-  setupWrite?: { action: "write" | "remove"; agent: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "claude-desktop" | "vscode" };
-  /** `setup --write cline --editor code`: Cline 3.x's file in that editor's storage (`shared`: the 4.x file); default: found by looking. */
+  setupWrite?: { action: "write" | "remove"; agent: "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo" | "claude-desktop" | "vscode" };
+  /** `setup --write cline --editor code`: Cline 3.x's file in that editor's storage (`shared`: the 4.x file); default: found by looking. `setup --write roo --global --editor cursor`: Roo Code's file in that editor's storage. */
   editor?: "shared" | "code" | "insiders" | "vscodium" | "cursor" | "windsurf";
   /** `setup --write vscode --vscode-file root`: the project's `.mcp.json` instead of `.vscode/mcp.json` (default `vscode`). */
   vscodeFile?: "vscode" | "root";
   /** `setup --write --yes`: write without asking. */
   yes?: boolean;
-  /** `setup --write cursor --global`: `~/.cursor/mcp.json` instead of the project's file (opencode: the global opencode.json; vscode: print `code --add-mcp`). */
+  /** `setup --write cursor --global`: `~/.cursor/mcp.json` instead of the project's file (opencode: the global opencode.json; roo: mcp_settings.json in the editor's storage; kilo: ~/.config/kilo/kilo.json; vscode: print `code --add-mcp`). */
   global?: boolean;
   /** `recap --open`: also serve the map with the session's edits marked. */
   openMap: boolean;
@@ -105,11 +105,12 @@ Usage:
                                   them (merges of base and squash-merged commits left out); with
                                   --markdown for the job summary or a comment
   vibe-atlas setup [dir]          print the lines that add Vibe Atlas to Claude Code, Codex, Cursor,
-                                  Gemini CLI, OpenCode, GitHub Copilot CLI, Cline, Claude Desktop and
-                                  VS Code, with this machine's paths filled in (changes nothing)
+                                  Gemini CLI, OpenCode, GitHub Copilot CLI, Cline, Roo Code, Kilo Code,
+                                  Claude Desktop and VS Code, with this machine's paths filled in
+                                  (changes nothing)
   vibe-atlas setup --write <agent> [dir]
                                   add Vibe Atlas to one agent's config (claude-code, codex, cursor,
-                                  gemini, opencode, copilot, cline, claude-desktop, vscode): shows the change as a
+                                  gemini, opencode, copilot, cline, roo, kilo, claude-desktop, vscode): shows the change as a
                                   diff and asks first (--yes: do not ask), backs the file up,
                                   touches no other entry; run again to update it. cursor writes the
                                   project's .cursor/mcp.json, or ~/.cursor/mcp.json with --global;
@@ -122,7 +123,15 @@ Usage:
                                   only an older VS Code file exists, that one; --editor shared|code|
                                   insiders|vscodium|cursor|windsurf picks (code..windsurf: Cline 3.x's
                                   file in that editor's storage). Cline does not draw the map; its tools
-                                  answer in text. vscode
+                                  answer in text. roo (Roo Code) writes the project's .roo/mcp.json, or
+                                  with --global mcp_settings.json in an editor's Roo storage
+                                  (<VS Code user data>/User/globalStorage/rooveterinaryinc.roo-cline/
+                                  settings/; --editor code|insiders|vscodium|cursor|windsurf picks, else
+                                  the first that exists); kilo (Kilo Code) writes the project's
+                                  kilo.json (or the .kilo/kilo.jsonc, kilo.jsonc... it has), or with
+                                  --global ~/.config/kilo/kilo.json ($KILO_CONFIG_DIR,
+                                  $XDG_CONFIG_HOME). Neither draws the map; their tools answer in
+                                  text. vscode
                                   writes the project's .vscode/mcp.json (--global prints VS Code's
                                   own code --add-mcp line instead; --vscode-file root writes the
                                   project's .mcp.json, the file VS Code's docs now point to);
@@ -305,8 +314,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--remove": {
         const value = argv[++i];
         const agent = value === "claude" ? "claude-code" : value;
-        if (agent !== "claude-code" && agent !== "codex" && agent !== "cursor" && agent !== "gemini" && agent !== "opencode" && agent !== "copilot" && agent !== "cline" && agent !== "claude-desktop" && agent !== "vscode") {
-          const agents = "claude-code, codex, cursor, gemini, opencode, copilot, cline, claude-desktop or vscode";
+        if (agent !== "claude-code" && agent !== "codex" && agent !== "cursor" && agent !== "gemini" && agent !== "opencode" && agent !== "copilot" && agent !== "cline" && agent !== "roo" && agent !== "kilo" && agent !== "claude-desktop" && agent !== "vscode") {
+          const agents = "claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, claude-desktop or vscode";
           throw new UsageError(value === undefined || value.startsWith("-") ? `${arg} needs an agent: ${agents}.` : `${arg}: unknown agent "${value}". The agents: ${agents}.`);
         }
         if (options.setupWrite) throw new UsageError("give one of --write and --remove, once.");
@@ -391,11 +400,15 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     throw new UsageError("--write, --remove, --yes, --global, --vscode-file and --editor apply only to setup.");
   }
   if ((options.yes || options.global || options.vscodeFile || options.editor) && !options.setupWrite) throw new UsageError("--yes, --global, --vscode-file and --editor go with setup --write <agent> or --remove <agent>.");
-  if (options.editor && options.setupWrite?.agent !== "cline") throw new UsageError("--editor is for cline (setup --write cline --editor code).");
+  if (options.editor && options.setupWrite?.agent !== "cline" && options.setupWrite?.agent !== "roo") throw new UsageError("--editor is for cline (setup --write cline --editor code) and roo (setup --write roo --global --editor code).");
+  if (options.editor && options.setupWrite?.agent === "roo") {
+    if (options.editor === "shared") throw new UsageError("--editor shared is Cline's own file; Roo Code's is in an editor's storage: code, insiders, vscodium, cursor or windsurf.");
+    if (!options.global) throw new UsageError("--editor picks the editor of Roo Code's user file: use it with --global (the project's .roo/mcp.json has none).");
+  }
   if (options.vscodeFile && options.setupWrite?.agent !== "vscode") throw new UsageError("--vscode-file is for vscode (setup --write vscode --vscode-file root).");
   if (options.vscodeFile === "root" && options.global) throw new UsageError("--vscode-file root is the project's .mcp.json; --global is VS Code's user profile. Use one.");
-  if (options.global && options.setupWrite?.agent !== "cursor" && options.setupWrite?.agent !== "opencode" && options.setupWrite?.agent !== "vscode") {
-    throw new UsageError("--global is for cursor (~/.cursor/mcp.json), opencode (~/.config/opencode/opencode.json) and vscode (prints code --add-mcp); the other agents have one config file each.");
+  if (options.global && options.setupWrite?.agent !== "cursor" && options.setupWrite?.agent !== "opencode" && options.setupWrite?.agent !== "roo" && options.setupWrite?.agent !== "kilo" && options.setupWrite?.agent !== "vscode") {
+    throw new UsageError("--global is for cursor (~/.cursor/mcp.json), opencode (~/.config/opencode/opencode.json), roo (mcp_settings.json in the editor's Roo storage), kilo (~/.config/kilo/kilo.json) and vscode (prints code --add-mcp); the other agents have one config file each.");
   }
   if ((options.session !== undefined || options.git || options.exportFile !== undefined || options.markdown) && options.command !== "recap") {
     throw new UsageError("--session, --git, --since, --base, --head, --export and --markdown apply only to recap.");
