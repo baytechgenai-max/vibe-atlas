@@ -1,0 +1,75 @@
+{
+  "version": "0.2.0",
+  "summary": "Fix the sum bug",
+  "updated_at": "2026-12-19T09:30:00Z",
+  "messages": [
+    {
+      "id": 0,
+      "role": "user",
+      "segments": [
+        {
+          "type": "text",
+          "text": "fix the sum bug"
+        }
+      ],
+      "tool_uses": [],
+      "tool_results": [],
+      "context": "",
+      "creases": [],
+      "is_hidden": false
+    },
+    {
+      "id": 1,
+      "role": "assistant",
+      "segments": [
+        {
+          "type": "text",
+          "text": "Fixing it."
+        }
+      ],
+      "tool_uses": [
+        {
+          "id": "x1",
+          "name": "edit_file",
+          "input": {
+            "display_description": "Fix sum",
+            "path": "app/src/sum.ts",
+            "mode": "edit"
+          }
+        },
+        {
+          "id": "x2",
+          "name": "terminal",
+          "input": {
+            "command": "npm test",
+            "cd": "app"
+          }
+        }
+      ],
+      "tool_results": [
+        {
+          "tool_use_id": "x1",
+          "is_error": false,
+          "content": {
+            "Text": "Edited /work/app/src/sum.ts successfully"
+          },
+          "output": {
+            "input_path": "/work/app/src/sum.ts",
+            "new_text": "export function sum(a: number, b: number) {\n  return (a ?? 0) + (b ?? 0);\n}\n",
+            "old_text": "export function sum(a: number, b: number) {\n  return a + b;\n}\n",
+            "diff": "@@ -1,3 +1,3 @@\n export function sum(a: number, b: number) {\n-  return a + b;\n+  return (a ?? 0) + (b ?? 0);\n }\n"
+          }
+        },
+        {
+          "tool_use_id": "x2",
+          "is_error": false,
+          "content": "```\n Tests  3 passed (3)\n```",
+          "output": null
+        }
+      ],
+      "context": "",
+      "creases": [],
+      "is_hidden": false
+    }
+  ]
+}

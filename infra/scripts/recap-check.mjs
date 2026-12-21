@@ -77,6 +77,13 @@
  *      the commits Aider names; /test outcomes from Aider's own words (it records no exit code); a
  *      history named by AIDER_CHAT_HISTORY_FILE; the file given by path to --session.
  *
+ *  26. Zed in a scratch `VIBE_ATLAS_ZED_DIR` (`threads/threads.db` as Zed's db.rs declares it, the hand-written
+ *      threads in Zed's own JSON, zstd-compressed where this Node can: Node 22.15+): sessions, recap and
+ *      --agent zed; the thread found by the folder it was opened in, a sub-agent thread read with its
+ *      parent, a legacy thread stored as JSON; the edits' lines from the diff Zed keeps; the test runs'
+ *      exit codes from the result's words; a command with no exit code unknown; no replay (Zed keeps no
+ *      time for each step); the database given by path to --session.
+ *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
  * Run `bun run build` (or `npm run build:node`) first.
@@ -87,6 +94,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { migratedStory, sdkStory, writeSdkStore, writeSession } from "../../backend/tests/support/cline-fixture.mjs";
+import { hasZstd, writeThreads, zedStory } from "../../backend/tests/support/zed-fixture.mjs";
 import { besideFile, hasSqlite3, story, v1Sql, v2Sql, writeClosedDb, writeDb, writeStorage } from "../../backend/tests/support/opencode-fixture.mjs";
 
 if (typeof WebSocket === "undefined" && !process.execArgv.includes("--experimental-websocket")) {
@@ -172,7 +180,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -226,7 +234,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code or Aider session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider or Zed session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1027,6 +1035,39 @@ try {
   const adNone = run("sessions", aiderRepo, "--agent", "aider");
   const adEnv = spawnSync(process.execPath, [entry, "sessions", aiderRepo, "--agent", "aider"], { encoding: "utf8", env: { ...env, AIDER_CHAT_HISTORY_FILE: "chat.md" } });
   check("aider: a history moved elsewhere is found only through AIDER_CHAT_HISTORY_FILE", /No .* session found/.test(adNone.stdout + adNone.stderr) && (adEnv.stdout.match(/\bAider\b/g) ?? []).length === 2, adEnv.stdout || adEnv.stderr);
+  // --- 26. Zed (2026-12-21) ---------------------------------------------------------------------------
+  if (hasSqlite3()) {
+    const zedRepo = newRepo(path.join("zed-work", "app"));
+    const zedMain = "7f1c0c52-6a0e-4b0e-9d5f-1c2d3e4f5a60";
+    await writeThreads(path.join(scratch, "zed"), [
+      { id: zedMain, title: "Handle empty arguments in sum", updated: "2026-12-20T10:20:00+00:00", created: "2026-12-20T10:00:00+00:00", folders: [zedRepo], json: zedStory("zed-thread.json", zedRepo) },
+      { id: "0a9b8c7d-1111-4222-8333-444455556666", title: "lint", updated: "2026-12-20T10:19:00+00:00", created: "2026-12-20T10:12:00+00:00", folders: [zedRepo], parent: zedMain, json: zedStory("zed-subagent-thread.json", zedRepo) },
+      { id: "00000000-aaaa-4bbb-8ccc-dddd00000001", title: "Fix the sum bug", updated: "2026-12-19T09:30:00+00:00", created: "2026-12-19T09:00:00+00:00", folders: [zedRepo], type: "json", json: zedStory("zed-legacy-thread.json", zedRepo) },
+    ]);
+    const zedList = run("sessions", zedRepo, "--agent", "zed");
+    check("zed: sessions lists the two top-level threads as Zed (the sub-agent's thread is read with its parent)", zedList.status === 0 && (zedList.stdout.match(/\bZed\b/g) ?? []).length === 2, zedList.stdout || zedList.stderr);
+    const zedJson = JSON.parse(run("recap", zedRepo, "--agent", "zed", "--json").stdout || "{}");
+    check(
+      "zed: recap reads threads.db; the edits' lines come from Zed's diff; the test runs fail then pass; the sub-agent's calls count",
+      !hasZstd() ||
+        (zedJson.source === "zed" && zedJson.session === zedMain && zedJson.edited?.length === 9 && zedJson.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && zedJson.toolCalls === 30),
+      { source: zedJson.source, session: zedJson.session, edited: zedJson.edited?.length, toolCalls: zedJson.toolCalls, checks: zedJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const zedText = run("recap", zedRepo, "--agent", "zed");
+    check(
+      "zed: the text recap names the thread and flags the force push and the skipped test",
+      !hasZstd() || (zedText.status === 0 && zedText.stdout.includes(`Zed session ${zedMain.slice(0, 8)}`) && zedText.stdout.includes("git push --force origin main  (force push)") && zedText.stdout.includes("1 skip added")),
+      zedText.stdout.split("\n").slice(0, 10).join("\n") || zedText.stderr,
+    );
+    const zedLegacy = JSON.parse(run("recap", zedRepo, "--agent", "zed", "--session", "0000", "--json").stdout || "{}");
+    check("zed: a legacy thread stored as JSON is read by id prefix (its test run passed)", zedLegacy.source === "zed" && zedLegacy.edited?.length === 1 && zedLegacy.checks?.[0]?.outcome === "pass", { edited: zedLegacy.edited?.length, checks: zedLegacy.checks });
+    const zedPath = JSON.parse(run("recap", zedRepo, "--session", path.join(scratch, "zed", "threads", "threads.db"), "--json").stdout || "{}");
+    check("zed: --session <threads.db> is read as Zed's, its newest thread", zedPath.source === "zed" && zedPath.session === zedMain, { source: zedPath.source, session: zedPath.session });
+    const zedHtml = path.join(scratch, "zed-recap.html");
+    const zedExport = run("recap", zedRepo, "--agent", "zed", "--export", zedHtml);
+    const zedExported = fs.existsSync(zedHtml) ? fs.readFileSync(zedHtml, "utf8") : "";
+    check("zed: --export labels the file as a Zed session and says why there is no replay", zedExport.status === 0 && zedExported.includes("Zed session") && !zedExported.includes(zedRepo), zedExport.stderr || zedExport.stdout.slice(0, 300));
+  }
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
 } finally {

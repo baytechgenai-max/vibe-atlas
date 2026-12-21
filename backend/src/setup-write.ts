@@ -150,6 +150,32 @@
  *   `{env:NAME}` and `{file:path}` are substituted in the config text: a path with either is refused.
  *   MCP Apps: neither the extension nor the engine reads `ui://` resources into the chat, so the map
  *   does not draw there.
+ * - Zed (the editor's built-in agent panel), read in github.com/zed-industries/zed at tag v1.33.0
+ *   (commit 3b41dc2, the newest release) with the docs at that tag; Zed was not run here. MCP servers are
+ *   `context_servers` in `settings.json` (docs/src/ai/mcp.md, "Settings -> AI -> MCP Servers"), a map of
+ *   name to entry (`ContextServerSettingsContent`, crates/settings_content/src/project.rs: untagged,
+ *   `Stdio { enabled (default true), remote, command, args, env, timeout }`, `Http { url, headers, ... }`,
+ *   `Extension { settings }`). The stdio entry is the flat form, `{ "command": "<path>", "args": [...],
+ *   "env": {...} }`. Older Zed wrote `{ "source": "custom", "command": { "path", "args", "env" } }`
+ *   (the nested form, migrated to this one when Zed starts: crates/migrator, m_2025_11_25 and the
+ *   flatten migration), so an old-shaped entry is replaced here, not kept. The user file is
+ *   `settings.json` in Zed's config folder (crates/paths/src/paths.rs `config_dir()`): `~/.config/zed`
+ *   on macOS (not `$XDG_CONFIG_HOME`), `$XDG_CONFIG_HOME/zed` on Linux and FreeBSD (`$FLATPAK_XDG_CONFIG_HOME`
+ *   first under Flatpak), `%APPDATA%\Zed` on Windows. A project's is `.zed/settings.json` in a worktree root
+ *   (`local_settings_file_relative_path`); the context server store reads each visible worktree's merged
+ *   settings (crates/project/src/context_server_store.rs `resolve_all_context_server_settings`), but
+ *   Zed starts no server from a project's file until the worktree is trusted (docs/src/worktree-trust.md:
+ *   Restricted Mode stops "MCP servers from being installed and spawned"; global ones start regardless).
+ *   Settings are JSONC (`parse_json_with_comments`, crates/settings_json, serde_json_lenient): comments
+ *   and trailing commas are allowed, and kept. Zed starts a stdio server through the system shell with
+ *   its own environment plus `env`, in the active project's folder (`ContextServer::stdio`,
+ *   crates/context_server/src/transport/stdio_transport.rs; `resolve_root_path`), program and arguments
+ *   quoted for that shell: so, as for Cursor, the project entry is absolute Node (Zed started from the
+ *   Dock has no shell PATH) with `--root` the project, through npx with `env.PATH`; the user entry has no
+ *   `--root`. As with Cursor, the project file is the default and `--global` writes the user file. The
+ *   user's `enabled`, `remote` and `timeout` on the entry are kept. MCP Apps: Zed's MCP client
+ *   (crates/context_server) declares only sampling, roots and experimental capabilities and has no
+ *   `ui://` handling, so the map does not draw there; the tools answer in text.
  *
  * The two MCP Apps hosts, where the map draws inside the chat (read 2026-12-21; neither app was
  * started here):
@@ -190,7 +216,7 @@ import path from "node:path";
 import { claudeDesktopServer, clineServer, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -203,6 +229,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   cline: "Cline",
   roo: "Roo Code",
   kilo: "Kilo Code",
+  zed: "Zed",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -260,11 +287,13 @@ export type RooEditor = Exclude<ClineEditor, "shared">;
 export const ROO_KEEP = ["disabled", "alwaysAllow", "timeout", "watchPaths", "disabledTools"] as const;
 /** Kilo's `timeout` on the entry is the user's. */
 export const KILO_KEEP = ["timeout"] as const;
+/** Zed's `enabled` (switched off in its MCP Servers screen), `remote` and `timeout` on the entry are the user's. */
+export const ZED_KEEP = ["enabled", "remote", "timeout"] as const;
 
 export interface TargetOptions {
   home: string;
   env: Record<string, string | undefined>;
-  /** Cursor, OpenCode, Roo Code and Kilo Code: the user's file instead of the project's. */
+  /** Cursor, OpenCode, Roo Code, Kilo Code and Zed: the user's file instead of the project's. */
   global?: boolean;
   /** Whether a file exists (OpenCode picks the first of its file names that does). */
   exists?: (file: string) => boolean;
@@ -363,6 +392,17 @@ export function clineSettings(p: path.PlatformPath, platform: NodeJS.Platform, h
   return { file: files.shared, editor: "shared", auto: true };
 }
 
+/**
+ * Zed's config folder (crates/paths `config_dir()`): `~/.config/zed` on macOS, `$XDG_CONFIG_HOME/zed` on Linux
+ * (`$FLATPAK_XDG_CONFIG_HOME` first; a relative one is ignored, as the XDG rule says), `%APPDATA%\Zed` on Windows.
+ */
+export function zedConfigDir(p: path.PlatformPath, platform: NodeJS.Platform, home: string, env: Record<string, string | undefined>): string {
+  if (platform === "win32") return p.join(env.APPDATA || p.join(home, "AppData", "Roaming"), "Zed");
+  if (platform === "darwin") return p.join(home, ".config", "zed");
+  const absolute = (dir: string | undefined) => (dir && p.isAbsolute(dir) ? dir : undefined);
+  return p.join(absolute(env.FLATPAK_XDG_CONFIG_HOME) ?? absolute(env.XDG_CONFIG_HOME) ?? p.join(home, ".config"), "zed");
+}
+
 /** The file each agent reads its MCP servers from, for the platform the input is for. */
 export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform" | "project">, options: TargetOptions): string {
   const p = input.platform === "win32" ? path.win32 : path.posix;
@@ -388,6 +428,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
         : p.join(input.project, ".roo", "mcp.json");
     case "kilo":
       return kiloFile(p, options.global ? kiloConfigDir(p, home, env) : input.project, options.global === true, options.exists);
+    case "zed":
+      return options.global ? p.join(zedConfigDir(p, input.platform, home, env), "settings.json") : p.join(input.project, ".zed", "settings.json");
     case "claude-desktop": {
       const folder =
         input.platform === "win32"
@@ -434,6 +476,8 @@ export function entryFor(agent: WriteAgent, input: SetupInput, global = false): 
     const [command, ...args] = launchWords(input, true);
     return { command: command!, args: [...args, "--stdio", "--live"] };
   }
+  // Zed: a GUI app, the Cursor entries (absolute Node, --root in the project file, none in the user file), with the PATH npx needs; no `type` key.
+  if (agent === "zed") return global ? guiGlobalServer(input) : claudeDesktopServer(input);
   if (agent === "claude-desktop") return claudeDesktopServer(input);
   // Cline: a GUI extension host, as for Claude Desktop (absolute Node, --root, PATH through npx); its own `type`.
   if (agent === "cline") return clineServer(input);
@@ -449,11 +493,11 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
     file: configFile(agent, input, options),
     format: agent === "codex" ? "toml" : "json",
     // The root .mcp.json is shared with Claude Code, which reads plain JSON: no comments there.
-    comments: agent === "gemini" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "kilo",
-    trailingCommas: agent === "opencode" || agent === "kilo",
-    key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "kilo" ? "mcp" : "mcpServers",
+    comments: agent === "gemini" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "kilo" || agent === "zed",
+    trailingCommas: agent === "opencode" || agent === "kilo" || agent === "zed",
+    key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "kilo" ? "mcp" : agent === "zed" ? "context_servers" : "mcpServers",
     entry: entryFor(agent, input, options.global),
-    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : {}),
+    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : {}),
   };
 }
 
@@ -1241,7 +1285,7 @@ export interface SetupWriteRun {
   agent: WriteAgent;
   /** Write without asking. */
   yes: boolean;
-  /** Cursor, OpenCode, Roo Code and Kilo Code: the user's file instead of the project's. VS Code: print `code --add-mcp` and write nothing. */
+  /** Cursor, OpenCode, Roo Code, Kilo Code and Zed: the user's file instead of the project's. VS Code: print `code --add-mcp` and write nothing. */
   global: boolean;
   /** VS Code: `root` writes the project's `.mcp.json` instead of `.vscode/mcp.json` (default `vscode`). */
   vscodeFile?: VscodeFile;
@@ -1583,6 +1627,20 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("Copilot CLI is a terminal, so the map view does not draw there: the tools still answer in text,");
     say("with the link to open the map in your browser.");
     say("Copilot CLI users can recap too: vibe-atlas recap --agent copilot reads what a Copilot CLI session there touched.");
+    return 0;
+  }
+  if (agent === "zed") {
+    if (run.global) {
+      say("That is Zed's user settings file: it applies to every project, which the server maps by the folder open in the window (Zed starts it there).");
+    } else {
+      say(`That is the project's .zed/settings.json. Zed starts no server from it until the worktree is trusted: open ${run.input.project} in Zed and trust it`);
+      say("(the shield icon in the title bar, or the workspace::ToggleWorktreeSecurity action). The entry maps " + run.input.project + ".");
+    }
+    say(`Zed watches its settings and picks the change up: open the Agent panel's settings (agent: open settings, "MCP Servers") to see vibe-atlas, then ask the agent to "show me the atlas".`);
+    say("If you use a custom agent profile, turn its tools on there (docs: a profile lists the tools of each MCP server).");
+    say("Zed does not draw MCP Apps views (its MCP client, v1.33.0, never reads ui:// resources), so the map does not draw there: the tools answer in text,");
+    say("with the link to open the map in your browser.");
+    say("Zed users can recap too: vibe-atlas recap --agent zed reads what a Zed agent thread in this project touched (Zed's threads.db; Node 22.15+ or Bun reads its compressed threads).");
     return 0;
   }
   if (agent === "opencode") {

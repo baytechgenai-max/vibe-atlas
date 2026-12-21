@@ -80,6 +80,10 @@ describe("setup --write: parsing", () => {
     for (const bad of [["setup", "--write", "roo", "--editor", "code"], ["setup", "--write", "roo", "--global", "--editor", "shared"], ["setup", "--write", "kilo", "--global", "--editor", "code"], ["setup", "--write", "roo", "--global", "--editor", "zed"]]) {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
+    // Zed: --global for its user settings; no --editor.
+    expect(parseArgs(["setup", "--write", "zed", "--global", "--yes"], {})).toMatchObject({ global: true, yes: true, setupWrite: { action: "write", agent: "zed" } });
+    expect(parseArgs(["setup", "--remove", "zed"], {})).toMatchObject({ setupWrite: { action: "remove", agent: "zed" } });
+    expect(() => parseArgs(["setup", "--write", "zed", "--editor", "code"], {})).toThrow(UsageError);
     // --vscode-file: opt-in, for vscode only, not with --global, and the default stays .vscode/mcp.json.
     expect(parseArgs(["setup", "--write", "vscode"], {}).vscodeFile).toBeUndefined();
     expect(parseArgs(["setup", "--write", "vscode", "--vscode-file", "root"], {})).toMatchObject({ vscodeFile: "root", setupWrite: { action: "write", agent: "vscode" } });
@@ -91,9 +95,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, claude-desktop or vscode.');
   });
 });
 
@@ -195,6 +199,16 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("kilo", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "/srv/xdg" }, global: true })).toBe("/srv/xdg/kilo/kilo.json");
     expect(configFile("kilo", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "/srv/xdg", KILO_CONFIG_DIR: "/srv/kc" }, global: true })).toBe("/srv/kc/kilo.json");
     expect(configFile("kilo", posix, { home: "/home/ana", env: { KILO_CONFIG_DIR: "" }, global: true })).toBe("/home/ana/.config/kilo/kilo.json");
+    // Zed (crates/paths config_dir): ~/.config/zed on macOS (no XDG), $XDG_CONFIG_HOME/zed on Linux ($FLATPAK_XDG_CONFIG_HOME first), %APPDATA%\\Zed on Windows; the project's is .zed/settings.json.
+    expect(configFile("zed", posix, options)).toBe(`${project}/.zed/settings.json`);
+    expect(configFile("zed", posix, { ...options, global: true })).toBe("/home/ana/.config/zed/settings.json");
+    expect(configFile("zed", { ...posix, platform: "darwin" }, { home: "/Users/ana", env: { XDG_CONFIG_HOME: "/srv/xdg" }, global: true })).toBe("/Users/ana/.config/zed/settings.json");
+    expect(configFile("zed", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "/srv/xdg" }, global: true })).toBe("/srv/xdg/zed/settings.json");
+    expect(configFile("zed", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "rel", FLATPAK_XDG_CONFIG_HOME: "" }, global: true })).toBe("/home/ana/.config/zed/settings.json");
+    expect(configFile("zed", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "/srv/xdg", FLATPAK_XDG_CONFIG_HOME: "/flat/config" }, global: true })).toBe("/flat/config/zed/settings.json");
+    expect(configFile("zed", win, { home: "C:\\Users\\Ana Li", env: { APPDATA: "D:\\Roaming" }, global: true })).toBe("D:\\Roaming\\Zed\\settings.json");
+    expect(configFile("zed", win, { home: "C:\\Users\\Ana Li", env: {}, global: true })).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Zed\\settings.json");
+    expect(configFile("zed", win, { home: "C:\\Users\\Ana Li", env: {} })).toBe("C:\\work\\shop\\.zed\\settings.json");
     expect(configFile("kilo", posix, { home: "/home/ana", env: { KILO_CONFIG_DIR: "/srv/kc" } })).toBe(`${project}/kilo.json`);
   });
 
@@ -272,6 +286,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     // Kilo Code: OpenCode's entry, the same two forms.
     expect(entryFor("kilo", posix)).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live", "--root", posix.project], enabled: true });
     expect(entryFor("kilo", posix, true)).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live"], enabled: true });
+    // Zed: the project file names the project; the user file serves every project (Zed starts the server in the open project's folder).
+    expect(entryFor("zed", posix)).toEqual({ command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", posix.project] });
+    expect(entryFor("zed", posix, true)).toEqual({ command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live"] });
     // The GUI hosts: absolute Node (no shell PATH) and the project as --root; VS Code's with its "type".
     const project = { command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", posix.project] };
     expect(entryFor("claude-desktop", posix)).toEqual(project);
@@ -297,6 +314,10 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(entryFor("kilo", viaNpx)).toEqual({ type: "local", command: [`${bin}/npx`, ...args], enabled: true, environment: path3 });
     expect(entryFor("kilo", viaNpx, true)).toEqual({ type: "local", command: [`${bin}/npx`, ...args.slice(0, 4)], enabled: true, environment: path3 });
     expect(entryFor("roo", { ...viaNpx, platform: "win32" })).not.toHaveProperty("env");
+    // Zed: no `type`, the flat { command, args, env } Zed reads; the PATH through npx like the other GUI hosts.
+    expect(entryFor("zed", viaNpx)).toEqual({ command: `${bin}/npx`, args, env: path3 });
+    expect(entryFor("zed", viaNpx, true)).toEqual({ command: `${bin}/npx`, args: args.slice(0, 4), env: path3 });
+    expect(entryFor("zed", { ...viaNpx, platform: "win32" })).not.toHaveProperty("env");
     // An entry written before the PATH was added is updated, not reported as "nothing to change"; written again, it is the same.
     const old = `${JSON.stringify({ mcpServers: { "vibe-atlas": { command: `${bin}/npx`, args } } }, null, 2)}\n`;
     const edit = planJson(old, entryFor("claude-desktop", viaNpx));
@@ -596,6 +617,7 @@ describe("setup --write: in a temporary HOME", () => {
     cline: () => path.join(home, ".cline", "data", "settings", "cline_mcp_settings.json"),
     roo: () => path.join(project, ".roo", "mcp.json"),
     kilo: () => path.join(project, "kilo.json"),
+    zed: () => path.join(project, ".zed", "settings.json"),
     "claude-desktop": () =>
       path.join(
         process.platform === "darwin" ? path.join(home, "Library", "Application Support") : process.platform === "win32" ? desktopEnv().APPDATA : desktopEnv().XDG_CONFIG_HOME,
@@ -614,6 +636,7 @@ describe("setup --write: in a temporary HOME", () => {
     cline: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "disabled": false,\n      "autoApprove": ["list_issues"],\n      "timeout": 60\n    },\n    "remote": {\n      "url": "https://example.com/mcp",\n      "type": "streamableHttp",\n      "disabled": true,\n      "autoApprove": []\n    }\n  }\n}`,
     roo: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "alwaysAllow": ["list_issues"],\n      "disabled": false,\n      "timeout": 60\n    },\n    "remote": {\n      "type": "streamable-http",\n      "url": "https://example.com/mcp",\n      "headers": {},\n      "disabled": true\n    }\n  }\n}`,
     kilo: `{\n  "$schema": "https://app.kilo.ai/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n  "model": "kilo/auto",\n}\n`,
+    zed: `// Zed settings\n//\n// For information on how to configure Zed, see the Zed\n// documentation: https://zed.dev/docs/configuring-zed\n{\n  "theme": "One Dark",\n  "context_servers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n    },\n    "remote": {\n      "url": "https://example.com/mcp",\n      "headers": { "Authorization": "Bearer x" }\n    }\n  },\n  "agent": { "default_model": { "provider": "anthropic", "model": "claude-sonnet-4" } }\n}\n`,
     "claude-desktop": `{\n  "globalShortcut": "Alt+Space",\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" }\n    }\n  },\n  "preferences": { "menuBarEnabled": false }\n}\n`,
     vscode: `{\n\t// workspace servers\n\t"inputs": [\n\t\t{ "type": "promptString", "id": "gh-token", "password": true }\n\t],\n\t"servers": {\n\t\t/* the GitHub one */\n\t\t"github": {\n\t\t\t"type": "stdio",\n\t\t\t"command": "gh-mcp",\n\t\t\t"env": { "TOKEN": "\${input:gh-token}" }\n\t\t}\n\t}\n}\n`,
   };
@@ -690,6 +713,14 @@ describe("setup --write: in a temporary HOME", () => {
         expect(parsed.mcp.github.environment).toEqual({ GITHUB_TOKEN: "{env:GITHUB_TOKEN}" });
         expect(parsed.mcp["vibe-atlas"]).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live", "--root", project], enabled: true });
       }
+      if (agent === "zed") {
+        // Zed's settings are JSONC: the header comments, the trailing comma and the rest stay.
+        for (const kept of ["// Zed settings", "// documentation: https://zed.dev/docs/configuring-zed", `"env": { "GITHUB_TOKEN": "x" },\n    },`, `"theme": "One Dark"`]) expect(after).toContain(kept);
+        const parsed = JSON.parse(blankTrailingCommas(blankJsonComments(after)));
+        expect(parsed.context_servers.github.env).toEqual({ GITHUB_TOKEN: "x" });
+        expect(parsed.context_servers.remote).toEqual({ url: "https://example.com/mcp", headers: { Authorization: "Bearer x" } });
+        expect(parsed.context_servers["vibe-atlas"]).toEqual({ command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", project] });
+      }
       if (agent === "claude-desktop") {
         const parsed = JSON.parse(after);
         expect(parsed.preferences).toEqual({ menuBarEnabled: false });
@@ -709,7 +740,7 @@ describe("setup --write: in a temporary HOME", () => {
     test(`${agent}: a malformed file is refused and left alone`, async () => {
       const file = files[agent]();
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      const broken = agent === "codex" ? `[mcp_servers.github\ncommand = "gh"` : `{"${agent === "vscode" ? "servers" : agent === "opencode" || agent === "kilo" ? "mcp" : "mcpServers"}": {"github": {"command": "gh"}`;
+      const broken = agent === "codex" ? `[mcp_servers.github\ncommand = "gh"` : `{"${agent === "vscode" ? "servers" : agent === "opencode" || agent === "kilo" ? "mcp" : agent === "zed" ? "context_servers" : "mcpServers"}": {"github": {"command": "gh"}`;
       fs.writeFileSync(file, broken);
       expect(await run(agent)).toBe(1);
       expect(output).toContain(agent === "codex" ? "not valid TOML" : "not valid JSON");
@@ -1103,6 +1134,61 @@ describe("setup --write: in a temporary HOME", () => {
     }
   });
 
+  test("Zed: the project's .zed/settings.json, the reply says to trust the worktree, that the map does not draw, how to check, and that recap works", async () => {
+    expect(await run("zed")).toBe(0);
+    const file = files.zed();
+    expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ context_servers: { "vibe-atlas": { command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", project] } } });
+    expect(output).toContain("trusted");
+    expect(output).toContain("MCP Servers");
+    expect(output).toContain("does not draw MCP Apps views");
+    expect(output).toContain("vibe-atlas recap --agent zed");
+    // Nothing else was written: no user settings, no other project file.
+    expect(fs.readdirSync(path.join(project, ".zed"))).toEqual(["settings.json"]);
+    expect(fs.existsSync(path.join(home, ".config", "zed"))).toBe(false);
+  });
+
+  test("Zed --global: settings.json in ~/.config/zed (macOS, Linux), $XDG_CONFIG_HOME/zed on Linux or %APPDATA%\\Zed, without --root", async () => {
+    const dir = process.platform === "win32" ? path.join(desktopEnv().APPDATA, "Zed") : process.platform === "darwin" ? path.join(home, ".config", "zed") : path.join(desktopEnv().XDG_CONFIG_HOME, "zed");
+    expect(await run("zed", { global: true })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8")).context_servers["vibe-atlas"]).toEqual({ command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live"] });
+    expect(fs.existsSync(files.zed())).toBe(false);
+    expect(output).toContain("applies to every project");
+    output = "";
+    expect(await run("zed", { global: true, action: "remove" })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8"))).toEqual({ context_servers: {} });
+  });
+
+  test("Zed: an entry in the older shapes is replaced; the user's enabled and timeout stay; a Zed-written entry is the same one", async () => {
+    const file = files.zed();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const flat = { command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", project] };
+    // Nested command with `source` (before Zed's own migration), as Zed 0.2xx wrote it.
+    fs.writeFileSync(file, `{\n  // mine\n  "context_servers": {\n    "vibe-atlas": { "source": "custom", "command": { "path": "node", "args": ["/old/index.js"] } }\n  }\n}\n`);
+    expect(await run("zed")).toBe(0);
+    expect(fs.readFileSync(file, "utf8")).toContain("// mine");
+    expect(JSON.parse(blankJsonComments(fs.readFileSync(file, "utf8"))).context_servers["vibe-atlas"]).toEqual(flat);
+    // Switched off in Zed's MCP Servers screen, with a timeout: kept; and the same entry is "nothing to change".
+    fs.writeFileSync(file, JSON.stringify({ context_servers: { "vibe-atlas": { ...flat, enabled: false, timeout: 120 } } }));
+    output = "";
+    expect(await run("zed")).toBe(0);
+    expect(output).toContain("nothing to change");
+    fs.writeFileSync(file, JSON.stringify({ context_servers: { "vibe-atlas": { enabled: false, timeout: 120, command: "node", args: ["/old/index.js"] } } }));
+    output = "";
+    expect(await run("zed")).toBe(0);
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).context_servers["vibe-atlas"]).toEqual({ ...flat, enabled: false, timeout: 120 });
+  });
+
+  test("Zed: a file with no context_servers gets one, the rest untouched; the keys of other tools are not Zed's", async () => {
+    const file = files.zed();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const text = `{\n  // theme\n  "theme": "One Light",\n  "mcpServers": { "not": "zed's" }\n}\n`;
+    fs.writeFileSync(file, text);
+    expect(await run("zed")).toBe(0);
+    const after = fs.readFileSync(file, "utf8");
+    expect(after).toContain("// theme");
+    expect(JSON.parse(blankJsonComments(after))).toMatchObject({ theme: "One Light", mcpServers: { not: "zed's" }, context_servers: { "vibe-atlas": { command: posix.nodeAbsolute } } });
+  });
+
   test("Cline reads strict JSON: comments are refused and the file is left alone; so is a path Cline would expand (${env:...}) and a relative CLINE_* path", async () => {
     const file = files.cline();
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -1435,14 +1521,19 @@ describe("setup: the printed Claude Desktop and VS Code entries", () => {
     expect(text).toContain(`"servers" in /home/ana/work/shop/.vscode/mcp.json`);
     // Two spaces in: the Cursor file's own member is deeper.
     const lines = text.split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`));
-    expect(lines).toHaveLength(7);
+    expect(lines).toHaveLength(8);
     expect(JSON.parse(`{${lines[0]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("opencode", posix));
     expect(JSON.parse(`{${lines[1]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("copilot", posix));
     expect(JSON.parse(`{${lines[2]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("cline", posix));
     expect(JSON.parse(`{${lines[3]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("roo", posix));
     expect(JSON.parse(`{${lines[4]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("kilo", posix));
-    expect(JSON.parse(`{${lines[5]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
-    expect(JSON.parse(`{${lines[6]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    expect(JSON.parse(`{${lines[5]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("zed", posix));
+    expect(JSON.parse(`{${lines[6]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
+    expect(JSON.parse(`{${lines[7]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    // Zed: the project's file, the user's, and what it does not draw.
+    expect(text).toContain(`"context_servers" in /home/ana/work/shop/.zed/settings.json (every project: ~/.config/zed/settings.json, setup --write zed --global)`);
+    expect(setupText(win)).toContain(`"context_servers" in C:\\work\\shop\\.zed\\settings.json (every project: %APPDATA%\\Zed\\settings.json`);
+    expect(text).toContain("recap --agent zed");
     // Roo Code and Kilo Code: the project's file, the user's, and what they do not draw.
     expect(text).toContain(`"mcpServers" in /home/ana/work/shop/.roo/mcp.json`);
     expect(setupText(win)).toContain(`"mcpServers" in C:\\work\\shop\\.roo\\mcp.json`);

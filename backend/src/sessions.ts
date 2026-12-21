@@ -1,6 +1,6 @@
 /**
  * Which agent's sessions a recap reads: Claude Code's transcripts, Codex's rollouts, Cursor's
- * agent transcripts, Gemini CLI's session files, OpenCode's sessions, Copilot CLI's session logs, Cline's, Roo Code's and Kilo Code's task files, Aider's chat history files, or all of them (the newest
+ * agent transcripts, Gemini CLI's session files, OpenCode's sessions, Copilot CLI's session logs, Cline's, Roo Code's and Kilo Code's task files, Aider's chat history files, Zed's thread database, or all of them (the newest
  * session of any wins).
  */
 import fs from "node:fs/promises";
@@ -13,13 +13,14 @@ import { findOpenCodeSessions, loadOpenCodeSession, newestOpenCodeFolders } from
 import { findClineSessions, isClineTaskFile, loadClineSession, newestClineFolders } from "./cline-session.ts";
 import { findKiloSessions, findRooSessions, isRooTaskFile, loadKiloSession, loadRooSession, newestKiloFolders, newestRooFolders } from "./roo-session.ts";
 import { aiderGitDetails, findAiderSessions, isAiderHistory, loadAiderSession } from "./aider-session.ts";
+import { findZedSessions, isZedThreadsDb, loadZedSession, newestZedFolders } from "./zed-session.ts";
 import { findCopilotSessions, isCopilotSession, loadCopilotSession, newestCopilotFolders } from "./copilot-session.ts";
 import { claudeConfigDir, findClaudeSessions, loadClaudeSession, type Agent, type GitRunner, type ParsedSession, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
 
 /** `auto`: every agent's sessions for the folder, newest first. */
 export type AgentChoice = Agent | "auto";
 
-export const AGENT_LABELS: Record<AgentChoice, string> = { auto: "Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code or Aider", "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider" };
+export const AGENT_LABELS: Record<AgentChoice, string> = { auto: "Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider or Zed", "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed" };
 
 /** Whose transcript a file is, when it was given by path: Codex's, Cursor's, Gemini CLI's and Copilot CLI's are told by their first line, Cline's, Roo Code's and Kilo Code's by their file names and folders, Aider's by the header it writes at each start. */
 export async function agentOfFile(file: string): Promise<Agent> {
@@ -30,6 +31,7 @@ export async function agentOfFile(file: string): Promise<Agent> {
   if (await isClineTaskFile(file)) return "cline";
   if (await isCopilotSession(file)) return "copilot";
   if (await isAiderHistory(file)) return "aider";
+  if (await isZedThreadsDb(file)) return "zed";
   if (await isCursorTranscript(file)) return "cursor";
   if (await isGeminiSession(file)) return "gemini";
   return "claude-code";
@@ -38,7 +40,7 @@ export async function agentOfFile(file: string): Promise<Agent> {
 /** The sessions recorded for `dirs` by the chosen agent(s), newest first. */
 export async function findSessions(dirs: readonly string[], agent: AgentChoice = "auto", env: Record<string, string | undefined> = process.env): Promise<SessionFile[]> {
   const want = (a: Agent) => agent === "auto" || agent === a;
-  const [claude, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, aider] = await Promise.all([
+  const [claude, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed] = await Promise.all([
     want("claude-code") ? findClaudeSessions(dirs, env) : [],
     want("codex") ? findCodexSessions(dirs, env) : [],
     want("cursor") ? findCursorSessions(dirs, env) : [],
@@ -49,8 +51,9 @@ export async function findSessions(dirs: readonly string[], agent: AgentChoice =
     want("roo") ? findRooSessions(dirs, env) : [],
     want("kilo") ? findKiloSessions(dirs, env) : [],
     want("aider") ? findAiderSessions(dirs, env) : [],
+    want("zed") ? findZedSessions(dirs, env) : [],
   ]);
-  return [...claude, ...codex, ...cursor, ...gemini, ...opencode, ...copilot, ...cline, ...roo, ...kilo, ...aider].sort((a, b) => b.modified - a.modified);
+  return [...claude, ...codex, ...cursor, ...gemini, ...opencode, ...copilot, ...cline, ...roo, ...kilo, ...aider, ...zed].sort((a, b) => b.modified - a.modified);
 }
 
 /**
@@ -78,7 +81,9 @@ export async function loadSession(session: SessionFile, fallbackCwd: string, met
                     ? await loadKiloSession(session, fallbackCwd, meta)
                     : agent === "aider"
                       ? await loadAiderSession(session, fallbackCwd, meta)
-                      : await loadClaudeSession(session, fallbackCwd, meta ? { meta } : {});
+                      : agent === "zed"
+                        ? await loadZedSession(session, fallbackCwd, meta)
+                        : await loadClaudeSession(session, fallbackCwd, meta ? { meta } : {});
   parsed.agent = agent;
   // Aider names its commits: git, when the repository has them, gives exact line counts and times.
   if (agent === "aider" && git) await aiderGitDetails(parsed, parsed.cwd ?? fallbackCwd, git).catch(() => false);
@@ -105,7 +110,7 @@ export async function nearestSessionFolder(
   if (ancestors.length === 0) return undefined;
   const real = await Promise.all(ancestors.map((a) => fs.realpath(a).catch(() => a)));
   const want = (a: Agent) => agent === "auto" || agent === a;
-  const [claude, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, aider] = await Promise.all([
+  const [claude, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed] = await Promise.all([
     want("claude-code") ? Promise.all(ancestors.map((a, i) => findClaudeSessions([a, real[i]!], env))) : Promise.resolve([]),
     want("codex") ? findCodexSessions([...ancestors, ...real], env, true) : Promise.resolve([]),
     want("cursor") ? Promise.all(ancestors.map((a, i) => findCursorSessions([a, real[i]!], env))) : Promise.resolve([]),
@@ -121,8 +126,10 @@ export async function nearestSessionFolder(
     want("kilo") ? findKiloSessions([...ancestors, ...real], env) : Promise.resolve([]),
     // Aider keeps its history at the top of the repository: found in an ancestor.
     want("aider") ? findAiderSessions([...ancestors, ...real], env) : Promise.resolve([]),
+    // Zed names the folders of its project: found in an ancestor.
+    want("zed") ? findZedSessions([...ancestors, ...real], env) : Promise.resolve([]),
   ]);
-  const ranIn = new Set([...codex, ...opencode, ...copilot, ...cline, ...roo, ...kilo, ...aider].map((s) => (s.cwd ? path.resolve(s.cwd) : "")));
+  const ranIn = new Set([...codex, ...opencode, ...copilot, ...cline, ...roo, ...kilo, ...aider, ...zed].map((s) => (s.cwd ? path.resolve(s.cwd) : "")));
   for (let i = 0; i < ancestors.length; i++) {
     if ((claude[i]?.length ?? 0) > 0 || (cursor[i]?.length ?? 0) > 0 || (gemini[i]?.length ?? 0) > 0 || ranIn.has(ancestors[i]!) || ranIn.has(real[i]!)) return ancestors[i];
   }
@@ -204,6 +211,10 @@ export async function newestSessionFolders(
   }
   if (agent === "auto" || agent === "kilo") {
     for (const c of await newestKiloFolders(env, max * 2)) found.push({ dir: c.dir, agent: "kilo", modified: c.modified });
+  }
+  // Zed's threads name the folders of their project.
+  if (agent === "auto" || agent === "zed") {
+    for (const c of await newestZedFolders(env, max * 2)) found.push({ dir: c.dir, agent: "zed", modified: c.modified });
   }
   // Aider keeps its history in the repository, with no list of repositories: no folder can be named from here.
   const seen = new Set<string>();

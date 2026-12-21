@@ -1,0 +1,83 @@
+{
+  "title": "lint",
+  "messages": [
+    {
+      "User": {
+        "id": "c1",
+        "content": [
+          {
+            "Text": "run the linter"
+          }
+        ]
+      }
+    },
+    {
+      "Agent": {
+        "content": [
+          {
+            "ToolUse": {
+              "id": "k1",
+              "name": "read_file",
+              "raw_input": "{\"path\":\"app/package.json\"}",
+              "input": {
+                "type": "json",
+                "value": {
+                  "path": "app/package.json"
+                }
+              },
+              "is_input_complete": true,
+              "thought_signature": null
+            }
+          },
+          {
+            "ToolUse": {
+              "id": "k2",
+              "name": "terminal",
+              "raw_input": "{\"command\":\"npm run lint\",\"cd\":\"app\"}",
+              "input": {
+                "type": "json",
+                "value": {
+                  "command": "npm run lint",
+                  "cd": "app"
+                }
+              },
+              "is_input_complete": true,
+              "thought_signature": null
+            }
+          }
+        ],
+        "tool_results": {
+          "k1": {
+            "tool_use_id": "k1",
+            "tool_name": "read_file",
+            "is_error": false,
+            "content": [
+              {
+                "Text": "{}"
+              }
+            ],
+            "output": null
+          },
+          "k2": {
+            "tool_use_id": "k2",
+            "tool_name": "terminal",
+            "is_error": false,
+            "content": [
+              {
+                "Text": "Command \"npm run lint\" failed with exit code 2.\n\n```\n1 problem\n```"
+              }
+            ],
+            "output": null
+          }
+        },
+        "reasoning_details": null
+      }
+    }
+  ],
+  "updated_at": "2026-12-20T10:19:00Z",
+  "subagent_context": {
+    "parent_thread_id": "thread-main",
+    "depth": 1
+  },
+  "version": "0.3.0"
+}

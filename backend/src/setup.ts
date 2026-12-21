@@ -185,6 +185,11 @@ export function clineShownFile(platform: NodeJS.Platform): string {
   return `~/.config/Code/User/globalStorage/${tail}`;
 }
 
+/** Where Zed keeps its user settings (and so its `context_servers`), as printed. */
+export function zedShownFile(platform: NodeJS.Platform): string {
+  return platform === "win32" ? "%APPDATA%\\Zed\\settings.json" : "~/.config/zed/settings.json";
+}
+
 /** `.cursor/mcp.json` for the project: absolute Node or npx (Cursor may not see nvm's PATH) and `--root`. */
 export function cursorConfig(input: SetupInput): { mcpServers: Record<string, { command: string; args: string[] }> } {
   return { mcpServers: { "vibe-atlas": projectServer(input) } };
@@ -235,6 +240,7 @@ export function setupText(input: SetupInput): string {
   const rooFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, ".roo", "mcp.json");
   const kiloFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, "kilo.json");
   const kiloServer = claudeDesktopServer(input);
+  const zedFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, ".zed", "settings.json");
   const cursorServer = projectServer(input);
   const cursor = cursorJson(input).split("\n").map((line) => `  ${line}`).join("\n");
   // In the user's own terminal npx needs no `cmd /c`.
@@ -286,6 +292,11 @@ export function setupText(input: SetupInput): string {
     `  Kilo Code does not draw the map: the tools answer in text, with the link to the map.`,
     `  Kilo Code users can recap too: ${[...open, "recap", "--agent", "kilo", input.project].map(q).join(" ")}`,
     ``,
+    `Zed, mapping this project: add this to "context_servers" in ${zedFile} (every project: ${zedShownFile(input.platform)}, setup --write zed --global)`,
+    `  ${memberLine(claudeDesktopServer(input))}`,
+    `  Zed starts a project's server only in a trusted worktree. Zed does not draw the map: the tools answer in text, with the link to the map.`,
+    `  Zed users can recap too: ${[...open, "recap", "--agent", "zed", input.project].map(q).join(" ")}  (it reads Zed's threads.db)`,
+    ``,
     `Aider has no MCP client, so it cannot call Vibe Atlas. Read what an Aider session in this project did afterwards:`,
     `  ${[...open, "recap", "--agent", "aider", input.project].map(q).join(" ")}  (it reads the repository's .aider.chat.history.md)`,
     ``,
@@ -300,13 +311,13 @@ export function setupText(input: SetupInput): string {
     `  VS Code's docs mark .vscode/mcp.json deprecated (removed February 2027): setup --write vscode --vscode-file root writes the project's .mcp.json instead.`,
     ``,
     `Or let Vibe Atlas make the change for one agent (claude-code, codex, cursor, gemini, opencode,`,
-    `copilot, cline, roo, kilo, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
+    `copilot, cline, roo, kilo, zed, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
     `--remove instead of --write undoes it.`,
     `  ${[...open, "setup", "--write", "claude-code", input.project].map(q).join(" ")}`,
     ``,
     `Then start the agent in your project and ask it to "show me the atlas": the reply has the link`,
     `to the map. Files it edits light up as they change; it can also mark what it reads and plans.`,
-    `Check it in the project: codex mcp list, cursor-agent mcp list, gemini mcp list, opencode mcp list, /mcp in copilot, the MCP Servers panel in cline or roo, kilo mcp list, or claude mcp list once claude`,
+    `Check it in the project: codex mcp list, cursor-agent mcp list, gemini mcp list, opencode mcp list, /mcp in copilot, the MCP Servers panel in cline or roo, kilo mcp list, the agent panel's MCP Servers settings in zed, or claude mcp list once claude`,
     `has been started there (before that it says "not trusted").`,
     `"Already exists"? Remove the old entry first: claude mcp remove --scope user vibe-atlas.`,
     ``,
