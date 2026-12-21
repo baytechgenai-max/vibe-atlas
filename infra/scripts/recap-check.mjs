@@ -56,6 +56,11 @@
  *      api_conversation_history.json` with `ui_messages.json`): recap, sessions and --agent cline; the
  *      test runs' outcomes from the exit codes Cline wrote, a command with no exit code recorded, one
  *      still running, a build with no result; and the task's folder given by path to --session.
+ *  22. Cline 4.x sessions in the same scratch folder (the hand-written fixtures, `db/sessions.db` and
+ *      `sessions/<id>/`, the SDK's messages): recap, sessions and --agent cline; the test runs' outcomes
+ *      from the `Command exited with code N` the tools return, a plan-mode refusal, a timeout, a
+ *      sub-agent's file; a task carried over from 3.x listed once; and, with no `sqlite3` command here,
+ *      the sessions listed from their manifest files.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -66,6 +71,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { migratedStory, sdkStory, writeSdkStore, writeSession } from "../../backend/tests/support/cline-fixture.mjs";
 import { besideFile, hasSqlite3, story, v2Sql, writeClosedDb, writeDb, writeStorage } from "../../backend/tests/support/opencode-fixture.mjs";
 
 if (typeof WebSocket === "undefined" && !process.execArgv.includes("--experimental-websocket")) {
@@ -883,6 +889,30 @@ try {
   );
   const clPath = run("recap", clineRepo, "--session", clineDir);
   check("cline: --session <task folder> is read as Cline's, named by its folder", clPath.status === 0 && clPath.stdout.includes(`Cline session ${clineId.slice(0, 8)}`), clPath.stdout.split("\n")[0] || clPath.stderr);
+  // --- 22. Cline 4.x sessions (2026-12-21) ----------------------------------------------------------
+  const cline4Repo = newRepo("cline4 repo");
+  const cl4Data = path.join(scratch, "cline");
+  const cl4 = sdkStory(cline4Repo);
+  const cl4Old = migratedStory(cline4Repo, "1797760900000");
+  // The 3.x task the second session was resumed from: listed once, as the 4.x session.
+  const oldTask = path.join(cl4Data, "tasks", cl4Old.id);
+  fs.mkdirSync(oldTask, { recursive: true });
+  fs.writeFileSync(path.join(oldTask, "api_conversation_history.json"), JSON.stringify([{ role: "user", content: [{ type: "text", text: `<task>old</task>\n# Current Working Directory (${cline4Repo.replaceAll("\\", "/")}) Files\nx` }] }]));
+  if (hasSqlite3()) await writeSdkStore(cl4Data, [cl4, cl4Old]);
+  else for (const one of [cl4, cl4Old]) writeSession(cl4Data, one);
+  const c4Json = JSON.parse(run("recap", cline4Repo, "--session", cl4.id.slice(0, 8), "--json").stdout || "{}");
+  const c4Item = (id) => c4Json.review?.items?.find((i) => i.id === id);
+  check(
+    "cline 4.x: recap reads a session; the test runs fail then pass by their exit codes; a build with no result; a skip, the CI file, a force push and a plan-mode refusal flagged; the failed edit changed nothing; the sub-agent's notes file counts",
+    c4Json.source === "cline" && c4Json.edited?.length === 4 && c4Json.failedEdits === 1 && c4Json.checks?.map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass,lint:pass,build:unknown" && c4Item("tests-weakened")?.status === "look" && c4Item("sensitive")?.status === "look" && c4Item("commands")?.status === "look",
+    { source: c4Json.source, edited: c4Json.edited?.length, checks: c4Json.checks?.map((c) => `${c.kind}:${c.outcome}`), items: c4Json.review?.items?.map((i) => `${i.id}:${i.status}`) },
+  );
+  const c4List = run("sessions", cline4Repo, "--agent", "cline");
+  check("cline 4.x: sessions lists the 4.x sessions as Cline, the resumed 3.x task once", c4List.status === 0 && /\bCline\s+4\s+2\b/.test(c4List.stdout) && (c4List.stdout.match(/\bCline\b/g) ?? []).length === 2, c4List.stdout || c4List.stderr);
+  const c4Text = run("recap", cline4Repo, "--agent", "cline", "--session", cl4.id.slice(0, 8));
+  check("cline 4.x: --agent cline names the session; the build is unknown with Cline's reason", c4Text.status === 0 && c4Text.stdout.includes(`Cline session ${cl4.id.slice(0, 8)}`) && c4Text.stdout.includes("build unknown (Cline's record has the call but no result"), c4Text.stdout.split("\n").slice(0, 3).join(" | ") || c4Text.stderr);
+  const c4Path = run("recap", cline4Repo, "--session", path.join(cl4Data, "sessions", cl4.id));
+  check("cline 4.x: --session <session folder> is read as Cline's, named by its folder", c4Path.status === 0 && c4Path.stdout.includes(`Cline session ${cl4.id.slice(0, 8)}`), c4Path.stdout.split("\n")[0] || c4Path.stderr);
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
 } finally {

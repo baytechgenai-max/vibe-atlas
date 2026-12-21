@@ -330,7 +330,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       }
       case "--session": {
         const value = argv[++i];
-        if (!value || value.startsWith("--")) throw new UsageError("--session needs a session id, an id prefix, latest, or a .jsonl path (a Cline task: its folder or api_conversation_history.json).");
+        if (!value || value.startsWith("--")) throw new UsageError("--session needs a session id, an id prefix, latest, or a .jsonl path (a Cline task or session: its folder, api_conversation_history.json or <id>.messages.json).");
         options.session = value;
         break;
       }

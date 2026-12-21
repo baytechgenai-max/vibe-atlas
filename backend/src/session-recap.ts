@@ -920,20 +920,22 @@ export async function pickSession(
   if (wanted && wanted !== "latest" && (wanted.endsWith(".jsonl") || wanted.includes(path.sep))) {
     const file = path.resolve(wanted);
     const stat = await fs.stat(file).catch(() => null);
-    // A Cline task's folder (`tasks/<id>`): its API file stands for the task.
+    // A Cline task's folder (`tasks/<id>`): its API file stands for the task; a Cline 4.x session's
+    // folder (`sessions/<id>`): its `<id>.messages.json`.
     if (stat?.isDirectory()) {
-      const inside = path.join(file, "api_conversation_history.json");
-      const innerStat = await fs.stat(inside).catch(() => null);
-      if (innerStat?.isFile()) return { id: path.basename(file), file: inside, modified: innerStat.mtimeMs };
+      for (const inside of [path.join(file, "api_conversation_history.json"), path.join(file, `${path.basename(file)}.messages.json`)]) {
+        const innerStat = await fs.stat(inside).catch(() => null);
+        if (innerStat?.isFile()) return { id: path.basename(file), file: inside, modified: innerStat.mtimeMs };
+      }
     }
     if (!stat?.isFile()) throw new Error(`Session file not found: ${file}`);
-    return { id: path.basename(file, ".jsonl"), file, modified: stat.mtimeMs };
+    return { id: path.basename(file, ".jsonl").replace(/\.messages\.json$/, ""), file, modified: stat.mtimeMs };
   }
   if (sessions.length === 0) {
     throw new Error(
       `No ${agents} session found for ${dir}. Recaps read Claude Code's transcripts ` +
         `(${path.join("~", ".claude", "projects")}), Codex's (${path.join("~", ".codex", "sessions")}), Cursor's ` +
-        `(${path.join("~", ".cursor", "projects")}), Gemini CLI's (${path.join("~", ".gemini", "tmp")}), OpenCode's (${path.join("~", ".local", "share", "opencode")}), Copilot CLI's (${path.join("~", ".copilot", "session-state")}) and Cline's (${path.join("~", ".cline", "data", "tasks")} or VS Code's globalStorage/saoudrizwan.claude-dev/tasks); run it in the folder the agent was started in, or pass --session <path to a .jsonl transcript>. ` +
+        `(${path.join("~", ".cursor", "projects")}), Gemini CLI's (${path.join("~", ".gemini", "tmp")}), OpenCode's (${path.join("~", ".local", "share", "opencode")}), Copilot CLI's (${path.join("~", ".copilot", "session-state")}) and Cline's (${path.join("~", ".cline", "data", "sessions")} for 4.x; ${path.join("~", ".cline", "data", "tasks")} or VS Code's globalStorage/saoudrizwan.claude-dev/tasks for 3.x); run it in the folder the agent was started in, or pass --session <path to a .jsonl transcript>. ` +
         `For any other agent (Aider, Windsurf, ...), recap from git instead: ${gitHint}`,
     );
   }
