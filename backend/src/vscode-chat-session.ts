@@ -166,45 +166,61 @@ export function replayLog(text: string): unknown {
 // ---------------------------------------------------------------------------------------------
 // URIs
 
-/** VS Code writes a drive letter in lower case (`/c:/Users`); a path elsewhere in Atlas has it as the system gives it, upper case. */
-const driveUpper = (p: string): string => p.charAt(0).toUpperCase() + p.slice(1);
+/** The path module of a system: `win32` maps as Windows does (backslashes, a drive letter), whatever system this runs on (the tests use it on every system). */
+const pathOf = (platform: NodeJS.Platform): path.PlatformPath => (platform === "win32" ? path.win32 : path.posix);
+
+/**
+ * A URI's path as the system's own path, the way `URI.fsPath` maps it (`vs/base/common/uri.ts`): `/c:/Users/a` (a drive
+ * letter, written in lower case, its colon percent-encoded in the string form: `file:///c%3A/Users/a`) is `C:\Users\a` on
+ * Windows (VS Code's lower-case letter is made upper case, as the system gives it elsewhere in Atlas); a path with a
+ * host (`//server/share/x`) is a UNC path. A path that is not absolute here is kept as written.
+ */
+function systemPath(uriPath: string, authority: string | undefined, platform: NodeJS.Platform): string | undefined {
+  const P = pathOf(platform);
+  let p = uriPath;
+  if (authority && authority.toLowerCase() !== "localhost") p = `//${authority}${p}`;
+  else if (/^\/[a-zA-Z]:/.test(p)) p = p.charAt(1).toUpperCase() + p.slice(2);
+  if (p === "" || p === "/") return undefined;
+  return P.isAbsolute(p) ? P.resolve(p) : p;
+}
 
 /** A path from a `file:` URI string (`file:///c%3A/x`, with a fragment or a query); undefined for another scheme. */
-export function fileUriPath(uri: string): string | undefined {
+export function fileUriPath(uri: string, platform: NodeJS.Platform = process.platform): string | undefined {
   const m = /^file:\/\/([^/?#]*)(\/[^?#]*)?/i.exec(uri.trim());
   if (!m) return undefined;
   let p: string;
   try {
     p = decodeURIComponent(m[2] ?? "");
+    // A drive colon encoded twice (`c%253A`) by a writer that encoded the string form again.
+    if (/^\/[a-zA-Z]%3a/i.test(p)) p = decodeURIComponent(p);
   } catch {
     return undefined;
   }
-  if (m[1] && m[1].toLowerCase() !== "localhost") p = `//${m[1]}${p}`;
-  else if (/^\/[a-zA-Z]:/.test(p)) p = driveUpper(p.slice(1));
-  if (p === "" || p === "/") return undefined;
-  return path.isAbsolute(p) ? path.resolve(p) : p;
+  let host: string | undefined;
+  try {
+    host = m[1] ? decodeURIComponent(m[1]) : undefined;
+  } catch {
+    return undefined;
+  }
+  return systemPath(p, host, platform);
 }
 
 /** A path from a serialized URI (`{ $mid: 1, scheme, path, fsPath? }`), a `Location` (`{ uri, range }`) or a URI string; undefined unless it is a local file. */
-export function uriPath(value: unknown): string | undefined {
-  if (typeof value === "string") return fileUriPath(value);
+export function uriPath(value: unknown, platform: NodeJS.Platform = process.platform): string | undefined {
+  if (typeof value === "string") return fileUriPath(value, platform);
   const o = obj(value);
-  if (o.uri !== undefined && o.scheme === undefined) return uriPath(o.uri);
+  if (o.uri !== undefined && o.scheme === undefined) return uriPath(o.uri, platform);
   if (o.scheme !== "file") return undefined;
-  let p = str(o.path);
-  if (!p) return undefined;
-  const authority = str(o.authority);
-  if (authority && authority.toLowerCase() !== "localhost") p = `//${authority}${p}`;
-  else if (/^\/[a-zA-Z]:/.test(p)) p = driveUpper(p.slice(1));
-  return path.isAbsolute(p) ? path.resolve(p) : p;
+  const p = str(o.path);
+  return p ? systemPath(p, str(o.authority), platform) : undefined;
 }
 
 /** The files a markdown message links (`[](file:///path#3-9)`), in order, without repeats. */
-export function linkedFiles(message: unknown): string[] {
+export function linkedFiles(message: unknown, platform: NodeJS.Platform = process.platform): string[] {
   const text = typeof message === "string" ? message : (str(obj(message).value) ?? "");
   const out: string[] = [];
   for (const m of text.matchAll(/\]\((file:\/\/[^)\s]*)\)/gi)) {
-    const p = fileUriPath(m[1]!);
+    const p = fileUriPath(m[1]!, platform);
     if (p && !out.includes(p)) out.push(p);
   }
   return out;

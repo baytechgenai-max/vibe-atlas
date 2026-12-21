@@ -232,15 +232,44 @@ describe("URIs", () => {
     expect(fileUriPath("https://example.com/x")).toBeUndefined();
   });
 
-  test("a drive letter (written in lower case, colon encoded or not) comes out upper case", () => {
-    expect(fileUriPath("file:///c%3A/Users/a/app/x.ts#3-9")).toBe(process.platform === "win32" ? "C:\\Users\\a\\app\\x.ts" : "C:/Users/a/app/x.ts");
-    expect(uriPath({ $mid: 1, scheme: "file", path: "/d:/w/y.ts" })).toBe(process.platform === "win32" ? "D:\\w\\y.ts" : "D:/w/y.ts");
+  test("a drive letter (written in lower case, its colon encoded once) is C:\\... on Windows and left alone elsewhere", () => {
+    const win = (...p: string[]) => path.win32.join("C:\\", ...p);
+    expect(fileUriPath("file:///c%3A/Users/a/app/x.ts#3-9", "win32")).toBe(win("Users", "a", "app", "x.ts"));
+    expect(fileUriPath("file:///c%3a/Users/a/app/x.ts", "win32")).toBe(win("Users", "a", "app", "x.ts"));
+    expect(fileUriPath("file:///d:/w/My%20Files/y%28z%29.ts?x=1", "win32")).toBe(path.win32.join("D:\\", "w", "My Files", "y(z).ts"));
+    expect(fileUriPath("file:///C:/Users/a/x.ts", "win32")).toBe(win("Users", "a", "x.ts"));
+    // A writer that encoded the string form a second time (`c%253A`).
+    expect(fileUriPath("file:///c%253A/Users/a/x.ts", "win32")).toBe(win("Users", "a", "x.ts"));
+    // The serialized form (`path` decoded, a lower-case drive letter).
+    expect(uriPath({ $mid: 1, scheme: "file", path: "/d:/w/y.ts" }, "win32")).toBe(path.win32.join("D:\\", "w", "y.ts"));
+    expect(uriPath({ uri: { $mid: 1, scheme: "file", path: "/c:/Users/a/x.ts" }, range: {} }, "win32")).toBe(win("Users", "a", "x.ts"));
+    // A UNC path: the host is the server.
+    expect(fileUriPath("file://server/share/x.ts", "win32")).toBe(path.win32.resolve("//server/share/x.ts"));
+    expect(uriPath({ $mid: 1, scheme: "file", authority: "server", path: "/share/x.ts" }, "win32")).toBe(path.win32.resolve("//server/share/x.ts"));
+    // Elsewhere the drive path is not one of this system's and is kept, its letter upper case.
+    expect(fileUriPath("file:///c%3A/Users/a/app/x.ts#3-9", "linux")).toBe("C:/Users/a/app/x.ts");
+    expect(fileUriPath("file:///c%3A/Users/a/app/x.ts#3-9", "darwin")).toBe("C:/Users/a/app/x.ts");
+    // A path with a bad escape or with no path is nothing.
+    expect(fileUriPath("file:///c%3", "win32")).toBeUndefined();
+    expect(fileUriPath("file:///", "win32")).toBeUndefined();
+  });
+
+  test("the fixture's URI strings, the way the reader maps them on this system and on Windows", () => {
+    // `fileUri` writes `file:///c%3A/...` for a drive path, as VS Code does (never `%253A`).
+    expect(fileUri("C:\\Users\\a\\app\\x y.ts")).toBe("file:///c%3A/Users/a/app/x%20y.ts");
+    expect(fileUriPath(fileUri("C:\\Users\\a\\app\\x y.ts"), "win32")).toBe(path.win32.join("C:\\", "Users", "a", "app", "x y.ts"));
+    expect(fileUriPath(fileUri("D:\\w\\a (b)\\x.ts"), "win32")).toBe(path.win32.join("D:\\", "w", "a (b)", "x.ts"));
+    expect(uriPath(uriJson("D:\\w\\x.ts"), "win32")).toBe(path.win32.join("D:\\", "w", "x.ts"));
+    // This system's own temp folder round-trips.
+    expect(fileUriPath(fileUri(path.join(ROOT, "src", "sum.ts")))).toBe(path.join(ROOT, "src", "sum.ts"));
   });
 
   test("a message's file links, with their line ranges and encoded characters", () => {
     const file = path.join(ROOT, "src", "a b.ts");
     expect(linkedFiles({ value: `Read [](${fileUri(file)}#1-40), lines 1 to 40 and [](${fileUri(file)}) again, [x](https://e.com)` })).toEqual([file]);
     expect(linkedFiles("Reading [](file:///x/y.ts)")).toEqual([path.resolve("/x/y.ts")]);
+    // The links of a Windows session, read as Windows maps them.
+    expect(linkedFiles({ value: "Read [](file:///c%3A/Users/a/app/src/a%20b.ts#1-40), lines 1 to 40" }, "win32")).toEqual([path.win32.join("C:\\", "Users", "a", "app", "src", "a b.ts")]);
     expect(linkedFiles(undefined)).toEqual([]);
   });
 });

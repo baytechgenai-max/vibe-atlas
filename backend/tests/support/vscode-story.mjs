@@ -13,9 +13,10 @@ const slashes = (p) => p.replace(/\\/g, "/");
 
 /** `file:///path` as VS Code's `URI.toString()` writes it (a drive letter in lower case, its colon encoded). */
 export function fileUri(p) {
-  let q = slashes(p);
-  if (drive(q)) q = `/${q[0].toLowerCase()}%3A${q.slice(2)}`;
-  return `file://${encodeURI(q).replace(/\(/g, "%28").replace(/\)/g, "%29")}`;
+  const q = slashes(p);
+  const encode = (x) => encodeURI(x).replace(/\(/g, "%28").replace(/\)/g, "%29");
+  // The drive colon is encoded once (`%3A`); encoding the whole string would encode its percent sign too.
+  return `file://${drive(q) ? `/${q[0].toLowerCase()}%3A${encode(q.slice(2))}` : encode(q)}`;
 }
 
 /** The `URI#toJSON` shape. */
