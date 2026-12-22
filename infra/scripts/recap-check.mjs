@@ -134,6 +134,10 @@
  *      and from oldText/newText; the test runs fail then pass from details.exitCode and the notice; a skipped test, a
  *      force push and the CI file flagged; the older session by id prefix; the session file given by path to
  *      --session; --export labels it.
+ *  37. Forge in a scratch `VIBE_ATLAS_FORGE_DIR` (`.forge.db` as Forge v2.14.0 writes it, hand-written): sessions,
+ *      recap and --agent forge; the sub-agent's conversation read with its parent; the test runs fail then pass from
+ *      Forge's shell exit_code; a force push and the CI file flagged; the older conversation by id prefix (the earlier
+ *      on-disk shapes); .forge.db given by path to --session; --export labels it.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -153,6 +157,7 @@ import { AGENT_CALL as CRUSH_AGENT, mainStory as crushStory, MAIN_ID as CRUSH_MA
 import { MAIN_ID as OPENHANDS_MAIN, mainStory as openhandsStory, OLD_ID as OPENHANDS_OLD, oldStory as openhandsOldStory, writeOpenHandsConversation } from "../../backend/tests/support/openhands-fixture.mjs";
 import { AGENT_ID as CODEWHALE_AGENT, hiddenSessions as codewhaleHidden, mainStory as codewhaleStory, MAIN_ID as CODEWHALE_MAIN, OLD_ID as CODEWHALE_OLD, oldReceipts as codewhaleReceipts, oldStory as codewhaleOldStory, subagentTranscript as codewhaleSubagent, writeCodewhaleSession } from "../../backend/tests/support/codewhale-fixture.mjs";
 import { MAIN_ID as OMP_MAIN, mainStory as ompStory, OLD_ID as OMP_OLD, oldStory as ompOldStory, SUB_ID as OMP_SUB, subStory as ompSubStory, writeOmpSession } from "../../backend/tests/support/omp-fixture.mjs";
+import { AGENT_ID as FORGE_AGENT, mainStory as forgeStory, MAIN_ID as FORGE_MAIN, OLD_ID as FORGE_OLD, oldStory as forgeOldStory, subagentStory as forgeSubStory, T0 as FORGE_T0, writeForgeDb } from "../../backend/tests/support/forge-fixture.mjs";
 import { backgroundStory as kimiBgStory, BG_AGENT as KIMI_BG, FG_AGENT as KIMI_FG, foregroundStory as kimiFgStory, MAIN_ID as KIMI_MAIN, mainStory as kimiStory, OLD_ID as KIMI_OLD, oldStory as kimiOldStory, writeKimiSession } from "../../backend/tests/support/kimi-fixture.mjs";
 import { legacyStory as qwenLegacyStory, mainStory as qwenStory, MAIN_ID as QWEN_MAIN, subagentStory as qwenSubStory, writeQwenLegacy, writeQwenSession } from "../../backend/tests/support/qwen-fixture.mjs";
 import { besideFile, hasSqlite3, story, v1Sql, v2Sql, writeClosedDb, writeDb, writeStorage } from "../../backend/tests/support/opencode-fixture.mjs";
@@ -240,7 +245,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -294,7 +299,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale or oh-my-pi session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi or Forge session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1425,6 +1430,38 @@ try {
     const ompExport = run("recap", ompRepo, "--agent", "omp", "--export", ompHtml);
     const ompExported = fs.existsSync(ompHtml) ? fs.readFileSync(ompHtml, "utf8") : "";
     check("omp: --export labels the file as an oh-my-pi session and does not carry the folder's path", ompExport.status === 0 && ompExported.includes("oh-my-pi session") && !ompExported.includes(ompRepo), ompExport.stderr || ompExport.stdout.slice(0, 300));
+  }
+
+  // --- 37. Forge (2026-12-22) -------------------------------------------------------------------------
+  {
+    const forgeRepo = newRepo(path.join("forge-work", "app"));
+    const forgeDb = await writeForgeDb(path.join(scratch, "forge"), [
+      { id: FORGE_MAIN, title: "Handle empty arguments", created: FORGE_T0, updated: FORGE_T0 + 180, messages: forgeStory(forgeRepo) },
+      { id: FORGE_AGENT, title: "Write src/avg.ts", created: FORGE_T0 + 100, updated: FORGE_T0 + 120, initiator: "agent", messages: forgeSubStory(forgeRepo) },
+      { id: FORGE_OLD, title: "Untitled", created: FORGE_T0 - 172800, updated: FORGE_T0 - 172800, messages: forgeOldStory(forgeRepo) },
+    ]);
+    const forgeList = run("sessions", forgeRepo, "--agent", "forge");
+    check("forge: sessions lists the database's two top-level conversations as Forge's, titled (the sub-agent's is not listed)", forgeList.status === 0 && (forgeList.stdout.match(/\bForge\b/g) ?? []).length >= 2 && forgeList.stdout.includes("Handle empty arguments"), forgeList.stdout || forgeList.stderr);
+    const forgeJson = JSON.parse(run("recap", forgeRepo, "--agent", "forge", "--json").stdout || "{}");
+    check(
+      "forge: recap reads .forge.db; the test runs fail then pass from Forge's shell exit_code; the sub-agent's file and calls count",
+      forgeJson.source === "forge" && forgeJson.session === FORGE_MAIN && forgeJson.edited?.length === 5 && forgeJson.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && forgeJson.toolCalls === 21,
+      { source: forgeJson.source, session: forgeJson.session, edited: forgeJson.edited?.length, toolCalls: forgeJson.toolCalls, checks: forgeJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const forgeText = run("recap", forgeRepo, "--agent", "forge");
+    check(
+      "forge: the text recap names the session, flags the force push and says the failed edit changed nothing",
+      forgeText.status === 0 && forgeText.stdout.includes(`Forge session ${FORGE_MAIN.slice(0, 8)}`) && forgeText.stdout.includes("git push --force origin main  (force push)") && forgeText.stdout.includes("1 edit failed and changed nothing."),
+      forgeText.stdout.split("\n").slice(0, 10).join("\n") || forgeText.stderr,
+    );
+    const forgeOld = JSON.parse(run("recap", forgeRepo, "--agent", "forge", "--session", FORGE_OLD.slice(0, 8), "--json").stdout || "{}");
+    check("forge: an older conversation (earlier on-disk shapes) is read by id prefix", forgeOld.source === "forge" && forgeOld.edited?.length === 1 && forgeOld.edited?.[0]?.added === 2 && forgeOld.checks?.[0]?.outcome === "pass", { edited: forgeOld.edited?.length, checks: forgeOld.checks });
+    const forgePath = JSON.parse(run("recap", forgeRepo, "--session", forgeDb, "--json").stdout || "{}");
+    check("forge: --session <.forge.db> is read as Forge's, its newest conversation", forgePath.source === "forge" && forgePath.session === FORGE_MAIN, { source: forgePath.source, session: forgePath.session });
+    const forgeHtml = path.join(scratch, "forge-recap.html");
+    const forgeExport = run("recap", forgeRepo, "--agent", "forge", "--export", forgeHtml);
+    const forgeExported = fs.existsSync(forgeHtml) ? fs.readFileSync(forgeHtml, "utf8") : "";
+    check("forge: --export labels the file as a Forge session and does not carry the folder's path", forgeExport.status === 0 && forgeExported.includes("Forge session") && !forgeExported.includes(forgeRepo), forgeExport.stderr || forgeExport.stdout.slice(0, 300));
   }
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));

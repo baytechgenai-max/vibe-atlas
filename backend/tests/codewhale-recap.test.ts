@@ -287,7 +287,7 @@ describe("Codewhale sessions on disk", () => {
     expect((await findSessions([repo], "codewhale", env)).map((s) => s.id)).toEqual([MAIN_ID, OLD_ID]);
     expect(await findSessions([repo], "qwen", env)).toEqual([]);
     expect(parseArgs(["recap", "--agent", "codewhale"], {}).agent).toBe("codewhale");
-    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/kimi, crush, openhands, codewhale or omp/);
+    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/kimi, crush, openhands, codewhale, omp or forge/);
   });
 
   test("loadSession: the journal's times, the sub-agent's transcript artifact read with its parent", async () => {

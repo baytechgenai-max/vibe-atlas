@@ -103,9 +103,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, claude-desktop or vscode.');
   });
 });
 
@@ -318,8 +318,15 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("omp", posix, { home: "/home/ana", env: { OMP_PROFILE: "work", PI_CODING_AGENT_DIR: "/srv/omp" } })).toBe("/home/ana/.omp/profiles/work/agent/mcp.json");
     expect(configFile("omp", posix, { home: "/home/ana", env: { PI_PROFILE: "work" } })).toBe("/home/ana/.omp/profiles/work/agent/mcp.json");
     expect(configFile("omp", posix, { home: "/home/ana", env: { OMP_PROFILE: "default", PI_PROFILE: "work" } })).toBe("/home/ana/.omp/agent/mcp.json");
+    // Forge: $FORGE_CONFIG is the base folder; ~/forge (the older folder) when that path exists; else ~/.forge.
+    expect(configFile("forge", posix, { home: "/home/ana", env: { FORGE_CONFIG: "/srv/forge" } })).toBe("/srv/forge/.mcp.json");
+    expect(configFile("forge", posix, { home: "/home/ana", env: {}, exists: (f: string) => f === "/home/ana/forge" })).toBe("/home/ana/forge/.mcp.json");
+    expect(configFile("forge", posix, { home: "/home/ana", env: {}, exists: () => false })).toBe("/home/ana/.forge/.mcp.json");
     expect(configFile("omp", win, home)).toBe("C:\\Users\\Ana Li\\.omp\\agent\\mcp.json");
     expect(configFile("omp", win, { home: "C:\\Users\\Ana Li", env: { PI_CODING_AGENT_DIR: "D:\\omp" } })).toBe("D:\\omp\\mcp.json");
+    expect(configFile("forge", win, home)).toBe("C:\\Users\\Ana Li\\.forge\\.mcp.json");
+    expect(configFile("forge", win, { home: "C:\\Users\\Ana Li", env: { FORGE_CONFIG: "D:\\forge" } })).toBe("D:\\forge\\.mcp.json");
+    expect(configFile("forge", win, { home: "C:\\Users\\Ana Li", env: {}, exists: (f: string) => f === "C:\\Users\\Ana Li\\forge" })).toBe("C:\\Users\\Ana Li\\forge\\.mcp.json");
     expect(configFile("claude-desktop", win, home)).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Claude\\claude_desktop_config.json");
     expect(configFile("vscode", win, home)).toBe("C:\\work\\shop\\.vscode\\mcp.json");
     expect(configFile("opencode", win, home)).toBe("C:\\work\\shop\\opencode.json");
@@ -361,6 +368,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     // oh-my-pi: its file shape writes type "stdio", started in the session's project folder; no --root.
     expect(entryFor("omp", posix)).toEqual({ type: "stdio", ...SERVER });
     expect(entryFor("omp", win)).toEqual({ type: "stdio", command: "node", args: [win.script, "--stdio", "--live"] });
+    // Forge: `{ command, args }`, started in the folder Forge runs in.
+    expect(entryFor("forge", posix)).toEqual(SERVER);
+    expect(entryFor("forge", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
     // Copilot CLI: its own `local` type, all tools, no --root (it starts the server in the folder it runs in).
     expect(entryFor("copilot", posix)).toEqual({ type: "local", ...SERVER, tools: ["*"] });
     // Cline: an editor's extension host, so Claude Desktop's entry (absolute Node, --root the project) with Cline's own `type`.
@@ -734,6 +744,7 @@ describe("setup --write: in a temporary HOME", () => {
     openhands: () => path.join(home, ".openhands", "mcp.json"),
     codewhale: () => path.join(home, ".codewhale", "mcp.json"),
     omp: () => path.join(home, ".omp", "agent", "mcp.json"),
+    forge: () => path.join(home, ".forge", ".mcp.json"),
     opencode: () => path.join(project, "opencode.json"),
     copilot: () => path.join(home, ".copilot", "mcp-config.json"),
     cline: () => path.join(home, ".cline", "data", "settings", "cline_mcp_settings.json"),
@@ -763,6 +774,8 @@ describe("setup --write: in a temporary HOME", () => {
     openhands: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "transport": "stdio",\n      "enabled": true,\n      "env": {\n        "GITHUB_TOKEN": "x"\n      }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp",\n      "transport": "http"\n    }\n  }\n}`,
     // Codewhale: `servers` with the user's own switches on an entry (crates/mcp/src/config.rs).
     codewhale: `{\n  "timeouts": { "connect_timeout": 30 },\n  "servers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "disabled": false,\n      "enabled_tools": ["list_issues"],\n      "env": { "GITHUB_TOKEN": "x" }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp"\n    }\n  }\n}\n`,
+    // Forge reads it with serde_json (plain JSON, mcpServers only), stdio entries { command, args, env?, timeout?, disable? }.
+    forge: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "timeout": 60,\n      "disable": false\n    },\n    "remote": { "url": "https://example.com/mcp" }\n  }\n}\n`,
     // oh-my-pi's file, plain JSON, with its own $schema and keys of the user's on entries.
     omp: `{\n  "$schema": "https://raw.githubusercontent.com/can1357/oh-my-pi/main/packages/coding-agent/src/config/mcp-schema.json",\n  "mcpServers": {\n    "github": {\n      "type": "stdio",\n      "command": "gh-mcp",\n      "args": [],\n      "enabled": true,\n      "timeout": 60\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp"\n    }\n  },\n  "disabledServers": ["old"]\n}\n`,
     opencode: `{\n  "$schema": "https://opencode.ai/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n}\n`,
@@ -859,6 +872,13 @@ describe("setup --write: in a temporary HOME", () => {
         expect(parsed.mcpServers.github).toEqual({ type: "stdio", command: "gh-mcp", args: [], enabled: true, timeout: 60 });
         expect(parsed.mcpServers.context7).toEqual({ type: "http", url: "https://mcp.context7.com/mcp" });
         expect(parsed.mcpServers["vibe-atlas"]).toEqual({ type: "stdio", ...SERVER });
+      }
+      if (agent === "forge") {
+        // Forge reads it with serde_json: still plain JSON, the other servers as they were.
+        const parsed = JSON.parse(after);
+        expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp", args: [], env: { GITHUB_TOKEN: "x" }, timeout: 60, disable: false });
+        expect(parsed.mcpServers.remote).toEqual({ url: "https://example.com/mcp" });
+        expect(parsed.mcpServers["vibe-atlas"]).toEqual(SERVER);
       }
       if (agent === "opencode") {
         expect(after).toContain("// project settings");
@@ -1666,6 +1686,30 @@ describe("setup --write: in a temporary HOME", () => {
     expect(await run("codewhale", { env: { CODEWHALE_HOME: "rel/cw" } })).toBe(1);
     expect(output).toContain("CODEWHALE_HOME");
     expect(output).toContain("Nothing changed");
+    output = "";
+    expect(await run("forge", { env: { FORGE_CONFIG: path.join(home, "f") } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(home, "f", ".mcp.json"), "utf8")).mcpServers["vibe-atlas"]).toEqual(SERVER);
+    expect(fs.existsSync(path.join(home, ".forge"))).toBe(false);
+    expect(output).toContain("vibe-atlas recap --agent forge");
+    expect(output).toContain("draws no MCP Apps views");
+  });
+
+  test("forge: the older ~/forge folder is used when it exists; FORGE_CONFIG wins; the user's timeout and disable stay on update", async () => {
+    const legacyHome = path.join(home, "legacy-home");
+    fs.mkdirSync(path.join(legacyHome, "forge"), { recursive: true });
+    expect(await run("forge", { home: legacyHome, env: {} })).toBe(0);
+    const legacyFile = path.join(legacyHome, "forge", ".mcp.json");
+    expect(JSON.parse(fs.readFileSync(legacyFile, "utf8")).mcpServers["vibe-atlas"]).toEqual(SERVER);
+    expect(fs.existsSync(path.join(legacyHome, ".forge"))).toBe(false);
+    const file = path.join(home, "f", ".mcp.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `{\n  "mcpServers": {\n    "vibe-atlas": {\n      "command": "node",\n      "args": ["/old/index.js"],\n      "timeout": 60,\n      "disable": true\n    }\n  }\n}\n`);
+    expect(await run("forge", { env: { FORGE_CONFIG: path.dirname(file) } })).toBe(0);
+    const entry = JSON.parse(fs.readFileSync(file, "utf8")).mcpServers["vibe-atlas"];
+    expect(entry).toEqual({ ...SERVER, timeout: 60, disable: true });
+    output = "";
+    expect(await run("forge", { env: { FORGE_CONFIG: path.dirname(file) } })).toBe(0);
+    expect(output).toContain("nothing to change");
   });
 
   test("openhands: the user's own keys on the entry are kept on update; a transport: stdio entry counts as the same server", async () => {
@@ -1914,16 +1958,17 @@ describe("setup: the printed Claude Desktop and VS Code entries", () => {
     expect(text).toContain(`"servers" in /home/ana/work/shop/.vscode/mcp.json`);
     // Two spaces in: the Cursor file's own member is deeper.
     const lines = text.split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`));
-    expect(lines).toHaveLength(9);
+    expect(lines).toHaveLength(10);
     expect(JSON.parse(`{${lines[0]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("omp", posix));
-    expect(JSON.parse(`{${lines[1]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("opencode", posix));
-    expect(JSON.parse(`{${lines[2]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("copilot", posix));
-    expect(JSON.parse(`{${lines[3]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("cline", posix));
-    expect(JSON.parse(`{${lines[4]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("roo", posix));
-    expect(JSON.parse(`{${lines[5]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("kilo", posix));
-    expect(JSON.parse(`{${lines[6]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("zed", posix));
-    expect(JSON.parse(`{${lines[7]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
-    expect(JSON.parse(`{${lines[8]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    expect(JSON.parse(`{${lines[1]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("forge", posix));
+    expect(JSON.parse(`{${lines[2]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("opencode", posix));
+    expect(JSON.parse(`{${lines[3]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("copilot", posix));
+    expect(JSON.parse(`{${lines[4]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("cline", posix));
+    expect(JSON.parse(`{${lines[5]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("roo", posix));
+    expect(JSON.parse(`{${lines[6]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("kilo", posix));
+    expect(JSON.parse(`{${lines[7]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("zed", posix));
+    expect(JSON.parse(`{${lines[8]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
+    expect(JSON.parse(`{${lines[9]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
     // Zed: the project's file, the user's, and what it does not draw.
     expect(text).toContain(`"context_servers" in /home/ana/work/shop/.zed/settings.json (every project: ~/.config/zed/settings.json, setup --write zed --global)`);
     expect(setupText(win)).toContain(`"context_servers" in C:\\work\\shop\\.zed\\settings.json (every project: %APPDATA%\\Zed\\settings.json`);
@@ -2013,6 +2058,15 @@ describe("setup: the printed Gemini CLI line", () => {
     expect(setupText(posix)).toContain("$CODEWHALE_HOME/mcp.json");
     expect(setupText(posix)).toContain("/mcp approve");
     expect(setupText(posix)).toContain("Codewhale Desktop and codewhale web draw the map");
+  });
+
+  test("forge: the mcpServers entry, and setup --write forge for the file", () => {
+    const text = setupText(posix);
+    expect(text).toContain(`  "vibe-atlas": {"command":"node","args":["/home/ana/code/vibe atlas/backend/dist/index.js","--stdio","--live"]}`);
+    expect(text).toContain("recap --agent forge /home/ana/work/shop");
+    expect(text).toContain("setup --write forge");
+    const winText = setupText(win);
+    expect(winText).toContain(`  "vibe-atlas": ${JSON.stringify({ command: "node", args: [win.script, "--stdio", "--live"] })}`);
   });
 
   test("crushLiteral: $, backquotes and backslashes before them escaped; anything else as it is", () => {

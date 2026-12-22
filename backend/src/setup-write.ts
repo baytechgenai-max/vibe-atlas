@@ -312,6 +312,20 @@
  *   directory: no `--root`. It expands `${VAR}` / `${VAR:-default}` in `command` and `args`, so a path with `${`
  *   is refused. MCP Apps: nothing in oh-my-pi reads a `ui://` resource, so the tools answer in text with the link
  *   to the map.
+ * - Forge (github.com/tailcallhq/forgecode, formerly antinomyhq/forge, the Rust pair programmer), read at tag
+ *   v2.14.0 (commit 6ab58df, 2026-10-01); Forge was not run here. Its base folder is `$FORGE_CONFIG` when set, else
+ *   `~/forge` when that path exists (the older folder), else `~/.forge` (crates/forge_config/src/reader.rs
+ *   `ConfigReader::resolve_base_path`). The user MCP file is `<base>/.mcp.json` (crates/forge_domain/src/env.rs
+ *   `mcp_user_config`); a project's own `.mcp.json` takes precedence over it (`mcp_local_config`, read merged after the
+ *   user file, crates/forge_services/src/mcp/manager.rs; the user file is always trusted, the project's asks once).
+ *   Servers are the top-level `mcpServers` object (`McpConfig`, crates/forge_domain/src/mcp.rs; camelCase and
+ *   `deny_unknown_fields`: no other top-level key), a stdio entry `{ "command", "args", "env"?, "timeout"?,
+ *   "disable"? }` (`McpStdioServer`; its own `timeout` and `disable` on an entry are the user's). Forge reads the file
+ *   with serde_json: plain JSON, no comments or trailing commas. Forge starts a stdio server with `Command::new(command)`
+ *   and its args as they are, in Forge's own folder (crates/forge_infra/src/mcp_client.rs; no shell, no `$VAR`
+ *   expansion), so the user entry has no `--root`. MCP Apps: no `ui://` resource or ext-apps handling in its terminal
+ *   or elsewhere in the crate tree, so the tools answer in text with the link to the map. `forge mcp list` shows the
+ *   server; Forge's README still calls the global file `~/forge/.mcp.json`, the older folder.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -319,7 +333,7 @@ import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./set
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -341,6 +355,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   openhands: "OpenHands",
   codewhale: "Codewhale",
   omp: "oh-my-pi",
+  forge: "Forge",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -589,6 +604,19 @@ export function openhandsPersistenceDir(p: path.PlatformPath, home: string, env:
 /** OpenHands CLI's entry keys that are the user's (`openhands mcp add` sets `enabled`; `transport: "stdio"` is read as the same stdio server). */
 export const OPENHANDS_KEEP = ["enabled"] as const;
 
+/**
+ * Forge's user MCP file: `<base>/.mcp.json`, `<base>` being `$FORGE_CONFIG`, else `~/forge` when that path exists
+ * (`crates/forge_config/src/reader.rs` `resolve_base_path`), else `~/.forge`.
+ */
+export function forgeConfigFile(p: path.PlatformPath, home: string, env: Record<string, string | undefined>, exists: (file: string) => boolean = (file) => fs.existsSync(file)): string {
+  if (env.FORGE_CONFIG) return p.join(env.FORGE_CONFIG, ".mcp.json");
+  const legacy = p.join(home, "forge");
+  return p.join(exists(legacy) ? legacy : p.join(home, ".forge"), ".mcp.json");
+}
+
+/** Forge's entry keys that are the user's (`McpStdioServer`'s own timeout and disable). */
+export const FORGE_KEEP = ["timeout", "disable"] as const;
+
 /** A leading `~` expanded against `home`, else the value as given. */
 function tildePath(p: path.PlatformPath, value: string, home: string): string {
   if (value === "~") return home;
@@ -685,6 +713,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return codewhaleConfigFileFor(p, home, env, options.exists ?? isFile);
     case "omp":
       return p.join(ompAgentDirFor(p, home, env, input.project), "mcp.json");
+    case "forge":
+      return forgeConfigFile(p, home, env, options.exists);
     case "opencode":
       return openCodeFile(p, options.global ? openCodeConfigDir(p, home, env) : input.project, options.exists);
     case "copilot":
@@ -781,7 +811,7 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
     trailingCommas: agent === "opencode" || agent === "kilo" || agent === "zed",
     key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : agent === "codewhale" ? "servers" : "mcpServers",
     entry: entryFor(agent, input, options.global),
-    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : {}),
+    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : {}),
   };
 }
 
@@ -2065,6 +2095,15 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("oh-my-pi draws no MCP Apps views (its terminal and ACP hosts read no ui:// resources), so the map does not draw in its chat:");
     say("the tools answer in text, with the link to open the map in your browser.");
     say("oh-my-pi users can recap too: vibe-atlas recap --agent omp reads what an oh-my-pi session there touched.");
+    return 0;
+  }
+  if (agent === "forge") {
+    say("That is Forge's user MCP config: it applies to every project, and Forge starts the server in the folder it runs in, so it maps that folder.");
+    say("A project's own .mcp.json takes precedence over it (and Forge asks you to trust that one once). Start forge in your project and ask it");
+    say("to \"show me the atlas\"; forge mcp list shows the server.");
+    say("Forge is a terminal and draws no MCP Apps views, so the map does not draw in its chat: the tools answer in text,");
+    say("with the link to open the map in your browser.");
+    say("Forge users can recap too: vibe-atlas recap --agent forge reads what a Forge session there touched (Forge's .forge.db).");
     return 0;
   }
   if (agent === "opencode") {
