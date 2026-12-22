@@ -197,6 +197,11 @@
  *      the arguments, a failed edit changed nothing, test runs fail then pass from `tool_execution.exitCode`/`state`, a
  *      skip added, a force push and the CI file flagged; the older session by id prefix; the session file given by path
  *      to --session; --export labels it as a Reasonix session.
+ *  49. Qoder CLI in a scratch `VIBE_ATLAS_QODER_DIR` (`projects/<slug>/<session-id>.jsonl`, Claude Code's JSONL as
+ *      @qoder-ai/qodercli 1.2.3 writes it, hand-written): sessions, recap and --agent qoder; edit/write line counts from
+ *      `toolUseResult.structuredPatch` (a new file marked new), a failed edit changed nothing, test runs fail then pass
+ *      from Bash and PowerShell results, a skip added, a force push and the CI file flagged; the older session by id
+ *      prefix; the session file given by path to --session; --export labels it as a Qoder CLI session.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -314,7 +319,7 @@ fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_pa
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
 const amazonqData = path.join(scratch, "amazonq-data");
-const env = { ...process.env, VIBE_ATLAS_CODEBUFF_DIR: path.join(scratch, "codebuff"), VIBE_ATLAS_AMAZONQ_DIR: amazonqData, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_MIMOCODE_DIR: path.join(scratch, "mimocode"), VIBE_ATLAS_JCODE_DIR: path.join(scratch, "jcode"), JCODE_HOME: "", MIMOCODE_DB: "", MIMOCODE_HOME: "", VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_JANUS_DIR: path.join(scratch, "janus"), JANUS_HOME: "", JANUS_CODING_AGENT_DIR: "", JANUS_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_REASONIX_DIR: path.join(scratch, "reasonix"), REASONIX_HOME: "", REASONIX_STATE_HOME: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, VIBE_ATLAS_CODEBUFF_DIR: path.join(scratch, "codebuff"), VIBE_ATLAS_AMAZONQ_DIR: amazonqData, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_MIMOCODE_DIR: path.join(scratch, "mimocode"), VIBE_ATLAS_JCODE_DIR: path.join(scratch, "jcode"), JCODE_HOME: "", MIMOCODE_DB: "", MIMOCODE_HOME: "", VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_JANUS_DIR: path.join(scratch, "janus"), JANUS_HOME: "", JANUS_CODING_AGENT_DIR: "", JANUS_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_REASONIX_DIR: path.join(scratch, "reasonix"), REASONIX_HOME: "", REASONIX_STATE_HOME: "", VIBE_ATLAS_QODER_DIR: path.join(scratch, "qoder"), QODER_CONFIG_DIR: "", QODER_CLI_HOME: "", QODER_CONFIG_DIR_NAME: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -368,7 +373,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff or jcode session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode or Qoder CLI session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1953,6 +1958,100 @@ try {
     const rxExport = run("recap", rxRepo, "--agent", "reasonix", "--export", rxHtml);
     const rxExported = fs.existsSync(rxHtml) ? fs.readFileSync(rxHtml, "utf8") : "";
     check("reasonix: --export labels the file as a Reasonix session and does not carry the folder's path", rxExport.status === 0 && rxExported.includes("Reasonix session") && !rxExported.includes(rxRepo), rxExport.stderr || rxExport.stdout.slice(0, 300));
+  }
+
+  // --- 49. Qoder CLI (2026-12-23) -------------------------------------------------------------------------
+  {
+    const qRepo = newRepo(path.join("qoder-work", "app"));
+    const qHome = path.join(scratch, "qoder");
+    const qSlug = qRepo.replace(/[^A-Za-z0-9]/g, "-");
+    const qFolder = path.join(qHome, "projects", qSlug);
+    fs.mkdirSync(path.join(qFolder, "7a1b2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d", "subagents"), { recursive: true });
+    const QT = Date.UTC(2026, 11, 20, 10, 0, 0);
+    const qAt = (sec) => new Date(QT + sec * 1000).toISOString();
+    const qSid = "7a1b2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d";
+    const qUse = (id, name, input) => ({ type: "tool_use", id, name, input });
+    let qSeq = 0;
+    const qUser = (text, sec, extra = {}) => ({ type: "user", uuid: `u${++qSeq}`, parentUuid: null, isSidechain: false, sessionId: qSid, cwd: qRepo, version: "1.2.3", userType: "external", timestamp: qAt(sec), message: { role: "user", content: text }, ...extra });
+    const qCall = (sec, calls) => ({ type: "assistant", uuid: `a${++qSeq}`, parentUuid: null, isSidechain: false, sessionId: qSid, cwd: qRepo, version: "1.2.3", userType: "external", timestamp: qAt(sec), message: { id: `msg_${qSeq}`, type: "message", role: "assistant", model: "qoder-pro", stop_reason: "tool_use", content: calls } });
+    const qResult = (sec, id, content, { isError, ...extra } = {}) => ({ type: "user", uuid: `r${++qSeq}`, parentUuid: null, isSidechain: false, sessionId: qSid, cwd: qRepo, version: "1.2.3", userType: "external", timestamp: qAt(sec), message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }] }, ...extra });
+    const qPatch = (file, oldS, newS, lines) => ({ type: "update", filePath: file, oldString: oldS, newString: newS, originalFile: oldS, structuredPatch: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines }] });
+    const qNewTest = 'import { test, expect } from "vitest";\nimport { sum } from "../src/sum";\n\ntest("adds", () => {\n  expect(sum(1, 2)).toBe(3);\n});\n';
+    const qCi = "name: CI\non: push\njobs:\n  test:\n    steps:\n      - run: npm test\n";
+    const qTestOld = "  expect(sum(1, 2)).toBe(3);";
+    const qTestNew = '  it.skip("rounds", () => {\n  expect(sum(1, 2)).toBe(3);\n  });';
+    const qRecords = [
+      qUser("Fix the rounding in sum() and run the tests", 0),
+      qCall(1, [qUse("c1", "Edit", { file_path: "src/sum.ts", old_string: "  return a + b + 1;", new_string: "  return a + b;" })]),
+      qResult(2, "c1", "The file src/sum.ts has been updated.", { toolUseResult: qPatch(path.join(qRepo, "src/sum.ts"), "  return a + b + 1;", "  return a + b;", ["-  return a + b + 1;", "+  return a + b;"]) }),
+      qCall(3, [qUse("c2", "Read", { file_path: "src/sum.ts" }), qUse("c3", "Grep", { pattern: "sum", path: "src" })]),
+      qResult(4, "c2", "     1\tfunction sum(a, b) {"),
+      qResult(4.1, "c3", "src/sum.ts:1:function sum", { toolUseResult: { filenames: ["src/sum.ts"] } }),
+      qCall(5, [qUse("c4", "Bash", { command: "npm test" })]),
+      qResult(6, "c4", "Exit code 1\nFAIL tests/sum.test.ts\nTests: 1 failed, 2 passed", { isError: true, toolUseResult: { stdout: "FAIL tests/sum.test.ts", stderr: "", exitCode: 1, interrupted: false } }),
+      qCall(7, [qUse("c5", "Write", { file_path: "tests/sum.test.ts", content: qNewTest })]),
+      qResult(8, "c5", "File created successfully at: tests/sum.test.ts", { toolUseResult: { type: "create", filePath: path.join(qRepo, "tests/sum.test.ts"), content: qNewTest, originalFile: null, structuredPatch: [] } }),
+      qCall(9, [qUse("c6", "Edit", { file_path: "tests/sum.test.ts", old_string: qTestOld, new_string: qTestNew })]),
+      qResult(10, "c6", "The file tests/sum.test.ts has been updated.", { toolUseResult: qPatch(path.join(qRepo, "tests/sum.test.ts"), qTestOld, qTestNew, [`-${qTestOld}`, '+  it.skip("rounds", () => {', "+  expect(sum(1, 2)).toBe(3);", "+  });"]) }),
+      qCall(11, [qUse("c7", "Edit", { file_path: "src/missing.ts", old_string: "x", new_string: "y" })]),
+      qResult(12, "c7", "<tool_use_error>String to replace not found in file.</tool_use_error>", { isError: true }),
+      qCall(13, [qUse("c8", "Bash", { command: "npm test" })]),
+      qResult(14, "c8", "PASS tests/sum.test.ts\nTest Files  1 passed (1)\n     Tests  2 passed (2)", { toolUseResult: { stdout: "PASS tests/sum.test.ts", stderr: "", exitCode: 0, interrupted: false } }),
+      qCall(15, [qUse("c9", "Bash", { command: "git push --force origin fix" })]),
+      qResult(16, "c9", "", { toolUseResult: { stdout: "", stderr: "", exitCode: 0, interrupted: false } }),
+      qCall(17, [qUse("c10", "PowerShell", { command: "npm test" })]),
+      qResult(18, "c10", "stdout:\nPASS tests/sum.test.ts\nTest Files  1 passed (1)\n     Tests  2 passed (2)\nstderr:\n(empty)", { toolUseResult: { stdout: "PASS tests/sum.test.ts", stderr: "", exitCode: 0, interrupted: false } }),
+      qCall(19, [qUse("c11", "Edit", { file_path: path.join(scratch, "qoder-elsewhere", "notes.txt"), old_string: "a", new_string: "b" })]),
+      qResult(20, "c11", "The file notes.txt has been updated.", { toolUseResult: qPatch(path.join(scratch, "qoder-elsewhere", "notes.txt"), "a", "b", ["-a", "+b"]) }),
+      qCall(21, [qUse("c12", "Write", { file_path: ".github/workflows/ci.yml", content: qCi })]),
+      qResult(22, "c12", "File created successfully at: .github/workflows/ci.yml", { toolUseResult: { type: "create", filePath: path.join(qRepo, ".github/workflows/ci.yml"), content: qCi, originalFile: null, structuredPatch: [] } }),
+      { type: "summary", leafUuid: "a", summary: "Fixes the rounding in sum()" },
+      { type: "ai-title", sessionId: qSid, aiTitle: "Fix sum rounding" },
+      { type: "custom-title", sessionId: qSid, customTitle: "Handle empty arguments" },
+    ];
+    fs.writeFileSync(path.join(qFolder, `${qSid}.jsonl`), qRecords.map((r) => JSON.stringify(r)).join("\n") + "\n");
+    // The sub-agent's file (isSidechain, agentId): read with the session, counted as one sub-agent.
+    fs.writeFileSync(
+      path.join(qFolder, qSid, "subagents", "agent-sub1.jsonl"),
+      [
+        { type: "assistant", uuid: "s1", parentUuid: null, isSidechain: true, agentId: "sub1", sessionId: qSid, cwd: qRepo, timestamp: qAt(23), message: { role: "assistant", content: [qUse("sc1", "Read", { file_path: "README.md" })] } },
+        { type: "user", uuid: "s2", parentUuid: "s1", isSidechain: true, agentId: "sub1", sessionId: qSid, cwd: qRepo, timestamp: qAt(24), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "sc1", content: "# app" }] } },
+      ].map((r) => JSON.stringify(r)).join("\n") + "\n",
+    );
+    const qOlder = "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b";
+    const qOlderRecords = [
+      { type: "user", uuid: "o1", parentUuid: null, isSidechain: false, sessionId: qOlder, cwd: qRepo, timestamp: qAt(-86400), message: { role: "user", content: "Add a test" } },
+      { type: "assistant", uuid: "o2", parentUuid: "o1", isSidechain: false, sessionId: qOlder, cwd: qRepo, timestamp: qAt(-86399), message: { role: "assistant", content: [qUse("oc1", "Read", { file_path: "README.md" })] } },
+      { type: "user", uuid: "o3", parentUuid: "o2", isSidechain: false, sessionId: qOlder, cwd: qRepo, timestamp: qAt(-86398), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "oc1", content: "# app" }] } },
+      { type: "summary", leafUuid: "o3", summary: "Older Qoder topic" },
+    ];
+    const qOlderFile = path.join(qFolder, `${qOlder}.jsonl`);
+    fs.writeFileSync(qOlderFile, qOlderRecords.map((r) => JSON.stringify(r)).join("\n") + "\n");
+    const qOldTime = new Date(Date.now() - 2 * 86_400_000);
+    fs.utimesSync(qOlderFile, qOldTime, qOldTime);
+
+    const qList = run("sessions", qRepo, "--agent", "qoder");
+    check("qoder: sessions lists the folder's two Qoder CLI sessions, custom title then summary title", qList.status === 0 && (qList.stdout.match(/Qoder CLI/g) ?? []).length >= 2 && qList.stdout.includes("Handle empty arguments") && qList.stdout.includes("Older Qoder topic") && qList.stdout.includes("2, newest first"), qList.stdout || qList.stderr);
+    const qJson = JSON.parse(run("recap", qRepo, "--agent", "qoder", "--session", qSid.slice(0, 8), "--json").stdout || "{}");
+    check(
+      "qoder: recap reads the transcript and its sub-agent; tests fail then pass from Bash and PowerShell; edits, a new write and an outside edit count; a failed edit changed nothing",
+      qJson.source === "qoder" && qJson.session === qSid && qJson.checks?.slice(0, 3).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass,test:pass" && qJson.toolCalls === 13 && qJson.subagents === 1 && qJson.edited?.length === 3 && qJson.outside?.length === 1 && qJson.edited?.filter((f) => f.created === true).length === 2,
+      { source: qJson.source, session: qJson.session, toolCalls: qJson.toolCalls, subagents: qJson.subagents, edited: qJson.edited?.length, created: qJson.edited?.filter((f) => f.created === true).length, checks: qJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const qText = run("recap", qRepo, "--agent", "qoder", "--session", qSid.slice(0, 8));
+    check(
+      "qoder: the text recap names the Qoder CLI session, flags the force push and the skipped test, and says the failed edit changed nothing",
+      qText.status === 0 && qText.stdout.includes(`Qoder CLI session ${qSid.slice(0, 8)}`) && qText.stdout.includes("git push --force origin fix  (force push)") && qText.stdout.includes("1 edit failed and changed nothing.") && qText.stdout.includes("1 skip added"),
+      qText.stdout.split("\n").slice(0, 12).join("\n") || qText.stderr,
+    );
+    const qOlderJson = JSON.parse(run("recap", qRepo, "--agent", "qoder", "--session", qOlder.slice(0, 8), "--json").stdout || "{}");
+    check("qoder: the older session is read by id prefix", qOlderJson.source === "qoder" && qOlderJson.session === qOlder && qOlderJson.toolCalls === 1 && qOlderJson.edited?.length === 0, { session: qOlderJson.session, toolCalls: qOlderJson.toolCalls });
+    const qPath = JSON.parse(run("recap", qRepo, "--session", path.join(qFolder, `${qSid}.jsonl`), "--json").stdout || "{}");
+    check("qoder: --session <file.jsonl> is read as Qoder CLI's, not Claude Code's", qPath.source === "qoder" && qPath.session === qSid && qPath.toolCalls === 13, { source: qPath.source, session: qPath.session, toolCalls: qPath.toolCalls });
+    const qHtml = path.join(scratch, "qoder-recap.html");
+    const qExport = run("recap", qRepo, "--agent", "qoder", "--export", qHtml);
+    const qExported = fs.existsSync(qHtml) ? fs.readFileSync(qHtml, "utf8") : "";
+    check("qoder: --export labels the file as a Qoder CLI session and does not carry the folder's path", qExport.status === 0 && qExported.includes("Qoder CLI session") && !qExported.includes(qRepo), qExport.stderr || qExport.stdout.slice(0, 300));
   }
 
 } catch (error) {

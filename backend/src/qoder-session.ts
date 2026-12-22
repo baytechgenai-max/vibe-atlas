@@ -1,0 +1,243 @@
+/**
+ * Qoder CLI sessions for `recap`: what a Qoder CLI session touched, read from its JSONL transcript.
+ *
+ * Qoder CLI is Alibaba's terminal coding agent (`@qoder-ai/qodercli`, the `qodercli` command; the Qoder IDE is
+ * closed source). Read at npm version 1.2.3 (published 2026-12-22), from its published bundle
+ * `bundle/qodercli.js` and its README (the configuration-folder section). Nothing was installed or run here;
+ * the test fixtures are hand-written from that source. The bundle is a Claude Code fork: its transcript store,
+ * record shapes, tool names and title records are Claude Code's (the reader is {@link ClaudeTranscript}).
+ *
+ * Where:
+ *
+ *     <config>/projects/<slug>/<session-id>.jsonl                       (one JSON record per line)
+ *     <config>/projects/<slug>/<session-id>/subagents/agent-<id>.jsonl  (sub-agents)
+ *     <config>/projects/<slug>/<session-id>/state.json                  (compression state, not read)
+ *
+ * `<config>` is the user configuration root (README "配置目录环境变量"; `si()` in the bundle):
+ *  1. `$QODER_CONFIG_DIR` when non-empty, resolved from the current folder;
+ *  2. else `$QODER_CLI_HOME` (when non-empty) joined with the folder name;
+ *  3. else the home folder joined with the folder name.
+ * The folder name is `$QODER_CONFIG_DIR_NAME` when set and valid (NFC, 1 to 64 characters of letters, digits,
+ * marks, `.`, `_`, `-` and inner spaces; no leading or trailing space, no trailing `.`, no `.` or `..`, no
+ * Windows reserved name, not one of `.git .svn .hg .vscode .idea .husky .github node_modules bower_components`),
+ * else `.qoder` (so `~/.qoder` by default, on every platform). A name the CLI would refuse falls back to
+ * `.qoder` here (the CLI itself would not start). `--config-dir` is a command-line flag and moves no file on
+ * disk by itself. The QoderCN build (`@qodercn-ai/qoderclicn`, `~/.qoder-cn`, `QODERCN_*` variables) is a
+ * separate distribution and is not read.
+ *
+ * `<slug>` is the folder the session ran in with every character that is not an ASCII letter or digit turned
+ * into `-` (`Dg()`), with no lower-casing. Over 200 characters, it is the first 200 of that, `-`, and
+ * `Math.abs(h).toString(36)` where `h = 33 * h ^ code` starts at 5381 (int32 arithmetic, as JavaScript does it).
+ * A session's id is its file name (a UUID).
+ *
+ * A transcript is Claude Code's JSONL: `type` user/assistant/system/attachment/summary/custom-title/ai-title/…,
+ * `uuid`, `parentUuid`, `sessionId`, `cwd`, `timestamp`, `version`, `userType`, `isSidechain`, and `message`
+ * (`content` blocks `text`, `tool_use` with `id`, `name`, `input`, `tool_result` with `tool_use_id`, `is_error`).
+ * Results of edits carry `toolUseResult` as Claude Code writes it (`type` create/update, `structuredPatch`,
+ * `content` for a new file). Title records are `custom-title` (`customTitle`), `ai-title` (`aiTitle`) and
+ * `summary` (`summary`), as in Claude Code. Sub-agents' files hold the same records with `isSidechain: true`
+ * and an `agentId`, under the session's own folder.
+ *
+ * Tools (the bundle's tool-name constants): `Read`, `Write`, `Edit`, `NotebookEdit`, `Glob`, `Grep`, `Bash`,
+ * `PowerShell` (the shell tool on Windows, `{ command }` like Bash; its result text ends in `Exit code N`
+ * when it failed), `WebFetch`, `WebSearch`, `ImageSearch`, `ImageGen`, `ImageUnderstand`, `VideoGen`,
+ * `TodoWrite`, `Skill`, `AskUserQuestion`, `ExitPlanMode`, `EnterPlanMode`, `Agent` / `Task`, `SendMessage`,
+ * `Monitor`, `TaskStop`, `BashInput` / `BashOutput` / `BashResize`, `Sleep`, `Workflow`, `TaskCreate` / `TaskGet` /
+ * `TaskUpdate` / `TaskList`, `CronCreate` / `CronDelete` / `CronList`, `ScheduleWakeup`, and MCP tools
+ * `mcp__<server>__<tool>`. `MultiEdit` is not in this version's tool list; a transcript holding it is still read
+ * the Claude Code way.
+ *
+ * MCP: user servers live in `<config>/settings.json` under `mcpServers` (`{ command, args, env?, cwd?, timeout?,
+ * trust?, description?, include_tools?, exclude_tools? }`; a `type` is only for `sse`/`http`), a project's
+ * `.mcp.json` adds more (approved before use: `mcp.enabledProjectMcpServers` or `mcp.enableAllProjectMcpServers`),
+ * `--mcp-config` / `$QODER_MCP_CONFIG` takes a file, and plugins carry `.mcp.json`. `${VAR}` / `${VAR:-default}`
+ * is expanded in a server's command, env and remote URL/headers (`expandMcpEnvVars`). The CLI reads no MCP Apps
+ * (`ui://`) views in 1.2.3, so the tools answer in text.
+ *
+ * Only structure is read: paths, line counts, command lines for the risk rules, a command's output for its test
+ * summary. Parsing is pure ({@link ClaudeTranscript}); the disk is touched only by {@link findQoderSessions},
+ * {@link isQoderSession}, {@link newestQoderFolders} and {@link loadQoderSession}.
+ */
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { loadClaudeSession, type ParsedSession, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
+
+type Env = Record<string, string | undefined>;
+
+const platformPath = (platform: NodeJS.Platform): typeof path.posix => (platform === "win32" ? path.win32 : path.posix);
+const homeOf = (env: Env, platform: NodeJS.Platform): string => (platform === "win32" ? env.USERPROFILE || env.HOME : env.HOME || env.USERPROFILE) || os.homedir();
+
+/** Folder names Qoder CLI refuses for its config folder (`Sle`/`lma` in the bundle). */
+const PROTECTED_DIR_NAMES = new Set([".git", ".svn", ".hg", ".vscode", ".idea", ".husky", ".github", "node_modules", "bower_components"]);
+const ALLOWED_DIR_NAME = /^[\p{L}\p{N}\p{M}._ -]+$/u;
+const RESERVED_DIR_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+
+/** Whether `$QODER_CONFIG_DIR_NAME` is a name Qoder CLI accepts (`dma()`): 1 to 64 code points, see the file header. */
+function validConfigDirName(name: string): boolean {
+  const length = Array.from(name).length;
+  if (length < 1 || length > 64) return false;
+  if (name.startsWith(" ") || name.endsWith(" ") || name.endsWith(".") || name === "." || name === "..") return false;
+  if (!ALLOWED_DIR_NAME.test(name) || RESERVED_DIR_NAME.test(name)) return false;
+  return !PROTECTED_DIR_NAMES.has(name.toLowerCase());
+}
+
+/** The folder name under the home (or `$QODER_CLI_HOME`): `$QODER_CONFIG_DIR_NAME` when valid, else `.qoder`. */
+export function qoderConfigDirName(env: Env = process.env): string {
+  const raw = env.QODER_CONFIG_DIR_NAME;
+  if (raw === undefined || raw === "") return ".qoder";
+  const name = raw.normalize("NFC");
+  return validConfigDirName(name) ? name : ".qoder";
+}
+
+/**
+ * Qoder CLI's configuration root: `$VIBE_ATLAS_QODER_DIR` (ours, for tests and unusual installs; also taken from
+ * this process's environment when `env` does not name it), else `$QODER_CONFIG_DIR` when non-empty (resolved),
+ * else `$QODER_CLI_HOME` (when non-empty) or the home folder, joined with {@link qoderConfigDirName}.
+ */
+export function qoderHomeDir(env: Env = process.env, platform: NodeJS.Platform = process.platform, home = homeOf(env, platform)): string {
+  const ours = env.VIBE_ATLAS_QODER_DIR || process.env.VIBE_ATLAS_QODER_DIR;
+  if (ours) return path.resolve(ours);
+  const p = platformPath(platform);
+  const full = env.QODER_CONFIG_DIR;
+  if (full) return p.resolve(full);
+  const base = env.QODER_CLI_HOME || home;
+  return p.join(base, qoderConfigDirName(env));
+}
+
+const SLUG_MAX = 200;
+
+/**
+ * Qoder CLI's project folder name (`Dg()`): the folder's path with every character that is not an ASCII letter
+ * or digit turned into `-`; over 200 characters, the first 200, `-`, and the base-36 of the absolute int32
+ * `h = 33 * h ^ code` from 5381.
+ */
+export function qoderProjectSlug(dir: string): string {
+  const flat = dir.replace(/[^A-Za-z0-9]/g, "-");
+  if (flat.length <= SLUG_MAX) return flat;
+  let h = 5381;
+  for (let i = 0; i < dir.length; i++) h = (33 * h) ^ dir.charCodeAt(i);
+  return `${flat.slice(0, SLUG_MAX)}-${Math.abs(h).toString(36)}`;
+}
+
+/** The folder Qoder CLI keeps a project's sessions in: `<home>/projects/<slug>`. */
+export function qoderProjectDir(home: string, dir: string): string {
+  return path.join(home, "projects", qoderProjectSlug(dir));
+}
+
+/** Whether a file looks like a Claude Code-shaped transcript record (a `uuid`, a known `type`, a `sessionId` or `parentUuid`). */
+function isTranscriptRecord(r: Record<string, unknown>): boolean {
+  if (typeof r.uuid !== "string" || typeof r.type !== "string") return false;
+  const types = new Set(["user", "assistant", "system", "attachment", "summary", "custom-title", "ai-title", "last-prompt", "tag", "progress", "file-history-snapshot", "content-replacement", "token-stats", "active-leaf", "relocated", "worktree-state"]);
+  if (!types.has(r.type)) return false;
+  return typeof r.sessionId === "string" || "parentUuid" in r || r.type === "summary" || r.type === "custom-title" || r.type === "ai-title";
+}
+
+/** Whether a file's first non-empty line is a transcript record (an empty file, or something else, is no session). */
+async function looksLikeTranscript(file: string): Promise<boolean> {
+  let handle: fs.FileHandle | undefined;
+  try {
+    handle = await fs.open(file, "r");
+    const buffer = Buffer.alloc(64 * 1024);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    for (const line of buffer.toString("utf8", 0, bytesRead).split("\n")) {
+      if (line.trim() === "") continue;
+      try {
+        const r = JSON.parse(line) as unknown;
+        if (!r || typeof r !== "object" || Array.isArray(r)) return false;
+        return isTranscriptRecord(r as Record<string, unknown>);
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    await handle?.close();
+  }
+}
+
+/** A project's session files in its folder, newest first (the CLI's own listing order: mtime); empty or foreign files are skipped. */
+async function listProject(folder: string): Promise<{ id: string; file: string; modified: number }[]> {
+  const out: { id: string; file: string; modified: number }[] = [];
+  for (const entry of await fs.readdir(folder).catch(() => [] as string[])) {
+    if (!entry.endsWith(".jsonl") || entry === ".jsonl") continue;
+    const file = path.join(folder, entry);
+    const stat = await fs.stat(file).catch(() => null);
+    if (!stat?.isFile() || stat.size === 0) continue;
+    if (!(await looksLikeTranscript(file))) continue;
+    out.push({ id: entry.slice(0, -".jsonl".length), file, modified: stat.mtimeMs });
+  }
+  return out.sort((a, b) => b.modified - a.modified || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+}
+
+/** The Qoder CLI sessions recorded for `dirs` (the folder as given and its real path), newest first. */
+export async function findQoderSessions(dirs: readonly string[], env: Env = process.env): Promise<SessionFile[]> {
+  const home = qoderHomeDir(env);
+  const found = new Map<string, SessionFile>();
+  for (const dir of new Set(dirs.map((d) => path.resolve(d)))) {
+    const folder = qoderProjectDir(home, dir);
+    for (const s of await listProject(folder)) {
+      if (!found.has(s.file)) found.set(s.file, { id: s.id, file: s.file, modified: s.modified, agent: "qoder", cwd: dir });
+    }
+  }
+  return [...found.values()].sort((a, b) => b.modified - a.modified);
+}
+
+/**
+ * Whether a file is a Qoder CLI transcript: a Claude Code-shaped JSONL record, in `<home>/projects/<slug>/` (one
+ * level below `projects`). Qoder's records are Claude Code's, so the folder is the only tell; a Qoder transcript
+ * copied elsewhere reads as Claude Code's (the same parser). A file under the folder that is not such a record
+ * (an empty file, something else) is not one.
+ */
+export async function isQoderSession(file: string, env: Env = process.env): Promise<boolean> {
+  const home = qoderHomeDir(env);
+  const resolved = path.resolve(file);
+  const projects = path.resolve(home, "projects");
+  const rel = path.relative(projects, resolved);
+  if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) return false;
+  const parts = rel.split(path.sep);
+  if (parts.length !== 2 || parts[0] === "" || !parts[1]!.endsWith(".jsonl") || parts[1] === ".jsonl") return false;
+  return looksLikeTranscript(resolved);
+}
+
+/** The folder a transcript ran in: the first `"cwd"` in its first 256 KB. */
+async function transcriptCwd(file: string): Promise<string | undefined> {
+  let handle: fs.FileHandle | undefined;
+  try {
+    handle = await fs.open(file, "r");
+    const buffer = Buffer.alloc(256 * 1024);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    const m = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(buffer.toString("utf8", 0, bytesRead));
+    return m ? (JSON.parse(`"${m[1]}"`) as string) : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    await handle?.close();
+  }
+}
+
+/** The folders of the newest Qoder CLI sessions on this machine (each transcript's own `cwd`), newest first. */
+export async function newestQoderFolders(env: Env = process.env, max = 6): Promise<{ dir: string; modified: number }[]> {
+  const projects = path.join(qoderHomeDir(env), "projects");
+  const newest: { dir: string; modified: number }[] = [];
+  for (const slug of await fs.readdir(projects).catch(() => [] as string[])) {
+    const top = (await listProject(path.join(projects, slug)))[0];
+    if (!top) continue;
+    const dir = await transcriptCwd(top.file);
+    if (dir) newest.push({ dir, modified: top.modified });
+  }
+  return newest.sort((a, b) => b.modified - a.modified).slice(0, Math.max(max, 1));
+}
+
+/**
+ * Reads a Qoder CLI session: its JSONL transcript and its sub-agents' (`<session-id>/subagents/*.jsonl`), with
+ * Claude Code's parser (`ClaudeTranscript`). `PowerShell` is counted as a shell command by the shared parser
+ * (`RUN_TOOLS` in session-recap.ts). `--session` takes the transcript `.jsonl`.
+ */
+export async function loadQoderSession(session: SessionFile, fallbackCwd: string, meta?: TranscriptMeta, light = false): Promise<ParsedSession> {
+  const parsed = await loadClaudeSession(session, fallbackCwd, { ...(light ? { light: true } : {}), ...(meta ? { meta } : {}) });
+  parsed.agent = "qoder";
+  return parsed;
+}
