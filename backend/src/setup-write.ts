@@ -67,6 +67,31 @@
  *   the project with `--root`) and `--global` writes the global file (no `--root`). MCP Apps: the
  *   terminal does not draw them; 2.x's desktop app can, behind the experimental `mcp_apps` flag
  *   (packages/schema/src/config/flag.ts; packages/desktop/features/mcp-apps).
+ * - MiMo Code (github.com/XiaomiMiMo/MiMo-Code), read at tag v0.1.18 (commit c76be68, 2026-11-27, the
+ *   newest release); MiMo Code was not run here. Xiaomi's fork of OpenCode, so its config is OpenCode's
+ *   with MiMo's names and the XDG folders on every platform (packages/shared/src/global.ts
+ *   `resolveMimocodeHome` with xdg-basedir 5.1.0): the global folder is `$MIMOCODE_HOME/config`,
+ *   else `$XDG_CONFIG_HOME/mimocode`, else `~/.config/mimocode` (`MIMOCODE_HOME` must be an absolute
+ *   path, as MiMo Code checks); its data folder is `<MIMOCODE_HOME>/data`, else
+ *   `$XDG_DATA_HOME/mimocode`, else `~/.local/share/mimocode` (the README says macOS
+ *   `~/Library/Application Support/mimocode`, but no source code branches by platform).
+ *   `mimo mcp add` (packages/cli/src/cli/cmd/mcp.ts `resolveConfigPath`) picks the first that exists
+ *   of `mimocode.json`, `mimocode.jsonc`, `.mimocode/mimocode.json`, `.mimocode/mimocode.jsonc` in
+ *   the project (the folder's files before `.mimocode/`'s), else `mimocode.json`; with `--global`
+ *   the first of `mimocode.json` / `mimocode.jsonc` in the global folder, else `mimocode.json`. Key
+ *   `mcp`, entries the 1.x form `{ "type": "local", "command": [command, ...args], "environment"?,
+ *   "enabled"?, "timeout"?, "sampling"?, "alwaysDirectTools"? }` (packages/cli/src/config/mcp.ts
+ *   `Local`); the matcher accepts `stdio` as well as `local` for Claude Code's `.claude.json`
+ *   import, not in a config file. Files are read as JSONC with trailing commas allowed
+ *   (packages/cli/src/config/parse.ts, jsonc-parser `allowTrailingComma`): comments and trailing
+ *   commas are kept. A local server starts in the instance's folder (`packages/cli/src/mcp/index.ts`
+ *   `connectLocal`, `cwd` = the project folder) with MiMo Code's environment (a terminal's PATH,
+ *   minus credentials) plus the entry's `environment`, so as for OpenCode the project entry names
+ *   the project with `--root` and the global one has none; `{env:NAME}` and `{file:path}` are
+ *   substituted in the config text (`packages/cli/src/config/variable.ts`), so a path with either
+ *   is refused; the user's `timeout`, `sampling` and `alwaysDirectTools` are kept. MCP Apps: no
+ *   `ui://` or ext-apps handling in its MCP client (`packages/cli/src/mcp/index.ts`) or TUI, so
+ *   the map does not draw there.
  * - GitHub Copilot CLI: `$COPILOT_HOME/mcp-config.json`, else `~/.copilot/mcp-config.json`, the
  *   servers under a top-level `mcpServers`, each `{ "type": "local", "command", "args", "tools":
  *   ["*"] }` (docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers,
@@ -422,7 +447,7 @@ import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./set
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -432,6 +457,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   cursor: "Cursor",
   gemini: "Gemini CLI",
   opencode: "OpenCode",
+  mimocode: "MiMo Code",
   copilot: "GitHub Copilot CLI",
   cline: "Cline",
   roo: "Roo Code",
@@ -509,6 +535,8 @@ export type RooEditor = Exclude<ClineEditor, "shared">;
 export const ROO_KEEP = ["disabled", "alwaysAllow", "timeout", "watchPaths", "disabledTools"] as const;
 /** Kilo's `timeout` on the entry is the user's. */
 export const KILO_KEEP = ["timeout"] as const;
+/** MiMo Code's `timeout`, `sampling` and `alwaysDirectTools` on the entry are the user's (packages/cli/src/config/mcp.ts Local). */
+export const MIMOCODE_KEEP = ["timeout", "sampling", "alwaysDirectTools"] as const;
 /** Zed's `enabled` (switched off in its MCP Servers screen), `remote` and `timeout` on the entry are the user's. */
 export const ZED_KEEP = ["enabled", "remote", "timeout"] as const;
 /** Goose's entry keys that are the user's (setup-yaml.ts). */
@@ -517,7 +545,7 @@ export const GOOSE_KEEP_KEYS = GOOSE_KEEP;
 export interface TargetOptions {
   home: string;
   env: Record<string, string | undefined>;
-  /** Cursor, OpenCode, Roo Code, Kilo Code and Zed: the user's file instead of the project's. */
+  /** Cursor, OpenCode, MiMo Code, Roo Code, Kilo Code and Zed: the user's file instead of the project's. */
   global?: boolean;
   /** Whether a file exists (OpenCode picks the first of its file names that does). */
   exists?: (file: string) => boolean;
@@ -593,6 +621,18 @@ export function kiloFile(p: path.PlatformPath, folder: string, global: boolean, 
   const names = ["kilo.jsonc", "kilo.json", "opencode.jsonc", "opencode.json"];
   const candidates = global ? names.map((n) => p.join(folder, n)) : [".kilo", ".kilocode", ""].flatMap((dir) => names.map((n) => p.join(folder, dir, n)));
   return candidates.find((file) => exists(file)) ?? p.join(folder, "kilo.json");
+}
+
+/** MiMo Code's global config folder (packages/shared/src/global.ts `resolveMimocodeHome`): `$MIMOCODE_HOME/config`, else `$XDG_CONFIG_HOME/mimocode`, else `~/.config/mimocode`. */
+export function mimocodeConfigDir(p: path.PlatformPath, home: string, env: Record<string, string | undefined>): string {
+  return env.MIMOCODE_HOME ? p.join(env.MIMOCODE_HOME, "config") : p.join(env.XDG_CONFIG_HOME || p.join(home, ".config"), "mimocode");
+}
+
+/** The file `mimo mcp add` writes (cli/cmd/mcp.ts `resolveConfigPath`): the first that exists of mimocode.json, mimocode.jsonc, .mimocode/mimocode.json, .mimocode/mimocode.jsonc in the project (global: the first two only), else mimocode.json. */
+export function mimocodeFile(p: path.PlatformPath, folder: string, global: boolean, exists: (file: string) => boolean = isFile): string {
+  const names = ["mimocode.json", "mimocode.jsonc"];
+  const candidates = global ? names.map((n) => p.join(folder, n)) : [...names.map((n) => p.join(folder, n)), ...names.map((n) => p.join(folder, ".mimocode", n))];
+  return candidates.find((file) => exists(file)) ?? candidates[0]!;
 }
 
 /** Cline's settings files: the shared one (4.x, its CLI, JetBrains) and each editor's 3.x one. */
@@ -864,6 +904,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return p.join(home, ".agents", "mcp.json");
     case "opencode":
       return openCodeFile(p, options.global ? openCodeConfigDir(p, home, env) : input.project, options.exists);
+    case "mimocode":
+      return mimocodeFile(p, options.global ? mimocodeConfigDir(p, home, env) : input.project, options.global === true, options.exists);
     case "copilot":
       return p.join(env.COPILOT_HOME || p.join(home, ".copilot"), "mcp-config.json");
     case "cline":
@@ -903,8 +945,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
  * Desktop's with a PATH when it starts through npx). OpenCode gets Cursor's two entries, in its own
  * shape.
  */
-export function entryFor(agent: "opencode" | "kilo", input: SetupInput, global?: boolean): OpenCodeEntry;
-export function entryFor(agent: Exclude<WriteAgent, "opencode" | "kilo">, input: SetupInput, global?: boolean): StdioEntry;
+export function entryFor(agent: "opencode" | "mimocode" | "kilo", input: SetupInput, global?: boolean): OpenCodeEntry;
+export function entryFor(agent: Exclude<WriteAgent, "opencode" | "mimocode" | "kilo">, input: SetupInput, global?: boolean): StdioEntry;
 export function entryFor(agent: WriteAgent, input: SetupInput, global?: boolean): StdioEntry | OpenCodeEntry;
 export function entryFor(agent: WriteAgent, input: SetupInput, global = false): StdioEntry | OpenCodeEntry {
   // oh-my-pi: starts the server in the session's project folder; its file shape writes type "stdio".
@@ -912,7 +954,7 @@ export function entryFor(agent: WriteAgent, input: SetupInput, global = false): 
     const [command, ...args] = serverArgs(input);
     return { type: "stdio", command: command!, args };
   }
-  if (agent === "opencode") {
+  if (agent === "opencode" || agent === "mimocode") {
     const server = entryFor("cursor", input, global);
     return { type: "local", command: [server.command, ...server.args], enabled: true };
   }
@@ -954,11 +996,11 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
     file: configFile(agent, input, options),
     format: agent === "codex" || agent === "open-interpreter" ? "toml" : agent === "vibe" ? "vibe-toml" : agent === "continue" ? "yaml" : agent === "goose" ? "goose-yaml" : "json",
     // The root .mcp.json is shared with Claude Code, which reads plain JSON: no comments there.
-    comments: agent === "gemini" || agent === "qwen" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "kilo" || agent === "zed",
-    trailingCommas: agent === "opencode" || agent === "kilo" || agent === "zed",
-    key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : agent === "codewhale" ? "servers" : agent === "freehand" ? "mcp_servers" : "mcpServers",
+    comments: agent === "gemini" || agent === "qwen" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "zed",
+    trailingCommas: agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "zed",
+    key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : agent === "codewhale" ? "servers" : agent === "freehand" ? "mcp_servers" : "mcpServers",
     entry: entryFor(agent, input, options.global),
-    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : agent === "pi" ? { keep: PI_KEEP } : agent === "freehand" ? { keep: FREEHAND_KEEP } : agent === "amazon-q" ? { keep: AMAZONQ_KEEP } : {}),
+    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "mimocode" ? { keep: MIMOCODE_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : agent === "pi" ? { keep: PI_KEEP } : agent === "freehand" ? { keep: FREEHAND_KEEP } : agent === "amazon-q" ? { keep: AMAZONQ_KEEP } : {}),
   };
 }
 
@@ -2094,7 +2136,7 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
       return false;
     }
   };
-  const t = target(agent, run.input, { home: run.home, env: run.env, global: run.global, vscodeFile: run.vscodeFile, editor: run.editor, ...((agent === "cline" || agent === "roo" || agent === "kilo") && action === "remove" ? { exists: hasEntry } : {}) });
+  const t = target(agent, run.input, { home: run.home, env: run.env, global: run.global, vscodeFile: run.vscodeFile, editor: run.editor, ...((agent === "cline" || agent === "roo" || agent === "kilo" || agent === "mimocode") && action === "remove" ? { exists: hasEntry } : {}) });
   const rootFile = agent === "vscode" && run.vscodeFile === "root";
   // Copilot CLI and the root .mcp.json expand ${NAME} (and Copilot a bare $NAME) in the command and args.
   if (action === "write" && agent === "cline" && [(t.entry as StdioEntry).command, ...(t.entry as StdioEntry).args].some((word) => word.includes("${env:"))) {
@@ -2102,10 +2144,10 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("Move or copy Vibe Atlas to a folder without that in its path, or add the entry by hand (vibe-atlas setup prints it).");
     return 1;
   }
-  // Roo Code expands ${env:NAME} and ${workspaceFolder} over the whole entry; Kilo substitutes {env:NAME} and {file:path} in the config text.
-  const expands = agent === "roo" ? ["${env:", "${workspaceFolder}"] : agent === "kilo" ? ["{env:", "{file:"] : agent === "continue" ? ["${{"] : [];
+  // Roo Code expands ${env:NAME} and ${workspaceFolder} over the whole entry; Kilo Code and MiMo Code substitute {env:NAME} and {file:path} in the config text.
+  const expands = agent === "roo" ? ["${env:", "${workspaceFolder}"] : agent === "kilo" || agent === "mimocode" ? ["{env:", "{file:"] : agent === "continue" ? ["${{"] : [];
   if (action === "write" && expands.some((pattern) => JSON.stringify(t.entry).includes(pattern))) {
-    say(`${agent === "roo" ? "Roo Code reads ${env:NAME} and ${workspaceFolder} in a server's entry" : agent === "continue" ? "Continue reads ${{ ... }} in a block file as a template (a secret or an input)" : "Kilo Code reads {env:NAME} and {file:path} in its config"} as a variable, and a path here has one, so the entry would start the wrong thing. Nothing changed.`);
+    say(`${agent === "roo" ? "Roo Code reads ${env:NAME} and ${workspaceFolder} in a server's entry" : agent === "continue" ? "Continue reads ${{ ... }} in a block file as a template (a secret or an input)" : agent === "mimocode" ? "MiMo Code reads {env:NAME} and {file:path} in its config" : "Kilo Code reads {env:NAME} and {file:path} in its config"} as a variable, and a path here has one, so the entry would start the wrong thing. Nothing changed.`);
     say("Move or copy Vibe Atlas to a folder without that in its path, or add the entry by hand (vibe-atlas setup prints it).");
     return 1;
   }
@@ -2485,6 +2527,13 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("with the link to open the map in your browser. (OpenCode 2's desktop app draws MCP Apps behind its experimental");
     say("mcp_apps flag; not tried with Vibe Atlas.)");
     say("OpenCode users can recap too: vibe-atlas recap --agent opencode reads what an OpenCode session there touched.");
+    return 0;
+  }
+  if (agent === "mimocode") {
+    say(`${run.global ? "Start mimo in your project" : `Start mimo in ${run.input.project}`} and ask it to "show me the atlas" (mimo mcp lists the server).`);
+    say("MiMo Code does not draw MCP Apps views (v0.1.18 never reads ui:// resources), so the map does not draw there: the tools answer in text,");
+    say("with the link to open the map in your browser.");
+    say("MiMo Code users can recap too: vibe-atlas recap --agent mimocode reads what a MiMo Code session there touched.");
     return 0;
   }
   const where = agent === "cursor" && !run.global ? `Open ${run.input.project} in Cursor (or run cursor-agent there)` : `Start ${label} in your project`;

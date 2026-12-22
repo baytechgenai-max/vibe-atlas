@@ -76,15 +76,28 @@ import { runResult, textDiffCounts, type ParsedSession, type SessionFile, type T
 import { NO_SQLITE_READER, sqliteQuery, sqliteReader, sqliteTables, type Row } from "./sqlite-read.ts";
 
 /**
- * Whose store this is: OpenCode's, or Kilo Code's 7.x, which is a fork of OpenCode 1.x/2.x keeping its
- * sessions the same way in `$XDG_DATA_HOME/kilo/kilo.db` (github.com/Kilo-Org/kilocode tag v7.10.0, commit
- * e615748: `packages/core/src/global.ts` `app = "kilo"`, `packages/opencode/src/storage/db.ts`
- * `kilo.db` / `kilo-<channel>.db`, `packages/core/src/session/sql.ts` the `session` / `message` / `part`
- * tables, `packages/opencode/src/tool/{edit,write,apply_patch,read,shell}.ts` the tools: the same shapes as
- * OpenCode 1.x, the shell tool still named `bash`, with a `<shell_metadata>` block where OpenCode has `<bash_metadata>`).
+ * Whose store this is: OpenCode's, Kilo Code's 7.x, or MiMo Code's, both forks of OpenCode keeping its
+ * sessions the same way.
+ *
+ * - Kilo Code: github.com/Kilo-Org/kilocode tag v7.10.0, commit e615748: `packages/core/src/global.ts`
+ *   `app = "kilo"`, `packages/opencode/src/storage/db.ts` `kilo.db` / `kilo-<channel>.db`,
+ *   `packages/core/src/session/sql.ts` the `session` / `message` / `part` tables,
+ *   `packages/opencode/src/tool/{edit,write,apply_patch,read,shell}.ts` the tools: the same shapes as
+ *   OpenCode 1.x, the shell tool still named `bash`, with a `<shell_metadata>` block where OpenCode has `<bash_metadata>`.
+ * - MiMo Code (github.com/XiaomiMiMo/MiMo-Code, Xiaomi's OpenCode fork), tag v0.1.18, commit
+ *   c76be68bc47877aa923f20953328c97db731623d: `packages/shared/src/global.ts` (`resolveMimocodeHome`:
+ *   `$MIMOCODE_HOME/data` when set, else `$XDG_DATA_HOME/mimocode`, else `~/.local/share/mimocode` on
+ *   every platform, through xdg-basedir 5.1.0), `packages/cli/src/storage/db.ts` (`mimocode.db`, or
+ *   `mimocode-<channel>.db` off the release channels; `$MIMOCODE_DB` names another file),
+ *   `packages/cli/src/session/session.sql.ts` (the 1.x `session` / `message` / `part` tables, never the
+ *   2.x ones), `packages/cli/src/tool/{edit,write,multiedit,apply_patch,read,glob,grep,bash}.ts` and
+ *   `notebook-edit.ts`. Its tools take snake_case arguments (`file_path`, `old_string`, `new_string`,
+ *   `patch_text`, `notebook_path`) and keep the 1.x metadata (`filediff` / `diff` on edit, `results` on
+ *   multiedit, `files` on apply_patch, `exists` on write, `exit` on bash with the `<bash_metadata>`
+ *   block); its titles use OpenCode's `New session - ...` / `Child session - ...` placeholders.
  */
 export interface OpenCodeFlavor {
-  agent: "opencode" | "kilo";
+  agent: "opencode" | "kilo" | "mimocode";
   /** The product's name in messages. */
   label: string;
   /** The folder under `$XDG_DATA_HOME`. */
@@ -95,14 +108,20 @@ export interface OpenCodeFlavor {
   dbPattern: RegExp;
   /** The product's own variable naming another database file. */
   dbEnv: string;
+  /** The product's own variable for its home folder (`<home>/data` holds its database): MiMo Code's `$MIMOCODE_HOME`. */
+  homeEnv?: string;
 }
 export const OPENCODE_FLAVOR: OpenCodeFlavor = { agent: "opencode", label: "OpenCode", dir: "opencode", ourEnv: "VIBE_ATLAS_OPENCODE_DIR", dbPattern: /^opencode.*\.db$/, dbEnv: "OPENCODE_DB" };
 export const KILO_FLAVOR: OpenCodeFlavor = { agent: "kilo", label: "Kilo Code", dir: "kilo", ourEnv: "VIBE_ATLAS_KILO_DIR", dbPattern: /^kilo.*\.db$/, dbEnv: "KILO_DB" };
+export const MIMOCODE_FLAVOR: OpenCodeFlavor = { agent: "mimocode", label: "MiMo Code", dir: "mimocode", ourEnv: "VIBE_ATLAS_MIMOCODE_DIR", dbPattern: /^mimocode.*\.db$/, dbEnv: "MIMOCODE_DB", homeEnv: "MIMOCODE_HOME" };
 
 /** Why a command's outcome is unknown when the session ended before its result. */
 export const OPENCODE_NO_RESULT = "OpenCode's store has the call but no result (the session ended while it ran)";
 /** Why a command's outcome is unknown when OpenCode lost its process. */
 export const OPENCODE_LOST = "OpenCode lost the command's process before it exited";
+/** The same for MiMo Code, whose store keeps the same shapes. */
+export const MIMOCODE_NO_RESULT = "MiMo Code's store has the call but no result (the session ended while it ran)";
+export const MIMOCODE_LOST = "MiMo Code lost the command's process before it exited";
 
 const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
 const num = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
@@ -119,7 +138,7 @@ function parseJson(value: unknown): Record<string, unknown> {
 }
 
 /** The tools that touch files or run commands, 1.x and 2.x names together. */
-const EDIT = new Set(["edit", "write", "multiedit", "apply_patch", "patch"]);
+const EDIT = new Set(["edit", "write", "multiedit", "apply_patch", "patch", "notebook_edit"]);
 const READ = new Set(["read"]);
 const SEARCH = new Set(["glob", "grep", "list"]);
 const RUN = new Set(["bash", "shell"]);
@@ -213,6 +232,14 @@ export class OpenCodeSession {
     return path.resolve(this.cwd, p);
   }
 
+  /** Why a command's outcome is unknown: this product's words. */
+  private get noResult(): string {
+    return this.session.agent === "mimocode" ? MIMOCODE_NO_RESULT : OPENCODE_NO_RESULT;
+  }
+  private get lost(): string {
+    return this.session.agent === "mimocode" ? MIMOCODE_LOST : OPENCODE_LOST;
+  }
+
   /** A 1.x message (`{ role, time }`) and its parts, from the JSON files or the 1.x tables. */
   v1(info: Record<string, unknown>, parts: readonly Record<string, unknown>[]): void {
     const at = num(obj(info.time).created);
@@ -260,7 +287,7 @@ export class OpenCodeSession {
       return;
     }
     if (READ.has(name)) {
-      const file = str(input.filePath) ?? str(input.path);
+      const file = str(input.filePath) ?? str(input.file_path) ?? str(input.path);
       if (file) this.push({ tool: name, kind: "read", paths: [this.resolve(file)], ...(failed ? { failed: true } : {}) }, at);
       return;
     }
@@ -274,7 +301,7 @@ export class OpenCodeSession {
     if (!command) return;
     const touch: Touch = { tool: name, kind: "run", paths: [], command };
     const output = typeof state.output === "string" ? state.output : typeof meta.output === "string" ? meta.output : "";
-    if (status === "pending" || status === "running" || status === undefined) touch.resultUnknown = OPENCODE_NO_RESULT;
+    if (status === "pending" || status === "running" || status === undefined) touch.resultUnknown = this.noResult;
     else if (status === "error") touch.notRun = true;
     else if (/<(?:bash|shell)_metadata>[\s\S]*(?:bash|shell) tool terminated command after exceeding timeout/.test(output)) touch.timedOut = true;
     else if (/<(?:bash|shell)_metadata>[\s\S]*User aborted the command/.test(output)) touch.notRun = true;
@@ -299,7 +326,7 @@ export class OpenCodeSession {
       return;
     }
     if (READ.has(name)) {
-      const file = str(input.path) ?? str(input.filePath);
+      const file = str(input.path) ?? str(input.filePath) ?? str(input.file_path);
       if (file) this.push({ tool: name, kind: "read", paths: [this.resolve(file)], ...(failed ? { failed: true } : {}) }, at);
       return;
     }
@@ -313,7 +340,7 @@ export class OpenCodeSession {
     if (!command) return;
     const touch: Touch = { tool: name, kind: "run", paths: [], command };
     if (input.background === true || meta.status === "running" || str(meta.shellID)) touch.background = true;
-    else if (status === "streaming" || status === "running" || status === undefined) touch.resultUnknown = OPENCODE_NO_RESULT;
+    else if (status === "streaming" || status === "running" || status === undefined) touch.resultUnknown = this.noResult;
     else if (/^Command interrupted by the user\b/m.test(text)) touch.notRun = true;
     else if (status === "error" && num(meta.exit) === undefined) touch.notRun = true;
     else if (meta.timeout === true) touch.timedOut = true;
@@ -322,8 +349,8 @@ export class OpenCodeSession {
       touch.failed = true;
       const verdict = testSummary(text);
       if (verdict) touch.summary = verdict;
-    } else if (meta.killed !== undefined) touch.resultUnknown = OPENCODE_LOST;
-    else touch.resultUnknown = OPENCODE_NO_RESULT;
+    } else if (meta.killed !== undefined) touch.resultUnknown = this.lost;
+    else touch.resultUnknown = this.noResult;
     this.push(touch, at);
   }
 
@@ -342,8 +369,13 @@ export class OpenCodeSession {
   /** The files an edit tool changed (several for a patch), with line counts and test signals. */
   private edits(name: string, input: Record<string, unknown>, meta: Record<string, unknown>, status: string | undefined, result: unknown): Touch[] {
     if (name === "apply_patch" || name === "patch") return this.patch(name, input, meta);
-    const file = str(input.filePath) ?? str(input.path);
+    const file = str(input.filePath) ?? str(input.file_path) ?? str(input.path) ?? (name === "notebook_edit" ? str(input.notebook_path) : undefined);
     if (!file) return [];
+    if (name === "notebook_edit") {
+      // MiMo Code's notebook edit: the unified diff it keeps in its metadata is the line count.
+      const lines = typeof meta.diff === "string" ? unifiedDiffLines(meta.diff) : { added: [], removed: [] };
+      return [withSignals({ tool: name, kind: "edit", paths: [this.resolve(file)], added: lines.added.length, removed: lines.removed.length }, lines.added, lines.removed)];
+    }
     const base = { tool: name, kind: "edit" as const, paths: [this.resolve(file)] };
     // 2.x: `files: [FileDiff]`; 1.x: `filediff` and `diff` (edit), `results[]` (multiedit).
     const diffs = arr(meta.files).map(obj).filter((f) => typeof f.patch === "string" || num(f.additions) !== undefined);
@@ -363,11 +395,13 @@ export class OpenCodeSession {
       const removedLines: string[] = [];
       edits.forEach((e, i) => {
         const fd = obj(obj(results[i]).filediff);
-        const counts = num(fd.additions) !== undefined ? { added: num(fd.additions)!, removed: num(fd.deletions) ?? 0 } : textDiffCounts(typeof e.oldString === "string" ? e.oldString : "", typeof e.newString === "string" ? e.newString : "");
+        const before = typeof e.oldString === "string" ? e.oldString : typeof e.old_string === "string" ? e.old_string : "";
+        const after = typeof e.newString === "string" ? e.newString : typeof e.new_string === "string" ? e.new_string : "";
+        const counts = num(fd.additions) !== undefined ? { added: num(fd.additions)!, removed: num(fd.deletions) ?? 0 } : textDiffCounts(before, after);
         added += counts.added;
         removed += counts.removed;
-        addedLines.push(...split(e.newString));
-        removedLines.push(...split(e.oldString));
+        addedLines.push(...split(after));
+        removedLines.push(...split(before));
       });
       return [withSignals({ ...base, added, removed }, addedLines, removedLines)];
     }
@@ -377,9 +411,9 @@ export class OpenCodeSession {
       if (meta.exists === false || (status === "completed" && /^Created file\b/.test(contentText(result)))) touch.created = true;
       return [withSignals(touch, lines, [])];
     }
-    // edit
-    const before = typeof input.oldString === "string" ? input.oldString : "";
-    const after = typeof input.newString === "string" ? input.newString : "";
+    // edit (OpenCode and Kilo Code spell the keys camelCase; MiMo Code snake_case)
+    const before = typeof input.oldString === "string" ? input.oldString : typeof input.old_string === "string" ? input.old_string : "";
+    const after = typeof input.newString === "string" ? input.newString : typeof input.new_string === "string" ? input.new_string : "";
     const filediff = obj(meta.filediff);
     const lines = typeof meta.diff === "string" && meta.diff.includes("@@") ? unifiedDiffLines(meta.diff) : { added: split(after), removed: split(before) };
     const counts = num(filediff.additions) !== undefined ? { added: num(filediff.additions)!, removed: num(filediff.deletions) ?? 0 } : textDiffCounts(before, after);
@@ -412,7 +446,7 @@ export class OpenCodeSession {
       }
       return out;
     }
-    const text = typeof input.patchText === "string" ? input.patchText : "";
+    const text = typeof input.patchText === "string" ? input.patchText : typeof input.patch_text === "string" ? input.patch_text : "";
     for (const op of patchOpsIn(text)) {
       const base = { tool: name, kind: "edit" as const };
       if (op.moveTo) {
@@ -449,6 +483,8 @@ export class OpenCodeSession {
 export function opencodeDataDir(env: Record<string, string | undefined> = process.env, flavor: OpenCodeFlavor = OPENCODE_FLAVOR): string {
   const ours = env[flavor.ourEnv] || process.env[flavor.ourEnv];
   if (ours) return ours;
+  // MiMo Code's `$MIMOCODE_HOME` puts its data folder at `<home>/data` (packages/shared/src/global.ts).
+  if (flavor.homeEnv && env[flavor.homeEnv]) return path.join(env[flavor.homeEnv]!, "data");
   const data = env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share");
   return path.join(data, flavor.dir);
 }
@@ -696,4 +732,22 @@ export async function loadOpenCodeSession(session: SessionFile, fallbackCwd: str
   // The session ends at its last write (the last message or tool call); with none, its file's.
   if (parsed.end === undefined && session.modified > 0) parsed.end = session.modified;
   return parsed;
+}
+
+// ---------------------------------------------------------------------------------------------
+// MiMo Code: OpenCode's 1.x store under its own data folder and tool argument spelling
+
+/** The MiMo Code sessions recorded for `dirs`, newest first (its `mimocode.db`, read as OpenCode 1.x's). */
+export async function findMiMoCodeSessions(dirs: readonly string[], env: Record<string, string | undefined> = process.env): Promise<SessionFile[]> {
+  return findOpenCodeSessions(dirs, env, MIMOCODE_FLAVOR);
+}
+
+/** The folders of the newest MiMo Code sessions on this machine, newest first. */
+export async function newestMiMoCodeFolders(env: Record<string, string | undefined> = process.env, max = 20): Promise<{ dir: string; modified: number }[]> {
+  return newestOpenCodeFolders(env, max, MIMOCODE_FLAVOR);
+}
+
+/** Reads a MiMo Code session and its sub-agents' sessions. */
+export async function loadMiMoCodeSession(session: SessionFile, fallbackCwd: string, meta?: TranscriptMeta, env: Record<string, string | undefined> = process.env): Promise<ParsedSession> {
+  return loadOpenCodeSession(session, fallbackCwd, meta, env, MIMOCODE_FLAVOR);
 }

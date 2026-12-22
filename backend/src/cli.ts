@@ -14,17 +14,17 @@ export interface CliOptions {
   prompts?: boolean;
   /** `sessions --limit <n>` / `--all` (Infinity): how many rows. */
   limit?: number;
-  /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's, Gemini CLI's, OpenCode's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's, Aider's, Zed's, Continue's, VS Code Copilot Chat's, Goose's, Qwen Code's, Kimi CLI's, Crush's, OpenHands's and Codewhale's, oh-my-pi's, Forge's, pi's and FreeHand's). */
-  agent?: "claude-code" | "codex" | "open-interpreter" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo" | "aider" | "zed" | "continue" | "vscode" | "goose" | "qwen" | "kimi" | "crush" | "openhands" | "codewhale" | "omp" | "forge" | "pi" | "freehand" | "deepcode" | "vibe" | "amazon-q" | "codebuff";
+  /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's, Gemini CLI's, OpenCode's, MiMo Code's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's, Aider's, Zed's, Continue's, VS Code Copilot Chat's, Goose's, Qwen Code's, Kimi CLI's, Crush's, OpenHands's and Codewhale's, oh-my-pi's, Forge's, pi's and FreeHand's). */
+  agent?: "claude-code" | "codex" | "open-interpreter" | "cursor" | "gemini" | "opencode" | "mimocode" | "copilot" | "cline" | "roo" | "kilo" | "aider" | "zed" | "continue" | "vscode" | "goose" | "qwen" | "kimi" | "crush" | "openhands" | "codewhale" | "omp" | "forge" | "pi" | "freehand" | "deepcode" | "vibe" | "amazon-q" | "codebuff";
   /** `setup --write <agent>` / `--remove <agent>`: change that agent's config (`setup-write.ts`). */
-  setupWrite?: { action: "write" | "remove"; agent: "claude-code" | "codex" | "open-interpreter" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo" | "zed" | "continue" | "goose" | "qwen" | "kimi" | "crush" | "openhands" | "codewhale" | "omp" | "forge" | "pi" | "freehand" | "claude-desktop" | "vscode" };
+  setupWrite?: { action: "write" | "remove"; agent: "claude-code" | "codex" | "open-interpreter" | "cursor" | "gemini" | "opencode" | "mimocode" | "copilot" | "cline" | "roo" | "kilo" | "zed" | "continue" | "goose" | "qwen" | "kimi" | "crush" | "openhands" | "codewhale" | "omp" | "forge" | "pi" | "freehand" | "deepcode" | "vibe" | "amazon-q" | "codebuff" | "claude-desktop" | "vscode" };
   /** `setup --write cline --editor code`: Cline 3.x's file in that editor's storage (`shared`: the 4.x file); default: found by looking. `setup --write roo --global --editor cursor`: Roo Code's file in that editor's storage. */
   editor?: "shared" | "code" | "insiders" | "vscodium" | "cursor" | "windsurf";
   /** `setup --write vscode --vscode-file root`: the project's `.mcp.json` instead of `.vscode/mcp.json` (default `vscode`). */
   vscodeFile?: "vscode" | "root";
   /** `setup --write --yes`: write without asking. */
   yes?: boolean;
-  /** `setup --write cursor --global`: `~/.cursor/mcp.json` instead of the project's file (opencode: the global opencode.json; zed: Zed's own settings.json; continue: ~/.continue/mcpServers/vibe-atlas.yaml; roo: mcp_settings.json in the editor's storage; kilo: ~/.config/kilo/kilo.json; vscode: print `code --add-mcp`). */
+  /** `setup --write cursor --global`: `~/.cursor/mcp.json` instead of the project's file (opencode: the global opencode.json; mimocode: `$MIMOCODE_HOME/config/mimocode.json` or ~/.config/mimocode/mimocode.json; zed: Zed's own settings.json; continue: ~/.continue/mcpServers/vibe-atlas.yaml; roo: mcp_settings.json in the editor's storage; kilo: ~/.config/kilo/kilo.json; vscode: print `code --add-mcp`). */
   global?: boolean;
   /** `recap --open`: also serve the map with the session's edits marked. */
   openMap: boolean;
@@ -75,21 +75,21 @@ Usage:
   vibe-atlas scan [dir] [--json]  print a summary of a directory and exit
   vibe-atlas open [dir]           serve the interactive map to your browser (default dir: the
                                   current directory); prints a private link, Ctrl+C stops it
-  vibe-atlas recap [dir]          what the last Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI,
-                                  Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI or Mistral Vibe or Amazon Q CLI or Codebuff session in a folder did, and a checklist before you trust it: did the last test run pass after
+  vibe-atlas recap [dir]          what the last Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI,
+                                  Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI or Codebuff session in a folder did, and a checklist before you trust it: did the last test run pass after
                                   the last code edit, did tests change or get weakened, sensitive
                                   files, risky commands; then files edited and created, lines,
                                   files its shell commands changed (from git), edits outside the
-                                  folder (--agent claude|codex|open-interpreter|cursor|gemini|opencode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|freehand|deepcode|vibe|amazon-q|codebuff, --session <id|file>, --json,
+                                  folder (--agent claude|codex|open-interpreter|cursor|gemini|opencode|mimocode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|freehand|deepcode|vibe|amazon-q|codebuff, --session <id|file>, --json,
                                   --open to mark them on the map). Run in a subfolder, it uses the
                                   nearest folder above that has sessions; with none, it names the
                                   folders of the newest sessions on this machine
-  vibe-atlas sessions [dir]       the Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI and Mistral Vibe or Amazon Q CLI sessions
+  vibe-atlas sessions [dir]       the Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI and Codebuff sessions
                                   recorded for a folder, newest first: when, how long, files edited and new, files changed by
                                   commands, flags, and the agent's own title (it may paraphrase
                                   your prompt; the prompt itself only with --prompts); --limit <n>
                                   (default 20) or --all, --json,
-                                  --agent claude|codex|open-interpreter|cursor|gemini|opencode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|freehand|deepcode|vibe|amazon-q|codebuff, --open to browse them on the map
+                                  --agent claude|codex|open-interpreter|cursor|gemini|opencode|mimocode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|freehand|deepcode|vibe|amazon-q|codebuff, --open to browse them on the map
   vibe-atlas recap [dir] <n|id>   recap session number n from that list (or an id prefix)
   vibe-atlas recap --export <file.html|file.md>
                                   also write the recap and its replay as one HTML file to share,
@@ -105,17 +105,21 @@ Usage:
                                   them (merges of base and squash-merged commits left out); with
                                   --markdown for the job summary or a comment
   vibe-atlas setup [dir]          print the lines that add Vibe Atlas to Claude Code, Codex, Open Interpreter, Cursor,
-                                  Gemini CLI, OpenCode, GitHub Copilot CLI, Cline, Roo Code, Kilo Code, Zed,
+                                  Gemini CLI, OpenCode, MiMo Code, GitHub Copilot CLI, Cline, Roo Code, Kilo Code, Zed,
                                   Continue, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, Claude Desktop and VS Code, with this machine's paths filled in
                                   (changes nothing)
   vibe-atlas setup --write <agent> [dir]
                                   add Vibe Atlas to one agent's config (claude-code, codex, open-interpreter, cursor,
-                                  gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff, claude-desktop, vscode): shows the change as a
+                                  gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff, claude-desktop, vscode): shows the change as a
                                   diff and asks first (--yes: do not ask), backs the file up,
                                   touches no other entry; run again to update it. cursor writes the
                                   project's .cursor/mcp.json, or ~/.cursor/mcp.json with --global;
                                   opencode, like cursor, writes the project's opencode.json, or
-                                  ~/.config/opencode/opencode.json with --global; copilot
+                                  ~/.config/opencode/opencode.json with --global; mimocode (MiMo
+                                  Code) writes the project's mimocode.json (or the
+                                  mimocode.jsonc / .mimocode/ file it has), or with
+                                  --global ~/.config/mimocode/mimocode.json
+                                  ($MIMOCODE_HOME/config); copilot
                                   (GitHub Copilot CLI) writes ~/.copilot/mcp-config.json
                                   ($COPILOT_HOME when set); cline writes cline_mcp_settings.json
                                   for the project [dir]: the file Cline 4.x reads (~/.cline/data/settings/,
@@ -192,11 +196,23 @@ Usage:
                                   ~/.freehand/config.json ($FREEHAND_HOME/config.json when
                                   set), for every project; it draws no MCP Apps views, so it
                                   answers in text with the link to the map. vibe
-                                  (Mistral Vibe or Amazon Q CLI or Codebuff) adds a [[mcp_servers]] stdio entry for
+                                  (Mistral Vibe) adds a [[mcp_servers]] stdio entry for
                                   vibe-atlas to ~/.vibe/config.toml ($VIBE_HOME/config.toml),
                                   comments and other keys kept, for every project; the Vibe CLI
                                   draws no MCP Apps views, so it answers in text with the link
-                                  to the map. vscode
+                                  to the map. amazon-q (Amazon Q CLI) adds mcpServers.vibe-atlas to
+                                  ~/.aws/amazonq/mcp.json, for every project; it is a terminal
+                                  and draws no MCP Apps views, so it answers in text with the
+                                  link to the map. codebuff
+                                  (Codebuff / Freebuff) adds mcpServers.vibe-atlas to ~/.agents/mcp.json
+                                  (Codebuff's user MCP file, never behind the project trust gate), for
+                                  every project; it starts the server in its project folder. Codebuff
+                                  does not draw MCP Apps views, so it answers in text with the link to
+                                  the map. mimocode (MiMo Code) writes the project's mimocode.json (or the
+                                  mimocode.jsonc / .mimocode/ file it has), or with --global
+                                  ~/.config/mimocode/mimocode.json ($MIMOCODE_HOME/config), with the
+                                  "mcp" key and JSONC kept; MiMo Code does not draw MCP Apps views, so
+                                  it answers in text with the link to the map. vscode
                                   writes the project's .vscode/mcp.json (--global prints VS Code's
                                   own code --add-mcp line instead; --vscode-file root writes the
                                   project's .mcp.json, the file VS Code's docs now point to);
@@ -369,6 +385,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         else if (value === "cursor") options.agent = "cursor";
         else if (value === "gemini") options.agent = "gemini";
         else if (value === "opencode") options.agent = "opencode";
+        else if (value === "mimocode" || value === "mimo") options.agent = "mimocode";
         else if (value === "copilot") options.agent = "copilot";
         else if (value === "cline") options.agent = "cline";
         else if (value === "roo") options.agent = "roo";
@@ -391,15 +408,15 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         else if (value === "amazon-q") options.agent = "amazon-q";
         else if (value === "codebuff") options.agent = "codebuff";
         else if (value === "vscode") options.agent = "vscode";
-        else throw new UsageError("--agent needs claude, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q or codebuff.");
+        else throw new UsageError("--agent needs claude, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q or codebuff.");
         break;
       }
       case "--write":
       case "--remove": {
         const value = argv[++i];
         const agent = value === "claude" ? "claude-code" : value;
-        if (agent !== "claude-code" && agent !== "codex" && agent !== "open-interpreter" && agent !== "cursor" && agent !== "gemini" && agent !== "opencode" && agent !== "copilot" && agent !== "cline" && agent !== "roo" && agent !== "kilo" && agent !== "zed" && agent !== "continue" && agent !== "goose" && agent !== "qwen" && agent !== "kimi" && agent !== "crush" && agent !== "openhands" && agent !== "codewhale" && agent !== "omp" && agent !== "forge" && agent !== "pi" && agent !== "freehand" && agent !== "claude-desktop" && agent !== "vscode") {
-          const agents = "claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff, claude-desktop or vscode";
+        if (agent !== "claude-code" && agent !== "codex" && agent !== "open-interpreter" && agent !== "cursor" && agent !== "gemini" && agent !== "opencode" && agent !== "mimocode" && agent !== "copilot" && agent !== "cline" && agent !== "roo" && agent !== "kilo" && agent !== "zed" && agent !== "continue" && agent !== "goose" && agent !== "qwen" && agent !== "kimi" && agent !== "crush" && agent !== "openhands" && agent !== "codewhale" && agent !== "omp" && agent !== "forge" && agent !== "pi" && agent !== "freehand" && agent !== "deepcode" && agent !== "vibe" && agent !== "amazon-q" && agent !== "codebuff" && agent !== "claude-desktop" && agent !== "vscode") {
+          const agents = "claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff, claude-desktop or vscode";
           throw new UsageError(value === undefined || value.startsWith("-") ? `${arg} needs an agent: ${agents}.` : `${arg}: unknown agent "${value}". The agents: ${agents}.`);
         }
         if (options.setupWrite) throw new UsageError("give one of --write and --remove, once.");
@@ -491,8 +508,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   }
   if (options.vscodeFile && options.setupWrite?.agent !== "vscode") throw new UsageError("--vscode-file is for vscode (setup --write vscode --vscode-file root).");
   if (options.vscodeFile === "root" && options.global) throw new UsageError("--vscode-file root is the project's .mcp.json; --global is VS Code's user profile. Use one.");
-  if (options.global && options.setupWrite?.agent !== "cursor" && options.setupWrite?.agent !== "opencode" && options.setupWrite?.agent !== "roo" && options.setupWrite?.agent !== "kilo" && options.setupWrite?.agent !== "zed" && options.setupWrite?.agent !== "continue" && options.setupWrite?.agent !== "vscode") {
-    throw new UsageError("--global is for cursor (~/.cursor/mcp.json), opencode (~/.config/opencode/opencode.json), roo (mcp_settings.json in the editor's Roo storage), kilo (~/.config/kilo/kilo.json), zed (Zed's settings.json), continue (~/.continue/mcpServers/vibe-atlas.yaml) and vscode (prints code --add-mcp); the other agents have one config file each.");
+  if (options.global && options.setupWrite?.agent !== "cursor" && options.setupWrite?.agent !== "opencode" && options.setupWrite?.agent !== "mimocode" && options.setupWrite?.agent !== "roo" && options.setupWrite?.agent !== "kilo" && options.setupWrite?.agent !== "zed" && options.setupWrite?.agent !== "continue" && options.setupWrite?.agent !== "vscode") {
+    throw new UsageError("--global is for cursor (~/.cursor/mcp.json), opencode (~/.config/opencode/opencode.json), mimocode (~/.config/mimocode/mimocode.json), roo (mcp_settings.json in the editor's Roo storage), kilo (~/.config/kilo/kilo.json), zed (Zed's settings.json), continue (~/.continue/mcpServers/vibe-atlas.yaml) and vscode (prints code --add-mcp); the other agents have one config file each.");
   }
   if ((options.session !== undefined || options.git || options.exportFile !== undefined || options.markdown) && options.command !== "recap") {
     throw new UsageError("--session, --git, --since, --base, --head, --export and --markdown apply only to recap.");

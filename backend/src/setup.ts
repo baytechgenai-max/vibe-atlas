@@ -1,6 +1,6 @@
 /**
  * `vibe-atlas setup [dir]`: the exact lines that add this Vibe Atlas to Claude Code, Codex, Cursor,
- * Gemini CLI, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI, Open Interpreter, Mistral Vibe, Amazon Q CLI, Codebuff, OpenCode, GitHub Copilot CLI, Cline, Claude Desktop and VS Code, with this machine's paths filled in, so nobody has to work out where the clone
+ * Gemini CLI, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI, Open Interpreter, Mistral Vibe, Amazon Q CLI, Codebuff, OpenCode, MiMo Code, GitHub Copilot CLI, Cline, Claude Desktop and VS Code, with this machine's paths filled in, so nobody has to work out where the clone
  * lives or which config scope reaches their project. It prints; it changes nothing. (`setup --write
  * <agent>` makes the change itself, after showing it and asking: `setup-write.ts`.)
  *
@@ -292,6 +292,7 @@ export function setupText(input: SetupInput): string {
   const cursorFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, ".cursor", "mcp.json");
   const vscodeFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, ".vscode", "mcp.json");
   const openCodeFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, "opencode.json");
+  const mimocodeFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, "mimocode.json");
   const rooFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, ".roo", "mcp.json");
   const kiloFile = (input.platform === "win32" ? path.win32 : path.posix).join(input.project, "kilo.json");
   const kiloServer = claudeDesktopServer(input);
@@ -417,6 +418,11 @@ export function setupText(input: SetupInput): string {
     `  OpenCode's terminal does not draw the map: the tools answer in text, with the link to the map.`,
     `  OpenCode users can recap too: ${[...open, "recap", "--agent", "opencode", input.project].map(q).join(" ")}`,
     ``,
+    `MiMo Code, for this project: add this to "mcp" in ${mimocodeFile} (or mimocode.jsonc, .mimocode/mimocode.json; every project: ~/.config/mimocode/mimocode.json, setup --write mimocode --global)`,
+    `  ${memberLine({ type: "local", command: [cursorServer.command, ...cursorServer.args], enabled: true })}`,
+    `  MiMo Code does not draw the map: the tools answer in text, with the link to the map.`,
+    `  MiMo Code users can recap too: ${[...open, "recap", "--agent", "mimocode", input.project].map(q).join(" ")}`,
+    ``,
     `GitHub Copilot CLI, for every project: add this to "mcpServers" in ~/.copilot/mcp-config.json ($COPILOT_HOME/mcp-config.json when set)`,
     `  ${memberLine({ type: "local", command: serverArgs(input)[0], args: serverArgs(input).slice(1), tools: ["*"] })}`,
     `  Copilot CLI's terminal does not draw the map: the tools answer in text, with the link to the map.`,
@@ -466,14 +472,14 @@ export function setupText(input: SetupInput): string {
     `  or for every workspace: code --add-mcp ${q(vscodeAddMcp(input))}`,
     `  VS Code's docs mark .vscode/mcp.json deprecated (removed February 2027): setup --write vscode --vscode-file root writes the project's .mcp.json instead.`,
     ``,
-    `Or let Vibe Atlas make the change for one agent (claude-code, codex, open-interpreter, cursor, gemini, opencode,`,
+    `Or let Vibe Atlas make the change for one agent (claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode,`,
     `copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
     `--remove instead of --write undoes it.`,
     `  ${[...open, "setup", "--write", "claude-code", input.project].map(q).join(" ")}`,
     ``,
     `Then start the agent in your project and ask it to "show me the atlas": the reply has the link`,
     `to the map. Files it edits light up as they change; it can also mark what it reads and plans.`,
-    `Check it in the project: codex mcp list, interpreter mcp list, cursor-agent mcp list, gemini mcp list, qwen mcp list, kimi mcp list, the MCPs list in Crush's sidebar, /mcp in omp, openhands mcp list, codewhale mcp list, forge mcp list, pi mcp list, freehand mcp, vibe mcp list, q mcp list, opencode mcp list, /mcp in copilot, the MCP Servers panel in cline or roo, kilo mcp list, the agent panel's MCP Servers settings in zed, Goose's Extensions screen (desktop) or goose info -v (CLI), or claude mcp list once claude`,
+    `Check it in the project: codex mcp list, interpreter mcp list, cursor-agent mcp list, gemini mcp list, qwen mcp list, kimi mcp list, the MCPs list in Crush's sidebar, /mcp in omp, openhands mcp list, codewhale mcp list, forge mcp list, pi mcp list, freehand mcp, vibe mcp list, q mcp list, opencode mcp list, mimo mcp, /mcp in copilot, the MCP Servers panel in cline or roo, kilo mcp list, the agent panel's MCP Servers settings in zed, Goose's Extensions screen (desktop) or goose info -v (CLI), or claude mcp list once claude`,
     `has been started there (before that it says "not trusted").`,
     `"Already exists"? Remove the old entry first: claude mcp remove --scope user vibe-atlas.`,
     ``,

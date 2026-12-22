@@ -76,6 +76,8 @@ describe("setup --write: parsing", () => {
     expect(parseArgs(["setup", "--write", "claude-desktop", "../shop"], {})).toMatchObject({ dir: "../shop", setupWrite: { action: "write", agent: "claude-desktop" } });
     expect(parseArgs(["setup", "--remove", "vscode", "--global"], {})).toMatchObject({ global: true, setupWrite: { action: "remove", agent: "vscode" } });
     expect(parseArgs(["setup", "--write", "opencode", "--global", "--yes"], {})).toMatchObject({ global: true, yes: true, setupWrite: { action: "write", agent: "opencode" } });
+    expect(parseArgs(["setup", "--write", "mimocode", "--global", "--yes"], {})).toMatchObject({ global: true, yes: true, setupWrite: { action: "write", agent: "mimocode" } });
+    expect(parseArgs(["setup", "--remove", "mimocode"], {})).toMatchObject({ setupWrite: { action: "remove", agent: "mimocode" } });
     expect(parseArgs(["setup", "--write", "copilot", "--yes"], {})).toMatchObject({ yes: true, setupWrite: { action: "write", agent: "copilot" } });
     // Cline: --editor picks its settings file; only for cline.
     expect(parseArgs(["setup", "--write", "cline", "--yes"], {})).toMatchObject({ yes: true, setupWrite: { action: "write", agent: "cline" } });
@@ -106,9 +108,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff, claude-desktop or vscode.');
   });
 });
 
@@ -253,6 +255,29 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("opencode", posix, { home: "/home/ana", env: { OPENCODE_CONFIG_DIR: "/srv/oc" } })).toBe("/home/ana/work/shop/opencode.json");
   });
 
+  test("MiMo Code: the file mimo mcp add would pick (the folder before .mimocode, json before jsonc); the XDG folder or $MIMOCODE_HOME/config for --global", () => {
+    const has = (...files: string[]) => ({ home: "/home/ana", env: {}, exists: (file: string) => files.includes(file) });
+    const project = "/home/ana/work/shop";
+    expect(configFile("mimocode", posix, options)).toBe(`${project}/mimocode.json`);
+    expect(configFile("mimocode", posix, has(`${project}/mimocode.jsonc`))).toBe(`${project}/mimocode.jsonc`);
+    expect(configFile("mimocode", posix, has(`${project}/mimocode.jsonc`, `${project}/mimocode.json`))).toBe(`${project}/mimocode.json`);
+    expect(configFile("mimocode", posix, has(`${project}/.mimocode/mimocode.json`))).toBe(`${project}/.mimocode/mimocode.json`);
+    expect(configFile("mimocode", posix, has(`${project}/.mimocode/mimocode.jsonc`))).toBe(`${project}/.mimocode/mimocode.jsonc`);
+    expect(configFile("mimocode", posix, has(`${project}/.mimocode/mimocode.json`, `${project}/mimocode.jsonc`))).toBe(`${project}/mimocode.jsonc`);
+    expect(configFile("mimocode", posix, has(`${project}/mimocode.json`, `${project}/.mimocode/mimocode.json`))).toBe(`${project}/mimocode.json`);
+    // --global: the two names in the user folder only; the project's files do not count.
+    expect(configFile("mimocode", posix, { ...options, global: true })).toBe("/home/ana/.config/mimocode/mimocode.json");
+    expect(configFile("mimocode", posix, { ...has("/home/ana/.config/mimocode/mimocode.jsonc"), global: true })).toBe("/home/ana/.config/mimocode/mimocode.jsonc");
+    expect(configFile("mimocode", posix, { ...has(`${project}/mimocode.jsonc`, "/home/ana/.config/mimocode/.mimocode/mimocode.jsonc"), global: true })).toBe("/home/ana/.config/mimocode/mimocode.json");
+    expect(configFile("mimocode", { ...posix, platform: "darwin" }, { ...options, global: true })).toBe("/home/ana/.config/mimocode/mimocode.json");
+    expect(configFile("mimocode", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "/srv/xdg" }, global: true })).toBe("/srv/xdg/mimocode/mimocode.json");
+    expect(configFile("mimocode", posix, { home: "/home/ana", env: { MIMOCODE_HOME: "/srv/mimo" }, global: true })).toBe("/srv/mimo/config/mimocode.json");
+    expect(configFile("mimocode", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "/srv/xdg", MIMOCODE_HOME: "/srv/mimo" }, global: true })).toBe("/srv/mimo/config/mimocode.json");
+    expect(configFile("mimocode", posix, { home: "/home/ana", env: { MIMOCODE_HOME: "" }, global: true })).toBe("/home/ana/.config/mimocode/mimocode.json");
+    // The project file does not move with them.
+    expect(configFile("mimocode", posix, { home: "/home/ana", env: { MIMOCODE_HOME: "/srv/mimo", XDG_CONFIG_HOME: "/srv/xdg" } })).toBe(`${project}/mimocode.json`);
+  });
+
   test("Claude Desktop on Linux follows an absolute $XDG_CONFIG_HOME; on Windows, %APPDATA%", () => {
     expect(configFile("claude-desktop", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "/srv/xdg" } })).toBe("/srv/xdg/Claude/claude_desktop_config.json");
     expect(configFile("claude-desktop", posix, { home: "/home/ana", env: { XDG_CONFIG_HOME: "rel/xdg" } })).toBe("/home/ana/.config/Claude/claude_desktop_config.json");
@@ -383,6 +408,12 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("kilo", win, { home: "C:\\Users\\Ana Li", env: { KILO_CONFIG_DIR: "D:\\kc" }, global: true })).toBe("D:\\kc\\kilo.json");
     // OpenCode keeps the XDG layout on Windows too.
     expect(configFile("opencode", win, { ...home, global: true })).toBe("C:\\Users\\Ana Li\\.config\\opencode\\opencode.json");
+    // MiMo Code too: the XDG layout on Windows (xdg-basedir has no Windows branch), or $MIMOCODE_HOME.
+    expect(configFile("mimocode", win, home)).toBe("C:\\work\\shop\\mimocode.json");
+    expect(configFile("mimocode", win, { ...home, global: true })).toBe("C:\\Users\\Ana Li\\.config\\mimocode\\mimocode.json");
+    expect(configFile("mimocode", win, { home: "C:\\Users\\Ana Li", env: { XDG_CONFIG_HOME: "D:\\xdg" }, global: true })).toBe("D:\\xdg\\mimocode\\mimocode.json");
+    expect(configFile("mimocode", win, { home: "C:\\Users\\Ana Li", env: { MIMOCODE_HOME: "D:\\mimo" }, global: true })).toBe("D:\\mimo\\config\\mimocode.json");
+    expect(configFile("mimocode", win, { home: "C:\\Users\\Ana Li", env: {}, exists: (file: string) => file === "C:\\work\\shop\\.mimocode\\mimocode.jsonc" })).toBe("C:\\work\\shop\\.mimocode\\mimocode.jsonc");
     expect(configFile("codex", win, { home: "C:\\Users\\Ana Li", env: { CODEX_HOME: "D:\\codex" } })).toBe("D:\\codex\\config.toml");
   });
 
@@ -435,6 +466,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     // OpenCode: Cursor's two entries, as one command array, switched on.
     expect(entryFor("opencode", posix)).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live", "--root", posix.project], enabled: true });
     expect(entryFor("opencode", posix, true)).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live"], enabled: true });
+    // MiMo Code: the same two entries (a terminal agent: no PATH needed through npx).
+    expect(entryFor("mimocode", posix)).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live", "--root", posix.project], enabled: true });
+    expect(entryFor("mimocode", posix, true)).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live"], enabled: true });
     // Roo Code: Cline's entry for the project file; the user file serves every project, so no --root (Roo starts the server in the workspace folder).
     expect(entryFor("roo", posix)).toEqual({ type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", posix.project] });
     expect(entryFor("roo", posix, true)).toEqual({ type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live"] });
@@ -468,6 +502,7 @@ describe("setup --write: where each agent keeps its servers", () => {
     const path3 = { PATH: `${bin}:/usr/local/bin:/usr/bin:/bin` };
     expect(entryFor("roo", viaNpx)).toEqual({ type: "stdio", command: `${bin}/npx`, args, env: path3 });
     expect(entryFor("roo", viaNpx, true)).toEqual({ type: "stdio", command: `${bin}/npx`, args: args.slice(0, 4), env: path3 });
+    expect(entryFor("mimocode", viaNpx)).toEqual({ type: "local", command: [`${bin}/npx`, ...args], enabled: true });
     expect(entryFor("kilo", viaNpx)).toEqual({ type: "local", command: [`${bin}/npx`, ...args], enabled: true, environment: path3 });
     expect(entryFor("kilo", viaNpx, true)).toEqual({ type: "local", command: [`${bin}/npx`, ...args.slice(0, 4)], enabled: true, environment: path3 });
     expect(entryFor("roo", { ...viaNpx, platform: "win32" })).not.toHaveProperty("env");
@@ -482,8 +517,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(JSON.parse(edit.text).mcpServers["vibe-atlas"].env).toEqual({ PATH: `${bin}:/usr/local/bin:/usr/bin:/bin` });
     expect(planJson(edit.text, entryFor("claude-desktop", viaNpx)).status).toBe("same");
     // The printed Claude Desktop member is the entry --write writes.
-    // The tenth such line: Deep Code CLI's, oh-my-pi's, Forge's, OpenCode's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's and Zed's come first.
-    const line = setupText(viaNpx).split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`))[9]!;
+    // The eleventh such line: Deep Code CLI's, oh-my-pi's, Forge's, OpenCode's, MiMo Code's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's and Zed's come first.
+    const line = setupText(viaNpx).split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`))[10]!;
     expect(JSON.parse(`{${line.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", viaNpx));
   });
 });
@@ -858,6 +893,7 @@ describe("setup --write: in a temporary HOME", () => {
     "amazon-q": () => path.join(home, ".aws", "amazonq", "mcp.json"),
     codebuff: () => path.join(home, ".agents", "mcp.json"),
     opencode: () => path.join(project, "opencode.json"),
+    mimocode: () => path.join(project, "mimocode.json"),
     copilot: () => path.join(home, ".copilot", "mcp-config.json"),
     cline: () => path.join(home, ".cline", "data", "settings", "cline_mcp_settings.json"),
     roo: () => path.join(project, ".roo", "mcp.json"),
@@ -904,6 +940,8 @@ describe("setup --write: in a temporary HOME", () => {
     // A user config.toml as Vibe's docs and `vibe mcp add` (tomlkit) write it: comments, other sections, one [[mcp_servers]].
     vibe: `# my vibe config\nactive_model = "devstral-small"\n\n[session_logging]\nsave_dir = "~/vibe-logs" # keep\n\n# a remote server\n[[mcp_servers]]\nname = "github"\ntransport = "stdio"\ncommand = "gh-mcp"\nargs = []\n\n[[mcp_servers]]\nname = "linear"\ntransport = "http"\nurl = "https://mcp.linear.app/mcp"\n`,
     opencode: `{\n  "$schema": "https://opencode.ai/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n}\n`,
+    // As MiMo Code's configs are written (JSONC, comments and trailing commas): its own schema and keys.
+    mimocode: `{\n  "$schema": "https://mimo.xiaomi.com/mimocode/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n  "model": "xiaomi/mimo-v2.5",\n}\n`,
     copilot: `{\n  // personal servers\n  "mcpServers": {\n    "github": {\n      "type": "local",\n      "command": "gh-mcp",\n      "args": ["--all"],\n      "env": {},\n      "tools": ["*"]\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp",\n      "headers": { "CONTEXT7_API_KEY": "YOUR-API-KEY" },\n      "tools": ["*"]\n    }\n  },\n  "trusted_folders": ["/x"]\n}\n`,
     cline: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "disabled": false,\n      "autoApprove": ["list_issues"],\n      "timeout": 60\n    },\n    "remote": {\n      "url": "https://example.com/mcp",\n      "type": "streamableHttp",\n      "disabled": true,\n      "autoApprove": []\n    }\n  }\n}`,
     roo: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "alwaysAllow": ["list_issues"],\n      "disabled": false,\n      "timeout": 60\n    },\n    "remote": {\n      "type": "streamable-http",\n      "url": "https://example.com/mcp",\n      "headers": {},\n      "disabled": true\n    }\n  }\n}`,
@@ -1053,6 +1091,12 @@ describe("setup --write: in a temporary HOME", () => {
         expect(parsed.mcp.github.environment).toEqual({ GITHUB_TOKEN: "{env:GITHUB_TOKEN}" });
         expect(parsed.mcp["vibe-atlas"]).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live", "--root", project], enabled: true });
       }
+      if (agent === "mimocode") {
+        for (const kept of ["// project settings", `"$schema": "https://mimo.xiaomi.com/mimocode/config.json"`, `"model": "xiaomi/mimo-v2.5",`]) expect(after).toContain(kept);
+        const parsed = JSON.parse(blankTrailingCommas(blankJsonComments(after)));
+        expect(parsed.mcp.github.environment).toEqual({ GITHUB_TOKEN: "{env:GITHUB_TOKEN}" });
+        expect(parsed.mcp["vibe-atlas"]).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live", "--root", project], enabled: true });
+      }
       if (agent === "vscode") {
         for (const kept of ["// workspace servers", "/* the GitHub one */", "${input:gh-token}"]) expect(after).toContain(kept);
         expect(JSON.parse(blankJsonComments(after)).servers["vibe-atlas"]).toEqual({ type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live", "--root", project] });
@@ -1109,7 +1153,7 @@ describe("setup --write: in a temporary HOME", () => {
     test(`${agent}: a malformed file is refused and left alone`, async () => {
       const file = files[agent]();
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      const broken = agent === "codex" || agent === "open-interpreter" ? `[mcp_servers.github\ncommand = "gh"` : agent === "vibe" ? `[[mcp_servers]]\nname = "github"\ncommand = "gh` : `{"${agent === "vscode" ? "servers" : agent === "opencode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : "mcpServers"}": {"github": {"command": "gh"}`;
+      const broken = agent === "codex" || agent === "open-interpreter" ? `[mcp_servers.github\ncommand = "gh"` : agent === "vibe" ? `[[mcp_servers]]\nname = "github"\ncommand = "gh` : `{"${agent === "vscode" ? "servers" : agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : "mcpServers"}": {"github": {"command": "gh"}`;
       fs.writeFileSync(file, broken);
       expect(await run(agent)).toBe(1);
       expect(output).toContain(agent === "codex" || agent === "open-interpreter" || agent === "vibe" ? "not valid TOML" : "not valid JSON");
@@ -1808,6 +1852,67 @@ describe("setup --write: in a temporary HOME", () => {
     expect(JSON.parse(fs.readFileSync(global, "utf8")).mcp.servers["vibe-atlas"]).toEqual({ type: "local", command: ["old"] });
   });
 
+  test("MiMo Code: the project's mimocode.json, or the .mimocode/mimocode.jsonc it has; --global the XDG folder or $MIMOCODE_HOME/config; the reply says the map does not draw there", async () => {
+    expect(await run("mimocode")).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(project, "mimocode.json"), "utf8")).mcp["vibe-atlas"]).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live", "--root", project], enabled: true });
+    expect(output).toContain(`Start mimo in ${project}`);
+    expect(output).toContain("does not draw MCP Apps views");
+    expect(output).toContain("the tools answer in text");
+    expect(output).toContain("vibe-atlas recap --agent mimocode");
+    expect(await run("mimocode", { action: "remove" })).toBe(0);
+    fs.rmSync(path.join(project, "mimocode.json"));
+    // A .mimocode/mimocode.jsonc already there is the file used (mimo mcp add picks the folder's files first, then .mimocode's).
+    const nested = path.join(project, ".mimocode", "mimocode.jsonc");
+    fs.mkdirSync(path.dirname(nested), { recursive: true });
+    const text = `{\n  // mine\n  "mcp": {\n    "github": { "type": "local", "command": ["gh-mcp"], },\n  },\n}\n`;
+    fs.writeFileSync(nested, text);
+    expect(await run("mimocode")).toBe(0);
+    expect(fs.existsSync(path.join(project, "mimocode.json"))).toBe(false);
+    const after = fs.readFileSync(nested, "utf8");
+    expect(after).toContain("// mine");
+    expect(JSON.parse(blankTrailingCommas(blankJsonComments(after))).mcp["vibe-atlas"].enabled).toBe(true);
+    // --remove finds the file that has the entry, even when mimo mcp add would pick another one first.
+    fs.writeFileSync(path.join(project, "mimocode.json"), `{}\n`);
+    output = "";
+    expect(await run("mimocode", { action: "remove" })).toBe(0);
+    expect(fs.readFileSync(nested, "utf8")).toBe(text);
+    expect(fs.readFileSync(path.join(project, "mimocode.json"), "utf8")).toBe(`{}\n`);
+    // --global: $XDG_CONFIG_HOME/mimocode or $MIMOCODE_HOME/config, no --root.
+    expect(await run("mimocode", { global: true, env: { ...desktopEnv(), MIMOCODE_HOME: undefined } })).toBe(0);
+    const global = path.join(desktopEnv().XDG_CONFIG_HOME, "mimocode", "mimocode.json");
+    expect(JSON.parse(fs.readFileSync(global, "utf8")).mcp["vibe-atlas"]).toEqual({ type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live"], enabled: true });
+    const homeDir = path.join(home, "mimo-home");
+    expect(await run("mimocode", { global: true, env: { ...desktopEnv(), MIMOCODE_HOME: homeDir } })).toBe(0);
+    expect(fs.existsSync(path.join(homeDir, "config", "mimocode.json"))).toBe(true);
+    // An existing mimocode.jsonc in the global folder is the one written there.
+    const xdg = path.join(home, "xdg-mimo");
+    fs.mkdirSync(path.join(xdg, "mimocode"), { recursive: true });
+    fs.writeFileSync(path.join(xdg, "mimocode", "mimocode.jsonc"), `{\n  "model": "x", // global\n}\n`);
+    expect(await run("mimocode", { global: true, env: { ...desktopEnv(), XDG_CONFIG_HOME: xdg } })).toBe(0);
+    expect(fs.existsSync(path.join(xdg, "mimocode", "mimocode.json"))).toBe(false);
+    expect(fs.readFileSync(path.join(xdg, "mimocode", "mimocode.jsonc"), "utf8")).toContain("// global");
+  });
+
+  test("MiMo Code: the user's timeout, sampling and alwaysDirectTools are kept; a disabled entry is switched on; {env:NAME} and {file:path} in a path are refused", async () => {
+    const file = files.mimocode();
+    const base = { type: "local", command: [posix.nodeAbsolute, posix.script, "--stdio", "--live", "--root", project] };
+    fs.writeFileSync(file, JSON.stringify({ mcp: { "vibe-atlas": { ...base, enabled: true, timeout: 20000, sampling: "allow", alwaysDirectTools: ["show_map"] } } }));
+    output = "";
+    expect(await run("mimocode")).toBe(0);
+    expect(output).toContain("nothing to change");
+    fs.writeFileSync(file, JSON.stringify({ mcp: { "vibe-atlas": { ...base, enabled: false, timeout: 20000 } } }));
+    output = "";
+    expect(await run("mimocode")).toBe(0);
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).mcp["vibe-atlas"]).toEqual({ ...base, enabled: true, timeout: 20000 });
+    fs.rmSync(file);
+    for (const script of ["/opt/{env:HOME}/vibe/index.js", "/opt/{file:x}/vibe/index.js"]) {
+      output = "";
+      expect(await run("mimocode", { input: { ...input(), script } })).toBe(1);
+      expect(output).toContain("MiMo Code reads {env:NAME} and {file:path}");
+      expect(fs.existsSync(file)).toBe(false);
+    }
+  });
+
   test("CODEX_HOME and GEMINI_CLI_HOME are followed; a CODEX_HOME that does not exist is refused, as Codex refuses it", async () => {
     const codexHome = path.join(home, "codex-home");
     expect(await run("codex", { env: { CODEX_HOME: codexHome } })).toBe(1);
@@ -1879,6 +1984,7 @@ describe("setup --write: in a temporary HOME", () => {
     expect(output).toContain("nothing to change");
   });
 
+  test("freehand: the user file is written and removed; the output names FREEHAND_HOME and recap --agent freehand", async () => {
     expect(await run("freehand", { env: { FREEHAND_HOME: path.join(home, "fh") } })).toBe(0);
     expect(JSON.parse(fs.readFileSync(path.join(home, "fh", "config.json"), "utf8")).mcp_servers["vibe-atlas"]).toEqual(SERVER);
     expect(fs.existsSync(path.join(home, ".freehand"))).toBe(false);
@@ -1899,6 +2005,8 @@ describe("setup --write: in a temporary HOME", () => {
     output = "";
     expect(await run("freehand", { env: { FREEHAND_HOME: path.dirname(file) } })).toBe(1);
     expect(fs.readFileSync(file, "utf8")).toBe(`{\n "mcp_servers": {,}\n}\n`);
+  });
+
   test("codebuff: the user file is written and removed; the output names the user file and recap --agent codebuff", async () => {
     expect(await run("codebuff")).toBe(0);
     expect(JSON.parse(fs.readFileSync(path.join(home, ".agents", "mcp.json"), "utf8")).mcpServers["vibe-atlas"]).toEqual(SERVER);
@@ -2235,18 +2343,22 @@ describe("setup: the printed Claude Desktop and VS Code entries", () => {
     expect(text).toContain(`"servers" in /home/ana/work/shop/.vscode/mcp.json`);
     // Two spaces in: the Cursor file's own member is deeper.
     const lines = text.split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`));
-    expect(lines).toHaveLength(11);
+    expect(lines).toHaveLength(12);
     expect(JSON.parse(`{${lines[0]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("deepcode", posix));
     expect(JSON.parse(`{${lines[1]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("omp", posix));
     expect(JSON.parse(`{${lines[2]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("forge", posix));
     expect(JSON.parse(`{${lines[3]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("opencode", posix));
-    expect(JSON.parse(`{${lines[4]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("copilot", posix));
-    expect(JSON.parse(`{${lines[5]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("cline", posix));
-    expect(JSON.parse(`{${lines[6]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("roo", posix));
-    expect(JSON.parse(`{${lines[7]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("kilo", posix));
-    expect(JSON.parse(`{${lines[8]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("zed", posix));
-    expect(JSON.parse(`{${lines[9]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
-    expect(JSON.parse(`{${lines[10]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    expect(JSON.parse(`{${lines[4]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("mimocode", posix));
+    expect(JSON.parse(`{${lines[5]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("copilot", posix));
+    expect(JSON.parse(`{${lines[6]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("cline", posix));
+    expect(JSON.parse(`{${lines[7]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("roo", posix));
+    expect(JSON.parse(`{${lines[8]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("kilo", posix));
+    expect(JSON.parse(`{${lines[9]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("zed", posix));
+    expect(JSON.parse(`{${lines[10]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
+    expect(JSON.parse(`{${lines[11]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    expect(text).toContain(`"mcp" in /home/ana/work/shop/mimocode.json`);
+    expect(setupText(win)).toContain(`"mcp" in C:\\work\\shop\\mimocode.json`);
+    expect(text).toContain("recap --agent mimocode");
     // Zed: the project's file, the user's, and what it does not draw.
     expect(text).toContain(`"context_servers" in /home/ana/work/shop/.zed/settings.json (every project: ~/.config/zed/settings.json, setup --write zed --global)`);
     expect(setupText(win)).toContain(`"context_servers" in C:\\work\\shop\\.zed\\settings.json (every project: %APPDATA%\\Zed\\settings.json`);
@@ -2374,6 +2486,8 @@ describe("setup: the printed Gemini CLI line", () => {
     expect(winLine).toBe('freehand mcp add vibe-atlas -- node "C:\\Users\\Ana Li\\vibe-atlas\\backend\\dist\\index.js" --stdio --live');
     expect(setupText(posix)).toContain("recap --agent freehand /home/ana/work/shop");
     expect(setupText(posix)).toContain("$FREEHAND_HOME");
+  });
+
   test("amazon-q: the q mcp add line and setup --write amazon-q", () => {
     const line = setupText(posix).split("\n").find((l) => l.trim().startsWith("q mcp add"))!.trim();
     expect(line).toBe("q mcp add --name vibe-atlas --command node --args '/home/ana/code/vibe atlas/backend/dist/index.js' --args --stdio --args --live");
@@ -2381,6 +2495,8 @@ describe("setup: the printed Gemini CLI line", () => {
     expect(winLine).toBe('q mcp add --name vibe-atlas --command node --args "C:\\Users\\Ana Li\\vibe-atlas\\backend\\dist\\index.js" --args --stdio --args --live');
     expect(setupText(posix)).toContain("recap --agent amazon-q /home/ana/work/shop");
     expect(setupText(posix)).toContain("~/.aws/amazonq/mcp.json");
+  });
+
   test("codebuff: the printed lines name the user file and recap --agent codebuff (Codebuff has no mcp add command)", () => {
     const text = setupText(posix);
     expect(text).toContain("Codebuff (Freebuff), for every project (written to ~/.agents/mcp.json");
