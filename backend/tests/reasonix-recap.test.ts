@@ -284,6 +284,17 @@ describe("Reasonix paths and names, per system", () => {
     expect(slug).toMatch(/-[0-9a-f]{16}$/);
     expect(reasonixWorkspaceSlug(long, "linux")).toBe(slug);
     expect(reasonixWorkspaceSlug("/" + Array.from({ length: 40 }, (_, i) => `other-${i}-with-a-long-name`).join("/"), "linux")).not.toBe(slug);
+    // The 238-byte cut backs off whole runes, as boundFilenameComponent does: a 4-byte rune ending at the cut stays,
+    // one straddling it goes (never a U+FFFD replacement).
+    const whole = "/" + "a".repeat(233) + "😀" + "z".repeat(30);
+    const wholeSlug = reasonixWorkspaceSlug(whole, "linux");
+    expect(Buffer.byteLength(wholeSlug)).toBe(238 + 17);
+    expect(wholeSlug.startsWith("/".replace("/", "-") + "a".repeat(233) + "😀-")).toBe(true);
+    const split = "/" + "a".repeat(234) + "😀" + "z".repeat(30);
+    const splitSlug = reasonixWorkspaceSlug(split, "linux");
+    expect(Buffer.byteLength(splitSlug)).toBe(235 + 17);
+    expect(splitSlug.includes("\uFFFD")).toBe(false);
+    expect(splitSlug.startsWith("-" + "a".repeat(234) + "-")).toBe(true);
   });
 
   test("project and global session folders: <state>/projects/<slug>/sessions and <state>/sessions", () => {
@@ -417,6 +428,9 @@ describe("Reasonix session files on disk", () => {
     expect(parsed.toolCalls).toBe(1);
     expect(parsed.touches.map((t) => `${t.tool}:${t.kind}`)).toEqual(["read_file:read"]);
     expect(await reasonixActivity(plainFile)).toBe(new Date(2026, 11, 19, 9, 0).getTime());
+    // Go's zero time is unset: the file's own mtime answers, not year 1.
+    expect(await reasonixActivity(plainFile, { updated_at: "0001-01-01T00:00:00Z" })).toBe(new Date(2026, 11, 19, 9, 0).getTime());
+    expect(await reasonixActivity(plainFile, { updated_at: "2026-12-19T10:00:00Z" })).toBe(Date.parse("2026-12-19T10:00:00Z"));
   });
 
   test("a 1.x schema 2 DAG log reads the selected head's chain; a fork head is not mixed in; topic_title is the AI title", async () => {

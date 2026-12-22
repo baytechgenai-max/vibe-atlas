@@ -96,10 +96,11 @@ type Env = Record<string, string | undefined>;
 const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
 const obj = (value: unknown): Record<string, unknown> => (value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
 const finite = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
+/** A timestamp string; Go's zero `time.Time` (`0001-01-01T00:00:00Z`) is unset (`IsZero`), never an activity time. */
 const ms = (value: unknown): number | undefined => {
   if (typeof value !== "string" || value.trim() === "") return undefined;
   const t = Date.parse(value);
-  return Number.isFinite(t) ? t : undefined;
+  return Number.isFinite(t) && t > 0 ? t : undefined;
 };
 const homeOf = (env: Env, platform: NodeJS.Platform): string => (platform === "win32" ? env.USERPROFILE || env.HOME : env.HOME || env.USERPROFILE) || os.homedir();
 const platformPath = (platform: NodeJS.Platform): typeof path.posix => (platform === "win32" ? path.win32 : path.posix);
@@ -203,11 +204,13 @@ function fnv64a(text: string): Uint8Array {
 export function reasonixWorkspaceSlug(absPath: string, platform: NodeJS.Platform = process.platform): string {
   const raw = platform === "win32" ? absPath.toLowerCase() : absPath;
   const slug = raw.replace(/[/\\:]/g, "-");
-  if (Buffer.byteLength(slug, "utf8") <= 255) return slug;
-  let prefix = Buffer.from(slug, "utf8").subarray(0, 255 - 17);
-  let text = prefix.toString("utf8");
-  // Back off to a rune boundary.
-  while (text.length > 0 && Buffer.byteLength(text, "utf8") > prefix.length) text = text.slice(0, -1);
+  const bytes = Buffer.from(slug, "utf8");
+  if (bytes.length <= 255) return slug;
+  // boundFilenameComponent (paths.go:486-512): s[:238], then back off to a rune boundary (a continuation byte at the
+  // cut means the rune that owns it started earlier and extends past it), then -<16 hex fnv64a>.
+  let cut = 255 - 17;
+  while (cut > 0 && (bytes[cut]! & 0xc0) === 0x80) cut--;
+  const text = bytes.subarray(0, cut).toString("utf8");
   const hex = Buffer.from(fnv64a(slug)).toString("hex");
   return `${text}-${hex}`;
 }
