@@ -456,6 +456,55 @@ describe("Reasonix event-log edges: probe, append index 0, pretty-printed head, 
   });
 });
 
+describe("Reasonix listing and detection edges", () => {
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-reasonix-list-")));
+  afterAll(() => removeTempDir(tmp));
+  const state = path.join(tmp, "state");
+  const repo = path.join(tmp, "work", "app");
+  fs.mkdirSync(repo, { recursive: true });
+  const folder = reasonixProjectSessionDir(state, repo);
+  fs.mkdirSync(folder, { recursive: true });
+  const env = { VIBE_ATLAS_REASONIX_DIR: state };
+
+  test("a cleanup-pending session is hidden; ties in activity sort by path ascending", async () => {
+    const when = "2026-12-20T10:00:00Z";
+    const write = (name: string, meta: Record<string, unknown>) => {
+      fs.writeFileSync(path.join(folder, `${name}.jsonl`), jsonl([user("hi", 0)]));
+      fs.writeFileSync(path.join(folder, `${name}.jsonl.meta`), JSON.stringify({ id: name, created_at: when, updated_at: when, ...meta }));
+    };
+    write("20261220-100000.000000000-b", {});
+    write("20261220-100000.000000000-a", {});
+    write("20261220-100000.000000000-removed", {});
+    fs.writeFileSync(path.join(folder, "20261220-100000.000000000-removed.cleanup-pending.json"), JSON.stringify({ operation: "delete" }));
+    const found = await findReasonixSessions([repo], env);
+    expect(found.map((s) => s.id)).toEqual(["20261220-100000.000000000-a", "20261220-100000.000000000-b"]);
+  });
+
+  test("a first line longer than the detection read (a big system prompt) is still Reasonix inside its sessions folder", async () => {
+    const name = "20261220-120000.000000000-deepseek-flash";
+    const file = path.join(folder, `${name}.jsonl`);
+    fs.writeFileSync(file, jsonl([said("system", { content: "x".repeat(70_000) }), user("hi", 0)]));
+    expect(await isReasonixSession(file, env)).toBe(true);
+    // The same file elsewhere, with no sidecar, cannot be told: false.
+    const copy = path.join(tmp, "copy.jsonl");
+    fs.copyFileSync(file, copy);
+    expect(await isReasonixSession(copy, env)).toBe(false);
+  });
+
+  test("an old tool call with an empty name is named by its result and mapped; one its result never names is not counted", () => {
+    const parsed = parseReasonixSession(
+      jsonl([
+        assistant(0, [{ id: "old1", name: "", arguments: JSON.stringify({ path: "src/a.ts" }) }, { id: "old2", name: "", arguments: "{}" }]),
+        tool("old1", "read_file", "1\tcode"),
+        tool("old2", "", "orphan output"),
+      ]),
+      ROOT,
+    );
+    expect(parsed.toolCalls).toBe(1);
+    expect(parsed.touches.map((t) => `${t.tool}:${t.kind}`)).toEqual(["read_file:read"]);
+  });
+});
+
 describe("Reasonix session files on disk", () => {
   const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-reasonix-")));
   afterAll(() => removeTempDir(tmp));

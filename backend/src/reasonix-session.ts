@@ -236,6 +236,12 @@ export function isReasonixTranscriptName(name: string): boolean {
 const stemOf = (file: string): string => file.replace(/\.jsonl$/, "");
 const metaPathOf = (file: string): string => `${file}.meta`;
 const eventLogOf = (file: string): string => `${stemOf(file)}.events.jsonl`;
+const cleanupPendingOf = (file: string): string => `${stemOf(file)}.cleanup-pending.json`;
+
+/** `IsCleanupPending` (save.go:1514-1522) / `IsVisibleSession`: a session logically removed, hidden until its files go. */
+async function isCleanupPending(file: string): Promise<boolean> {
+  return (await fs.stat(cleanupPendingOf(file)).catch(() => null)) !== null;
+}
 
 async function readMeta(file: string): Promise<Record<string, unknown> | undefined> {
   try {
@@ -274,11 +280,13 @@ export async function findReasonixSessions(dirs: readonly string[], env: Env = p
       if (!stat?.isFile()) continue;
       const meta = await readMeta(file);
       if (meta?.superseded === true) continue;
+      if (await isCleanupPending(file)) continue;
       const modified = await reasonixActivity(file, meta);
       if (!found.has(file)) found.set(file, { id: name.slice(0, -".jsonl".length), file, modified, agent: "reasonix", cwd: dir });
     }
   }
-  return [...found.values()].sort((a, b) => b.modified - a.modified);
+  // Newest first, ties by path ascending (session_order.go:60-65).
+  return [...found.values()].sort((a, b) => b.modified - a.modified || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
 }
 
 /**
@@ -295,22 +303,25 @@ export async function isReasonixSession(file: string, env: Env = process.env): P
     const buffer = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
     const first = buffer.toString("utf8", 0, bytesRead).split("\n").find((l) => l.trim() !== "");
-    if (!first) return false;
-    let r: Record<string, unknown>;
-    try {
-      r = obj(JSON.parse(first));
-    } catch {
-      return false;
+    if (first !== undefined) {
+      let r: Record<string, unknown> | undefined;
+      try {
+        r = obj(JSON.parse(first));
+      } catch {
+        // A first line longer than the read prefix (a big system prompt) or not JSON: judge by the sidecars and folder.
+      }
+      if (r) {
+        if (typeof r.role !== "string" || !["system", "user", "assistant", "tool"].includes(r.role)) return false;
+        if (typeof r.type === "string") return false;
+        const flatCalls = Array.isArray(r.tool_calls) && r.tool_calls.some((tc) => {
+          const t = obj(tc);
+          return !("function" in t) && typeof t.name === "string" && ("arguments" in t || "id" in t);
+        });
+        if (flatCalls) return true;
+        const ownKeys = ["createdAt", "tool_execution", "raw_content", "provider_content", "host_authored", "local_only", "interrupted_turn", "reasoning_id", "reasoning_signature", "workDurationMs", "thoughtMs", "memoryCitations", "modelRef", "decision_receipt", "agent_composition", "tool_failure", "edited"];
+        if (ownKeys.some((k) => k in r)) return true;
+      }
     }
-    if (typeof r.role !== "string" || !["system", "user", "assistant", "tool"].includes(r.role)) return false;
-    if (typeof r.type === "string") return false;
-    const flatCalls = Array.isArray(r.tool_calls) && r.tool_calls.some((tc) => {
-      const t = obj(tc);
-      return !("function" in t) && typeof t.name === "string" && ("arguments" in t || "id" in t);
-    });
-    if (flatCalls) return true;
-    const ownKeys = ["createdAt", "tool_execution", "raw_content", "provider_content", "host_authored", "local_only", "interrupted_turn", "reasoning_id", "reasoning_signature", "workDurationMs", "thoughtMs", "memoryCitations", "modelRef", "decision_receipt", "agent_composition", "tool_failure", "edited"];
-    if (ownKeys.some((k) => k in r)) return true;
     const meta = await readMeta(file);
     if (meta && "created_at" in meta && "updated_at" in meta && "id" in meta) return true;
     const log = await fs.stat(eventLogOf(file)).catch(() => null);
@@ -354,6 +365,7 @@ export async function newestReasonixFolders(env: Env = process.env, max = 6): Pr
       if (!stat?.isFile()) continue;
       const meta = await readMeta(file);
       if (meta?.superseded === true) continue;
+      if (await isCleanupPending(file)) continue;
       const modified = await reasonixActivity(file, meta);
       if (!best || modified > best.modified) best = { modified, root: str(meta?.workspace_root) };
     }
@@ -409,10 +421,10 @@ interface ToolResult {
 }
 
 interface Call {
+  /** Empty until the tool result names it (an old session's unnamed call); such a call is skipped when none does. */
   name: string;
   args: Record<string, unknown>;
   at?: number;
-  touch?: Touch;
   result?: ToolResult;
 }
 
@@ -423,6 +435,7 @@ interface MessageLine {
   raw_content?: string;
   tool_calls?: unknown[];
   tool_call_id?: string;
+  name?: string;
   tool_execution?: Record<string, unknown>;
   tool_failure?: Record<string, unknown>;
   createdAt?: number;
@@ -693,8 +706,11 @@ export class ReasonixSession {
       const calls = Array.isArray(r.tool_calls) ? r.tool_calls : [];
       for (const raw of calls) {
         const tc = obj(raw);
-        const name = str(tc.name);
-        if (!name) continue;
+        const id = str(tc.id);
+        // Old sessions (#4727) can carry a tool call with an empty name; its tool result names it
+        // (backfillToolCallNames, provider.go:484-517), so keep the call by id until the result arrives.
+        const name = str(tc.name) ?? "";
+        if (!name && !id) continue;
         let args: Record<string, unknown> = {};
         if (typeof tc.arguments === "string" && tc.arguments.trim() !== "") {
           try {
@@ -703,9 +719,8 @@ export class ReasonixSession {
             args = {};
           }
         } else if (tc.arguments && typeof tc.arguments === "object") args = obj(tc.arguments);
-        const call: Call = { name, args, ...(at !== undefined ? { at } : {}), touch: this.touchFrom(name, args) };
+        const call: Call = { name, args, ...(at !== undefined ? { at } : {}) };
         this.calls.push(call);
-        const id = str(tc.id);
         if (id) this.pending.set(id, call);
       }
       return true;
@@ -715,6 +730,10 @@ export class ReasonixSession {
       const call = id ? this.pending.get(id) : undefined;
       if (!call || !id) return true;
       this.pending.delete(id);
+      if (call.name === "") {
+        const named = str(r.name);
+        if (named) call.name = named;
+      }
       const result: ToolResult = { content: typeof r.content === "string" ? r.content : "" };
       if (typeof r.raw_content === "string" && r.raw_content !== "") result.rawContent = r.raw_content;
       if (r.tool_execution && typeof r.tool_execution === "object" && !Array.isArray(r.tool_execution)) result.execution = r.tool_execution;
@@ -801,9 +820,11 @@ export class ReasonixSession {
   /** Puts the calls on the session as touches, with how each ended. */
   finish(): ParsedSession {
     for (const call of this.calls) {
+      // A call with no name, and a result that named none either: nothing the recap can map.
+      if (call.name === "") continue;
       this.session.toolCalls++;
       if (call.at !== undefined && (this.session.firstCall === undefined || call.at < this.session.firstCall)) this.session.firstCall = call.at;
-      const touch = call.touch;
+      const touch = this.touchFrom(call.name, call.args);
       if (!touch) continue;
       if (call.at !== undefined) touch.at = call.at;
       const result = call.result;
