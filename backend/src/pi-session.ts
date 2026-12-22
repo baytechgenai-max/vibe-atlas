@@ -84,6 +84,10 @@ export const PI_NO_RESULT = "pi's session file has the call but no result (the s
 export const PI_ABORTED = "the command was stopped while it ran (aborted in pi)";
 /** Why a command's outcome is unknown when pi's shell ended without an exit code (killed by a signal). */
 export const PI_NO_EXIT = "pi's shell ended without an exit code (the command was killed by a signal)";
+/** The same three for Janus, which runs the pi engine (v0.3.2 ships pi 1.6.1) under its own name. */
+export const JANUS_NO_RESULT = "Janus's session file has the call but no result (the session ended while it ran)";
+export const JANUS_ABORTED = "the command was stopped while it ran (aborted in Janus)";
+export const JANUS_NO_EXIT = "Janus's shell ended without an exit code (the command was killed by a signal)";
 
 type Env = Record<string, string | undefined>;
 
@@ -168,6 +172,8 @@ interface ShellRun {
 export interface PiOptions {
   /** Entry ids already in the session this one was forked from (`parentSession`, `SessionManager.forkFrom`): their work ran there. */
   skipIds?: ReadonlySet<string>;
+  /** "janus" when reading a Janus session: the same pi engine format (Janus v0.3.2 ships pi 1.6.1), own app name and wording. */
+  agent?: "pi" | "janus";
 }
 
 function time(entry: Record<string, unknown>, message?: Record<string, unknown>): number | undefined {
@@ -197,9 +203,14 @@ export class PiSession {
     private readonly options: PiOptions = {},
   ) {
     this.session = into ?? { id: "", agent: "pi", toolCalls: 0, subagents: 0, touches: [] };
-    this.session.agent = "pi";
+    this.session.agent = this.options.agent ?? "pi";
     this.session.cwd ??= cwd;
   }
+
+  /** The app's wording for an outcome the session file does not record. */
+  private get noResult(): string { return this.options.agent === "janus" ? JANUS_NO_RESULT : PI_NO_RESULT; }
+  private get aborted(): string { return this.options.agent === "janus" ? JANUS_ABORTED : PI_ABORTED; }
+  private get noExit(): string { return this.options.agent === "janus" ? JANUS_NO_EXIT : PI_NO_EXIT; }
 
   private span(ms: number | undefined): void {
     if (ms === undefined) return;
@@ -316,12 +327,12 @@ export class PiSession {
   private shellTouch(run: ShellRun): Touch {
     const touch: Touch = { tool: "bashExecution", kind: "run", paths: [], command: run.command, ...(run.at !== undefined ? { at: run.at } : {}) };
     if (run.cancelled) {
-      touch.resultUnknown = PI_ABORTED;
+      touch.resultUnknown = this.aborted;
       return touch;
     }
     const output = keep(run.output);
     if (run.exitCode === undefined) {
-      touch.resultUnknown = PI_NO_EXIT;
+      touch.resultUnknown = this.noExit;
       return touch;
     }
     if (run.exitCode === 0) runResult(touch, output, false);
@@ -384,7 +395,7 @@ export class PiSession {
     const touch: Touch = { tool: c.name, kind: "run", paths: [], command };
     const r = c.result;
     if (!r) {
-      touch.resultUnknown = PI_NO_RESULT;
+      touch.resultUnknown = this.noResult;
       return touch;
     }
     if (!r.isError) {
@@ -407,11 +418,11 @@ export class PiSession {
       return touch;
     }
     if (/^Command aborted$/.test(text.slice(text.lastIndexOf("\n") + 1).trim())) {
-      touch.resultUnknown = PI_ABORTED;
+      touch.resultUnknown = this.aborted;
       return touch;
     }
     if (/^Command terminated without an exit code$/.test(text.slice(text.lastIndexOf("\n") + 1).trim())) {
-      touch.resultUnknown = PI_NO_EXIT;
+      touch.resultUnknown = this.noExit;
       return touch;
     }
     // Bad arguments, a permission gate, no tool: it never ran.
@@ -496,7 +507,7 @@ export async function piSessionDirs(dir: string, env: Env = process.env, platfor
   return [{ dir: p.join(agentDir, "sessions", piSessionDirName(here)), custom: false }];
 }
 
-interface Header {
+export interface Header {
   id: string;
   cwd: string;
   parentSession?: string;
@@ -515,7 +526,7 @@ function headerOf(line: string): Header | undefined {
 }
 
 /** Reads a session file's header line (the header can be long: the system message is an entry, not the header). */
-async function readHeader(file: string): Promise<Header | undefined> {
+export async function readHeader(file: string): Promise<Header | undefined> {
   let handle: fs.FileHandle | undefined;
   try {
     handle = await fs.open(file, "r");
@@ -628,7 +639,7 @@ export async function newestPiFolders(env: Env = process.env, max = 6): Promise<
 }
 
 /** Entry ids of a session file, to skip copies made by `/fork` (`parentSession`). */
-async function entryIds(file: string): Promise<Set<string>> {
+export async function entryIds(file: string): Promise<Set<string>> {
   const ids = new Set<string>();
   await forEachLine(file, (line) => {
     if (!line.trim()) return;

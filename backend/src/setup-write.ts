@@ -302,6 +302,21 @@
  *   `ui://` URI or the MCP App profile are left out (docs/mcp.md "Use resources", `isMcpAppResource`,
  *   src/extensions/mcp/resources.ts), so the tools answer in text with the link to the map.
  *
+ * - janus (github.com/janus-sh/Janus, "a free coding agent in your terminal"), read at tag v0.3.2 (commit acf2763,
+ *   2026-11-26); Janus was not run here. It is a wrapper around the pi coding-agent engine 1.6.1 (package.json
+ *   dependency; a "front" package.json with `piConfig: { name: "janus", configDir: ".janus" }` makes the engine run
+ *   as janus, lib/engine.mjs), so its MCP config is pi's: `mcpServers` in the agent directory's `mcp.json` (every
+ *   project) and in a trusted project's `.janus/mcp.json` (pi 1.6.1 docs/mcp.md; dist/extensions/mcp/config.js).
+ *   The agent directory is `$JANUS_CODING_AGENT_DIR` (tilde expanded; relative from the folder Janus starts in:
+ *   pi's `normalizePath`, dist/utils/paths.js), else `<home>/agent` with `<home>` `$JANUS_HOME` (or the old
+ *   `$ANUS_HOME`) else `~/.janus` (lib/main.mjs:34-45; README "Where things live"). Atlas writes the user file: one
+ *   file for every project, `--global` is not taken. The entry is what `janus mcp add vibe-atlas -- <command>
+ *   [args...]` writes: `{ "command", "args" }`, no `type`, no `cwd` (the engine starts a stdio server in the
+ *   session's working folder). Entry keys the user may set are kept as for pi (`enabled`, `exposure`, `toolExposure`,
+ *   `timeout`, `protocol`, `description`). Janus reaches MCP servers through `codemode` by default; `exposure:
+ *   "direct"` declares the tools to the model. MCP Apps: none — `ui://` resources are left out (pi 1.6.1
+ *   docs/mcp.md:248), so the tools answer in text with the link to the map.
+ *
  * The two MCP Apps hosts, where the map draws inside the chat (read 2026-12-21; neither app was
  * started here):
  *
@@ -469,7 +484,7 @@ import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./set
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "janus", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 /** Agents Atlas reads whose own tool has no MCP client: `setup --write` names them, writes nothing and says why. */
 export const NO_MCP_AGENTS = ["aider"] as const;
@@ -501,6 +516,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   omp: "oh-my-pi",
   forge: "Forge",
   pi: "pi",
+  janus: "Janus",
   freehand: "FreeHand",
   vibe: "Mistral Vibe",
   "amazon-q": "Amazon Q CLI",
@@ -812,6 +828,28 @@ export function piAgentDirFor(p: path.PlatformPath, home: string, env: Record<st
 /** pi's entry keys that are the user's (`/mcp`, `pi mcp add --exposure` / `--description`, `timeout`, `protocol`). */
 export const PI_KEEP = ["enabled", "exposure", "toolExposure", "timeout", "protocol", "description"] as const;
 
+/**
+ * Janus's agent directory (lib/main.mjs:34-45 and pi's `getAgentDir`, dist/config.js): `$JANUS_CODING_AGENT_DIR`
+ * (tilde expanded; relative from `cwd`), else `<home>/agent` where `<home>` is `$JANUS_HOME` (or the old
+ * `$ANUS_HOME`, adopted by `adoptOldEnv`) else `~/.janus`.
+ */
+export function janusAgentDirFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>, cwd: string): string {
+  const given = env.JANUS_CODING_AGENT_DIR;
+  if (given) {
+    const expanded = tildePath(p, given, home);
+    return p.isAbsolute(expanded) ? expanded : p.resolve(cwd, expanded);
+  }
+  const homeRaw = env.JANUS_HOME?.trim() || env.ANUS_HOME?.trim();
+  if (homeRaw) {
+    const expanded = tildePath(p, homeRaw, home);
+    return p.join(p.isAbsolute(expanded) ? expanded : p.resolve(cwd, expanded), "agent");
+  }
+  return p.join(home, ".janus", "agent");
+}
+
+/** Janus's entry keys that are the user's (the pi engine's, v1.6.1: `enabled`, `exposure`, `toolExposure`, `timeout`, `protocol`, `description`). */
+export const JANUS_KEEP = ["enabled", "exposure", "toolExposure", "timeout", "protocol", "description"] as const;
+
 /** Codewhale's home for its config: `$CODEWHALE_HOME` (absolute; `~` expanded), else `~/.codewhale`. A relative override is refused by Codewhale. */
 export function codewhaleHomeFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>): { dir?: string; problem?: string } {
   const raw = env.CODEWHALE_HOME?.trim();
@@ -926,6 +964,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return forgeConfigFile(p, home, env, options.exists);
     case "pi":
       return p.join(piAgentDirFor(p, home, env, input.project), "mcp.json");
+    case "janus":
+      return p.join(janusAgentDirFor(p, home, env, input.project), "mcp.json");
     case "freehand":
       return p.join(freehandHomeFor(p, home, env, input.project), "config.json");
     case "amazon-q":
@@ -1034,7 +1074,7 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
     trailingCommas: agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "zed",
     key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : agent === "codewhale" || agent === "jcode" ? "servers" : agent === "freehand" ? "mcp_servers" : "mcpServers",
     entry: entryFor(agent, input, options.global),
-    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "mimocode" ? { keep: MIMOCODE_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : agent === "pi" ? { keep: PI_KEEP } : agent === "freehand" ? { keep: FREEHAND_KEEP } : agent === "amazon-q" ? { keep: AMAZONQ_KEEP } : agent === "jcode" ? { keep: JCODE_KEEP } : {}),
+    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "mimocode" ? { keep: MIMOCODE_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : agent === "pi" ? { keep: PI_KEEP } : agent === "janus" ? { keep: JANUS_KEEP } : agent === "freehand" ? { keep: FREEHAND_KEEP } : agent === "amazon-q" ? { keep: AMAZONQ_KEEP } : agent === "jcode" ? { keep: JCODE_KEEP } : {}),
   };
 }
 
@@ -2519,6 +2559,16 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("\"exposure\": \"direct\" on the entry (or run pi mcp add with --exposure direct). pi draws no MCP Apps views (ui:// resources are left out),");
     say("so the map does not draw in its chat: the tools answer in text, with the link to open the map in your browser.");
     say("pi users can recap too: vibe-atlas recap --agent pi reads what a pi session there touched.");
+    return 0;
+  }
+  if (agent === "janus") {
+    say("That is Janus's user MCP file (~/.janus/agent/mcp.json, or $JANUS_CODING_AGENT_DIR/mcp.json when set, $JANUS_HOME/agent/mcp.json when JANUS_HOME is set): it applies to every project,");
+    say("and Janus starts the server in the session's working folder, so it maps that folder. Start janus in your project and ask it to \"show me the atlas\";");
+    say("janus mcp list (or /mcp in a session) shows the server.");
+    say("Janus runs the pi engine: it reaches MCP servers through codemode by default; to have the four tools declared to the model directly, set");
+    say("\"exposure\": \"direct\" on the entry (or run janus mcp add with --exposure direct). Janus draws no MCP Apps views (ui:// resources are left out),");
+    say("so the map does not draw in its chat: the tools answer in text, with the link to open the map in your browser.");
+    say("Janus users can recap too: vibe-atlas recap --agent janus reads what a Janus session there touched (its JSONL sessions under ~/.janus/agent/sessions).");
     return 0;
   }
   if (agent === "codebuff") {

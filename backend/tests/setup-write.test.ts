@@ -80,6 +80,7 @@ describe("setup --write: parsing", () => {
     expect(parseArgs(["setup", "--write", "mimocode", "--global", "--yes"], {})).toMatchObject({ global: true, yes: true, setupWrite: { action: "write", agent: "mimocode" } });
     expect(parseArgs(["setup", "--remove", "mimocode"], {})).toMatchObject({ setupWrite: { action: "remove", agent: "mimocode" } });
     expect(parseArgs(["setup", "--write", "copilot", "--yes"], {})).toMatchObject({ yes: true, setupWrite: { action: "write", agent: "copilot" } });
+    expect(parseArgs(["setup", "--write", "janus"], {})).toMatchObject({ setupWrite: { action: "write", agent: "janus" } });
     // Cline: --editor picks its settings file; only for cline.
     expect(parseArgs(["setup", "--write", "cline", "--yes"], {})).toMatchObject({ yes: true, setupWrite: { action: "write", agent: "cline" } });
     expect(parseArgs(["setup", "--write", "cline"], {}).editor).toBeUndefined();
@@ -109,9 +110,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff, jcode, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, freehand, deepcode, vibe, amazon-q, codebuff, jcode, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "windsurf"], {})).toThrow('--remove: unknown agent "windsurf". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff, jcode, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "windsurf"], {})).toThrow('--remove: unknown agent "windsurf". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, freehand, deepcode, vibe, amazon-q, codebuff, jcode, claude-desktop or vscode.');
     // Aider has no MCP client: --write/--remove name it (so the answer says why) instead of "unknown agent".
     expect(parseArgs(["setup", "--write", "aider"], {})).toMatchObject({ setupWrite: { action: "write", agent: "aider" } });
     expect(parseArgs(["setup", "--remove", "aider", "--yes"], {})).toMatchObject({ yes: true, setupWrite: { action: "remove", agent: "aider" } });
@@ -342,6 +343,17 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("pi", posix, { home: "/home/ana", env: { PI_CODING_AGENT_DIR: "/srv/pi" } })).toBe("/srv/pi/mcp.json");
     expect(configFile("pi", posix, { home: "/home/ana", env: { PI_CODING_AGENT_DIR: "~/cfg/pi" } })).toBe("/home/ana/cfg/pi/mcp.json");
     expect(configFile("pi", posix, { home: "/home/ana", env: { PI_CODING_AGENT_DIR: "cfg/pi" } })).toBe("/home/ana/work/shop/cfg/pi/mcp.json");
+    // Janus: ~/.janus/agent/mcp.json; JANUS_HOME moves the home folder, JANUS_CODING_AGENT_DIR the agent directory (which wins).
+    expect(configFile("janus", posix, options)).toBe("/home/ana/.janus/agent/mcp.json");
+    expect(configFile("janus", posix, { home: "/home/ana", env: { JANUS_HOME: "/srv/jh" } })).toBe("/srv/jh/agent/mcp.json");
+    expect(configFile("janus", posix, { home: "/home/ana", env: { JANUS_HOME: "~/jh" } })).toBe("/home/ana/jh/agent/mcp.json");
+    expect(configFile("janus", posix, { home: "/home/ana", env: { JANUS_HOME: "rel-jh" } })).toBe("/home/ana/work/shop/rel-jh/agent/mcp.json");
+    // The old ANUS_HOME is still read when JANUS_HOME is not set (lib/home.mjs adoptOldEnv).
+    expect(configFile("janus", posix, { home: "/home/ana", env: { ANUS_HOME: "/srv/old" } })).toBe("/srv/old/agent/mcp.json");
+    expect(configFile("janus", posix, { home: "/home/ana", env: { JANUS_HOME: "/srv/jh", ANUS_HOME: "/srv/old" } })).toBe("/srv/jh/agent/mcp.json");
+    expect(configFile("janus", posix, { home: "/home/ana", env: { JANUS_HOME: "/srv/jh", JANUS_CODING_AGENT_DIR: "/srv/janus" } })).toBe("/srv/janus/mcp.json");
+    expect(configFile("janus", posix, { home: "/home/ana", env: { JANUS_CODING_AGENT_DIR: "~/cfg/janus" } })).toBe("/home/ana/cfg/janus/mcp.json");
+    expect(configFile("janus", posix, { home: "/home/ana", env: { JANUS_CODING_AGENT_DIR: "cfg/janus" } })).toBe("/home/ana/work/shop/cfg/janus/mcp.json");
     // A relative CODEWHALE_MCP_CONFIG is ignored by Codewhale; the default is used.
     expect(configFile("codewhale", posix, { home: "/home/ana", env: { CODEWHALE_MCP_CONFIG: "rel/m.json" } })).toBe("/home/ana/.codewhale/mcp.json");
     // The legacy ~/.deepseek/mcp.json is read only while ~/.codewhale/mcp.json does not exist.
@@ -406,6 +418,10 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("pi", win, home)).toBe("C:\\Users\\Ana Li\\.pi\\agent\\mcp.json");
     expect(configFile("pi", win, { home: "C:\\Users\\Ana Li", env: { PI_CODING_AGENT_DIR: "D:\\pi" } })).toBe("D:\\pi\\mcp.json");
     expect(configFile("pi", win, { home: "C:\\Users\\Ana Li", env: { PI_CODING_AGENT_DIR: "~\\cfg" } })).toBe("C:\\Users\\Ana Li\\cfg\\mcp.json");
+    expect(configFile("janus", win, home)).toBe("C:\\Users\\Ana Li\\.janus\\agent\\mcp.json");
+    expect(configFile("janus", win, { home: "C:\\Users\\Ana Li", env: { JANUS_HOME: "D:\\jh" } })).toBe("D:\\jh\\agent\\mcp.json");
+    expect(configFile("janus", win, { home: "C:\\Users\\Ana Li", env: { JANUS_CODING_AGENT_DIR: "D:\\janus" } })).toBe("D:\\janus\\mcp.json");
+    expect(configFile("janus", win, { home: "C:\\Users\\Ana Li", env: { JANUS_CODING_AGENT_DIR: "~\\cfg" } })).toBe("C:\\Users\\Ana Li\\cfg\\mcp.json");
     expect(configFile("freehand", win, home)).toBe("C:\\Users\\Ana Li\\.freehand\\config.json");
     expect(configFile("freehand", win, { home: "C:\\Users\\Ana Li", env: { FREEHAND_HOME: "D:\\fh" } })).toBe("D:\\fh\\config.json");
     expect(configFile("vibe", win, home)).toBe("C:\\Users\\Ana Li\\.vibe\\config.toml");
@@ -466,6 +482,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     // pi: `pi mcp add`'s { command, args } (no type), started in the session's working folder.
     expect(entryFor("pi", posix)).toEqual(SERVER);
     expect(entryFor("pi", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
+    // Janus runs the pi engine: the same { command, args } entry.
+    expect(entryFor("janus", posix)).toEqual(SERVER);
+    expect(entryFor("janus", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
     // FreeHand: `freehand mcp add`'s { command, args }, started in the folder freehand runs in.
     expect(entryFor("freehand", posix)).toEqual(SERVER);
     expect(entryFor("freehand", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
@@ -912,6 +931,7 @@ describe("setup --write: in a temporary HOME", () => {
     omp: () => path.join(home, ".omp", "agent", "mcp.json"),
     forge: () => path.join(home, ".forge", ".mcp.json"),
     pi: () => path.join(home, ".pi", "agent", "mcp.json"),
+    janus: () => path.join(home, ".janus", "agent", "mcp.json"),
     freehand: () => path.join(home, ".freehand", "config.json"),
     vibe: () => path.join(home, ".vibe", "config.toml"),
     "amazon-q": () => path.join(home, ".aws", "amazonq", "mcp.json"),
@@ -950,6 +970,7 @@ describe("setup --write: in a temporary HOME", () => {
     deepcode: `{\n  "env": {\n    "MODEL": "deepseek-v4-pro",\n    "BASE_URL": "https://api.deepseek.com",\n    "API_KEY": "sk-x"\n  },\n  "thinkingEnabled": true,\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": {\n        "GITHUB_TOKEN": "x"\n      }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp"\n    }\n  }\n}`,
     // As pi's mcp.json is written: plain JSON, other servers (one with a $schema, one HTTP) as they were.
     pi: `{\n  "$schema": "https://pi.dev/schemas/mcp.schema.json",\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "exposure": "direct"\n    },\n    "docs": {\n      "url": "https://example.com/mcp",\n      "headers": { "Authorization": "Bearer x" }\n    }\n  }\n}\n`,
+    janus: `{\n  "$schema": "https://pi.dev/schemas/mcp.schema.json",\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "exposure": "direct"\n    },\n    "docs": {\n      "url": "https://example.com/mcp",\n      "headers": { "Authorization": "Bearer x" }\n    }\n  }\n}\n`,
     // As `q mcp add` writes it (serde_json::to_string_pretty, plain JSON), env, timeout and disabled on every entry.
     "amazon-q": `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": {},\n      "timeout": 120000,\n      "disabled": false\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp"\n    }\n  }\n}`,
     // As another MCP client (Claude Code style) leaves the user's shared ~/.agents/mcp.json: plain JSON, no comments.
@@ -2088,6 +2109,34 @@ describe("setup --write: in a temporary HOME", () => {
     expect(output).toContain("vibe-atlas recap --agent pi");
     expect(output).toContain("codemode");
     expect(output).toContain("draws no MCP Apps views");
+  });
+
+  test("janus: ~/.janus/agent/mcp.json, JANUS_HOME and JANUS_CODING_AGENT_DIR; the user's keys stay; the reply names codemode and text", async () => {
+    const file = path.join(home, ".janus", "agent", "mcp.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `{\n  "mcpServers": {\n    "vibe-atlas": {\n      "command": "node",\n      "args": ["/old/index.js"],\n      "exposure": "direct",\n      "enabled": false,\n      "timeout": 90,\n      "toolExposure": { "show_atlas": "direct" }\n    }\n  }\n}\n`);
+    expect(await run("janus")).toBe(0);
+    const entry = JSON.parse(fs.readFileSync(file, "utf8")).mcpServers["vibe-atlas"];
+    expect(entry).toEqual({ ...SERVER, exposure: "direct", enabled: false, timeout: 90, toolExposure: { show_atlas: "direct" } });
+    output = "";
+    expect(await run("janus")).toBe(0);
+    expect(output).toContain("nothing to change");
+    // JANUS_HOME moves the home folder (agent dir is <home>/agent).
+    output = "";
+    expect(await run("janus", { env: { JANUS_HOME: path.join(home, "jh") } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(home, "jh", "agent", "mcp.json"), "utf8")).mcpServers["vibe-atlas"]).toEqual(SERVER);
+    expect(output).toContain("vibe-atlas recap --agent janus");
+    expect(output).toContain("codemode");
+    expect(output).toContain("draws no MCP Apps views");
+    // JANUS_CODING_AGENT_DIR wins over JANUS_HOME; a relative one is from the project.
+    output = "";
+    expect(await run("janus", { env: { JANUS_HOME: path.join(home, "jh2"), JANUS_CODING_AGENT_DIR: "rel-janus" } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(project, "rel-janus", "mcp.json"), "utf8")).mcpServers["vibe-atlas"]).toEqual(SERVER);
+    expect(fs.existsSync(path.join(home, "jh2"))).toBe(false);
+    // --remove takes it out again.
+    expect(await run("janus", { env: { JANUS_CODING_AGENT_DIR: path.join(home, "jrm") } })).toBe(0);
+    expect(await run("janus", { action: "remove", env: { JANUS_CODING_AGENT_DIR: path.join(home, "jrm") } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(home, "jrm", "mcp.json"), "utf8")).mcpServers["vibe-atlas"]).toBeUndefined();
   });
 
   test("deepcode: the env block and flags are kept; a fresh ~/.deepcode holds settings.json only; the reply says the map answers in text", async () => {

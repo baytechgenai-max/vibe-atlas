@@ -185,6 +185,12 @@
  *      the runner's summary; a skip added, a force push and the CI file (apply_patch) flagged; the gate refusal not
  *      run, background and timeout-promoted runs unknown, a call with no result unknown; the older session by id
  *      prefix; the snapshot given by path to --session; --export labels it.
+ *  47. Janus in a scratch `VIBE_ATLAS_JANUS_DIR` (`sessions/--<folder>--/<ts>_<id>.jsonl` as Janus v0.3.2 writes them:
+ *      the pi engine 1.6.1, the same pi fixture files, hand-written; a `/tree` side branch, a `/fork` copy in
+ *      `parentSession`, a version 1 session): sessions, recap and --agent janus; edit lines from the engine's unified
+ *      patch, test runs fail then pass from its status line; a skip added, a force push and the CI file flagged; the
+ *      fork counts only its own turn; the older session by id prefix; the session file given by path to --session;
+ *      --export labels it as a Janus session.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -302,7 +308,7 @@ fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_pa
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
 const amazonqData = path.join(scratch, "amazonq-data");
-const env = { ...process.env, VIBE_ATLAS_CODEBUFF_DIR: path.join(scratch, "codebuff"), VIBE_ATLAS_AMAZONQ_DIR: amazonqData, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_MIMOCODE_DIR: path.join(scratch, "mimocode"), VIBE_ATLAS_JCODE_DIR: path.join(scratch, "jcode"), JCODE_HOME: "", MIMOCODE_DB: "", MIMOCODE_HOME: "", VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, VIBE_ATLAS_CODEBUFF_DIR: path.join(scratch, "codebuff"), VIBE_ATLAS_AMAZONQ_DIR: amazonqData, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_MIMOCODE_DIR: path.join(scratch, "mimocode"), VIBE_ATLAS_JCODE_DIR: path.join(scratch, "jcode"), JCODE_HOME: "", MIMOCODE_DB: "", MIMOCODE_HOME: "", VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_JANUS_DIR: path.join(scratch, "janus"), JANUS_HOME: "", JANUS_CODING_AGENT_DIR: "", JANUS_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -356,7 +362,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff or jcode session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff or jcode session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1805,6 +1811,41 @@ try {
     const jcodeExported = fs.existsSync(jcodeHtml) ? fs.readFileSync(jcodeHtml, "utf8") : "";
     check("jcode: --export labels the file as a jcode session and does not carry the folder's path", jcodeExport.status === 0 && jcodeExported.includes("jcode session") && !jcodeExported.includes(jcodeRepo), jcodeExport.stderr || jcodeExport.stdout.slice(0, 300));
   }
+  // --- 47. Janus (2026-12-22) --------------------------------------------------------------------------
+  {
+    const janusRepo = newRepo(path.join("janus-work", "app"));
+    const janusAgent = path.join(scratch, "janus");
+    const janusOldDir = path.join(scratch, "janus-old", "app");
+    fs.mkdirSync(janusOldDir, { recursive: true });
+    const janusMain = writePiSession(janusAgent, janusRepo, PI_MAIN, piStory(janusRepo), { created: Date.UTC(2026, 11, 20, 10) });
+    writePiSession(janusAgent, janusRepo, PI_FORK, [...piStory(janusRepo), ...piForkTail(janusRepo)], { created: Date.UTC(2026, 11, 20, 10, 30), parentSession: janusMain, mtime: Date.UTC(2026, 11, 20, 10, 31) });
+    writePiSession(janusAgent, janusOldDir, PI_OLD, piOldStory(janusOldDir), { version: 0, mtime: Date.UTC(2026, 11, 18, 10) });
+    const janusList = run("sessions", janusRepo, "--agent", "janus");
+    check("janus: sessions lists the folder's two Janus sessions, the session's own name as its title", janusList.status === 0 && (janusList.stdout.match(/Janus/g) ?? []).length >= 2 && janusList.stdout.includes("Handle empty arguments") && janusList.stdout.includes("2, newest first"), janusList.stdout || janusList.stderr);
+    const janusJson = JSON.parse(run("recap", janusRepo, "--agent", "janus", "--session", PI_MAIN.slice(0, 8), "--json").stdout || "{}");
+    check(
+      "janus: recap reads the session; test runs fail then pass from the engine's status line; the edits and the /tree side branch count; a write is not new",
+      janusJson.source === "janus" && janusJson.session === PI_MAIN && janusJson.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && janusJson.toolCalls === 21 && janusJson.edited?.length === 3 && janusJson.outside?.length === 1 && janusJson.edited?.every((f) => f.created !== true),
+      { source: janusJson.source, session: janusJson.session, edited: janusJson.edited?.length, toolCalls: janusJson.toolCalls, checks: janusJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const janusText = run("recap", janusRepo, "--agent", "janus", "--session", PI_MAIN.slice(0, 8));
+    check(
+      "janus: the text recap names the Janus session, flags the force push and the skipped test, and says the failed edit changed nothing",
+      janusText.status === 0 && janusText.stdout.includes(`Janus session ${PI_MAIN.slice(0, 8)}`) && janusText.stdout.includes("git push --force origin fix  (force push)") && janusText.stdout.includes("1 edit failed and changed nothing."),
+      janusText.stdout.split("\n").slice(0, 10).join("\n") || janusText.stderr,
+    );
+    const janusFork = JSON.parse(run("recap", janusRepo, "--agent", "janus", "--session", PI_FORK.slice(0, 8), "--json").stdout || "{}");
+    check("janus: a /fork counts only its own turn (the entries copied from parentSession are skipped)", janusFork.source === "janus" && janusFork.session === PI_FORK && janusFork.toolCalls === 1 && janusFork.edited?.length === 0, { session: janusFork.session, toolCalls: janusFork.toolCalls, edited: janusFork.edited?.length });
+    const janusOlder = JSON.parse(run("recap", janusOldDir, "--agent", "janus", "--json").stdout || "{}");
+    check("janus: a version 1 session (no version, linear) is read; its write counts its lines", janusOlder.source === "janus" && janusOlder.session === PI_OLD && janusOlder.edited?.length === 1 && janusOlder.edited?.[0]?.added === 3, { source: janusOlder.source, edited: janusOlder.edited });
+    const janusPath = JSON.parse(run("recap", janusRepo, "--session", janusMain, "--json").stdout || "{}");
+    check("janus: --session <file.jsonl> is read as Janus's, not Claude Code's or pi's", janusPath.source === "janus" && janusPath.session === PI_MAIN, { source: janusPath.source, session: janusPath.session });
+    const janusHtml = path.join(scratch, "janus-recap.html");
+    const janusExport = run("recap", janusRepo, "--agent", "janus", "--export", janusHtml);
+    const janusExported = fs.existsSync(janusHtml) ? fs.readFileSync(janusHtml, "utf8") : "";
+    check("janus: --export labels the file as a Janus session and does not carry the folder's path", janusExport.status === 0 && janusExported.includes("Janus session") && !janusExported.includes(janusRepo), janusExport.stderr || janusExport.stdout.slice(0, 300));
+  }
+
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
 } finally {
