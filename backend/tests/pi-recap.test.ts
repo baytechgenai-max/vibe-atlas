@@ -101,6 +101,21 @@ describe("a pi session's entries onto the recap's touches", () => {
     expect(touch(21).resultUnknown).toBe(PI_NO_RESULT);
   });
 
+  test("a timeout with a fractional timeout (pi 1.6.1 writes the call's own seconds: 'Command timed out after 0.5 seconds') is a timeout, not a call that never ran", () => {
+    const story = [
+      { type: "session", version: 3, id: "11111111-0000-4000-8000-000000000001", timestamp: "2026-12-20T10:00:00.000Z", cwd: ROOT },
+      { type: "message", id: "u1", parentId: null, timestamp: "2026-12-20T10:00:01.000Z", message: { role: "user", content: "run", timestamp: ts(0) } },
+      { type: "message", id: "a1", parentId: "u1", timestamp: "2026-12-20T10:00:02.000Z", message: { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "sleep 5", timeout: 0.5 } }], timestamp: ts(0, 2) } },
+      { type: "message", id: "r1", parentId: "a1", timestamp: "2026-12-20T10:00:03.000Z", message: { role: "toolResult", toolCallId: "c1", toolName: "bash", content: [{ type: "text", text: "started\n\nCommand timed out after 0.5 seconds" }], isError: true, timestamp: ts(0, 3) } },
+      // The background-process sentence pi appends after the timeout text (#11613).
+      { type: "message", id: "a2", parentId: "r1", timestamp: "2026-12-20T10:00:04.000Z", message: { role: "assistant", content: [{ type: "toolCall", id: "c2", name: "bash", arguments: { command: "npm run dev", timeout: 2.5 } }], timestamp: ts(0, 4) } },
+      { type: "message", id: "r2", parentId: "a2", timestamp: "2026-12-20T10:00:05.000Z", message: { role: "toolResult", toolCallId: "c2", toolName: "bash", content: [{ type: "text", text: "Command timed out after 2.5 seconds. The shell exited with code 0 after 1.2 seconds, but background processes it started kept writing output until the timeout." }], isError: true, timestamp: ts(0, 5) } },
+    ];
+    const session = parse(story);
+    expect([session.touches[0]!.timedOut, session.touches[0]!.failed, session.touches[0]!.notRun]).toEqual([true, true, undefined]);
+    expect([session.touches[1]!.timedOut, session.touches[1]!.failed, session.touches[1]!.notRun]).toEqual([true, true, undefined]);
+  });
+
   test("the person's `!` command is a run touch with its exit code, not a tool call", () => {
     expect([touch(18).tool, touch(18).exit, touch(18).command]).toEqual(["bashExecution", 0, "git status --short"]);
   });

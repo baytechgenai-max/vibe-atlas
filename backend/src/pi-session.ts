@@ -411,7 +411,10 @@ export class PiSession {
       touch.exit = exit;
       return touch;
     }
-    if (/^Command timed out after \d+ seconds/.test(text.slice(text.lastIndexOf("\n") + 1).trim())) {
+    // pi writes the call's own timeout value back (`Command timed out after ${timeout} seconds`, dist/core/tools/
+    // bash.js `ShellTimeoutError`), so it can be fractional ("0.5") or in exponent form; the sentence about
+    // background processes follows the seconds when the shell itself exited before the deadline (#11613).
+    if (/^Command timed out after \S+ seconds/.test(text.slice(text.lastIndexOf("\n") + 1).trim())) {
       // The shell's own exit code may be named in the sentence when background processes kept writing: not a clean run.
       runResult(touch, text, true);
       touch.timedOut = true;
