@@ -270,6 +270,21 @@
  *   That file is read by Claude Code and Copilot CLI too, as plain JSON, so with `--vscode-file root`
  *   the entry is the same one (type stdio, `--root` the project, no `tools`) in `mcpServers`, comments
  *   refused, and `${...}` in the command refused. Off by default: the owner has not decided yet.
+ * - OpenHands (github.com/All-Hands-AI/OpenHands, and its CLI github.com/OpenHands/OpenHands-CLI), read at
+ *   OpenHands-CLI tag 1.16.0 (commit 2963442, 2026-05-08) and OpenHands tag v1.58.0 (commit c83a461, 2026-12-21, the
+ *   Agent Canvas GUI); OpenHands was not run here. The CLI keeps its MCP servers in `<persistence>/mcp.json`
+ *   (openhands_cli/locations.py `get_persistence_dir`: `$OPENHANDS_PERSISTENCE_DIR` as given, a relative path from the
+ *   current folder, else `~/.openhands`; `MCP_CONFIG_FILE`), read and written with fastmcp's `MCPConfig`
+ *   (mcp/mcp_utils.py): `{ "mcpServers": { "<name>": { "command", "args", "env"?, "transport"? } } }`. The CLI starts a
+ *   stdio server in its work folder (`get_work_dir`, `OPENHANDS_WORK_DIR` or the folder it was started in), so the
+ *   entry has no `--root`. Its own `openhands mcp add --transport stdio` writes `transport: "stdio"` and
+ *   `enabled: true` beside `command` and `args` (fastmcp's StdioMCPServer; `enabled` is the CLI's own switch,
+ *   `is_server_enabled`, kept as the user's); the entry written here is `{ "command", "args" }`, which fastmcp reads
+ *   as stdio. Agent Canvas (the GUI, `agent-canvas`) keeps its MCP servers elsewhere, in `~/.openhands/settings.json`
+ *   under `agent_settings.mcp_config` (agent-server 1.73.1 persistence/models.py, settings_router.py; encrypted
+ *   secrets, so not edited here); `setup` says so. MCP Apps: Agent Canvas has no MCP Apps (`ui://`) renderer (searched
+ *   its src/ for `ui://`, `resourceUri` and the ext-apps bridge: none), and the CLI's terminal does not draw them
+ *   either, so the tools answer in text with the link to the map.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -277,7 +292,7 @@ import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./set
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -296,6 +311,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   qwen: "Qwen Code",
   kimi: "Kimi CLI",
   crush: "Crush",
+  openhands: "OpenHands",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -534,6 +550,16 @@ export function crushLiteral(value: string): string {
 /** Crush's entry keys that are the user's (its MCP screens and docs set them). */
 export const CRUSH_KEEP = ["disabled", "disabled_tools", "enabled_tools", "timeout", "sessionless"] as const;
 
+/** OpenHands CLI's persistence folder (`get_persistence_dir`): `$OPENHANDS_PERSISTENCE_DIR` as given (a relative path is from `cwd`; no `~`), else `~/.openhands`. */
+export function openhandsPersistenceDir(p: path.PlatformPath, home: string, env: Record<string, string | undefined>, cwd: string): string {
+  const value = env.OPENHANDS_PERSISTENCE_DIR;
+  if (!value) return p.join(home, ".openhands");
+  return p.isAbsolute(value) ? value : p.resolve(cwd, value);
+}
+
+/** OpenHands CLI's entry keys that are the user's (`openhands mcp add` sets `enabled`; `transport: "stdio"` is read as the same stdio server). */
+export const OPENHANDS_KEEP = ["enabled"] as const;
+
 /** The file each agent reads its MCP servers from, for the platform the input is for. */
 export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform" | "project">, options: TargetOptions): string {
   const p = input.platform === "win32" ? path.win32 : path.posix;
@@ -553,6 +579,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return p.join(kimiShareDirFor(p, home, env, input.project), "mcp.json");
     case "crush":
       return p.join(crushConfigDirFor(p, home, env), "crush.json");
+    case "openhands":
+      return p.join(openhandsPersistenceDir(p, home, env, input.project), "mcp.json");
     case "opencode":
       return openCodeFile(p, options.global ? openCodeConfigDir(p, home, env) : input.project, options.exists);
     case "copilot":
@@ -644,7 +672,7 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
     trailingCommas: agent === "opencode" || agent === "kilo" || agent === "zed",
     key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : "mcpServers",
     entry: entryFor(agent, input, options.global),
-    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : {}),
+    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : {}),
   };
 }
 
@@ -673,6 +701,8 @@ export function sameEntry(existing: unknown, wanted: StdioEntry | OpenCodeEntry,
     if (key === "command" || key === "args") continue;
     if (keep.includes(key)) continue;
     if (key === "type" && value === "stdio") continue;
+    // OpenHands CLI (`openhands mcp add`) writes `transport: "stdio"` for the same stdio server.
+    if (key === "transport" && value === "stdio") continue;
     if (key === "type" && value === "local" && wanted.type === "local") continue;
     // Copilot: a missing `tools` is `["*"]`.
     if (key === "tools" && wanted.tools && deepEqual(value, wanted.tools)) continue;
@@ -1870,6 +1900,15 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("No Kimi CLI front end (the terminal, kimi web, an editor over ACP) draws MCP Apps views, so the map does not draw in its chat:");
     say("the tools answer in text, with the link to open the map in your browser.");
     say("Kimi CLI users can recap too: vibe-atlas recap --agent kimi reads what a Kimi CLI session there touched.");
+    return 0;
+  }
+  if (agent === "openhands") {
+    say("That is OpenHands CLI's MCP file: it applies to every project, and the CLI starts the server in its work folder, so it maps that folder.");
+    say("Start openhands in your project and ask it to \"show me the atlas\"; openhands mcp list shows the server.");
+    say("OpenHands Agent Canvas (the GUI, agent-canvas) keeps its MCP servers in ~/.openhands/settings.json under agent_settings.mcp_config instead, which this does not edit.");
+    say("Neither the OpenHands CLI terminal nor Agent Canvas draws MCP Apps views, so the map does not draw in their chat:");
+    say("the tools answer in text, with the link to the map. Open it in a browser: vibe-atlas open");
+    say("OpenHands users can recap too: vibe-atlas recap --agent openhands reads what an OpenHands conversation there touched.");
     return 0;
   }
   if (agent === "crush") {

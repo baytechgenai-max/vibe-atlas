@@ -1,0 +1,24 @@
+/** Types for `openhands-fixture.mjs` (plain JavaScript, shared with `infra/scripts/recap-check.mjs`). */
+export const MAIN_ID: string;
+export const OLD_ID: string;
+export const GUI_ID: string;
+export const OTHER_ID: string;
+export function ts(m: number, s?: number): number;
+export function iso(m: number, s?: number): string;
+export function resetIds(): void;
+export type OpenHandsEvent = Record<string, unknown>;
+export function userMessage(text: string, m: number, s?: number): OpenHandsEvent;
+export function agentMessage(text: string, m: number, s?: number): OpenHandsEvent;
+export function systemPrompt(m?: number): OpenHandsEvent;
+export function stateUpdate(m: number, s?: number): OpenHandsEvent;
+export function action(toolName: string, actionObj: Record<string, unknown> | null, toolCallId: string, m: number, s?: number, extra?: Record<string, unknown>): { event: OpenHandsEvent; id: string; toolCallId: string };
+export function observation(call: { id: string; toolCallId: string }, toolName: string, observationObj: Record<string, unknown>, m: number, s?: number): OpenHandsEvent;
+export function textObs(kind: string, text: string, extra?: Record<string, unknown>): Record<string, unknown>;
+export function fileEditorObs(command: string, filePath: string, extra?: Record<string, unknown>): Record<string, unknown>;
+export function terminalObs(command: string, output: string, exitCode: number | null, extra?: Record<string, unknown>): Record<string, unknown>;
+export function reject(call: { id: string; toolCallId: string }, toolName: string, m: number, s?: number, source?: string): OpenHandsEvent;
+export function agentError(call: { id: string; toolCallId: string }, toolName: string, error: string, m: number, s?: number): OpenHandsEvent;
+export function mainStory(root: string): OpenHandsEvent[];
+export function oldStory(root: string): OpenHandsEvent[];
+export function guiStory(): OpenHandsEvent[];
+export function writeOpenHandsConversation(root: string, id: string, events: OpenHandsEvent[], options?: { cwd?: string; title?: string; tags?: Record<string, string>; workspace?: Record<string, unknown> }): string;

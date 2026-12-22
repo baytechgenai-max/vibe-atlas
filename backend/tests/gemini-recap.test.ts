@@ -295,7 +295,7 @@ describe("Gemini CLI sessions on disk", () => {
     expect(await findSessions([repo], "cursor", env)).toEqual([]);
     expect((await findSessions([repo], "gemini", env)).length).toBe(2);
     expect(parseArgs(["recap", "--agent", "gemini"], {}).agent).toBe("gemini");
-    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/claude, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi or crush/);
+    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/claude, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi, crush or openhands/);
   });
 
   test("loadSession: the session, its sub-agent, and files given by path", async () => {

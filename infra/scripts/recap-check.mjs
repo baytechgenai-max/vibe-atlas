@@ -117,6 +117,11 @@
  *      the sub-agent's session read with its parent; the test runs fail then pass from Crush's verdict lines; a force
  *      push and the CI file flagged; the older session by id prefix; crush.db given by path to --session; --export
  *      labels it.
+ *  33. OpenHands in a scratch `VIBE_ATLAS_OPENHANDS_DIR` (`<id hex>/events/event-00000-<id>.json` with
+ *      `base_state.json` and `meta.json`, as OpenHands v1.58.0's agent-server 1.73.1 persists them, hand-written):
+ *      sessions, recap and --agent openhands; the edits' lines from the whole file before and after; the test runs
+ *      fail then pass from the terminal result; a skipped test, a force push and the CI file flagged; the older
+ *      conversation by id prefix; a conversation given by path to --session; --export labels it.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -133,6 +138,7 @@ import { hasZstd, writeThreads, zedStory } from "../../backend/tests/support/zed
 import { cliStory, ideStory, writeContinue } from "../../backend/tests/support/continue-fixture.mjs";
 import { currentStory as gooseStory, oldStory as gooseOldStory, subagentStory as gooseSubStory, T0 as GOOSE_T0, writeLegacy, writeSessions } from "../../backend/tests/support/goose-fixture.mjs";
 import { AGENT_CALL as CRUSH_AGENT, mainStory as crushStory, MAIN_ID as CRUSH_MAIN, OLD_ID as CRUSH_OLD, oldStory as crushOldStory, subagentStory as crushSubStory, T0 as CRUSH_T0, writeCrushDb } from "../../backend/tests/support/crush-fixture.mjs";
+import { MAIN_ID as OPENHANDS_MAIN, mainStory as openhandsStory, OLD_ID as OPENHANDS_OLD, oldStory as openhandsOldStory, writeOpenHandsConversation } from "../../backend/tests/support/openhands-fixture.mjs";
 import { backgroundStory as kimiBgStory, BG_AGENT as KIMI_BG, FG_AGENT as KIMI_FG, foregroundStory as kimiFgStory, MAIN_ID as KIMI_MAIN, mainStory as kimiStory, OLD_ID as KIMI_OLD, oldStory as kimiOldStory, writeKimiSession } from "../../backend/tests/support/kimi-fixture.mjs";
 import { legacyStory as qwenLegacyStory, mainStory as qwenStory, MAIN_ID as QWEN_MAIN, subagentStory as qwenSubStory, writeQwenLegacy, writeQwenSession } from "../../backend/tests/support/qwen-fixture.mjs";
 import { besideFile, hasSqlite3, story, v1Sql, v2Sql, writeClosedDb, writeDb, writeStorage } from "../../backend/tests/support/opencode-fixture.mjs";
@@ -220,7 +226,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -274,7 +280,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI or Crush session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush or OpenHands session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1306,6 +1312,43 @@ try {
     const crushExport = run("recap", crushRepo, "--agent", "crush", "--export", crushHtml);
     const crushExported = fs.existsSync(crushHtml) ? fs.readFileSync(crushHtml, "utf8") : "";
     check("crush: --export labels the file as a Crush session and does not carry the folder's path", crushExport.status === 0 && crushExported.includes("Crush session") && !crushExported.includes(crushRepo), crushExport.stderr || crushExport.stdout.slice(0, 300));
+  }
+
+  // --- 33. OpenHands (2026-12-22) ---------------------------------------------------------------------
+  {
+    const openhandsRepo = newRepo(path.join("openhands-work", "app"));
+    const openhandsDir = path.join(scratch, "openhands");
+    const openhandsMain = writeOpenHandsConversation(openhandsDir, OPENHANDS_MAIN, openhandsStory(openhandsRepo), { cwd: openhandsRepo, title: "Fix sum rounding" });
+    const openhandsOld = writeOpenHandsConversation(openhandsDir, OPENHANDS_OLD, openhandsOldStory(openhandsRepo), { cwd: openhandsRepo });
+    for (const dir of [openhandsOld, openhandsMain]) {
+      for (const name of fs.readdirSync(path.join(dir, "events"))) {
+        const ms = Date.now() - (dir === openhandsOld ? 86_400_000 : 0);
+        fs.utimesSync(path.join(dir, "events", name), new Date(ms), new Date(ms));
+      }
+    }
+    const openhandsList = run("sessions", openhandsRepo, "--agent", "openhands");
+    check("openhands: sessions lists the conversations as OpenHands's, titled from meta.json (else the first prompt)", openhandsList.status === 0 && (openhandsList.stdout.match(/OpenHands/g) ?? []).length >= 2 && openhandsList.stdout.includes("Fix sum rounding"), openhandsList.stdout || openhandsList.stderr);
+    const openhandsJson = JSON.parse(run("recap", openhandsRepo, "--agent", "openhands", "--json").stdout || "{}");
+    check(
+      "openhands: recap reads the events; the test runs fail then pass from the terminal result; the edits' lines from the file before and after",
+      openhandsJson.source === "openhands" && openhandsJson.session === OPENHANDS_MAIN && openhandsJson.edited?.length === 6 && openhandsJson.checks?.filter((c) => c.kind === "test").map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass,test:pass" && openhandsJson.toolCalls === 21,
+      { source: openhandsJson.source, session: openhandsJson.session, edited: openhandsJson.edited?.length, toolCalls: openhandsJson.toolCalls, checks: openhandsJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const openhandsText = run("recap", openhandsRepo, "--agent", "openhands");
+    check(
+      "openhands: the text recap names the session, flags the force push and says the failed edit changed nothing",
+      openhandsText.status === 0 && openhandsText.stdout.includes(`OpenHands session ${OPENHANDS_MAIN.slice(0, 8)}`) && openhandsText.stdout.includes("git push --force origin fix  (force push)") && openhandsText.stdout.includes("1 edit failed and changed nothing."),
+      openhandsText.stdout.split("\n").slice(0, 10).join("\n") || openhandsText.stderr,
+    );
+    const openhandsOlder = JSON.parse(run("recap", openhandsRepo, "--agent", "openhands", "--session", OPENHANDS_OLD.slice(0, 8), "--json").stdout || "{}");
+    check("openhands: an older conversation is read by id prefix; its edit has lines from the arguments", openhandsOlder.source === "openhands" && openhandsOlder.edited?.length === 1 && openhandsOlder.edited?.[0]?.added === 3, { edited: openhandsOlder.edited?.length, first: openhandsOlder.edited?.[0] });
+    const openhandsEvent = path.join(openhandsMain, "events", fs.readdirSync(path.join(openhandsMain, "events")).sort()[0]);
+    const openhandsPath = JSON.parse(run("recap", openhandsRepo, "--session", openhandsEvent, "--json").stdout || "{}");
+    check("openhands: --session <events/event-00000-<id>.json> is read as OpenHands's, its conversation's events", openhandsPath.source === "openhands" && openhandsPath.session === OPENHANDS_MAIN, { source: openhandsPath.source, session: openhandsPath.session });
+    const openhandsHtml = path.join(scratch, "openhands-recap.html");
+    const openhandsExport = run("recap", openhandsRepo, "--agent", "openhands", "--export", openhandsHtml);
+    const openhandsExported = fs.existsSync(openhandsHtml) ? fs.readFileSync(openhandsHtml, "utf8") : "";
+    check("openhands: --export labels the file as an OpenHands session and does not carry the folder's path", openhandsExport.status === 0 && openhandsExported.includes("OpenHands session") && !openhandsExported.includes(openhandsRepo), openhandsExport.stderr || openhandsExport.stdout.slice(0, 300));
   }
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
