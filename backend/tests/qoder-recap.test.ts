@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "../src/cli.ts";
 import { listSessions, sessionsText } from "../src/session-list.ts";
-import { buildRecap, parseClaudeTranscript, recapText, type TranscriptMeta } from "../src/session-recap.ts";
+import { buildRecap, parseClaudeTranscript, recapText, type SessionFile, type TranscriptMeta } from "../src/session-recap.ts";
 import { agentOfFile, findSessions, loadSession, nearestSessionFolder, newestSessionFolders } from "../src/sessions.ts";
 import {
   findQoderSessions,
@@ -235,6 +235,12 @@ describe("Qoder CLI paths and names, per system", () => {
     // An empty QODER_CONFIG_DIR or QODER_CLI_HOME is unset; an empty folder name is the default.
     expect(qoderHomeDir({ HOME: "/home/ana", QODER_CONFIG_DIR: "", QODER_CLI_HOME: "" }, "linux")).toBe("/home/ana/.qoder");
     expect(qoderHomeDir({ HOME: "/home/ana", QODER_CONFIG_DIR_NAME: "" }, "linux")).toBe("/home/ana/.qoder");
+    // Paths are NFC-normalized, as Qoder CLI's `si()` does (a decomposed accent in QODER_CONFIG_DIR or QODER_CLI_HOME).
+    expect(qoderHomeDir({ HOME: "/home/ana", QODER_CONFIG_DIR: "/srv/e\u0301quipe" }, "linux")).toBe("/srv/\u00e9quipe");
+    expect(qoderHomeDir({ HOME: "/home/ana", QODER_CLI_HOME: "/opt/e\u0301quipe" }, "linux")).toBe("/opt/\u00e9quipe/.qoder");
+    // A relative QODER_CONFIG_DIR is resolved from the current folder; a relative QODER_CLI_HOME is joined as given.
+    expect(qoderHomeDir({ HOME: "/home/ana", QODER_CONFIG_DIR: "rel/cfg" }, "linux")).toBe(P.resolve("rel/cfg"));
+    expect(qoderHomeDir({ HOME: "/home/ana", QODER_CLI_HOME: "rel/base", QODER_CONFIG_DIR_NAME: "cfg" }, "linux")).toBe(P.join("rel/base", "cfg"));
     });
     // VIBE_ATLAS_QODER_DIR (ours) wins, for tests and unusual installs.
     expect(qoderHomeDir({ HOME: "/home/ana", VIBE_ATLAS_QODER_DIR: "/tmp/q" }, "linux")).toBe(path.resolve("/tmp/q"));
@@ -396,5 +402,233 @@ describe("Qoder CLI sessions on disk", () => {
     expect(text).toContain("Handle empty arguments");
     const none = await unguarded(() => listSessions([path.join(tmp, "elsewhere")], { agent: "qoder", limit: 20, env }));
     expect(sessionsText(none, "elsewhere")).toContain("Codebuff, jcode or Qoder CLI session found for elsewhere");
+  });
+});
+
+// Qoder CLI's transcript writer (1.2.3) does three things Claude Code's own project listing never notices:
+// - a resumed, forked or relocated transcript opens with its cached metadata records (`last-prompt`,
+//   `custom-title`, `ai-title`, `tag`, `workspace-directories`, `runtime-config`, `active-leaf`), written before the
+//   messages; those records carry `sessionId` but no `uuid` (`buildCachedMetadataEntries`, `materializeTranscript`);
+// - one record may be up to 8 MB (`maxLineBytes`), so a large pasted prompt can be a first line over 64 KB;
+// - a torn line (a crash mid-write) is skipped by its reader, not fatal to the session.
+describe("Qoder CLI transcript edges: metadata-first files, long first records, torn lines", () => {
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-qoder-edges-")));
+  const repo = path.join(tmp, "work", "app");
+  const home = path.join(tmp, "qoder-home");
+  const env = { VIBE_ATLAS_QODER_DIR: home };
+  const folder = path.join(home, "projects", qoderProjectSlug(repo));
+  fs.mkdirSync(folder, { recursive: true });
+  const savedGuard = process.env.VIBE_ATLAS_QODER_DIR;
+  beforeAll(() => {
+    process.env.VIBE_ATLAS_QODER_DIR = home;
+  });
+  afterAll(() => {
+    process.env.VIBE_ATLAS_QODER_DIR = savedGuard;
+    removeTempDir(tmp);
+  });
+  const ids = (s: SessionFile[]) => s.map((f) => f.id);
+  const msg = (uuid: string, seconds: number, content: unknown, type: "user" | "assistant", sid: string) => {
+    const base = { uuid, parentUuid: null, sessionId: sid, cwd: repo, timestamp: at(seconds), version: "1.2.3", userType: "external", isSidechain: false, type };
+    return type === "assistant"
+      ? { ...base, message: { id: `msg_${uuid}`, type: "message", role: "assistant", model: "qoder-pro", stop_reason: "tool_use", content } }
+      : { ...base, message: { role: "user", content } };
+  };
+  const prompt = (uuid: string, text: string, seconds: number, sid: string) => msg(uuid, seconds, text, "user", sid);
+  const call = (uuid: string, id: string, name: string, input: Args, seconds: number, sid: string) => msg(uuid, seconds, [use(id, name, input)], "assistant", sid);
+  const result = (uuid: string, id: string, seconds: number, sid: string, extra: Args = {}) => ({ ...msg(uuid, seconds, [{ type: "tool_result", tool_use_id: id, content: "ok" }], "user", sid), ...extra });
+
+  // 1. A file that opens with Qoder's cached metadata records (no uuid).
+  const META = "6a1b2c3d-4e5f-4a7b-8c9d-0e1f2a3b4c5d";
+  const metaFirst = jsonl([
+    { type: "custom-title", sessionId: META, customTitle: "Resumed after relocate" },
+    { type: "workspace-directories", sessionId: META, directories: [repo, path.join(tmp, "extra")] },
+    { type: "runtime-config", sessionId: META, timestamp: T0, model: "qoder-pro" },
+    { type: "mode", sessionId: META, mode: "normal" },
+    { type: "tag", sessionId: META, tag: "release" },
+    { type: "last-prompt", sessionId: META, lastPrompt: "Fix the rounding" },
+    prompt("mu1", "Fix the rounding", 0, META),
+    call("ma1", "mc1", "Read", { file_path: path.join(repo, "src/sum.ts") }, 1, META),
+    result("mr1", "mc1", 2, META),
+  ]);
+  fs.writeFileSync(path.join(folder, `${META}.jsonl`), metaFirst);
+  // 2. A file that opens with a `summary` record (no uuid either), as Claude Code's older summaries do.
+  const SUM = "7b2c3d4e-5f6a-4b8c-9d0e-1f2a3b4c5d6e";
+  fs.writeFileSync(
+    path.join(folder, `${SUM}.jsonl`),
+    jsonl([
+      { type: "summary", leafUuid: "su2", summary: "Summary first" },
+      prompt("su1", "Add a test", -600, SUM),
+      call("sa1", "sc1", "Read", { file_path: path.join(repo, "README.md") }, -599, SUM),
+      result("sr1", "sc1", -598, SUM),
+    ]),
+  );
+  // 3. A first user record over 64 KB (a large pasted prompt).
+  const BIG = "8c3d4e5f-6a7b-4c9d-8e1f-2a3b4c5d6e7f";
+  fs.writeFileSync(
+    path.join(folder, `${BIG}.jsonl`),
+    jsonl([
+      prompt("bu1", "x".repeat(150_000), -1200, BIG),
+      call("ba1", "bc1", "Read", { file_path: path.join(repo, "README.md") }, -1199, BIG),
+      result("br1", "bc1", -1198, BIG),
+    ]),
+  );
+  // 4. A torn first line (crash mid-write) before the real records.
+  const TORN = "9d4e5f6a-7b8c-4d0e-9f2a-3b4c5d6e7f8a";
+  fs.writeFileSync(
+    path.join(folder, `${TORN}.jsonl`),
+    `{"type":"user","uuid":"torn","sessionId":"${TORN}","message":{"role":"user","con` + "\n" + jsonl([prompt("tu1", "Continue", -1800, TORN), call("ta1", "tc1", "Read", { file_path: path.join(repo, "README.md") }, -1799, TORN), result("tr1", "tc1", -1798, TORN)]),
+  );
+
+  test("a metadata-first transcript (no uuid on its first lines) is listed, recognized and read", async () => {
+    const found = await findQoderSessions([repo], env);
+    expect(ids(found).sort()).toEqual([META, SUM, BIG, TORN].sort());
+    const metaFile = path.join(folder, `${META}.jsonl`);
+    expect(await isQoderSession(metaFile, env)).toBe(true);
+    expect(await agentOfFile(metaFile, env)).toBe("qoder");
+    const meta: TranscriptMeta = { wantPrompt: true };
+    const loaded = await loadQoderSession({ id: META, file: metaFile, modified: 1, agent: "qoder", cwd: repo }, repo, meta);
+    expect(loaded.agent).toBe("qoder");
+    expect(loaded.toolCalls).toBe(1);
+    expect(meta.title).toBe("Resumed after relocate");
+    expect(meta.prompt).toBe("Fix the rounding");
+  });
+
+  test("a transcript opening with a summary record is listed and read", async () => {
+    const sumFile = path.join(folder, `${SUM}.jsonl`);
+    expect(await isQoderSession(sumFile, env)).toBe(true);
+    const meta: TranscriptMeta = {};
+    const loaded = await loadQoderSession({ id: SUM, file: sumFile, modified: 1, agent: "qoder", cwd: repo }, repo, meta);
+    expect(loaded.toolCalls).toBe(1);
+    expect(meta.title).toBe("Summary first");
+  });
+
+  test("a first record over 64 KB (a large pasted prompt) does not hide the session", async () => {
+    const bigFile = path.join(folder, `${BIG}.jsonl`);
+    expect(await isQoderSession(bigFile, env)).toBe(true);
+    const loaded = await loadQoderSession({ id: BIG, file: bigFile, modified: 1, agent: "qoder", cwd: repo }, repo);
+    expect(loaded.toolCalls).toBe(1);
+  });
+
+  test("a torn first line is skipped, not fatal: the session is still listed and read", async () => {
+    const tornFile = path.join(folder, `${TORN}.jsonl`);
+    expect(await isQoderSession(tornFile, env)).toBe(true);
+    const loaded = await loadQoderSession({ id: TORN, file: tornFile, modified: 1, agent: "qoder", cwd: repo }, repo);
+    expect(loaded.toolCalls).toBe(1);
+  });
+
+  test("a file with no message record (only metadata, or a foreign JSONL) is not a session", async () => {
+    const onlyMeta = path.join(folder, "only-meta.jsonl");
+    fs.writeFileSync(onlyMeta, jsonl([{ type: "custom-title", sessionId: "only-meta", customTitle: "Empty" }]));
+    expect(await isQoderSession(onlyMeta, env)).toBe(false);
+    const foreign = path.join(folder, "foreign.jsonl");
+    fs.writeFileSync(foreign, jsonl([{ type: "user", uuid: "f1", timestamp: at(0), message: { role: "user", content: "hi" }, sessionId: "f" }, { hello: "world" }]));
+    // A Claude Code-shaped record under Qoder's folder is Qoder's (the folder is the only tell), so a foreign
+    // record *after* one is still a session; a file of only foreign records is not.
+    expect(await isQoderSession(foreign, env)).toBe(true);
+    const noRecords = path.join(folder, "no-records.jsonl");
+    fs.writeFileSync(noRecords, jsonl([{ hello: "world" }, { foo: 1 }]));
+    expect(await isQoderSession(noRecords, env)).toBe(false);
+  });
+});
+
+describe("Qoder CLI shell results: PowerShell exit codes and non-file tools", () => {
+  const ROOT2 = path.resolve(path.sep, "work", "qoder-shell");
+  const SID2 = "a1b2c3d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+  const rec = (uuid: string, type: "user" | "assistant", content: unknown, extra: Args = {}, seconds = 0) => {
+    const base = { uuid, parentUuid: null, sessionId: SID2, cwd: ROOT2, timestamp: at(seconds), version: "1.2.3", userType: "external", isSidechain: false, ...extra };
+    return type === "assistant"
+      ? { ...base, type, message: { id: `msg_${uuid}`, type: "message", role: "assistant", model: "qoder-pro", stop_reason: "tool_use", content } }
+      : { ...base, type, message: { role: "user", content } };
+  };
+  const long = Array.from({ length: 120 }, (_, i) => `compiling module ${i} ................ ok`).join("\n");
+  const records = [
+    rec("q1", "user", "Build it and run the tests", {}, 0),
+    // PowerShell: failed, long stdout, "Exit code 2" at the END of the result text; the number is also in toolUseResult.
+    rec("qa1", "assistant", [use("pc1", "PowerShell", { command: "npm run build" })], {}, 1),
+    rec(
+      "qr1",
+      "user",
+      [{ type: "tool_result", tool_use_id: "pc1", is_error: true, content: `stdout:\n${long}\nstderr:\n(empty)\nExit code 2` }],
+      { toolUseResult: { stdout: long, stderr: "", interrupted: false, exitCode: 2, isError: true } },
+      2,
+    ),
+    // PowerShell: interrupted by a signal with exit code 0 reported in toolUseResult: not a passing test run.
+    rec("qa2", "assistant", [use("pc2", "PowerShell", { command: "npm test" })], {}, 3),
+    rec(
+      "qr2",
+      "user",
+      [{ type: "tool_result", tool_use_id: "pc2", is_error: true, content: "stdout:\n(empty)\nstderr:\n(empty)\nSignal: SIGTERM" }],
+      { toolUseResult: { stdout: "", stderr: "", interrupted: true, exitCode: 0, isError: true } },
+      4,
+    ),
+    // Bash (Qoder's Bash result also carries a numeric exitCode): failing test, short output.
+    rec("qa3", "assistant", [use("bc1", "Bash", { command: "npm test" })], {}, 5),
+    rec(
+      "qr3",
+      "user",
+      [{ type: "tool_result", tool_use_id: "bc1", is_error: true, content: "Exit code 1\nFAIL tests/sum.test.ts\nTests: 1 failed, 2 passed" }],
+      { toolUseResult: { stdout: "FAIL tests/sum.test.ts\nTests: 1 failed, 2 passed", stderr: "", interrupted: false, exitCode: 1 } },
+      6,
+    ),
+    // Tools with no file or command: counted as calls, never touches; the AskUserQuestion answer is not the prompt.
+    rec("qa4", "assistant", [use("t1", "TodoWrite", { todos: [{ content: "Fix sum", status: "in_progress", activeForm: "Fixing sum" }] }), use("t2", "TaskCreate", { subject: "Fix sum", description: "rounding", activeForm: "Fixing" })], {}, 7),
+    rec("qr4", "user", [{ type: "tool_result", tool_use_id: "t1", content: "Todos have been modified successfully." }, { type: "tool_result", tool_use_id: "t2", content: "Task #1 created successfully: Fix sum" }], {}, 8),
+    rec("qa5", "assistant", [use("t3", "AskUserQuestion", { questions: [{ question: "Which test runner?", header: "Runner", options: [{ label: "bun", description: "bun test" }], multiSelect: false }] })], {}, 9),
+    rec("qr5", "user", [{ type: "tool_result", tool_use_id: "t3", content: 'User has answered your questions: "Which test runner?"="bun".' }], {}, 10),
+    rec("qa6", "assistant", [use("t4", "Agent", { description: "Explore", prompt: "Find the tests", subagent_type: "Explore" }), use("t5", "SendMessage", { to: "agent-1", message: "done?" })], {}, 11),
+    rec("qr6", "user", [{ type: "tool_result", tool_use_id: "t4", content: "Done" }, { type: "tool_result", tool_use_id: "t5", content: "sent" }], {}, 12),
+    rec("q2", "user", "Thanks!", {}, 13),
+  ];
+  const meta: TranscriptMeta = { wantPrompt: true };
+  const session = parseClaudeTranscript(jsonl(records), ROOT2, undefined, { meta });
+  session.agent = "qoder";
+  const recap = buildRecap(session, [ROOT2]);
+  const runs = session.touches.filter((t) => t.kind === "run");
+
+  test("a failed PowerShell run with long output keeps its exit code from toolUseResult: a failed build, not a vanished check", () => {
+    expect(runs.map((t) => [t.tool, t.command, t.exit, t.failed, t.notRun])).toEqual([
+      ["PowerShell", "npm run build", 2, true, undefined],
+      ["PowerShell", "npm test", undefined, true, true],
+      ["Bash", "npm test", 1, true, undefined],
+    ]);
+    expect(recap.checks.map((c) => `${c.kind}:${c.outcome}:${c.why}`)).toEqual(["build:fail:exit code 2", "test:fail:the test runner's summary"]);
+  });
+
+  test("TodoWrite, TaskCreate, AskUserQuestion, Agent and SendMessage are counted, never touches; the answer is not the first prompt", () => {
+    expect(session.toolCalls).toBe(8);
+    expect(session.touches.length).toBe(3);
+    expect(meta.prompt).toBe("Build it and run the tests");
+  });
+});
+
+describe("Qoder CLI sub-agent PowerShell results (no toolUseResult)", () => {
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-qoder-subps-")));
+  const repo = path.join(tmp, "work", "app");
+  const home = path.join(tmp, "qoder-home");
+  const folder = path.join(home, "projects", qoderProjectSlug(repo));
+  const SID = "b2c3d4e5-6f7a-4b8c-9d0e-1f2a3b4c5d6e";
+  fs.mkdirSync(path.join(folder, SID, "subagents"), { recursive: true });
+  const base = (uuid: string, seconds: number, extra: Args = {}) => ({ uuid, parentUuid: null, sessionId: SID, cwd: repo, timestamp: at(seconds), version: "1.2.3", userType: "external", isSidechain: false, ...extra });
+  const main = [
+    { ...base("u1", 0), type: "user", message: { role: "user", content: "Build the app" } },
+    { ...base("a1", 1), type: "assistant", message: { id: "m1", type: "message", role: "assistant", model: "qoder-pro", stop_reason: "tool_use", content: [use("c1", "Read", { file_path: path.join(repo, "package.json") })] } },
+    { ...base("r1", 2), type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content: "{}" }] } },
+  ];
+  fs.writeFileSync(path.join(folder, `${SID}.jsonl`), jsonl(main));
+  // Sub-agent transcripts carry no toolUseResult: the exit code is only in the result text, at the end.
+  const long = Array.from({ length: 120 }, (_, i) => `compiling module ${i} ................ ok`).join("\n");
+  const sub = [
+    { ...base("s1", 3, { isSidechain: true, agentId: "sub1" }), type: "assistant", message: { id: "m2", type: "message", role: "assistant", model: "qoder-pro", stop_reason: "tool_use", content: [use("sc1", "PowerShell", { command: "npm run build" })] } },
+    { ...base("s2", 4, { isSidechain: true, agentId: "sub1" }), type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "sc1", is_error: true, content: `stdout:\n${long}\nstderr:\n(empty)\nExit code 2` }] } },
+  ];
+  fs.writeFileSync(path.join(folder, SID, "subagents", "agent-sub1.jsonl"), jsonl(sub));
+  afterAll(() => removeTempDir(tmp));
+
+  test("a sub-agent's failed PowerShell run with long output is a failed build with exit code 2", async () => {
+    const loaded = await loadQoderSession({ id: SID, file: path.join(folder, `${SID}.jsonl`), modified: 1, agent: "qoder", cwd: repo }, repo);
+    const recap = buildRecap(loaded, [repo]);
+    const run = loaded.touches.find((t) => t.kind === "run")!;
+    expect([run.tool, run.command, run.exit, run.failed, run.notRun]).toEqual(["PowerShell", "npm run build", 2, true, undefined]);
+    expect(recap.checks.map((c) => `${c.kind}:${c.outcome}:${c.why}`)).toEqual(["build:fail:exit code 2"]);
   });
 });

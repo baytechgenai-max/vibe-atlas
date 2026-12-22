@@ -35,7 +35,11 @@
  * (`content` blocks `text`, `tool_use` with `id`, `name`, `input`, `tool_result` with `tool_use_id`, `is_error`).
  * Results of edits carry `toolUseResult` as Claude Code writes it (`type` create/update, `structuredPatch`,
  * `content` for a new file). Title records are `custom-title` (`customTitle`), `ai-title` (`aiTitle`) and
- * `summary` (`summary`), as in Claude Code. Sub-agents' files hold the same records with `isSidechain: true`
+ * `summary` (`summary`), as in Claude Code; the other metadata records (`last-prompt`, `tag`,
+ * `workspace-directories`, `runtime-config`, `mode`, `content-replacement`, `file-history-snapshot`,
+ * `token-stats`, `active-leaf`, `relocated`, `worktree-state`) carry `sessionId` and no `uuid`, and a resumed,
+ * forked or relocated transcript can open with them. One record may be up to 8 MB, and a torn line (a crash
+ * mid-write) is skipped by the CLI's reader. Sub-agents' files hold the same records with `isSidechain: true`
  * and an `agentId`, under the session's own folder.
  *
  * Tools (the bundle's tool-name constants): `Read`, `Write`, `Edit`, `NotebookEdit`, `Glob`, `Grep`, `Bash`,
@@ -100,9 +104,9 @@ export function qoderHomeDir(env: Env = process.env, platform: NodeJS.Platform =
   if (ours) return path.resolve(ours);
   const p = platformPath(platform);
   const full = env.QODER_CONFIG_DIR;
-  if (full) return p.resolve(full);
+  if (full) return p.resolve(full).normalize("NFC");
   const base = env.QODER_CLI_HOME || home;
-  return p.join(base, qoderConfigDirName(env));
+  return p.join(base, qoderConfigDirName(env)).normalize("NFC");
 }
 
 const SLUG_MAX = 200;
@@ -125,32 +129,82 @@ export function qoderProjectDir(home: string, dir: string): string {
   return path.join(home, "projects", qoderProjectSlug(dir));
 }
 
-/** Whether a file looks like a Claude Code-shaped transcript record (a `uuid`, a known `type`, a `sessionId` or `parentUuid`). */
-function isTranscriptRecord(r: Record<string, unknown>): boolean {
-  if (typeof r.uuid !== "string" || typeof r.type !== "string") return false;
-  const types = new Set(["user", "assistant", "system", "attachment", "summary", "custom-title", "ai-title", "last-prompt", "tag", "progress", "file-history-snapshot", "content-replacement", "token-stats", "active-leaf", "relocated", "worktree-state"]);
-  if (!types.has(r.type)) return false;
-  return typeof r.sessionId === "string" || "parentUuid" in r || r.type === "summary" || r.type === "custom-title" || r.type === "ai-title";
+/**
+ * Qoder CLI's record kinds (`vJc` in the bundle): message records (`user`, `assistant`, `system`, `attachment`)
+ * carry a `uuid`; metadata records (`summary`, `custom-title`, `ai-title`, `last-prompt`, `tag`,
+ * `workspace-directories`, `runtime-config`, `mode`, `content-replacement`, `file-history-snapshot`,
+ * `token-stats`, `active-leaf`, `relocated`, `worktree-state`) carry no `uuid` and are keyed by `sessionId`
+ * (`summary` by `leafUuid`, `file-history-snapshot` by `messageId`).
+ */
+const MESSAGE_RECORD_TYPES = new Set(["user", "assistant", "system", "attachment"]);
+const METADATA_RECORD_TYPES = new Set(["summary", "custom-title", "ai-title", "last-prompt", "tag", "workspace-directories", "runtime-config", "mode", "content-replacement", "file-history-snapshot", "token-stats", "active-leaf", "relocated", "worktree-state"]);
+
+/** What a parsed line is: a message record, a metadata record, or neither (`null`). */
+function recordKind(r: Record<string, unknown>): "message" | "meta" | null {
+  const type = typeof r.type === "string" ? r.type : undefined;
+  if (type === undefined) return null;
+  if (MESSAGE_RECORD_TYPES.has(type)) return typeof r.uuid === "string" && (typeof r.sessionId === "string" || "parentUuid" in r || typeof r.timestamp === "string") ? "message" : null;
+  if (!METADATA_RECORD_TYPES.has(type)) return null;
+  if (type === "summary") return typeof r.leafUuid === "string" && typeof r.summary === "string" ? "meta" : null;
+  if (type === "file-history-snapshot") return typeof r.messageId === "string" || typeof r.sessionId === "string" ? "meta" : null;
+  return typeof r.sessionId === "string" ? "meta" : null;
 }
 
-/** Whether a file's first non-empty line is a transcript record (an empty file, or something else, is no session). */
+/** Bytes read while looking for a session's first message record: Qoder CLI's largest line is 8 MB. */
+const HEAD_BYTES = 16 * 1024 * 1024;
+const HEAD_LINES = 2000;
+
+/**
+ * Whether a file is a Qoder CLI transcript: its first lines hold a message record (a `user`, `assistant`,
+ * `system` or `attachment` record with a `uuid`), possibly after cached metadata records (Qoder CLI writes
+ * `last-prompt`, `custom-title`, `ai-title`, `tag`, `workspace-directories`, `runtime-config` and `active-leaf` at
+ * the front of a resumed, forked or relocated transcript) and torn lines (a crash mid-write; its reader skips
+ * them). A file with no message record (an empty file, metadata only, or other JSON) is no session.
+ */
 async function looksLikeTranscript(file: string): Promise<boolean> {
   let handle: fs.FileHandle | undefined;
   try {
     handle = await fs.open(file, "r");
-    const buffer = Buffer.alloc(64 * 1024);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    for (const line of buffer.toString("utf8", 0, bytesRead).split("\n")) {
-      if (line.trim() === "") continue;
+    const chunk = Buffer.alloc(1024 * 1024);
+    let carry: Buffer = Buffer.alloc(0);
+    let total = 0;
+    let lines = 0;
+    const check = (raw: string): "message" | "skip" | "foreign" => {
+      if (raw.trim() === "") return "skip";
+      let parsed: unknown;
       try {
-        const r = JSON.parse(line) as unknown;
-        if (!r || typeof r !== "object" || Array.isArray(r)) return false;
-        return isTranscriptRecord(r as Record<string, unknown>);
+        parsed = JSON.parse(raw);
       } catch {
+        return "skip";
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return "skip";
+      const r = parsed as Record<string, unknown>;
+      const type = typeof r.type === "string" ? r.type : undefined;
+      if (type !== undefined && (MESSAGE_RECORD_TYPES.has(type) || METADATA_RECORD_TYPES.has(type))) {
+        const kind = recordKind(r);
+        return kind === "message" ? "message" : "skip";
+      }
+      return "foreign";
+    };
+    for (;;) {
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+      if (bytesRead === 0) {
+        if (carry.length > 0) return check(carry.toString("utf8")) === "message";
         return false;
       }
+      total += bytesRead;
+      let data: Buffer = carry.length > 0 ? Buffer.concat([carry, chunk.subarray(0, bytesRead)]) : chunk.subarray(0, bytesRead);
+      for (let nl = data.indexOf(10); nl !== -1; nl = data.indexOf(10)) {
+        const line = data.subarray(0, nl).toString("utf8");
+        data = data.subarray(nl + 1);
+        if (++lines > HEAD_LINES) return false;
+        const kind = check(line);
+        if (kind === "message") return true;
+        if (kind === "foreign") return false;
+      }
+      carry = Buffer.from(data);
+      if (total > HEAD_BYTES) return false;
     }
-    return false;
   } catch {
     return false;
   } finally {
@@ -186,10 +240,10 @@ export async function findQoderSessions(dirs: readonly string[], env: Env = proc
 }
 
 /**
- * Whether a file is a Qoder CLI transcript: a Claude Code-shaped JSONL record, in `<home>/projects/<slug>/` (one
- * level below `projects`). Qoder's records are Claude Code's, so the folder is the only tell; a Qoder transcript
- * copied elsewhere reads as Claude Code's (the same parser). A file under the folder that is not such a record
- * (an empty file, something else) is not one.
+ * Whether a file is a Qoder CLI transcript: a transcript with a message record (see {@link looksLikeTranscript}),
+ * in `<home>/projects/<slug>/` (one level below `projects`). Qoder's records are Claude Code's, so the folder is
+ * the only tell; a Qoder transcript copied elsewhere reads as Claude Code's (the same parser). A file under the
+ * folder that is not such a transcript (an empty file, metadata only, other JSON) is not one.
  */
 export async function isQoderSession(file: string, env: Env = process.env): Promise<boolean> {
   const home = qoderHomeDir(env);

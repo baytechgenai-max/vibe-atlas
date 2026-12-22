@@ -778,8 +778,8 @@ export function kimiShareDirFor(p: path.PlatformPath, home: string, env: Record<
  * (`$QODER_CONFIG_DIR_NAME` when valid, else `.qoder`).
  */
 export function qoderHomeFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>): string {
-  if (env.QODER_CONFIG_DIR) return p.resolve(env.QODER_CONFIG_DIR);
-  return p.join(env.QODER_CLI_HOME || home, qoderConfigDirName(env));
+  if (env.QODER_CONFIG_DIR) return p.resolve(env.QODER_CONFIG_DIR).normalize("NFC");
+  return p.join(env.QODER_CLI_HOME || home, qoderConfigDirName(env)).normalize("NFC");
 }
 
 /** Crush's global config folder (`GlobalConfig`): `$CRUSH_GLOBAL_CONFIG`, else `crush` in `$XDG_CONFIG_HOME` or `~/.config` (Windows too). */

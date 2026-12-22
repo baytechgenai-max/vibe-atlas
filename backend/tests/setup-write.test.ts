@@ -344,6 +344,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("qoder", posix, { home: "/home/ana", env: { QODER_CONFIG_DIR_NAME: "abc" } })).toBe("/home/ana/abc/settings.json");
     expect(configFile("qoder", posix, { home: "/home/ana", env: { QODER_CONFIG_DIR: "/srv/qoder", QODER_CONFIG_DIR_NAME: "abc" } })).toBe("/srv/qoder/settings.json");
     expect(configFile("qoder", posix, { home: "/home/ana", env: { QODER_CONFIG_DIR_NAME: "a/b" } })).toBe("/home/ana/.qoder/settings.json");
+    // Empty QODER_CONFIG_DIR falls through to QODER_CLI_HOME; a decomposed accent is NFC-normalized, as Qoder CLI does.
+    expect(configFile("qoder", posix, { home: "/home/ana", env: { QODER_CONFIG_DIR: "", QODER_CLI_HOME: "/opt/qcli" } })).toBe("/opt/qcli/.qoder/settings.json");
+    expect(configFile("qoder", posix, { home: "/home/ana", env: { QODER_CONFIG_DIR: "/srv/e\u0301quipe" } })).toBe("/srv/\u00e9quipe/settings.json");
     expect(qoderHomeFor(path.posix, "/home/ana", { QODER_CLI_HOME: "/opt/qcli", QODER_CONFIG_DIR_NAME: "cfg" })).toBe("/opt/qcli/cfg");
     // Codebuff: the user's own ~/.agents/mcp.json (never behind the trust gate); FREEBUFF_CONFIG_DIR does not move it.
     expect(configFile("codebuff", posix, { home: "/home/ana", env: {} })).toBe("/home/ana/.agents/mcp.json");
