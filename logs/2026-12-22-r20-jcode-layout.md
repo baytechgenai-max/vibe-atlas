@@ -34,8 +34,8 @@ Not installed or run; everything below is from the source at that tag.
   (stale prefix after a crashed checkpoint) is skipped; otherwise new messages are appended and `meta` is applied
   (`persistence.rs:57-120, 171-265, 387-490`). `meta.updated_at` is the save time; `meta` carries `title`,
   `custom_title`, `working_dir`, `status`, `last_active_at`, `model`, etc. (same shape as the snapshot fields).
-- `<session_id>` is the `id` field (e.g. `session_<...>`); there are no per-project folders — all sessions live
-  flat in `sessions/`. The project folder is the `working_dir` field inside the JSON.
+- `<session_id>` is the `id` field, shaped `session_<name>_<unix ms>_<random hex>` (e.g.
+  `session_fox_1797760800000_deadbeefcafebabe`; `crates/jcode-core/src/id.rs` `new_memorable_session_id`); there are no per-project folders — all sessions live flat in `sessions/`. The project folder is the `working_dir` field inside the JSON. The first 8 characters of an id are always `session_`, so show the part after it.
 - `sessions/<id>.json.bak` and `*.corrupt.jsonl` may exist; ignore them.
 
 ## Snapshot fields (`Session`, `crates/jcode-base/src/session.rs:80-200`)
