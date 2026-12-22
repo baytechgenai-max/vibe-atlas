@@ -318,7 +318,7 @@ describe("Reasonix paths and names, per system", () => {
   test("state root: VIBE_ATLAS_REASONIX_DIR, REASONIX_STATE_HOME, or [storage] state in <home>/config.toml", async () => {
     const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-reasonix-state-")));
     try {
-      expect(await reasonixStateDir({ HOME: tmp, VIBE_ATLAS_REASONIX_DIR: "/srv/ours" }, process.platform, tmp)).toBe("/srv/ours");
+      expect(await reasonixStateDir({ HOME: tmp, VIBE_ATLAS_REASONIX_DIR: "/srv/ours" }, "linux", tmp)).toBe("/srv/ours");
       expect(await unguarded(() => reasonixStateDir({ HOME: tmp, REASONIX_STATE_HOME: "~/rx-state" }, process.platform, tmp))).toBe(path.join(tmp, "rx-state"));
       const rxHome = process.platform === "win32" ? path.join(tmp, "AppData", "Roaming", "reasonix") : path.join(tmp, ".reasonix");
       expect(await unguarded(() => reasonixStateDir({ HOME: tmp }, process.platform, tmp))).toBe(rxHome);
@@ -326,7 +326,7 @@ describe("Reasonix paths and names, per system", () => {
       fs.writeFileSync(path.join(rxHome, "config.toml"), `# my config\n[ui]\ntheme = "auto"\n\n[storage]\nstate = "~/rx-moved" # moved\n`);
       expect(await unguarded(() => reasonixStateDir({ HOME: tmp }, process.platform, tmp))).toBe(path.join(tmp, "rx-moved"));
       // An env var outranks the [storage] table.
-      expect(await unguarded(() => reasonixStateDir({ HOME: tmp, REASONIX_STATE_HOME: "/srv/state" }, process.platform, tmp))).toBe("/srv/state");
+      expect(await unguarded(() => reasonixStateDir({ HOME: tmp, REASONIX_STATE_HOME: "/srv/state" }, "linux", tmp))).toBe("/srv/state");
       fs.writeFileSync(path.join(rxHome, "config.toml"), `[storage]\nstate = "rel-state"\n`);
       expect(await unguarded(() => reasonixStateDir({ HOME: tmp }, process.platform, tmp))).toBe(path.join(tmp, "rel-state"));
       const config = path.join(rxHome, "config.toml");
