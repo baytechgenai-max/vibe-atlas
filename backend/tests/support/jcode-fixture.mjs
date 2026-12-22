@@ -12,9 +12,9 @@ import path from "node:path";
 import { writeDb } from "./opencode-fixture.mjs";
 
 export const T0 = 1797760800000; // 2026-12-20T10:00:00Z
-export const MAIN_ID = "session_0193f0a1b2c3d4e5f6a7b8c9d0";
-export const OLD_ID = "session_0193f0a1b2c3d4e5f6a7b8c9d1";
-export const OTHER_ID = "session_0193f0a1b2c3d4e5f6a7b8c9d2";
+export const MAIN_ID = "session_fox_1797760800000_deadbeefcafebabe";
+export const OLD_ID = "session_oak_1797760790000_0123456789abcdef";
+export const OTHER_ID = "session_owl_1797760795000_fedcba9876543210";
 
 /** Seconds from T0 (minutes m, seconds s), as the fixtures' `ts`. */
 export function ts(m, s = 0) {

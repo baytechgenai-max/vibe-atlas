@@ -170,6 +170,8 @@ describe("jcode's message shapes", () => {
         userText("**Background task started** `bg_1` · `npm run dev`\n\nStarted", 0, 3),
         userText("⚠ File activity: edited src/a.ts", 0, 4),
         userText("/model gpt-5", 0, 5),
+        // A tool result with an attached image's label text beside it is still not a prompt.
+        { ...toolResult("call_prev", "ok", false, 0, 5), content: [{ type: "tool_result", tool_use_id: "call_prev", content: "ok" }, { type: "text", text: "[Attached image associated with the preceding tool result: shot]" }] },
         userText("Fix the bug", 0, 6),
       ],
       meta,

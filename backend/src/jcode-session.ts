@@ -183,8 +183,10 @@ export function jcodeDisplayRole(message: Record<string, unknown>, text: string 
 /** Whether a stored message is one a person typed (`display_role` user / jarvis_user, not a reminder or envelope). */
 function humanText(message: Record<string, unknown>): string | undefined {
   if (message.role !== "user") return undefined;
-  const text = arr(message.content)
-    .map(obj)
+  const blocks = arr(message.content).map(obj);
+  // A tool result is a user message too (with any attached image's label text beside its tool_result block).
+  if (blocks.some((b) => b.type === "tool_result")) return undefined;
+  const text = blocks
     .filter((b) => b.type === "text" && typeof b.text === "string")
     .map((b) => b.text as string)
     .join("\n");

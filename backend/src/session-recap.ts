@@ -1554,7 +1554,9 @@ export function recapText(recap: Recap, maxFiles = 12): string {
         : "Uncommitted changes in git (by any agent or person):",
     );
   } else {
-    out.push(`${AGENT_NAMES[recap.source]} session ${recap.session.slice(0, 8)}${when}: ${plural(recap.toolCalls, "tool call")}${subs}.`);
+    // jcode ids start `session_<name>_<time>_<hex>`: the part after `session_` names the session.
+    const shownId = recap.source === "jcode" && recap.session.startsWith("session_") ? recap.session.slice("session_".length) : recap.session;
+    out.push(`${AGENT_NAMES[recap.source]} session ${shownId.slice(0, 8)}${when}: ${plural(recap.toolCalls, "tool call")}${subs}.`);
   }
   if (recap.range) out.push(...rangeNotes(recap.range));
   out.push("");

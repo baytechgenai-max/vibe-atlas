@@ -1779,7 +1779,7 @@ try {
     const jcodeOld = writeJcodeSession(jcodeHome, JCODE_OLD, jcodeOldStory(jcodeRepo));
     fs.utimesSync(jcodeOld, new Date(Date.now() - 86_400_000), new Date(Date.now() - 86_400_000));
     const jcodeOtherRepo = newRepo(path.join("jcode-work", "other"));
-    writeJcodeSession(jcodeHome, "session_0193f0a1b2c3d4e5f6a7b8c9d2", jcodeOtherStory(jcodeOtherRepo));
+    writeJcodeSession(jcodeHome, "session_owl_1797760795000_fedcba9876543210", jcodeOtherStory(jcodeOtherRepo));
     const jcodeList = run("sessions", jcodeRepo, "--agent", "jcode");
     check("jcode: sessions lists the snapshot + journal sessions as jcode's, titled by its custom title", jcodeList.status === 0 && (jcodeList.stdout.match(/jcode/g) ?? []).length >= 2 && jcodeList.stdout.includes("Fix sum rounding and add docs") && jcodeList.stdout.includes("Docs polish"), jcodeList.stdout || jcodeList.stderr);
     const jcodeJson = JSON.parse(run("recap", jcodeRepo, "--agent", "jcode", "--json").stdout || "{}");
@@ -1793,10 +1793,10 @@ try {
     const jcodeText = run("recap", jcodeRepo, "--agent", "jcode");
     check(
       "jcode: the text recap names the session, flags the force push and the skipped test, and says the failed edit changed nothing",
-      jcodeText.status === 0 && jcodeText.stdout.includes(`jcode session ${JCODE_MAIN.slice(0, 8)}`) && jcodeText.stdout.includes("git push --force origin fix  (force push)") && jcodeText.stdout.includes("1 skip added") && jcodeText.stdout.includes("1 edit failed and changed nothing."),
+      jcodeText.status === 0 && jcodeText.stdout.includes(`jcode session ${JCODE_MAIN.slice(8, 16)}`) && jcodeText.stdout.includes("git push --force origin fix  (force push)") && jcodeText.stdout.includes("1 skip added") && jcodeText.stdout.includes("1 edit failed and changed nothing."),
       jcodeText.stdout.split("\n").slice(0, 10).join("\n") || jcodeText.stderr,
     );
-    const jcodeOlder = JSON.parse(run("recap", jcodeRepo, "--agent", "jcode", "--session", JCODE_OLD.slice(0, 8), "--json").stdout || "{}");
+    const jcodeOlder = JSON.parse(run("recap", jcodeRepo, "--agent", "jcode", "--session", JCODE_OLD.slice(0, 12), "--json").stdout || "{}");
     check("jcode: an older session is read by id prefix; its write has lines and the new file from its result text", jcodeOlder.source === "jcode" && jcodeOlder.edited?.length === 1 && jcodeOlder.edited?.[0]?.added === 3 && jcodeOlder.edited?.[0]?.created === true, { edited: jcodeOlder.edited?.length, first: jcodeOlder.edited?.[0] });
     const jcodePath = JSON.parse(run("recap", jcodeRepo, "--session", jcodeMain, "--json").stdout || "{}");
     check("jcode: --session <session-id>.json is read as jcode's, not Claude Code's", jcodePath.source === "jcode" && jcodePath.session === JCODE_MAIN, { source: jcodePath.source, session: jcodePath.session });

@@ -251,7 +251,7 @@ describe("Qwen Code sessions on disk", () => {
     expect(await findSessions([repo], "gemini", env)).toEqual([]);
     expect((await findSessions([repo], "qwen", env)).length).toBe(3);
     expect(parseArgs(["recap", "--agent", "qwen"], {}).agent).toBe("qwen");
-    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/claude, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q or codebuff/);
+    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/claude, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff or jcode/);
   });
 
   test("loadSession: the session with its sub-agent; the older format through Gemini CLI's reader", async () => {
