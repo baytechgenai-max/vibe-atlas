@@ -25,7 +25,7 @@ import { reviewOf, reviewText, type Review } from "./session-review.ts";
 import { rangeNotes, rangeText, type RangeInfo } from "./git-range.ts";
 
 /** The agents whose transcripts a recap reads. */
-export type Agent = "claude-code" | "codex" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo" | "aider" | "zed" | "continue" | "vscode" | "goose" | "qwen" | "kimi" | "crush" | "openhands" | "codewhale" | "omp" | "forge" | "pi" | "freehand";
+export type Agent = "claude-code" | "codex" | "open-interpreter" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo" | "aider" | "zed" | "continue" | "vscode" | "goose" | "qwen" | "kimi" | "crush" | "openhands" | "codewhale" | "omp" | "forge" | "pi" | "freehand";
 
 /** What a tool call did, as far as the recap is concerned. */
 export type TouchKind = "edit" | "read" | "search" | "run";
@@ -877,9 +877,9 @@ export interface SessionFile {
   modified: number;
   /** Whose transcript it is (Claude Code when unset). */
   agent?: Agent;
-  /** Codex: sub-agents' rollout files, read with the session. */
+  /** Codex (and Open Interpreter): sub-agents' rollout files, read with the session. */
   children?: string[];
-  /** Codex: the folder the session ran in. */
+  /** Codex (and Open Interpreter): the folder the session ran in. */
   cwd?: string;
 }
 
@@ -977,12 +977,16 @@ export async function pickSession(
       const folder = path.basename(file) === "journal.jsonl" ? path.dirname(path.dirname(file)) : path.dirname(file);
       if (await isFreeHandFolder(folder)) return { id: path.basename(folder), file: folder, modified: stat.mtimeMs };
     }
+    // Codex and Open Interpreter name rollouts `rollout-<time>-<uuid>.jsonl`: the uuid is the session id
+    // (as findCodexSessions derives it), so a rollout given by path is the same session as by id.
+    const rollout = path.basename(file).startsWith("rollout-") ? /([0-9a-f]{8}-[0-9a-f-]{27})\.jsonl$/i.exec(path.basename(file)) : null;
+    if (rollout) return { id: rollout[1]!, file, modified: stat.mtimeMs };
     return { id: path.basename(file, ".jsonl").replace(chatSession ? /\.json$/ : /\.messages\.json$/, ""), file, modified: stat.mtimeMs };
   }
   if (sessions.length === 0) {
     throw new Error(
       `No ${agents} session found for ${dir}. Recaps read Claude Code's transcripts ` +
-        `(${path.join("~", ".claude", "projects")}), Codex's (${path.join("~", ".codex", "sessions")}), Cursor's ` +
+        `(${path.join("~", ".claude", "projects")}), Codex's (${path.join("~", ".codex", "sessions")}), Open Interpreter's (${path.join("~", ".openinterpreter", "sessions")}, or $INTERPRETER_HOME), Cursor's ` +
         `(${path.join("~", ".cursor", "projects")}), Gemini CLI's (${path.join("~", ".gemini", "tmp")}), OpenCode's (${path.join("~", ".local", "share", "opencode")}), Copilot CLI's (${path.join("~", ".copilot", "session-state")}), Cline's (${path.join("~", ".cline", "data", "sessions")} for 4.x; ${path.join("~", ".cline", "data", "tasks")} or VS Code's globalStorage/saoudrizwan.claude-dev/tasks for 3.x), Roo Code's (VS Code's globalStorage/rooveterinaryinc.roo-cline/tasks), Kilo Code's (${path.join("~", ".local", "share", "kilo", "kilo.db")} for 7.x; VS Code's globalStorage/kilocode.kilo-code/tasks before it), Aider's (${path.join("<repository>", ".aider.chat.history.md")}), Zed's (${path.join("~", "Library", "Application Support", "Zed", "threads", "threads.db")} on macOS; ${path.join("~", ".local", "share", "zed", "threads", "threads.db")} on Linux; ${path.join("%LOCALAPPDATA%", "Zed", "threads", "threads.db")} on Windows), Continue's (${path.join("~", ".continue", "sessions")}, or $CONTINUE_GLOBAL_DIR/sessions) and VS Code Copilot Chat's (${path.join("<VS Code user data>", "User", "workspaceStorage", "<workspace>", "chatSessions")}; Code, Insiders and VSCodium), Goose's (${path.join("~", ".local", "share", "goose", "sessions", "sessions.db")} on macOS and Linux; ${path.join("%APPDATA%", "Block", "goose", "data", "sessions", "sessions.db")} on Windows), Qwen Code's (${path.join("~", ".qwen", "projects", "<project>", "chats")}, or $QWEN_HOME, $QWEN_RUNTIME_DIR), Kimi CLI's (${path.join("~", ".kimi", "sessions")}, or $KIMI_SHARE_DIR), Crush's (${path.join("<project>", ".crush", "crush.db")}, or the data folder Crush's projects.json names), OpenHands's (${path.join("~", ".openhands", "conversations")} for the CLI, or $OPENHANDS_CONVERSATIONS_DIR, $OPENHANDS_PERSISTENCE_DIR; ${path.join("~", ".openhands", "agent-canvas", "dev_conversations")} or conversations for Agent Canvas, or $OH_CONVERSATIONS_PATH) and Codewhale's (${path.join("~", ".codewhale", "sessions")}, or $CODEWHALE_HOME/sessions) and oh-my-pi's (${path.join("~", ".omp", "agent", "sessions")}, or $PI_CODING_AGENT_DIR, $PI_CONFIG_DIR) and Forge's (${path.join("~", ".forge", ".forge.db")}, or the folder $FORGE_CONFIG names; one database for every project, a session found by the folder it ran in) and pi's (${path.join("~", ".pi", "agent", "sessions")}, or $PI_CODING_AGENT_DIR, $PI_CODING_AGENT_SESSION_DIR, the sessionDir setting) and FreeHand's (${path.join("~", ".freehand", "sessions")}, or $FREEHAND_HOME/sessions); run it in the folder the agent was started in, or pass --session <path to a .jsonl transcript>. ` +
         `For any other agent (Windsurf, ...), recap from git instead: ${gitHint}`,
     );
@@ -1462,7 +1466,7 @@ function clock(ms: number): string {
 
 const lines = (f: { added: number; removed: number }) => `+${f.added} −${f.removed}`;
 
-const AGENT_NAMES: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose", qwen: "Qwen Code", kimi: "Kimi CLI", crush: "Crush", openhands: "OpenHands", codewhale: "Codewhale", omp: "oh-my-pi", forge: "Forge", pi: "pi", freehand: "FreeHand" };
+const AGENT_NAMES: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", "open-interpreter": "Open Interpreter", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose", qwen: "Qwen Code", kimi: "Kimi CLI", crush: "Crush", openhands: "OpenHands", codewhale: "Codewhale", omp: "oh-my-pi", forge: "Forge", pi: "pi", freehand: "FreeHand" };
 
 /** What a Continue recap cannot say, printed under it: its session file keeps what the model sent for an edit, not the result. */
 export const CONTINUE_LIMITS =
@@ -1533,7 +1537,7 @@ export function recapText(recap: Recap, maxFiles = 12): string {
   const review = reviewText(recap.review ?? reviewOf(recap));
   if (review.length > 0) out.push(...review, "");
   if (recap.edited.length === 0 && recap.outside.length === 0) {
-    out.push(recap.source === "git" ? "No changed files." : `No files edited with ${recap.source === "codex" ? "apply_patch" : recap.source === "cursor" ? "StrReplace, Write, ApplyPatch or Delete" : recap.source === "gemini" ? "write_file or replace" : recap.source === "qwen" ? "write_file or edit" : recap.source === "kimi" ? "WriteFile or StrReplaceFile" : recap.source === "crush" ? "edit, multiedit or write" : recap.source === "openhands" ? "file_editor or apply_patch" : recap.source === "codewhale" ? "write, edit or apply_patch" : recap.source === "omp" ? "edit or write" : recap.source === "forge" ? "write, patch or multi_patch" : recap.source === "pi" ? "edit or write" : recap.source === "freehand" ? "edit or write" : recap.source === "opencode" ? "edit, write or patch" : recap.source === "copilot" ? "create, edit or apply_patch" : recap.source === "cline" ? "write_to_file, replace_in_file or apply_patch" : recap.source === "roo" ? "write_to_file, apply_diff, edit, edit_file or apply_patch" : recap.source === "kilo" ? "edit, write, apply_patch or write_to_file" : "Edit or Write"}.`);
+    out.push(recap.source === "git" ? "No changed files." : `No files edited with ${recap.source === "codex" || recap.source === "open-interpreter" ? "apply_patch" : recap.source === "cursor" ? "StrReplace, Write, ApplyPatch or Delete" : recap.source === "gemini" ? "write_file or replace" : recap.source === "qwen" ? "write_file or edit" : recap.source === "kimi" ? "WriteFile or StrReplaceFile" : recap.source === "crush" ? "edit, multiedit or write" : recap.source === "openhands" ? "file_editor or apply_patch" : recap.source === "codewhale" ? "write, edit or apply_patch" : recap.source === "omp" ? "edit or write" : recap.source === "forge" ? "write, patch or multi_patch" : recap.source === "pi" ? "edit or write" : recap.source === "freehand" ? "edit or write" : recap.source === "opencode" ? "edit, write or patch" : recap.source === "copilot" ? "create, edit or apply_patch" : recap.source === "cline" ? "write_to_file, replace_in_file or apply_patch" : recap.source === "roo" ? "write_to_file, apply_diff, edit, edit_file or apply_patch" : recap.source === "kilo" ? "edit, write, apply_patch or write_to_file" : "Edit or Write"}.`);
   } else {
     const total = recap.edited.reduce((t, f) => ({ added: t.added + f.added, removed: t.removed + f.removed }), { added: 0, removed: 0 });
     // Every edit under one folder: name it once, then print paths below it.
@@ -1585,9 +1589,9 @@ export function recapText(recap: Recap, maxFiles = 12): string {
     }
     if (byCommands.files.length > maxFiles) out.push(`  … ${plural(byCommands.files.length - maxFiles, "more file")} (--json lists all)`);
   }
-  if (recap.source === "codex") {
+  if (recap.source === "codex" || recap.source === "open-interpreter") {
     out.push("");
-    out.push(`${plural(recap.commands, "shell command")}; Codex logs no file reads or searches of its own.`);
+    out.push(`${plural(recap.commands, "shell command")}; ${AGENT_NAMES[recap.source]} logs no file reads or searches of its own.`);
   } else {
     out.push("");
     const readArea = recap.reads.areas.slice(0, 3).map((a) => `${a.area} ${a.files}`).join(", ");

@@ -148,6 +148,10 @@
  *      Anthropic-format session): sessions, recap and --agent freehand; bash runs with exit codes from the journal
  *      (or the result's exit tail) and test summaries from the output files; a timeout, a tool error and a missing
  *      result unknown; the older session by id prefix; transcript.json given by path to --session; --export labels it.
+ *  40. Open Interpreter in a scratch `INTERPRETER_HOME` (`sessions/YYYY/MM/DD/rollout-*.jsonl` in Codex's
+ *      format, hand-written; titles from `session_index.jsonl`): sessions, recap and --agent open-interpreter;
+ *      the test runs fail then pass; the sub-agent's edits count; a force push, the CI file and a failed patch
+ *      flagged; the older session by id prefix; the rollout given by path to --session; --export labels it.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -166,6 +170,7 @@ import { currentStory as gooseStory, oldStory as gooseOldStory, subagentStory as
 import { FORK_ID as PI_FORK, MAIN_ID as PI_MAIN, OLD_ID as PI_OLD, forkTail as piForkTail, mainStory as piStory, oldStory as piOldStory, writePiSession } from "../../backend/tests/support/pi-fixture.mjs";
 import { AGENT_CALL as CRUSH_AGENT, mainStory as crushStory, MAIN_ID as CRUSH_MAIN, OLD_ID as CRUSH_OLD, oldStory as crushOldStory, subagentStory as crushSubStory, T0 as CRUSH_T0, writeCrushDb } from "../../backend/tests/support/crush-fixture.mjs";
 import { MAIN_ID as OPENHANDS_MAIN, mainStory as openhandsStory, OLD_ID as OPENHANDS_OLD, oldStory as openhandsOldStory, writeOpenHandsConversation } from "../../backend/tests/support/openhands-fixture.mjs";
+import { mainStory as oiStory, MAIN_ID as OI_MAIN, OLD_ID as OI_OLD, oldStory as oiOldStory, SUB_ID as OI_SUB, subStory as oiSubStory, writeIndex as writeOiIndex, writeSession as writeOiSession } from "../../backend/tests/support/open-interpreter-fixture.mjs";
 import { AGENT_ID as CODEWHALE_AGENT, hiddenSessions as codewhaleHidden, mainStory as codewhaleStory, MAIN_ID as CODEWHALE_MAIN, OLD_ID as CODEWHALE_OLD, oldReceipts as codewhaleReceipts, oldStory as codewhaleOldStory, subagentTranscript as codewhaleSubagent, writeCodewhaleSession } from "../../backend/tests/support/codewhale-fixture.mjs";
 import { MAIN_ID as OMP_MAIN, mainStory as ompStory, OLD_ID as OMP_OLD, oldStory as ompOldStory, SUB_ID as OMP_SUB, subStory as ompSubStory, writeOmpSession } from "../../backend/tests/support/omp-fixture.mjs";
 import { AGENT_ID as FORGE_AGENT, mainStory as forgeStory, MAIN_ID as FORGE_MAIN, OLD_ID as FORGE_OLD, oldStory as forgeOldStory, subagentStory as forgeSubStory, T0 as FORGE_T0, writeForgeDb } from "../../backend/tests/support/forge-fixture.mjs";
@@ -257,7 +262,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -311,7 +316,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi or FreeHand session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi or FreeHand session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1539,6 +1544,38 @@ try {
     const freehandExport = run("recap", freehandRepo, "--agent", "freehand", "--export", freehandHtml);
     const freehandExported = fs.existsSync(freehandHtml) ? fs.readFileSync(freehandHtml, "utf8") : "";
     check("freehand: --export labels the file as a FreeHand session and does not carry the folder's path", freehandExport.status === 0 && freehandExported.includes("FreeHand session") && !freehandExported.includes(freehandRepo), freehandExport.stderr || freehandExport.stdout.slice(0, 300));
+  }
+
+  // --- 40. Open Interpreter (2026-12-22) -----------------------------------------------------------------
+  {
+    const oiRepo = newRepo(path.join("oi-work", "app"));
+    const oiHome = path.join(scratch, "open-interpreter");
+    writeOiSession(oiHome, OI_MAIN, oiStory(oiRepo), new Date(Date.now() - 60_000));
+    writeOiSession(oiHome, OI_SUB, oiSubStory(oiRepo), new Date(Date.now() - 55_000));
+    const oiOldFile = writeOiSession(oiHome, OI_OLD, oiOldStory(oiRepo), new Date(Date.now() - 86_400_000));
+    writeOiIndex(oiHome, [{ id: OI_MAIN, thread_name: "Handle empty sum" }]);
+    const oiList = run("sessions", oiRepo, "--agent", "open-interpreter");
+    check("open-interpreter: sessions lists the rollouts as Open Interpreter's, titled from session_index.jsonl", oiList.status === 0 && (oiList.stdout.match(/Open Interpreter/g) ?? []).length >= 2 && oiList.stdout.includes("Handle empty sum"), oiList.stdout || oiList.stderr);
+    const oiJson = JSON.parse(run("recap", oiRepo, "--agent", "open-interpreter", "--json").stdout || "{}");
+    check(
+      "open-interpreter: recap reads the rollout; test runs fail then pass; the sub-agent's edits count; the CI file, force push and failed patch are flagged",
+      oiJson.source === "open-interpreter" && oiJson.session === OI_MAIN && oiJson.edited?.length === 4 && oiJson.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && oiJson.toolCalls === 9 && oiJson.subagents === 1,
+      { source: oiJson.source, session: oiJson.session, edited: oiJson.edited?.length, toolCalls: oiJson.toolCalls, subagents: oiJson.subagents, checks: oiJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const oiText = run("recap", oiRepo, "--agent", "open-interpreter");
+    check(
+      "open-interpreter: the text recap names the session, flags the force push and says the failed edit changed nothing",
+      oiText.status === 0 && oiText.stdout.includes(`Open Interpreter session ${OI_MAIN.slice(0, 8)}`) && oiText.stdout.includes("git push --force origin main  (force push)") && oiText.stdout.includes("1 edit failed and changed nothing.") && oiText.stdout.includes("Open Interpreter logs no file reads"),
+      oiText.stdout.split("\n").slice(0, 10).join("\n") || oiText.stderr,
+    );
+    const oiOlder = JSON.parse(run("recap", oiRepo, "--agent", "open-interpreter", "--session", OI_OLD.slice(0, 8), "--json").stdout || "{}");
+    check("open-interpreter: the older session is read by id prefix; its three added lines count", oiOlder.source === "open-interpreter" && oiOlder.edited?.length === 1 && oiOlder.edited?.[0]?.added === 3, { source: oiOlder.source, edited: oiOlder.edited });
+    const oiPath = JSON.parse(run("recap", oiRepo, "--session", oiOldFile, "--json").stdout || "{}");
+    check("open-interpreter: --session <rollout under INTERPRETER_HOME> is read as Open Interpreter's", oiPath.source === "open-interpreter" && oiPath.session === OI_OLD, { source: oiPath.source, session: oiPath.session });
+    const oiHtml = path.join(scratch, "open-interpreter-recap.html");
+    const oiExport = run("recap", oiRepo, "--agent", "open-interpreter", "--export", oiHtml);
+    const oiExported = fs.existsSync(oiHtml) ? fs.readFileSync(oiHtml, "utf8") : "";
+    check("open-interpreter: --export labels the file as an Open Interpreter session and does not carry the folder's path", oiExport.status === 0 && oiExported.includes("Open Interpreter session") && !oiExported.includes(oiRepo), oiExport.stderr || oiExport.stdout.slice(0, 300));
   }
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));

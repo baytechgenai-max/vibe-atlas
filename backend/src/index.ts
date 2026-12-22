@@ -6,7 +6,7 @@
  *                              no browser origin may call it unless --allow-origin names it
  *   vibe-atlas scan [dir]      print a text summary and exit (add --json for the full snapshot)
  *   vibe-atlas open [dir]      serve the map to a browser tab and print its URL
- *   vibe-atlas recap [dir] [n] what a Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi or FreeHand session there touched (--open: on the map;
+ *   vibe-atlas recap [dir] [n] what a Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi or FreeHand session there touched (--open: on the map;
  *                              --export: one HTML file to share)
  *   vibe-atlas sessions [dir]  the folder's agent sessions, newest first (--open: browse them on the map)
  */
@@ -252,7 +252,7 @@ async function main(): Promise<void> {
     if (!args.git && picked) {
       /** The row of a session that was just recapped: its number in the list, its title, the recap's counts. */
       const rowOf = async (session: SessionFile, run: RecapRun, sessions: readonly SessionFile[]): Promise<SessionRow> => {
-        const title = run.session.agent === "codex" ? (await codexTitles()).get(session.id) : run.meta.title;
+        const title = run.session.agent === "codex" || run.session.agent === "open-interpreter" ? (await codexTitles(process.env, run.session.agent)).get(session.id) : run.meta.title;
         return sessionRow(sessions.findIndex((s) => s.file === session.file && s.id === session.id) + 1, session, run.session, run.recap, title, undefined, true);
       };
       let current = await rowOf(picked, first, found);

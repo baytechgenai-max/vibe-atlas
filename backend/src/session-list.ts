@@ -1,5 +1,5 @@
 /**
- * `vibe-atlas sessions`: the agent sessions recorded for a folder (Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand), newest
+ * `vibe-atlas sessions`: the agent sessions recorded for a folder (Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand), newest
  * first, one row each: when, how long, which agent, files edited and created, files changed by
  * shell commands (from git), flags worth a look, and a short title.
  *
@@ -16,7 +16,7 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import { codexHome, loadCodexSession } from "./codex-session.ts";
+import { codexLikeHome, loadCodexSession, type CodexLikeAgent } from "./codex-session.ts";
 import { deletionNamedBy, WINDOW_AFTER_MS, WINDOW_BEFORE_MS, windowStart } from "./command-changes.ts";
 import {
   buildRecap,
@@ -99,10 +99,10 @@ export function editsTitle(recap: Pick<Recap, "edited" | "areas" | "commands" | 
   return `no edits; ${recap.reads.files} ${recap.reads.files === 1 ? "file" : "files"} read`;
 }
 
-/** Codex's own names for its threads (`$CODEX_HOME/session_index.jsonl`, the last line per id wins). */
-export async function codexTitles(env: Record<string, string | undefined> = process.env): Promise<Map<string, string>> {
+/** Codex's (or Open Interpreter's) own names for its threads (`<home>/session_index.jsonl`, the last line per id wins). */
+export async function codexTitles(env: Record<string, string | undefined> = process.env, agent: CodexLikeAgent = "codex"): Promise<Map<string, string>> {
   const titles = new Map<string, string>();
-  const file = path.join(codexHome(env), "session_index.jsonl");
+  const file = path.join(codexLikeHome(agent, env), "session_index.jsonl");
   try {
     await fs.access(file);
   } catch {
@@ -126,8 +126,8 @@ export async function loadForRow(session: SessionFile, fallbackCwd: string, want
   const agent = session.agent ?? (await agentOfFile(session.file));
   const options: ParseOptions = { light: true, meta };
   const parsed =
-    agent === "codex"
-      ? await loadCodexSession(session, fallbackCwd, meta)
+    agent === "codex" || agent === "open-interpreter"
+      ? await loadCodexSession(session, fallbackCwd, meta, agent)
       : agent === "cursor"
         ? await loadCursorSession(session, fallbackCwd, meta)
         : agent === "gemini"
@@ -320,7 +320,9 @@ export async function listSessions(roots: readonly string[], options: ListOption
   const sessions = options.sessions ?? (await findSessions(roots, options.agent ?? "auto", env));
   const limit = options.limit ?? DEFAULT_LIMIT;
   const picked = sessions.slice(0, Number.isFinite(limit) ? Math.max(0, limit) : sessions.length);
-  const titles = picked.some((s) => s.agent === "codex") ? await codexTitles(env) : new Map<string, string>();
+  const titles = new Map<string, string>();
+  if (picked.some((s) => s.agent === "codex")) for (const [id, name] of await codexTitles(env, "codex")) titles.set(id, name);
+  if (picked.some((s) => s.agent === "open-interpreter")) for (const [id, name] of await codexTitles(env, "open-interpreter")) titles.set(id, name);
   const loaded = await pool(picked, CONCURRENCY, async (session) => {
     const { parsed, meta } = await loadForRow(session, root, options.prompts === true);
     return { session, parsed, meta, recap: buildRecap(parsed, roots) };
@@ -337,7 +339,7 @@ export async function listSessions(roots: readonly string[], options: ListOption
   }
   const rows = loaded.map(({ session, parsed, meta, recap }, i): SessionRow => {
     const counted = changes ? countFor(changes, parsed, recap.edited.map((f) => f.path)) : undefined;
-    const row = sessionRow(i + 1, session, parsed, recap, parsed.agent === "codex" ? titles.get(session.id) : meta.title, counted);
+    const row = sessionRow(i + 1, session, parsed, recap, parsed.agent === "codex" || parsed.agent === "open-interpreter" ? titles.get(session.id) : meta.title, counted);
     if (options.prompts && meta.prompt) row.prompt = shortText(meta.prompt, PROMPT_MAX);
     return row;
   });
@@ -395,7 +397,7 @@ export function viewReview(recap: Recap): SessionReview {
   };
 }
 
-const AGENT_SHORT: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose", qwen: "Qwen Code", kimi: "Kimi CLI", crush: "Crush", openhands: "OpenHands", codewhale: "Codewhale", omp: "oh-my-pi", forge: "Forge", pi: "pi", freehand: "FreeHand" };
+const AGENT_SHORT: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", "open-interpreter": "Open Interpreter", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose", qwen: "Qwen Code", kimi: "Kimi CLI", crush: "Crush", openhands: "OpenHands", codewhale: "Codewhale", omp: "oh-my-pi", forge: "Forge", pi: "pi", freehand: "FreeHand" };
 
 function clock(ms: number): string {
   const d = new Date(ms);
@@ -416,7 +418,7 @@ export function took(ms: number | undefined): string {
 /** The list as a table for a terminal. */
 export function sessionsText(list: SessionList, folderName = path.basename(list.root) || list.root): string {
   const out: string[] = [];
-  if (list.total === 0) return `No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi or FreeHand session found for ${folderName}.`;
+  if (list.total === 0) return `No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi or FreeHand session found for ${folderName}.`;
   const shown = list.rows.length;
   out.push(`Sessions in ${folderName}: ${shown === list.total ? list.total : `newest ${shown} of ${list.total}`}, newest first.`);
   out.push("");

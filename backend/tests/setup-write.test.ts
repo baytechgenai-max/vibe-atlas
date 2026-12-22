@@ -103,9 +103,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, claude-desktop or vscode.');
   });
 });
 
@@ -756,6 +756,7 @@ describe("setup --write: in a temporary HOME", () => {
   const files: Record<Exclude<WriteAgent, "goose">, () => string> = {
     "claude-code": () => path.join(home, ".claude.json"),
     codex: () => path.join(home, ".codex", "config.toml"),
+    "open-interpreter": () => path.join(home, ".openinterpreter", "config.toml"),
     cursor: () => path.join(project, ".cursor", "mcp.json"),
     gemini: () => path.join(home, ".gemini", "settings.json"),
     qwen: () => path.join(home, ".qwen", "settings.json"),
@@ -785,6 +786,7 @@ describe("setup --write: in a temporary HOME", () => {
   const existing: Record<Exclude<WriteAgent, "goose">, string> = {
     "claude-code": `{\n  "numStartups": 3,\n  "mcpServers": {\n    "github": {\n      "type": "stdio",\n      "command": "gh-mcp",\n      "args": []\n    }\n  }\n}`,
     codex: `model = "o3"\n\n[mcp_servers.github]\ncommand = "gh-mcp"\nargs = []\n`,
+    "open-interpreter": `model = "gpt-5.1-codex"\n\n[mcp_servers.github]\ncommand = "gh-mcp"\nargs = []\n`,
     cursor: `{\n  "mcpServers": {\n    "github": { "command": "gh-mcp", "args": [] }\n  }\n}\n`,
     gemini: `{\n  // user settings\n  "theme": "GitHub",\n  "mcpServers": {\n    "github": { "command": "gh-mcp" }\n  }\n}\n`,
     qwen: `{\n  // Qwen Code user settings\n  "\$version": 3,\n  "general": { "vimMode": false },\n  "mcpServers": {\n    "github": { "command": "gh-mcp", "trust": false }\n  }\n}\n`,
@@ -821,7 +823,7 @@ describe("setup --write: in a temporary HOME", () => {
       const file = files[agent]();
       expect(await run(agent)).toBe(0);
       expect(output).toContain(`--- /dev/null\n+++ ${file}`);
-      expect(output).toContain(`+${agent === "codex" ? "[mcp_servers.vibe-atlas]" : `    "vibe-atlas": {`}`);
+      expect(output).toContain(`+${agent === "codex" || agent === "open-interpreter" ? "[mcp_servers.vibe-atlas]" : `    "vibe-atlas": {`}`);
       const written = fs.readFileSync(file, "utf8");
       expect(backups(file)).toEqual([]);
       // Re-run: nothing to change, nothing written, no backup.
@@ -983,10 +985,10 @@ describe("setup --write: in a temporary HOME", () => {
     test(`${agent}: a malformed file is refused and left alone`, async () => {
       const file = files[agent]();
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      const broken = agent === "codex" ? `[mcp_servers.github\ncommand = "gh"` : `{"${agent === "vscode" ? "servers" : agent === "opencode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : "mcpServers"}": {"github": {"command": "gh"}`;
+      const broken = agent === "codex" || agent === "open-interpreter" ? `[mcp_servers.github\ncommand = "gh"` : `{"${agent === "vscode" ? "servers" : agent === "opencode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : "mcpServers"}": {"github": {"command": "gh"}`;
       fs.writeFileSync(file, broken);
       expect(await run(agent)).toBe(1);
-      expect(output).toContain(agent === "codex" ? "not valid TOML" : "not valid JSON");
+      expect(output).toContain(agent === "codex" || agent === "open-interpreter" ? "not valid TOML" : "not valid JSON");
       expect(output).toContain("Nothing changed");
       expect(fs.readFileSync(file, "utf8")).toBe(broken);
       expect(backups(file)).toEqual([]);

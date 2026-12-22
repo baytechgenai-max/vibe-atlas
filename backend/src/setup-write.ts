@@ -24,6 +24,16 @@
  *   `CODEX_HOME` that does not exist). Measured with codex-cli 0.177.4: `codex mcp add` writes
  *   exactly `[mcp_servers.vibe-atlas]` / `command = "node"` / `args = [...]`, replaces a stale table
  *   whole (its `.env` subtable too) and keeps the rest of the file as it was.
+ * - Open Interpreter (github.com/openinterpreter/openinterpreter), a distribution fork of Codex, read at tag
+ *   `rust-v0.0.71` (commit `cc09c2e`, 2026-12-07); Open Interpreter was not run here. Its product home is
+ *   `$INTERPRETER_HOME` (which must exist and be a directory, or the tool errors) or `~/.openinterpreter`;
+ *   `CODEX_HOME` is deliberately ignored so the two stay apart (codex-rs/utils/home-dir/src/lib.rs). User config
+ *   is `<home>/config.toml` with the same `[mcp_servers.<name>]` table as Codex and `command` / `args`
+ *   (docs/config.md, `codex-rs/cli/src/mcp_cmd.rs`; `interpreter mcp add` writes there too); project config
+ *   `.openinterpreter/config.toml` exists in a trusted project (docs/config.md) but, as for Codex, the user file
+ *   is what is written. A stdio server starts in the folder Open Interpreter runs in: no `--root`. Its app-server
+ *   code keeps Codex's MCP Apps (`ui://`) handling (`codex-rs/app-server-protocol/src/protocol/thread_history.rs`);
+ *   whether its terminal draws the view was not checked here.
  * - Cursor: the project's `.cursor/mcp.json` or the global `~/.cursor/mcp.json`, `mcpServers`
  *   ("Project Configuration: create .cursor/mcp.json in your project", "Global Configuration:
  *   create ~/.cursor/mcp.json in your home directory", https://cursor.com/docs/context/mcp, which
@@ -362,12 +372,13 @@ import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./set
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "freehand", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "freehand", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
   "claude-code": "Claude Code",
   codex: "Codex",
+  "open-interpreter": "Open Interpreter",
   cursor: "Cursor",
   gemini: "Gemini CLI",
   opencode: "OpenCode",
@@ -625,6 +636,11 @@ export function crushLiteral(value: string): string {
 /** Crush's entry keys that are the user's (its MCP screens and docs set them). */
 export const CRUSH_KEEP = ["disabled", "disabled_tools", "enabled_tools", "timeout", "sessionless"] as const;
 
+/** Open Interpreter's home folder: `$INTERPRETER_HOME` as given, else `~/.openinterpreter` (`CODEX_HOME` is ignored). */
+export function openInterpreterHomeFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>): string {
+  return env.INTERPRETER_HOME || p.join(home, ".openinterpreter");
+}
+
 /** OpenHands CLI's persistence folder (`get_persistence_dir`): `$OPENHANDS_PERSISTENCE_DIR` as given (a relative path is from `cwd`; no `~`), else `~/.openhands`. */
 export function openhandsPersistenceDir(p: path.PlatformPath, home: string, env: Record<string, string | undefined>, cwd: string): string {
   const value = env.OPENHANDS_PERSISTENCE_DIR;
@@ -748,6 +764,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return p.join(env.CLAUDE_CONFIG_DIR || home, ".claude.json");
     case "codex":
       return p.join(env.CODEX_HOME || p.join(home, ".codex"), "config.toml");
+    case "open-interpreter":
+      return p.join(openInterpreterHomeFor(p, home, env), "config.toml");
     case "cursor":
       return options.global ? p.join(home, ".cursor", "mcp.json") : p.join(input.project, ".cursor", "mcp.json");
     case "gemini":
@@ -860,7 +878,7 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
   return {
     agent,
     file: configFile(agent, input, options),
-    format: agent === "codex" ? "toml" : agent === "continue" ? "yaml" : agent === "goose" ? "goose-yaml" : "json",
+    format: agent === "codex" || agent === "open-interpreter" ? "toml" : agent === "continue" ? "yaml" : agent === "goose" ? "goose-yaml" : "json",
     // The root .mcp.json is shared with Claude Code, which reads plain JSON: no comments there.
     comments: agent === "gemini" || agent === "qwen" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "kilo" || agent === "zed",
     trailingCommas: agent === "opencode" || agent === "kilo" || agent === "zed",
@@ -1868,6 +1886,10 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say(`CODEX_HOME is ${run.env.CODEX_HOME}, which does not exist (Codex refuses it too). Nothing changed.`);
     return 1;
   }
+  if (agent === "open-interpreter" && run.env.INTERPRETER_HOME && !fs.existsSync(run.env.INTERPRETER_HOME)) {
+    say(`INTERPRETER_HOME is ${run.env.INTERPRETER_HOME}, which does not exist (Open Interpreter refuses it too). Nothing changed.`);
+    return 1;
+  }
   let edit: Edit;
   let original: string | null;
   try {
@@ -2116,6 +2138,14 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("No Kimi CLI front end (the terminal, kimi web, an editor over ACP) draws MCP Apps views, so the map does not draw in its chat:");
     say("the tools answer in text, with the link to open the map in your browser.");
     say("Kimi CLI users can recap too: vibe-atlas recap --agent kimi reads what a Kimi CLI session there touched.");
+    return 0;
+  }
+  if (agent === "open-interpreter") {
+    say("That is Open Interpreter's user config: it applies to every project, and Open Interpreter starts the server in its work folder, so it maps that folder.");
+    say("Start interpreter in your project and ask it to \"show me the atlas\"; interpreter mcp list shows the server (interpreter mcp add writes this file too).");
+    say("Open Interpreter is a distribution fork of Codex and keeps its app-server MCP Apps handling, but whether its terminal draws the map in the chat");
+    say("was not checked here; without a view the tools answer in text, with the link to open the map in your browser.");
+    say("Open Interpreter users can recap too: vibe-atlas recap --agent open-interpreter reads what an Open Interpreter session there touched.");
     return 0;
   }
   if (agent === "openhands") {

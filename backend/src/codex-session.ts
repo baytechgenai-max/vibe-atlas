@@ -6,6 +6,14 @@
  * folder (`cwd`). Sub-agents get their own file whose `session_meta` names the parent
  * (`parent_thread_id`).
  *
+ * Open Interpreter (github.com/openinterpreter/openinterpreter, tag `rust-v0.0.71`, commit
+ * `cc09c2e`) is a distribution fork of Codex and keeps this rollout format: its home is
+ * `$INTERPRETER_HOME` or `~/.openinterpreter` (`CODEX_HOME` is deliberately ignored,
+ * `codex-rs/utils/home-dir/src/lib.rs`), with the same `sessions/YYYY/MM/DD/rollout-*.jsonl`
+ * files (`codex-rs/rollout/src/recorder.rs`, `rollout_file_name.rs`) and the same tool names
+ * (`apply_patch`, `exec_command`; `codex-rs/core/src/tools/handlers/`). Both agents therefore use
+ * this one reader, told apart by the home folder their sessions live in.
+ *
  * Codex edits files with `apply_patch`, whose input is a patch envelope:
  *
  *     *** Begin Patch
@@ -331,9 +339,9 @@ export class CodexTranscript {
   parent?: string;
 
   /** @param meta - collects the first prompt when it asks for one (`wantPrompt`); Codex's titles live in its session index. */
-  constructor(private readonly fallbackCwd: string, into?: ParsedSession, private readonly meta?: TranscriptMeta) {
-    this.session = into ?? { id: "", agent: "codex", toolCalls: 0, subagents: 0, touches: [] };
-    this.session.agent = "codex";
+  constructor(private readonly fallbackCwd: string, into?: ParsedSession, private readonly meta?: TranscriptMeta, agent: CodexLikeAgent = "codex") {
+    this.session = into ?? { id: "", agent, toolCalls: 0, subagents: 0, touches: [] };
+    this.session.agent = agent;
   }
 
   /** The first prompt: a `user_message` event, or a user message item that is not the injected context. */
@@ -550,8 +558,8 @@ export class CodexTranscript {
 }
 
 /** Parses a whole rollout held in memory (tests, small files). */
-export function parseCodexTranscript(text: string, fallbackCwd: string, into?: ParsedSession): ParsedSession {
-  const parser = new CodexTranscript(fallbackCwd, into);
+export function parseCodexTranscript(text: string, fallbackCwd: string, into?: ParsedSession, agent: CodexLikeAgent = "codex"): ParsedSession {
+  const parser = new CodexTranscript(fallbackCwd, into, undefined, agent);
   for (const line of text.split("\n")) parser.line(line);
   return parser.finish();
 }
@@ -559,9 +567,25 @@ export function parseCodexTranscript(text: string, fallbackCwd: string, into?: P
 // ---------------------------------------------------------------------------------------------
 // Finding sessions on disk
 
+/** The two agents that read Codex's rollout format. */
+export type CodexLikeAgent = "codex" | "open-interpreter";
+
 /** Codex's home folder: `$CODEX_HOME`, else `~/.codex`. */
 export function codexHome(env: Record<string, string | undefined> = process.env): string {
   return env.CODEX_HOME || path.join(os.homedir(), ".codex");
+}
+
+/**
+ * Open Interpreter's home folder: `$INTERPRETER_HOME` as given, else `~/.openinterpreter`
+ * (`codex-rs/utils/home-dir/src/lib.rs`, tag `rust-v0.0.71`: `CODEX_HOME` is deliberately ignored).
+ */
+export function openInterpreterHome(env: Record<string, string | undefined> = process.env): string {
+  return env.INTERPRETER_HOME || path.join(os.homedir(), ".openinterpreter");
+}
+
+/** The home folder of one of the Codex-format agents. */
+export function codexLikeHome(agent: CodexLikeAgent, env: Record<string, string | undefined> = process.env): string {
+  return agent === "open-interpreter" ? openInterpreterHome(env) : codexHome(env);
 }
 
 /** Most rollout files whose first line is read when looking for a folder's sessions (newest first). */
@@ -630,8 +654,9 @@ export async function findCodexSessions(
   env: Record<string, string | undefined> = process.env,
   /** Only sessions that ran in one of `dirs` itself, not in a folder inside it. */
   exact = false,
+  agent: CodexLikeAgent = "codex",
 ): Promise<SessionFile[]> {
-  const files = await rolloutFiles(path.join(codexHome(env), "sessions"));
+  const files = await rolloutFiles(path.join(codexLikeHome(agent, env), "sessions"));
   const stats = (
     await Promise.all(files.map(async (file) => ({ file, stat: await fs.stat(file).catch(() => null) })))
   ).filter((f): f is { file: string; stat: import("node:fs").Stats } => !!f.stat?.isFile());
@@ -647,7 +672,7 @@ export async function findCodexSessions(
     }
     if (!head.cwd || !(exact ? dirs.some((d) => path.resolve(d) === path.resolve(head.cwd!)) : within(head.cwd, dirs))) continue;
     const id = head.id ?? /([0-9a-f]{8}-[0-9a-f-]{27})\.jsonl$/i.exec(file)?.[1] ?? path.basename(file, ".jsonl");
-    sessions.push({ id, file, modified: stat.mtimeMs, agent: "codex", cwd: head.cwd });
+    sessions.push({ id, file, modified: stat.mtimeMs, agent, cwd: head.cwd });
   }
   for (const session of sessions) {
     const kids = children.get(session.id);
@@ -660,15 +685,20 @@ async function feed(file: string, parser: CodexTranscript): Promise<void> {
   await forEachLineBytes(file, (line) => parser.bytes(line));
 }
 
-/** Reads a Codex session and its sub-agents' rollouts, streaming each file. */
-export async function loadCodexSession(session: SessionFile, fallbackCwd: string, meta?: TranscriptMeta): Promise<ParsedSession> {
-  const main = new CodexTranscript(fallbackCwd, undefined, meta);
+/** Whether a rollout file sits under Open Interpreter's `sessions/` folder (its home, not Codex's). */
+export function isOpenInterpreterSessionFile(file: string, env: Record<string, string | undefined> = process.env): boolean {
+  return within(file, [path.join(openInterpreterHome(env), "sessions")]);
+}
+
+/** Reads a Codex (or Open Interpreter) session and its sub-agents' rollouts, streaming each file. */
+export async function loadCodexSession(session: SessionFile, fallbackCwd: string, meta?: TranscriptMeta, agent: CodexLikeAgent = "codex"): Promise<ParsedSession> {
+  const main = new CodexTranscript(fallbackCwd, undefined, meta, agent);
   await feed(session.file, main);
   const parsed = main.finish();
   parsed.id = session.id;
   for (const child of session.children ?? []) {
     const before = parsed.toolCalls;
-    const sub = new CodexTranscript(parsed.cwd ?? fallbackCwd, parsed);
+    const sub = new CodexTranscript(parsed.cwd ?? fallbackCwd, parsed, undefined, agent);
     await feed(child, sub);
     sub.finish();
     // A sub-agent's own session_meta must not replace the parent's folder or id.
