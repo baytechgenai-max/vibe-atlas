@@ -312,6 +312,17 @@
  *   secrets, so not edited here); `setup` says so. MCP Apps: Agent Canvas has no MCP Apps (`ui://`) renderer (searched
  *   its src/ for `ui://`, `resourceUri` and the ext-apps bridge: none), and the CLI's terminal does not draw them
  *   either, so the tools answer in text with the link to the map.
+ * - Deep Code CLI (github.com/lessweb/deepcode-cli, MIT), read at tag v0.7.2 (commit 09e1e49, 2026-12-18); Deep Code
+ *   was not run here. Its MCP servers live in `~/.deepcode/settings.json` under `mcpServers` (docs/mcp_en.md,
+ *   docs/session-persistence_en.md; `getUserSettingsPath()` and `McpServerConfig` in packages/core/src/settings.ts:
+ *   `{ command, args?, env? }`), read with `JSON.parse` (plain JSON, comments refused); its `env` block,
+ *   `thinkingEnabled` and other settings stay as they are. Project settings (`./.deepcode/settings.json`) may add
+ *   servers too; `mergeMcpServers` lets a project's entry win over the user's of the same name, so a project file
+ *   with its own `vibe-atlas` wins there. The file is shared with the Deep Code VSCode extension. There is no
+ *   `deepcode mcp add` command: the file is edited directly. The CLI starts a stdio server in the folder it runs in
+ *   (`packages/core/src/mcp/mcp-client.ts` spawns with no `cwd`), so the entry has no `--root`; `npx` gets `-y`
+ *   added by the CLI itself. MCP Apps: Deep Code is a terminal and has no `ui://` renderer (`/mcp` lists the
+ *   servers' tools), so the tools answer in text with the link to the map.
  * - Codewhale (github.com/codewhale-hq/Codewhale, the Rust terminal, web and desktop agent), read at tag v0.10.5
  *   (commit fbfb047, 2026-12-09, the newest release tag on 2026-12-22); Codewhale was not run here. Its global MCP
  *   config is `<home>/mcp.json`: `$CODEWHALE_MCP_CONFIG` (or legacy `$DEEPSEEK_MCP_CONFIG`) when absolute (a leading
@@ -372,7 +383,7 @@ import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./set
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "freehand", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "freehand", "deepcode", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -393,6 +404,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   kimi: "Kimi CLI",
   crush: "Crush",
   openhands: "OpenHands",
+  deepcode: "Deep Code CLI",
   codewhale: "Codewhale",
   omp: "oh-my-pi",
   forge: "Forge",
@@ -778,6 +790,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return p.join(crushConfigDirFor(p, home, env), "crush.json");
     case "openhands":
       return p.join(openhandsPersistenceDir(p, home, env, input.project), "mcp.json");
+    case "deepcode":
+      return p.join(home, ".deepcode", "settings.json");
     case "codewhale":
       return codewhaleConfigFileFor(p, home, env, options.exists ?? isFile);
     case "omp":
@@ -2146,6 +2160,13 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("Open Interpreter is a distribution fork of Codex and keeps its app-server MCP Apps handling, but whether its terminal draws the map in the chat");
     say("was not checked here; without a view the tools answer in text, with the link to open the map in your browser.");
     say("Open Interpreter users can recap too: vibe-atlas recap --agent open-interpreter reads what an Open Interpreter session there touched.");
+  }
+  if (agent === "deepcode") {
+    say("That is Deep Code CLI's settings file: it applies to every project, and Deep Code starts the server in the folder it runs in, so it maps that folder.");
+    say("Your env block and other settings are kept. Start deepcode in your project and ask it to \"show me the atlas\"; /mcp shows the server and its tools.");
+    say("Deep Code is a terminal and draws no MCP Apps views, so the map does not draw in its chat: the tools answer in text, with the link to open the map in your browser.");
+    say("A project's .deepcode/settings.json with its own vibe-atlas entry (in mcpServers) wins over this file there.");
+    say("Deep Code users can recap too: vibe-atlas recap --agent deepcode reads what a Deep Code session there touched.");
     return 0;
   }
   if (agent === "openhands") {

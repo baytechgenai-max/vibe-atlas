@@ -236,7 +236,7 @@ describe("oh-my-pi sessions on disk", () => {
     expect(await findSessions([repo], "qwen", env)).toEqual([]);
     expect((await findSessions([repo], "omp", env)).length).toBe(2);
     expect(parseArgs(["recap", "--agent", "omp"], {}).agent).toBe("omp");
-    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/goose, qwen, kimi, crush, openhands, codewhale, omp or forge/);
+    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/goose, qwen, kimi, crush, openhands, codewhale, deepcode, omp or forge/);
   });
 
   test("loadSession: the session with its sub-agent's transcript read once", async () => {

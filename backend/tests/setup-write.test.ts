@@ -103,9 +103,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, claude-desktop or vscode.');
   });
 });
 
@@ -275,7 +275,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("openhands", posix, { home: "/home/ana", env: {} })).toBe("/home/ana/.openhands/mcp.json");
     expect(configFile("openhands", posix, { home: "/home/ana", env: { OPENHANDS_PERSISTENCE_DIR: "/srv/oh" } })).toBe("/srv/oh/mcp.json");
     expect(configFile("openhands", posix, { home: "/home/ana", env: { OPENHANDS_PERSISTENCE_DIR: "cfg/oh" } })).toBe("/home/ana/work/shop/cfg/oh/mcp.json");
-    // Codewhale: ~/.codewhale/mcp.json, $CODEWHALE_HOME/mcp.json when set, $CODEWHALE_MCP_CONFIG when absolute (~ expanded).
+    // Deep Code CLI: ~/.deepcode/settings.json on every platform (no override of its own).
+    expect(configFile("deepcode", posix, { home: "/home/ana", env: {} })).toBe("/home/ana/.deepcode/settings.json");
+    expect(configFile("deepcode", { ...posix, platform: "darwin" }, { home: "/home/ana", env: {} })).toBe("/home/ana/.deepcode/settings.json");    // Codewhale: ~/.codewhale/mcp.json, $CODEWHALE_HOME/mcp.json when set, $CODEWHALE_MCP_CONFIG when absolute (~ expanded).
     expect(configFile("codewhale", posix, { home: "/home/ana", env: {} })).toBe("/home/ana/.codewhale/mcp.json");
     expect(configFile("codewhale", posix, { home: "/home/ana", env: { CODEWHALE_HOME: "/srv/cw" } })).toBe("/srv/cw/mcp.json");
     expect(configFile("codewhale", posix, { home: "/home/ana", env: { CODEWHALE_HOME: "~/cw" } })).toBe("/home/ana/cw/mcp.json");
@@ -315,7 +317,7 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("crush", win, { home: "C:\\Users\\Ana Li", env: { CRUSH_GLOBAL_CONFIG: "D:\\crush" } })).toBe("D:\\crush\\crush.json");
     expect(configFile("openhands", win, home)).toBe("C:\\Users\\Ana Li\\.openhands\\mcp.json");
     expect(configFile("openhands", win, { home: "C:\\Users\\Ana Li", env: { OPENHANDS_PERSISTENCE_DIR: "D:\\oh" } })).toBe("D:\\oh\\mcp.json");
-    expect(configFile("codewhale", win, home)).toBe("C:\\Users\\Ana Li\\.codewhale\\mcp.json");
+    expect(configFile("deepcode", win, home)).toBe("C:\\Users\\Ana Li\\.deepcode\\settings.json");    expect(configFile("codewhale", win, home)).toBe("C:\\Users\\Ana Li\\.codewhale\\mcp.json");
     expect(configFile("codewhale", win, { home: "C:\\Users\\Ana Li", env: { CODEWHALE_HOME: "D:\\cw" } })).toBe("D:\\cw\\mcp.json");
     expect(configFile("codewhale", win, { home: "C:\\Users\\Ana Li", env: { CODEWHALE_MCP_CONFIG: "~\\m.json" } })).toBe("C:\\Users\\Ana Li\\m.json");
     expect(configFile("omp", posix, options)).toBe("/home/ana/.omp/agent/mcp.json");
@@ -376,7 +378,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     // OpenHands CLI: `openhands mcp add`'s { command, args }, started in its work folder (fastmcp reads it as stdio).
     expect(entryFor("openhands", posix)).toEqual(SERVER);
     expect(entryFor("openhands", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
-    // Codewhale: `codewhale mcp add --command ... --arg ...`'s { command, args }, started in the folder it was started in.
+    // Deep Code CLI: its mcpServers entry { command, args }, started in the folder it runs in.
+    expect(entryFor("deepcode", posix)).toEqual(SERVER);
+    expect(entryFor("deepcode", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });    // Codewhale: `codewhale mcp add --command ... --arg ...`'s { command, args }, started in the folder it was started in.
     expect(entryFor("codewhale", posix)).toEqual(SERVER);
     expect(entryFor("codewhale", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
     // oh-my-pi: its file shape writes type "stdio", started in the session's project folder; no --root.
@@ -447,8 +451,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(JSON.parse(edit.text).mcpServers["vibe-atlas"].env).toEqual({ PATH: `${bin}:/usr/local/bin:/usr/bin:/bin` });
     expect(planJson(edit.text, entryFor("claude-desktop", viaNpx)).status).toBe("same");
     // The printed Claude Desktop member is the entry --write writes.
-    // The eighth such line: oh-my-pi's, OpenCode's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's and Zed's come first.
-    const line = setupText(viaNpx).split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`))[7]!;
+    // The tenth such line: Deep Code CLI's, oh-my-pi's, Forge's, OpenCode's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's and Zed's come first.
+    const line = setupText(viaNpx).split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`))[9]!;
     expect(JSON.parse(`{${line.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", viaNpx));
   });
 });
@@ -763,6 +767,7 @@ describe("setup --write: in a temporary HOME", () => {
     kimi: () => path.join(home, ".kimi", "mcp.json"),
     crush: () => path.join(desktopEnv().XDG_CONFIG_HOME, "crush", "crush.json"),
     openhands: () => path.join(home, ".openhands", "mcp.json"),
+    deepcode: () => path.join(home, ".deepcode", "settings.json"),
     codewhale: () => path.join(home, ".codewhale", "mcp.json"),
     omp: () => path.join(home, ".omp", "agent", "mcp.json"),
     forge: () => path.join(home, ".forge", ".mcp.json"),
@@ -796,9 +801,12 @@ describe("setup --write: in a temporary HOME", () => {
     crush: `{\n  "$schema": "https://charm.land/crush.json",\n  "options": { "debug": false },\n  "mcp": {\n    "github": {\n      "type": "stdio",\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "$(cat ~/.gh-token)" },\n      "disabled_tools": ["delete_repo"]\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp"\n    }\n  }\n}\n`,
     // As OpenHands CLI's `openhands mcp add` writes it (fastmcp MCPConfig, json.dumps(indent=2)), with its own `enabled` on an entry.
     openhands: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "transport": "stdio",\n      "enabled": true,\n      "env": {\n        "GITHUB_TOKEN": "x"\n      }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp",\n      "transport": "http"\n    }\n  }\n}`,
-    // Codewhale: `servers` with the user's own switches on an entry (crates/mcp/src/config.rs).
+ 
+    // Deep Code CLI's settings.json: the env block and other settings beside mcpServers, plain JSON.
+    deepcode: `{\n  "env": {\n    "MODEL": "deepseek-v4-pro",\n    "BASE_URL": "https://api.deepseek.com",\n    "API_KEY": "sk-x"\n  },\n  "thinkingEnabled": true,\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": {\n        "GITHUB_TOKEN": "x"\n      }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp"\n    }\n  }\n}`,    // Codewhale: `servers` with the user's own switches on an entry (crates/mcp/src/config.rs).
     // As pi's mcp.json is written: plain JSON, other servers (one with a $schema, one HTTP) as they were.
     pi: `{\n  "$schema": "https://pi.dev/schemas/mcp.schema.json",\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "exposure": "direct"\n    },\n    "docs": {\n      "url": "https://example.com/mcp",\n      "headers": { "Authorization": "Bearer x" }\n    }\n  }\n}\n`,
+    // Codewhale: `servers` with the user's own switches on an entry (crates/mcp/src/config.rs).
     codewhale: `{\n  "timeouts": { "connect_timeout": 30 },\n  "servers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "disabled": false,\n      "enabled_tools": ["list_issues"],\n      "env": { "GITHUB_TOKEN": "x" }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp"\n    }\n  }\n}\n`,
     // Forge reads it with serde_json (plain JSON, mcpServers only), stdio entries { command, args, env?, timeout?, disable? }.
     forge: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "timeout": 60,\n      "disable": false\n    },\n    "remote": { "url": "https://example.com/mcp" }\n  }\n}\n`,
@@ -876,6 +884,15 @@ describe("setup --write: in a temporary HOME", () => {
         expect(parsed.mcp.github).toEqual({ type: "stdio", command: "gh-mcp", args: [], env: { GITHUB_TOKEN: "$(cat ~/.gh-token)" }, disabled_tools: ["delete_repo"] });
         expect(parsed.mcp.context7).toEqual({ type: "http", url: "https://mcp.context7.com/mcp" });
         expect(parsed.mcp["vibe-atlas"]).toEqual({ type: "stdio", ...SERVER });
+      }
+      if (agent === "deepcode") {
+        // Deep Code CLI reads it with JSON.parse: still plain JSON; its env block, flags and other servers as they were.
+        const parsed = JSON.parse(after);
+        expect(parsed.env).toEqual({ MODEL: "deepseek-v4-pro", BASE_URL: "https://api.deepseek.com", API_KEY: "sk-x" });
+        expect(parsed.thinkingEnabled).toBe(true);
+        expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp", args: [], env: { GITHUB_TOKEN: "x" } });
+        expect(parsed.mcpServers.context7).toEqual({ url: "https://mcp.context7.com/mcp" });
+        expect(parsed.mcpServers["vibe-atlas"]).toEqual(SERVER);
       }
       if (agent === "openhands") {
         // OpenHands CLI reads it with fastmcp's MCPConfig: still plain JSON, the other servers as they were.
@@ -1814,6 +1831,20 @@ describe("setup --write: in a temporary HOME", () => {
     expect(output).toContain("draws no MCP Apps views");
   });
 
+  test("deepcode: the env block and flags are kept; a fresh ~/.deepcode holds settings.json only; the reply says the map answers in text", async () => {
+    output = "";
+    expect(await run("deepcode")).toBe(0);
+    const file = path.join(home, ".deepcode", "settings.json");
+    expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ mcpServers: { "vibe-atlas": SERVER } });
+    expect(output).toContain("--- /dev/null\n+++ " + file);
+    expect(output).toContain("Deep Code CLI's settings file");
+    expect(output).toContain("recap --agent deepcode");
+    expect(output).toContain("draws no MCP Apps views");
+    expect(output).toContain("/mcp shows the server");
+    output = "";
+    expect(await run("deepcode")).toBe(0);
+    expect(output).toContain("nothing to change");
+  });
   test("codewhale: the user's keys on the entry are kept; an mcpServers file is edited there (the alias Codewhale reads)", async () => {
     const file = path.join(home, "cw2", "mcp.json");
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -2045,17 +2076,18 @@ describe("setup: the printed Claude Desktop and VS Code entries", () => {
     expect(text).toContain(`"servers" in /home/ana/work/shop/.vscode/mcp.json`);
     // Two spaces in: the Cursor file's own member is deeper.
     const lines = text.split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`));
-    expect(lines).toHaveLength(10);
-    expect(JSON.parse(`{${lines[0]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("omp", posix));
-    expect(JSON.parse(`{${lines[1]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("forge", posix));
-    expect(JSON.parse(`{${lines[2]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("opencode", posix));
-    expect(JSON.parse(`{${lines[3]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("copilot", posix));
-    expect(JSON.parse(`{${lines[4]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("cline", posix));
-    expect(JSON.parse(`{${lines[5]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("roo", posix));
-    expect(JSON.parse(`{${lines[6]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("kilo", posix));
-    expect(JSON.parse(`{${lines[7]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("zed", posix));
-    expect(JSON.parse(`{${lines[8]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
-    expect(JSON.parse(`{${lines[9]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    expect(lines).toHaveLength(11);
+    expect(JSON.parse(`{${lines[0]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("deepcode", posix));
+    expect(JSON.parse(`{${lines[1]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("omp", posix));
+    expect(JSON.parse(`{${lines[2]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("forge", posix));
+    expect(JSON.parse(`{${lines[3]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("opencode", posix));
+    expect(JSON.parse(`{${lines[4]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("copilot", posix));
+    expect(JSON.parse(`{${lines[5]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("cline", posix));
+    expect(JSON.parse(`{${lines[6]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("roo", posix));
+    expect(JSON.parse(`{${lines[7]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("kilo", posix));
+    expect(JSON.parse(`{${lines[8]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("zed", posix));
+    expect(JSON.parse(`{${lines[9]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
+    expect(JSON.parse(`{${lines[10]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
     // Zed: the project's file, the user's, and what it does not draw.
     expect(text).toContain(`"context_servers" in /home/ana/work/shop/.zed/settings.json (every project: ~/.config/zed/settings.json, setup --write zed --global)`);
     expect(setupText(win)).toContain(`"context_servers" in C:\\work\\shop\\.zed\\settings.json (every project: %APPDATA%\\Zed\\settings.json`);
@@ -2091,6 +2123,17 @@ describe("setup: the printed Claude Desktop and VS Code entries", () => {
     expect(setupText(win)).toContain(`"mcp" in C:\\work\\shop\\opencode.json`);
     expect(text).toContain("OpenCode's terminal does not draw the map");
     expect(text).toContain("recap --agent opencode /home/ana/work/shop");
+    // Deep Code CLI: the mcpServers entry in ~/.deepcode/settings.json; no CLI subcommand exists.
+    expect(text).toContain('add this to "mcpServers" in ~/.deepcode/settings.json');
+    expect(setupText(win)).toContain('add this to "mcpServers" in ~/.deepcode/settings.json');
+    const deepLines = text.split("\n");
+    const deepAt = deepLines.findIndex((l) => l.startsWith("Deep Code CLI, for every project:"));
+    expect(deepAt).toBeGreaterThan(0);
+    expect(JSON.parse(`{${deepLines[deepAt + 1]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("deepcode", posix));
+    expect(deepLines[deepAt + 1]!.trim()).toBe(`"vibe-atlas": ${JSON.stringify({ command: "node", args: [posix.script, "--stdio", "--live"] })}`);
+    expect(text).toContain("Deep Code CLI users can recap too: ");
+    expect(text).toContain("recap --agent deepcode /home/ana/work/shop");
+    expect(text).not.toContain("deepcode mcp add");
     const add = text.split("\n").find((l) => l.includes("code --add-mcp"))!;
     expect(add.trim()).toBe(`or for every workspace: code --add-mcp '${JSON.stringify({ name: "vibe-atlas", type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live"] })}'`);
     expect(text).toContain("claude-desktop");

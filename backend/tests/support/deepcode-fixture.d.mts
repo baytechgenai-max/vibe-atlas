@@ -1,0 +1,26 @@
+/** Types for `deepcode-fixture.mjs` (plain JavaScript, shared with `infra/scripts/recap-check.mjs`). */
+export const MAIN_ID: string;
+export const OLD_ID: string;
+export const OTHER_ID: string;
+export function ts(m: number, s?: number): number;
+export function resetIds(): void;
+export function projectCode(projectRoot: string): string;
+export type DeepCodeMessage = Record<string, unknown>;
+export function userMessage(text: string, m: number, s?: number): DeepCodeMessage;
+export function systemMessage(text: string, m: number, s?: number, visible?: boolean): DeepCodeMessage;
+export function summaryMessage(text: string, m: number, s?: number): DeepCodeMessage;
+export function followUpMessage(text: string, m: number, s?: number): DeepCodeMessage;
+export function assistantText(text: string, m: number, s?: number): DeepCodeMessage;
+export function call(name: string, args: Record<string, unknown>): { id: string; name: string; args: Record<string, unknown> };
+export function assistantToolCalls(calls: Array<{ id: string; name: string; args: Record<string, unknown> | string }>, m: number, s?: number): DeepCodeMessage;
+export function toolResult(id: string, name: string, result: Record<string, unknown>, m: number, s?: number): DeepCodeMessage;
+export function bashOk(c: { id: string }, command: string, output: string, exitCode?: number, m?: number, s?: number): DeepCodeMessage;
+export function bashFail(c: { id: string }, output: string, exitCode: number, m?: number, s?: number): DeepCodeMessage;
+export function readResult(c: { id: string }, filePath: string, snippetId: string, m?: number, s?: number): DeepCodeMessage;
+export function writeResult(c: { id: string }, filePath: string, type: "create" | "update", added: number, removed: number, m?: number, s?: number): DeepCodeMessage;
+export function editResult(c: { id: string }, filePath: string, added: number, removed: number, m?: number, s?: number): DeepCodeMessage;
+export function editFailed(c: { id: string }, error: string, m?: number, s?: number): DeepCodeMessage;
+export function denied(c: { id: string }, name: string, m?: number, s?: number): DeepCodeMessage;
+export function mainStory(root: string): DeepCodeMessage[];
+export function oldStory(root: string): DeepCodeMessage[];
+export function writeDeepCodeSession(deepcodeHome: string, projectRoot: string, id: string, messages: DeepCodeMessage[], options?: { code?: string; index?: Record<string, unknown> }): string;

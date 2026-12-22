@@ -15,7 +15,7 @@ export interface CliOptions {
   /** `sessions --limit <n>` / `--all` (Infinity): how many rows. */
   limit?: number;
   /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's, Gemini CLI's, OpenCode's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's, Aider's, Zed's, Continue's, VS Code Copilot Chat's, Goose's, Qwen Code's, Kimi CLI's, Crush's, OpenHands's and Codewhale's, oh-my-pi's, Forge's, pi's and FreeHand's). */
-  agent?: "claude-code" | "codex" | "open-interpreter" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo" | "aider" | "zed" | "continue" | "vscode" | "goose" | "qwen" | "kimi" | "crush" | "openhands" | "codewhale" | "omp" | "forge" | "pi" | "freehand";
+  agent?: "claude-code" | "codex" | "open-interpreter" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo" | "aider" | "zed" | "continue" | "vscode" | "goose" | "qwen" | "kimi" | "crush" | "openhands" | "codewhale" | "omp" | "forge" | "pi" | "freehand" | "deepcode";
   /** `setup --write <agent>` / `--remove <agent>`: change that agent's config (`setup-write.ts`). */
   setupWrite?: { action: "write" | "remove"; agent: "claude-code" | "codex" | "open-interpreter" | "cursor" | "gemini" | "opencode" | "copilot" | "cline" | "roo" | "kilo" | "zed" | "continue" | "goose" | "qwen" | "kimi" | "crush" | "openhands" | "codewhale" | "omp" | "forge" | "pi" | "freehand" | "claude-desktop" | "vscode" };
   /** `setup --write cline --editor code`: Cline 3.x's file in that editor's storage (`shared`: the 4.x file); default: found by looking. `setup --write roo --global --editor cursor`: Roo Code's file in that editor's storage. */
@@ -76,7 +76,7 @@ Usage:
   vibe-atlas open [dir]           serve the interactive map to your browser (default dir: the
                                   current directory); prints a private link, Ctrl+C stops it
   vibe-atlas recap [dir]          what the last Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI,
-                                  Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi or FreeHand session in a folder did, and a checklist before you trust it: did the last test run pass after
+                                  Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand or Deep Code CLI session in a folder did, and a checklist before you trust it: did the last test run pass after
                                   the last code edit, did tests change or get weakened, sensitive
                                   files, risky commands; then files edited and created, lines,
                                   files its shell commands changed (from git), edits outside the
@@ -89,7 +89,7 @@ Usage:
                                   commands, flags, and the agent's own title (it may paraphrase
                                   your prompt; the prompt itself only with --prompts); --limit <n>
                                   (default 20) or --all, --json,
-                                  --agent claude|codex|open-interpreter|cursor|gemini|opencode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|freehand, --open to browse them on the map
+                                  --agent claude|codex|open-interpreter|cursor|gemini|opencode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|freehand|deepcode, --open to browse them on the map
   vibe-atlas recap [dir] <n|id>   recap session number n from that list (or an id prefix)
   vibe-atlas recap --export <file.html|file.md>
                                   also write the recap and its replay as one HTML file to share,
@@ -106,7 +106,7 @@ Usage:
                                   --markdown for the job summary or a comment
   vibe-atlas setup [dir]          print the lines that add Vibe Atlas to Claude Code, Codex, Open Interpreter, Cursor,
                                   Gemini CLI, OpenCode, GitHub Copilot CLI, Cline, Roo Code, Kilo Code, Zed,
-                                  Continue, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Claude Desktop and VS Code, with this machine's paths filled in
+                                  Continue, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI, Claude Desktop and VS Code, with this machine's paths filled in
                                   (changes nothing)
   vibe-atlas setup --write <agent> [dir]
                                   add Vibe Atlas to one agent's config (claude-code, codex, open-interpreter, cursor,
@@ -163,7 +163,13 @@ Usage:
                                   to ~/.openhands/mcp.json ($OPENHANDS_PERSISTENCE_DIR/mcp.json
                                   when set), for every project; neither the CLI nor Agent
                                   Canvas draws MCP Apps, so it answers in text with the link
-                                  to the map (Agent Canvas's own settings.json is not edited). codewhale
+                                  to the map (Agent Canvas's own settings.json is not edited). deepcode
+                                  (Deep Code CLI) adds mcpServers.vibe-atlas to
+                                  ~/.deepcode/settings.json (the file shared with the Deep Code
+                                  VSCode extension; its "env" block and other settings are kept),
+                                  for every project (it starts the server in its work folder); Deep
+                                  Code is a terminal and draws no MCP Apps views, so it answers in
+                                  text with the link to the map. codewhale
                                   (Codewhale) adds servers.vibe-atlas to ~/.codewhale/mcp.json
                                   ($CODEWHALE_HOME/mcp.json when set), for every project;
                                   Codewhale Desktop and codewhale web draw the map (MCP
@@ -370,13 +376,14 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         else if (value === "kimi") options.agent = "kimi";
         else if (value === "crush") options.agent = "crush";
         else if (value === "openhands") options.agent = "openhands";
+        else if (value === "deepcode") options.agent = "deepcode";
         else if (value === "codewhale") options.agent = "codewhale";
         else if (value === "omp") options.agent = "omp";
         else if (value === "forge") options.agent = "forge";
         else if (value === "pi") options.agent = "pi";
         else if (value === "freehand") options.agent = "freehand";
         else if (value === "vscode") options.agent = "vscode";
-        else throw new UsageError("--agent needs claude, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi or freehand.");
+        else throw new UsageError("--agent needs claude, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand or deepcode.");
         break;
       }
       case "--write":
@@ -384,7 +391,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         const value = argv[++i];
         const agent = value === "claude" ? "claude-code" : value;
         if (agent !== "claude-code" && agent !== "codex" && agent !== "open-interpreter" && agent !== "cursor" && agent !== "gemini" && agent !== "opencode" && agent !== "copilot" && agent !== "cline" && agent !== "roo" && agent !== "kilo" && agent !== "zed" && agent !== "continue" && agent !== "goose" && agent !== "qwen" && agent !== "kimi" && agent !== "crush" && agent !== "openhands" && agent !== "codewhale" && agent !== "omp" && agent !== "forge" && agent !== "pi" && agent !== "freehand" && agent !== "claude-desktop" && agent !== "vscode") {
-          const agents = "claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, claude-desktop or vscode";
+          const agents = "claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, claude-desktop or vscode";
           throw new UsageError(value === undefined || value.startsWith("-") ? `${arg} needs an agent: ${agents}.` : `${arg}: unknown agent "${value}". The agents: ${agents}.`);
         }
         if (options.setupWrite) throw new UsageError("give one of --write and --remove, once.");
