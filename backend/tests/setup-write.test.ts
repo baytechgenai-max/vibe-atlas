@@ -920,6 +920,97 @@ describe("setup --write: DeepSeek Reasonix's TOML", () => {
     expect(() => planReasonixToml(`[plugins.vibe-atlas]\ncommand = "node"\n`, updated)).toThrow(/does not read/);
     expect(() => planReasonixToml(`plugins = [{ name = "vibe-atlas" }]\n`, updated)).toThrow(ConfigError);
     expect(() => planReasonixToml(`[[plugins]]\nname = "vibe-atlas"\ncommand = "node"\n[[plugins]]\nname = "vibe-atlas"\ncommand = "x"\n`, updated)).toThrow(/entries named vibe-atlas/);
+    expect(() => planReasonixToml(`[storage]\nstate = "x"\n[broken\n`, updated)).toThrow(/not valid TOML/);
+  });
+
+  test("edges: an empty file, a config with no plugins, the entry already present, a block missing args or command, other names", () => {
+    expect(planReasonixToml("", updated)).toEqual({ status: "add", text: `[[plugins]]\nname = "vibe-atlas"\ncommand = "node"\nargs = ["/new/index.js", "--stdio"]\n` });
+    const noPlugins = `[ui]\ntheme = "auto"\n`;
+    const added = planReasonixToml(noPlugins, updated);
+    expect(added.status).toBe("add");
+    expect(added.text).toBe(`${noPlugins}\n[[plugins]]\nname = "vibe-atlas"\ncommand = "node"\nargs = ["/new/index.js", "--stdio"]\n`);
+    expect(removeReasonixToml(added.text).text).toBe(noPlugins);
+    // Already present and the same (the form `reasonix mcp add` writes): nothing to change.
+    expect(planReasonixToml(added.text, updated).status).toBe("same");
+    // Present but missing args (or command): the whole block is rewritten in place; the comment above stays.
+    const noArgs = `# atlas\n[[plugins]]\nname = "vibe-atlas"\ncommand = "old"\n\n[[plugins]]\nname = "github"\ncommand = "gh-mcp"\nargs = []\n`;
+    expect(planReasonixToml(noArgs, updated)).toEqual({
+      status: "update",
+      text: `# atlas\n[[plugins]]\nname = "vibe-atlas"\ncommand = "node"\nargs = ["/new/index.js", "--stdio"]\n\n[[plugins]]\nname = "github"\ncommand = "gh-mcp"\nargs = []\n`,
+    });
+    // Keys in the user's order, a literal name, multi-line args and trailing comments: only the two values change.
+    const odd = `[[plugins]]\nname = 'vibe-atlas' # ours\nargs = [\n  "/old.js",\n  "--stdio",\n]\ncommand = "old" # keep\nauto_start = false\n`;
+    expect(planReasonixToml(odd, updated)).toEqual({
+      status: "update",
+      text: `[[plugins]]\nname = 'vibe-atlas' # ours\nargs = ["/new/index.js", "--stdio"]\ncommand = "node" # keep\nauto_start = false\n`,
+    });
+    // Another server whose name merely starts the same is not ours.
+    const other = `[[plugins]]\nname = "vibe-atlas-extra"\ncommand = "x"\nargs = []\n`;
+    expect(planReasonixToml(other, updated).text.startsWith(other)).toBe(true);
+    expect(removeReasonixToml(other)).toEqual({ status: "absent", text: other });
+  });
+
+  test("removing our block between two other servers leaves both, their comments and one blank line", () => {
+    const text = `[[plugins]]\nname = "github"\ncommand = "gh-mcp"\nargs = []\n\n# Atlas\n[[plugins]]\nname = "vibe-atlas"\ncommand = "node"\nargs = ["/x.js", "--stdio"]\n\n# linear\n[[plugins]]\nname = "linear"\nurl = "https://mcp.linear.app/mcp"\n`;
+    const removed = removeReasonixToml(text);
+    expect(removed.status).toBe("remove");
+    expect(removed.text).toBe(`[[plugins]]\nname = "github"\ncommand = "gh-mcp"\nargs = []\n\n# Atlas\n\n# linear\n[[plugins]]\nname = "linear"\nurl = "https://mcp.linear.app/mcp"\n`);
+  });
+});
+
+describe("setup --write reasonix: edge cases in a temporary HOME", () => {
+  let home = "";
+  let project = "";
+  let output = "";
+  beforeEach(() => {
+    home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-reasonix-home-")));
+    project = path.join(home, "work", "shop");
+    fs.mkdirSync(project, { recursive: true });
+    output = "";
+  });
+  afterEach(() => removeTempDir(home));
+  const noClaude: ClaudeCli = { find: () => null, run: () => ({ status: 1, stdout: "", stderr: "not expected" }) };
+  const input = (): SetupInput => ({ ...posix, platform: process.platform, project });
+  const run = (action: "write" | "remove", env: Record<string, string | undefined> = {}) =>
+    runSetupWrite({ action, agent: "reasonix", yes: true, global: false, input: input(), home, env, confirm: null, out: (text) => (output += text), claude: noClaude, now: () => new Date(2026, 11, 21, 2, 3, 4) });
+
+  test("a home that does not exist yet is created; --remove with no file says so and changes nothing", async () => {
+    const file = path.join(home, ".reasonix", "config.toml");
+    expect(fs.existsSync(path.dirname(file))).toBe(false);
+    expect(await run("write")).toBe(0);
+    expect(fs.readFileSync(file, "utf8")).toBe(`[[plugins]]\nname = "vibe-atlas"\ncommand = "node"\nargs = ["${posix.script}", "--stdio", "--live"]\n`);
+    expect(await run("remove")).toBe(0);
+    expect(fs.readFileSync(file, "utf8")).toBe("");
+    output = "";
+    expect(await run("remove")).toBe(0);
+    expect(output).toContain("nothing to remove");
+  });
+
+  test("malformed TOML is refused for --write and --remove, the file is left exactly as it was", async () => {
+    const file = path.join(home, ".reasonix", "config.toml");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const bad = `[ui]\ntheme = "auto"\n[storage\nstate = "x"\n`;
+    fs.writeFileSync(file, bad);
+    expect(await run("write")).toBe(1);
+    expect(fs.readFileSync(file, "utf8")).toBe(bad);
+    expect(output).toContain("not valid TOML");
+    expect(output).toContain("Nothing changed.");
+    output = "";
+    expect(await run("remove")).toBe(1);
+    expect(fs.readFileSync(file, "utf8")).toBe(bad);
+    expect(output).toContain("not valid TOML");
+  });
+
+  test("a relative REASONIX_HOME resolves against the project folder; an absent one under REASONIX_HOME is created", async () => {
+    expect(await run("write", { REASONIX_HOME: "rx-rel" })).toBe(0);
+    expect(fs.existsSync(path.join(project, "rx-rel", "config.toml"))).toBe(true);
+    expect(fs.existsSync(path.join(home, ".reasonix", "config.toml"))).toBe(false);
+    const nested = path.join(home, "deep", "nested", "rx");
+    expect(await run("write", { REASONIX_HOME: nested })).toBe(0);
+    expect(fs.readFileSync(path.join(nested, "config.toml"), "utf8")).toMatch(/^\[\[plugins\]\]\nname = "vibe-atlas"\n/);
+    output = "";
+    expect(await run("remove", { REASONIX_HOME: path.join(home, "nothing") })).toBe(0);
+    expect(output).toContain("does not exist: nothing to remove");
   });
 });
 
