@@ -560,7 +560,8 @@ function xdgDataDir(env: Env, platform: NodeJS.Platform, profile: string | undef
   if (agentOverride || profile) return undefined;
   const value = env.XDG_DATA_HOME;
   if (!value) return undefined;
-  return (platform === "win32" ? path.win32 : path.posix).join(value, "omp");
+  // XDG is a macOS/Linux rule (the check above), so the POSIX joiner is the one for these paths.
+  return path.posix.join(value, "omp");
 }
 
 /** The normalized profile name from `OMP_PROFILE` (else the legacy `PI_PROFILE`): "default" or empty is none. */
