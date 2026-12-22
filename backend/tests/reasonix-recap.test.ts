@@ -411,6 +411,30 @@ describe("Reasonix event-log edges: probe, append index 0, pretty-printed head, 
     expect(parsed.touches.map((t) => t.tool)).toEqual(["read_file"]);
   });
 
+  test("a record whose messages is not an array of objects is damaged: the fold stops before it", async () => {
+    const name = "20261220-112000.000000000-deepseek-flash";
+    fs.writeFileSync(path.join(folder, `${name}.jsonl`), jsonl([user("checkpoint text", 0), assistant(1, [call("e5", "read_file", { path: "README.md" })]), tool("e5", "read_file", "# app")]));
+    fs.writeFileSync(
+      path.join(folder, `${name}.events.jsonl`),
+      jsonl([
+        { schema_version: 1, type: "replace", messages: [user("from the log", 0), assistant(1, [call("e6", "write_file", { path: "src/d.ts", content: "z\n" })]), tool("e6", "write_file", "wrote 2 bytes")] },
+        { schema_version: 1, type: "append", message_index: 3, messages: "not an array" },
+        { schema_version: 1, type: "append", message_index: 3, messages: [assistant(2, [call("e7", "read_file", { path: "x" })]), tool("e7", "read_file", "x")] },
+      ]),
+    );
+    const meta: TranscriptMeta = { wantPrompt: true };
+    const parsed = await loadReasonixSession(session(name), repo, meta);
+    expect(meta.prompt).toBe("from the log");
+    expect(parsed.touches.map((t) => t.tool)).toEqual(["write_file"]);
+    // As the first record it decodes to nothing: the checkpoint is read instead.
+    const first = "20261220-112500.000000000-deepseek-flash";
+    fs.writeFileSync(path.join(folder, `${first}.jsonl`), jsonl([user("checkpoint text", 0)]));
+    fs.writeFileSync(path.join(folder, `${first}.events.jsonl`), jsonl([{ schema_version: 1, type: "replace", messages: { nope: true } }]));
+    const meta2: TranscriptMeta = { wantPrompt: true };
+    await loadReasonixSession(session(first), repo, meta2);
+    expect(meta2.prompt).toBe("checkpoint text");
+  });
+
   test("a 1.x fork without from starts an empty head; a rewind without to empties its head; a fork without new_head stops the fold", async () => {
     // fork with no from, selected: Go sets leaf = e.From = "" (session_dag_read.go:176).
     const a = "20261218-090000.000000000-deepseek-v4-pro";

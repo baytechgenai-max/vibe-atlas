@@ -939,6 +939,13 @@ function decodeMessages(raw: unknown): Record<string, unknown>[] {
   return raw.filter((m) => m && typeof m === "object" && !Array.isArray(m)).map((m) => obj(m));
 }
 
+/** A record's `messages`: absent/null is empty; anything but an array of objects is a record that does not decode. */
+function recordMessages(raw: unknown): Record<string, unknown>[] | undefined {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.some((m) => !m || typeof m !== "object" || Array.isArray(m))) return undefined;
+  return raw.map((m) => obj(m));
+}
+
 /** Where the JSON object starting at `start` ends (one past its closing `}`), or 0 when it is not an object or does not close. */
 function firstJsonObjectEnd(text: string, start = 0): number {
   let depth = 0;
@@ -996,12 +1003,15 @@ function foldNativeEventLog(text: string): Record<string, unknown>[] | undefined
     if (schema === undefined || !NATIVE_SCHEMAS.has(schema)) break;
     const type = rec.type;
     if (type === "replace") {
-      msgs = decodeMessages(rec.messages);
+      const messages = recordMessages(rec.messages);
+      if (!messages) break;
+      msgs = messages;
     } else if (type === "append") {
       // message_index is omitempty in Go: an append at index 0 carries no field.
       const index = finite(rec.message_index) ?? 0;
-      if (index !== msgs.length) break;
-      msgs = [...msgs, ...decodeMessages(rec.messages)];
+      const messages = recordMessages(rec.messages);
+      if (index !== msgs.length || !messages) break;
+      msgs = [...msgs, ...messages];
     } else break;
     records++;
   }
