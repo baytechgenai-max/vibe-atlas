@@ -975,7 +975,7 @@ describe("setup --write reasonix: edge cases in a temporary HOME", () => {
     runSetupWrite({ action, agent: "reasonix", yes: true, global: false, input: input(), home, env, confirm: null, out: (text) => (output += text), claude: noClaude, now: () => new Date(2026, 11, 21, 2, 3, 4) });
 
   test("a home that does not exist yet is created; --remove with no file says so and changes nothing", async () => {
-    const file = path.join(home, ".reasonix", "config.toml");
+    const file = path.join(process.platform === "win32" ? path.join(home, "AppData", "Roaming", "reasonix") : path.join(home, ".reasonix"), "config.toml");
     expect(fs.existsSync(path.dirname(file))).toBe(false);
     expect(await run("write")).toBe(0);
     expect(fs.readFileSync(file, "utf8")).toBe(`[[plugins]]\nname = "vibe-atlas"\ncommand = "node"\nargs = ["${posix.script}", "--stdio", "--live"]\n`);
@@ -987,7 +987,7 @@ describe("setup --write reasonix: edge cases in a temporary HOME", () => {
   });
 
   test("malformed TOML is refused for --write and --remove, the file is left exactly as it was", async () => {
-    const file = path.join(home, ".reasonix", "config.toml");
+    const file = path.join(process.platform === "win32" ? path.join(home, "AppData", "Roaming", "reasonix") : path.join(home, ".reasonix"), "config.toml");
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const bad = `[ui]\ntheme = "auto"\n[storage\nstate = "x"\n`;
     fs.writeFileSync(file, bad);
