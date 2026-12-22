@@ -241,13 +241,14 @@ describe("Reasonix paths and names, per system", () => {
     try {
       expect(await reasonixStateDir({ HOME: tmp, VIBE_ATLAS_REASONIX_DIR: "/srv/ours" }, process.platform, tmp)).toBe("/srv/ours");
       expect(await unguarded(() => reasonixStateDir({ HOME: tmp, REASONIX_STATE_HOME: "~/rx-state" }, process.platform, tmp))).toBe(path.join(tmp, "rx-state"));
-      expect(await unguarded(() => reasonixStateDir({ HOME: tmp }, process.platform, tmp))).toBe(path.join(tmp, ".reasonix"));
-      fs.mkdirSync(path.join(tmp, ".reasonix"), { recursive: true });
-      fs.writeFileSync(path.join(tmp, ".reasonix", "config.toml"), `# my config\n[ui]\ntheme = "auto"\n\n[storage]\nstate = "~/rx-moved" # moved\n`);
+      const rxHome = process.platform === "win32" ? path.join(tmp, "AppData", "Roaming", "reasonix") : path.join(tmp, ".reasonix");
+      expect(await unguarded(() => reasonixStateDir({ HOME: tmp }, process.platform, tmp))).toBe(rxHome);
+      fs.mkdirSync(rxHome, { recursive: true });
+      fs.writeFileSync(path.join(rxHome, "config.toml"), `# my config\n[ui]\ntheme = "auto"\n\n[storage]\nstate = "~/rx-moved" # moved\n`);
       expect(await unguarded(() => reasonixStateDir({ HOME: tmp }, process.platform, tmp))).toBe(path.join(tmp, "rx-moved"));
       // An env var outranks the [storage] table.
       expect(await unguarded(() => reasonixStateDir({ HOME: tmp, REASONIX_STATE_HOME: "/srv/state" }, process.platform, tmp))).toBe("/srv/state");
-      fs.writeFileSync(path.join(tmp, ".reasonix", "config.toml"), `[storage]\nstate = "rel-state"\n`);
+      fs.writeFileSync(path.join(rxHome, "config.toml"), `[storage]\nstate = "rel-state"\n`);
       expect(await unguarded(() => reasonixStateDir({ HOME: tmp }, process.platform, tmp))).toBe(path.join(tmp, "rel-state"));
     } finally {
       removeTempDir(tmp);
