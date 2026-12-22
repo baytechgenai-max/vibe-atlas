@@ -138,6 +138,11 @@
  *      recap and --agent forge; the sub-agent's conversation read with its parent; the test runs fail then pass from
  *      Forge's shell exit_code; a force push and the CI file flagged; the older conversation by id prefix (the earlier
  *      on-disk shapes); .forge.db given by path to --session; --export labels it.
+ *  38. pi in a scratch `VIBE_ATLAS_PI_DIR` (`sessions/--<folder>--/<ts>_<id>.jsonl` as pi writes it at tag v1.11.0,
+ *      hand-written; a `/tree` side branch and a `/fork` copy in `parentSession`; a version 1 session): sessions, recap
+ *      and --agent pi; edit lines from pi's unified patch, the test runs' exit codes from pi's status line, a timeout
+ *      and an abort unknown; a skip added, a force push and the CI file flagged; the fork counts only its own turn; the
+ *      older session by id prefix; the session file given by path to --session; --export labels it.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -153,6 +158,7 @@ import { fileUri, oldStory, toLog, vscodeStory, writeChatFile } from "../../back
 import { hasZstd, writeThreads, zedStory } from "../../backend/tests/support/zed-fixture.mjs";
 import { cliStory, ideStory, writeContinue } from "../../backend/tests/support/continue-fixture.mjs";
 import { currentStory as gooseStory, oldStory as gooseOldStory, subagentStory as gooseSubStory, T0 as GOOSE_T0, writeLegacy, writeSessions } from "../../backend/tests/support/goose-fixture.mjs";
+import { FORK_ID as PI_FORK, MAIN_ID as PI_MAIN, OLD_ID as PI_OLD, forkTail as piForkTail, mainStory as piStory, oldStory as piOldStory, writePiSession } from "../../backend/tests/support/pi-fixture.mjs";
 import { AGENT_CALL as CRUSH_AGENT, mainStory as crushStory, MAIN_ID as CRUSH_MAIN, OLD_ID as CRUSH_OLD, oldStory as crushOldStory, subagentStory as crushSubStory, T0 as CRUSH_T0, writeCrushDb } from "../../backend/tests/support/crush-fixture.mjs";
 import { MAIN_ID as OPENHANDS_MAIN, mainStory as openhandsStory, OLD_ID as OPENHANDS_OLD, oldStory as openhandsOldStory, writeOpenHandsConversation } from "../../backend/tests/support/openhands-fixture.mjs";
 import { AGENT_ID as CODEWHALE_AGENT, hiddenSessions as codewhaleHidden, mainStory as codewhaleStory, MAIN_ID as CODEWHALE_MAIN, OLD_ID as CODEWHALE_OLD, oldReceipts as codewhaleReceipts, oldStory as codewhaleOldStory, subagentTranscript as codewhaleSubagent, writeCodewhaleSession } from "../../backend/tests/support/codewhale-fixture.mjs";
@@ -245,7 +251,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -299,7 +305,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi or Forge session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge or pi session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1462,6 +1468,41 @@ try {
     const forgeExport = run("recap", forgeRepo, "--agent", "forge", "--export", forgeHtml);
     const forgeExported = fs.existsSync(forgeHtml) ? fs.readFileSync(forgeHtml, "utf8") : "";
     check("forge: --export labels the file as a Forge session and does not carry the folder's path", forgeExport.status === 0 && forgeExported.includes("Forge session") && !forgeExported.includes(forgeRepo), forgeExport.stderr || forgeExport.stdout.slice(0, 300));
+  }
+
+  // --- 38. pi (2026-12-22) -------------------------------------------------------------------------
+  {
+    const piRepo = newRepo(path.join("pi-work", "app"));
+    const piAgent = path.join(scratch, "pi");
+    const piOldDir = path.join(scratch, "pi-old", "app");
+    fs.mkdirSync(piOldDir, { recursive: true });
+    const mainStoryFile = writePiSession(piAgent, piRepo, PI_MAIN, piStory(piRepo), { created: Date.UTC(2026, 11, 20, 10) });
+    writePiSession(piAgent, piRepo, PI_FORK, [...piStory(piRepo), ...piForkTail(piRepo)], { created: Date.UTC(2026, 11, 20, 10, 30), parentSession: mainStoryFile, mtime: Date.UTC(2026, 11, 20, 10, 31) });
+    writePiSession(piAgent, piOldDir, PI_OLD, piOldStory(piOldDir), { version: 0, mtime: Date.UTC(2026, 11, 18, 10) });
+    const piList = run("sessions", piRepo, "--agent", "pi");
+    check("pi: sessions lists the folder's two pi sessions, the session's own name as its title", piList.status === 0 && (piList.stdout.match(/\bpi\b/g) ?? []).length >= 2 && piList.stdout.includes("Handle empty arguments") && piList.stdout.includes("2, newest first"), piList.stdout || piList.stderr);
+    const piJson = JSON.parse(run("recap", piRepo, "--agent", "pi", "--session", PI_MAIN.slice(0, 8), "--json").stdout || "{}");
+    check(
+      "pi: recap reads the session; test runs fail then pass from pi's status line; the edits and the /tree side branch count; a write is not new",
+      piJson.source === "pi" && piJson.session === PI_MAIN && piJson.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && piJson.toolCalls === 21 && piJson.edited?.length === 3 && piJson.outside?.length === 1 && piJson.edited?.every((f) => f.created !== true),
+      { source: piJson.source, session: piJson.session, edited: piJson.edited?.length, toolCalls: piJson.toolCalls, checks: piJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const piText = run("recap", piRepo, "--agent", "pi", "--session", PI_MAIN.slice(0, 8));
+    check(
+      "pi: the text recap names the session, flags the force push and the skipped test, and says the failed edit changed nothing",
+      piText.status === 0 && piText.stdout.includes(`pi session ${PI_MAIN.slice(0, 8)}`) && piText.stdout.includes("git push --force origin fix  (force push)") && piText.stdout.includes("1 edit failed and changed nothing."),
+      piText.stdout.split("\n").slice(0, 10).join("\n") || piText.stderr,
+    );
+    const piFork = JSON.parse(run("recap", piRepo, "--agent", "pi", "--session", PI_FORK.slice(0, 8), "--json").stdout || "{}");
+    check("pi: a /fork counts only its own turn (the entries copied from parentSession are skipped)", piFork.source === "pi" && piFork.session === PI_FORK && piFork.toolCalls === 1 && piFork.edited?.length === 0, { session: piFork.session, toolCalls: piFork.toolCalls, edited: piFork.edited?.length });
+    const piOlder = JSON.parse(run("recap", piOldDir, "--agent", "pi", "--json").stdout || "{}");
+    check("pi: a version 1 session (no version, linear) is read; its write counts its lines", piOlder.source === "pi" && piOlder.session === PI_OLD && piOlder.edited?.length === 1 && piOlder.edited?.[0]?.added === 3, { source: piOlder.source, edited: piOlder.edited });
+    const piPath = JSON.parse(run("recap", piRepo, "--session", mainStoryFile, "--json").stdout || "{}");
+    check("pi: --session <file.jsonl> is read as pi's, not Claude Code's", piPath.source === "pi" && piPath.session === PI_MAIN, { source: piPath.source, session: piPath.session });
+    const piHtml = path.join(scratch, "pi-recap.html");
+    const piExport = run("recap", piRepo, "--agent", "pi", "--export", piHtml);
+    const piExported = fs.existsSync(piHtml) ? fs.readFileSync(piHtml, "utf8") : "";
+    check("pi: --export labels the file as a pi session and does not carry the folder's path", piExport.status === 0 && piExported.includes("pi session") && !piExported.includes(piRepo), piExport.stderr || piExport.stdout.slice(0, 300));
   }
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));

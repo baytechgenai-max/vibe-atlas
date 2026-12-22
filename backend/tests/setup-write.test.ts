@@ -103,9 +103,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, claude-desktop or vscode.');
   });
 });
 
@@ -281,6 +281,11 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("codewhale", posix, { home: "/home/ana", env: { CODEWHALE_HOME: "~/cw" } })).toBe("/home/ana/cw/mcp.json");
     expect(configFile("codewhale", posix, { home: "/home/ana", env: { CODEWHALE_MCP_CONFIG: "/srv/m.json" } })).toBe("/srv/m.json");
     expect(configFile("codewhale", posix, { home: "/home/ana", env: { CODEWHALE_MCP_CONFIG: "~/m.json" } })).toBe("/home/ana/m.json");
+    // pi: ~/.pi/agent/mcp.json; $PI_CODING_AGENT_DIR replaces the agent directory (~ is the home folder, a relative path is from the project).
+    expect(configFile("pi", posix, options)).toBe("/home/ana/.pi/agent/mcp.json");
+    expect(configFile("pi", posix, { home: "/home/ana", env: { PI_CODING_AGENT_DIR: "/srv/pi" } })).toBe("/srv/pi/mcp.json");
+    expect(configFile("pi", posix, { home: "/home/ana", env: { PI_CODING_AGENT_DIR: "~/cfg/pi" } })).toBe("/home/ana/cfg/pi/mcp.json");
+    expect(configFile("pi", posix, { home: "/home/ana", env: { PI_CODING_AGENT_DIR: "cfg/pi" } })).toBe("/home/ana/work/shop/cfg/pi/mcp.json");
     // A relative CODEWHALE_MCP_CONFIG is ignored by Codewhale; the default is used.
     expect(configFile("codewhale", posix, { home: "/home/ana", env: { CODEWHALE_MCP_CONFIG: "rel/m.json" } })).toBe("/home/ana/.codewhale/mcp.json");
     // The legacy ~/.deepseek/mcp.json is read only while ~/.codewhale/mcp.json does not exist.
@@ -327,6 +332,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("forge", win, home)).toBe("C:\\Users\\Ana Li\\.forge\\.mcp.json");
     expect(configFile("forge", win, { home: "C:\\Users\\Ana Li", env: { FORGE_CONFIG: "D:\\forge" } })).toBe("D:\\forge\\.mcp.json");
     expect(configFile("forge", win, { home: "C:\\Users\\Ana Li", env: {}, exists: (f: string) => f === "C:\\Users\\Ana Li\\forge" })).toBe("C:\\Users\\Ana Li\\forge\\.mcp.json");
+    expect(configFile("pi", win, home)).toBe("C:\\Users\\Ana Li\\.pi\\agent\\mcp.json");
+    expect(configFile("pi", win, { home: "C:\\Users\\Ana Li", env: { PI_CODING_AGENT_DIR: "D:\\pi" } })).toBe("D:\\pi\\mcp.json");
+    expect(configFile("pi", win, { home: "C:\\Users\\Ana Li", env: { PI_CODING_AGENT_DIR: "~\\cfg" } })).toBe("C:\\Users\\Ana Li\\cfg\\mcp.json");
     expect(configFile("claude-desktop", win, home)).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Claude\\claude_desktop_config.json");
     expect(configFile("vscode", win, home)).toBe("C:\\work\\shop\\.vscode\\mcp.json");
     expect(configFile("opencode", win, home)).toBe("C:\\work\\shop\\opencode.json");
@@ -371,6 +379,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     // Forge: `{ command, args }`, started in the folder Forge runs in.
     expect(entryFor("forge", posix)).toEqual(SERVER);
     expect(entryFor("forge", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
+    // pi: `pi mcp add`'s { command, args } (no type), started in the session's working folder.
+    expect(entryFor("pi", posix)).toEqual(SERVER);
+    expect(entryFor("pi", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
     // Copilot CLI: its own `local` type, all tools, no --root (it starts the server in the folder it runs in).
     expect(entryFor("copilot", posix)).toEqual({ type: "local", ...SERVER, tools: ["*"] });
     // Cline: an editor's extension host, so Claude Desktop's entry (absolute Node, --root the project) with Cline's own `type`.
@@ -745,6 +756,7 @@ describe("setup --write: in a temporary HOME", () => {
     codewhale: () => path.join(home, ".codewhale", "mcp.json"),
     omp: () => path.join(home, ".omp", "agent", "mcp.json"),
     forge: () => path.join(home, ".forge", ".mcp.json"),
+    pi: () => path.join(home, ".pi", "agent", "mcp.json"),
     opencode: () => path.join(project, "opencode.json"),
     copilot: () => path.join(home, ".copilot", "mcp-config.json"),
     cline: () => path.join(home, ".cline", "data", "settings", "cline_mcp_settings.json"),
@@ -773,6 +785,8 @@ describe("setup --write: in a temporary HOME", () => {
     // As OpenHands CLI's `openhands mcp add` writes it (fastmcp MCPConfig, json.dumps(indent=2)), with its own `enabled` on an entry.
     openhands: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "transport": "stdio",\n      "enabled": true,\n      "env": {\n        "GITHUB_TOKEN": "x"\n      }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp",\n      "transport": "http"\n    }\n  }\n}`,
     // Codewhale: `servers` with the user's own switches on an entry (crates/mcp/src/config.rs).
+    // As pi's mcp.json is written: plain JSON, other servers (one with a $schema, one HTTP) as they were.
+    pi: `{\n  "$schema": "https://pi.dev/schemas/mcp.schema.json",\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "exposure": "direct"\n    },\n    "docs": {\n      "url": "https://example.com/mcp",\n      "headers": { "Authorization": "Bearer x" }\n    }\n  }\n}\n`,
     codewhale: `{\n  "timeouts": { "connect_timeout": 30 },\n  "servers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "disabled": false,\n      "enabled_tools": ["list_issues"],\n      "env": { "GITHUB_TOKEN": "x" }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp"\n    }\n  }\n}\n`,
     // Forge reads it with serde_json (plain JSON, mcpServers only), stdio entries { command, args, env?, timeout?, disable? }.
     forge: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "timeout": 60,\n      "disable": false\n    },\n    "remote": { "url": "https://example.com/mcp" }\n  }\n}\n`,
@@ -854,6 +868,14 @@ describe("setup --write: in a temporary HOME", () => {
         const parsed = JSON.parse(after);
         expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp", args: [], transport: "stdio", enabled: true, env: { GITHUB_TOKEN: "x" } });
         expect(parsed.mcpServers.context7).toEqual({ url: "https://mcp.context7.com/mcp", transport: "http" });
+        expect(parsed.mcpServers["vibe-atlas"]).toEqual(SERVER);
+      }
+      if (agent === "pi") {
+        // pi reads it with JSON.parse: still plain JSON, the other servers as they were.
+        const parsed = JSON.parse(after);
+        expect(parsed.$schema).toBe("https://pi.dev/schemas/mcp.schema.json");
+        expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp", args: [], env: { GITHUB_TOKEN: "x" }, exposure: "direct" });
+        expect(parsed.mcpServers.docs).toEqual({ url: "https://example.com/mcp", headers: { Authorization: "Bearer x" } });
         expect(parsed.mcpServers["vibe-atlas"]).toEqual(SERVER);
       }
       if (agent === "codewhale") {
@@ -1727,6 +1749,28 @@ describe("setup --write: in a temporary HOME", () => {
     expect(output).toContain("nothing to change");
   });
 
+  test("pi: the user's own keys on the entry are kept on update; a relative PI_CODING_AGENT_DIR is from the project", async () => {
+    const file = path.join(home, ".pi", "agent", "mcp.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `{\n  "mcpServers": {\n    "vibe-atlas": {\n      "command": "node",\n      "args": ["/old/index.js"],\n      "exposure": "direct",\n      "enabled": false,\n      "timeout": 90,\n      "toolExposure": { "show_atlas": "direct" }\n    }\n  }\n}\n`);
+    expect(await run("pi")).toBe(0);
+    const entry = JSON.parse(fs.readFileSync(file, "utf8")).mcpServers["vibe-atlas"];
+    expect(entry).toEqual({ ...SERVER, exposure: "direct", enabled: false, timeout: 90, toolExposure: { show_atlas: "direct" } });
+    output = "";
+    expect(await run("pi")).toBe(0);
+    expect(output).toContain("nothing to change");
+    // A relative PI_CODING_AGENT_DIR: pi resolves it from the folder it starts in; setup --write pi resolves it from the project.
+    output = "";
+    expect(await run("pi", { env: { PI_CODING_AGENT_DIR: "rel-pi" } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(project, "rel-pi", "mcp.json"), "utf8")).mcpServers["vibe-atlas"]).toEqual(SERVER);
+    output = "";
+    expect(await run("pi", { env: { PI_CODING_AGENT_DIR: path.join(home, "p") } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(home, "p", "mcp.json"), "utf8")).mcpServers["vibe-atlas"]).toEqual(SERVER);
+    expect(output).toContain("vibe-atlas recap --agent pi");
+    expect(output).toContain("codemode");
+    expect(output).toContain("draws no MCP Apps views");
+  });
+
   test("codewhale: the user's keys on the entry are kept; an mcpServers file is edited there (the alias Codewhale reads)", async () => {
     const file = path.join(home, "cw2", "mcp.json");
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -2047,6 +2091,15 @@ describe("setup: the printed Gemini CLI line", () => {
     const winLine = setupText(win).split("\n").find((l) => l.trim().startsWith("openhands mcp add"))!.trim();
     expect(winLine).toBe("openhands mcp add vibe-atlas --transport stdio node -- 'C:\\Users\\Ana Li\\vibe-atlas\\backend\\dist\\index.js' --stdio --live");
     expect(setupText(posix)).toContain("recap --agent openhands /home/ana/work/shop");
+  });
+
+  test("pi mcp add: the name, then the command after -- (src/extensions/mcp/cli.ts, tag v1.11.0)", () => {
+    const line = setupText(posix).split("\n").find((l) => l.trim().startsWith("pi mcp add"))!.trim();
+    expect(line).toBe("pi mcp add vibe-atlas -- node '/home/ana/code/vibe atlas/backend/dist/index.js' --stdio --live");
+    const winLine = setupText(win).split("\n").find((l) => l.trim().startsWith("pi mcp add"))!.trim();
+    expect(winLine).toBe('pi mcp add vibe-atlas -- node "C:\\Users\\Ana Li\\vibe-atlas\\backend\\dist\\index.js" --stdio --live');
+    expect(setupText(posix)).toContain("recap --agent pi /home/ana/work/shop");
+    expect(setupText(posix)).toContain("pi mcp list");
   });
 
   test("codewhale mcp add: the name, --command, then one --arg per argument (docs/MCP.md, tag v0.10.5)", () => {

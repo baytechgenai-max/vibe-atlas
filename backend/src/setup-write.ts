@@ -237,6 +237,23 @@
  *   nothing in Crush reads a `ui://` resource or the MCP Apps extension (a terminal UI), so the tools answer in text
  *   with the link to the map.
  *
+ * - pi (github.com/earendil-works/pi, the terminal coding agent `pi`), read at tag v1.11.0 (commit 968e938,
+ *   2026-12-21); pi was not run here. MCP servers are `mcpServers` in the agent directory's `mcp.json` (every project)
+ *   and in a trusted project's `.pi/mcp.json` (docs/mcp.md, docs/configuration.md; `loadMcpConfig`,
+ *   src/extensions/mcp/config.ts). The agent directory is `$PI_CODING_AGENT_DIR` (a leading `~` is the home folder; a
+ *   relative path from the folder pi starts in: `normalizePath` / `resolvePath`, src/utils/paths.ts; `--agent-dir`
+ *   sets the variable) else `~/.pi/agent` (`getAgentDir`, src/config.ts). Atlas writes the user file: one file for every
+ *   project, `--global` is not taken. The entry is what `pi mcp add vibe-atlas -- <command> [args...]` writes
+ *   (src/extensions/mcp/cli.ts): `{ "command", "args" }`, no `type`, no `cwd` (pi starts a stdio server in the
+ *   session's working folder: `resolve(cwd, expandHome(config.cwd ?? "."))`, src/extensions/mcp/runtime.ts). pi reads
+ *   the file with `JSON.parse`: plain JSON, no comments or trailing commas. Entry keys pi's `/mcp` screens and the CLI
+ *   set are the user's: `enabled`, `exposure`, `toolExposure`, `timeout`, `protocol`, `description`. A project
+ *   `.pi/mcp.json` overrides a global entry of the same name. pi reaches an MCP server's tools through its `codemode`
+ *   tool by default (`exposure: "codemode"`: the model calls them from scripts); `exposure: "direct"` declares them to
+ *   the model as built-in tools (`pi mcp add --exposure direct`). MCP Apps: pi draws no App views; resources with a
+ *   `ui://` URI or the MCP App profile are left out (docs/mcp.md "Use resources", `isMcpAppResource`,
+ *   src/extensions/mcp/resources.ts), so the tools answer in text with the link to the map.
+ *
  * The two MCP Apps hosts, where the map draws inside the chat (read 2026-12-21; neither app was
  * started here):
  *
@@ -333,7 +350,7 @@ import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./set
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -356,6 +373,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   codewhale: "Codewhale",
   omp: "oh-my-pi",
   forge: "Forge",
+  pi: "pi",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -624,6 +642,17 @@ function tildePath(p: path.PlatformPath, value: string, home: string): string {
   return value;
 }
 
+/** pi's agent directory (`getAgentDir`, src/config.ts): `$PI_CODING_AGENT_DIR` (a leading `~` is the home folder; a relative path is from `cwd`), else `~/.pi/agent`. */
+export function piAgentDirFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>, cwd: string): string {
+  const value = env.PI_CODING_AGENT_DIR;
+  if (!value) return p.join(home, ".pi", "agent");
+  const expanded = value === "~" ? home : value.startsWith("~/") || value.startsWith("~\\") ? p.join(home, value.slice(2)) : value;
+  return p.isAbsolute(expanded) ? expanded : p.resolve(cwd, expanded);
+}
+
+/** pi's entry keys that are the user's (`/mcp`, `pi mcp add --exposure` / `--description`, `timeout`, `protocol`). */
+export const PI_KEEP = ["enabled", "exposure", "toolExposure", "timeout", "protocol", "description"] as const;
+
 /** Codewhale's home for its config: `$CODEWHALE_HOME` (absolute; `~` expanded), else `~/.codewhale`. A relative override is refused by Codewhale. */
 export function codewhaleHomeFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>): { dir?: string; problem?: string } {
   const raw = env.CODEWHALE_HOME?.trim();
@@ -715,6 +744,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return p.join(ompAgentDirFor(p, home, env, input.project), "mcp.json");
     case "forge":
       return forgeConfigFile(p, home, env, options.exists);
+    case "pi":
+      return p.join(piAgentDirFor(p, home, env, input.project), "mcp.json");
     case "opencode":
       return openCodeFile(p, options.global ? openCodeConfigDir(p, home, env) : input.project, options.exists);
     case "copilot":
@@ -811,7 +842,7 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
     trailingCommas: agent === "opencode" || agent === "kilo" || agent === "zed",
     key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : agent === "codewhale" ? "servers" : "mcpServers",
     entry: entryFor(agent, input, options.global),
-    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : {}),
+    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : agent === "pi" ? { keep: PI_KEEP } : {}),
   };
 }
 
@@ -2079,6 +2110,16 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("Crush is a terminal and draws no MCP Apps views, so the map does not draw in its chat: the tools answer in text,");
     say("with the link to open the map in your browser.");
     say("Crush users can recap too: vibe-atlas recap --agent crush reads what a Crush session there touched.");
+    return 0;
+  }
+  if (agent === "pi") {
+    say("That is pi's user MCP file (~/.pi/agent/mcp.json, or $PI_CODING_AGENT_DIR/mcp.json when set): it applies to every project,");
+    say("and pi starts the server in the session's working folder, so it maps that folder. Start pi in your project and ask it to \"show me the atlas\";");
+    say("pi mcp list (or /mcp in a session) shows the server.");
+    say("pi reaches MCP servers through its codemode tool by default; to have the four tools declared to the model directly, set");
+    say("\"exposure\": \"direct\" on the entry (or run pi mcp add with --exposure direct). pi draws no MCP Apps views (ui:// resources are left out),");
+    say("so the map does not draw in its chat: the tools answer in text, with the link to open the map in your browser.");
+    say("pi users can recap too: vibe-atlas recap --agent pi reads what a pi session there touched.");
     return 0;
   }
   if (agent === "codewhale") {
