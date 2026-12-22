@@ -1,6 +1,6 @@
 /**
  * `vibe-atlas setup [dir]`: the exact lines that add this Vibe Atlas to Claude Code, Codex, Cursor,
- * Gemini CLI, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI, Open Interpreter, Mistral Vibe, Amazon Q CLI, Codebuff, OpenCode, MiMo Code, GitHub Copilot CLI, Cline, Claude Desktop and VS Code, with this machine's paths filled in, so nobody has to work out where the clone
+ * Gemini CLI, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI, Open Interpreter, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, OpenCode, MiMo Code, GitHub Copilot CLI, Cline, Claude Desktop and VS Code, with this machine's paths filled in, so nobody has to work out where the clone
  * lives or which config scope reaches their project. It prints; it changes nothing. (`setup --write
  * <agent>` makes the change itself, after showing it and asking: `setup-write.ts`.)
  *
@@ -374,6 +374,12 @@ export function setupText(input: SetupInput): string {
     `  Codebuff draws no MCP Apps views: the tools answer in text, with the link to the map.`,
     `  Codebuff users can recap too: ${[...open, "recap", "--agent", "codebuff", input.project].map(q).join(" ")}`,
     ``,
+    `jcode, for every project (written to ~/.jcode/mcp.json, $JCODE_HOME/mcp.json when set), setup --write jcode does it:`,
+    `  ${memberLine({ command: geminiCommand!, args: geminiArgs })}`,
+    `  That goes under "servers" (jcode's own key; "mcpServers" is also read, and is edited there when the file already uses it).`,
+    `  jcode mounts MCP-UI ui:// HTML resources as inline applets (crates/jcode-base/src/applets.rs), so the map can draw there.`,
+    `  jcode users can recap too: ${[...open, "recap", "--agent", "jcode", input.project].map(q).join(" ")}`,
+    ``,
     `Codewhale, for every project (written to ~/.codewhale/mcp.json, $CODEWHALE_HOME/mcp.json when set):`,
     `  codewhale ${codewhale}`,
     `  Codewhale Desktop and codewhale web draw the map in the chat (MCP Apps); the terminal TUI answers in text, with the link to the map.`,
@@ -473,7 +479,7 @@ export function setupText(input: SetupInput): string {
     `  VS Code's docs mark .vscode/mcp.json deprecated (removed February 2027): setup --write vscode --vscode-file root writes the project's .mcp.json instead.`,
     ``,
     `Or let Vibe Atlas make the change for one agent (claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode,`,
-    `copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
+    `copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff, jcode, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
     `--remove instead of --write undoes it.`,
     `  ${[...open, "setup", "--write", "claude-code", input.project].map(q).join(" ")}`,
     ``,

@@ -179,6 +179,12 @@
  *      and a sub-agent session): sessions, recap and --agent mimocode; the test runs fail then pass from the exit codes
  *      MiMo Code keeps; a skip added by multiedit, a force push and the CI file flagged, a build still running
  *      unknown; the older session by id prefix; --export labels it.
+ *  46. jcode in a scratch `VIBE_ATLAS_JCODE_DIR` (`sessions/<id>.json` snapshot plus `sessions/<id>.journal.jsonl`
+ *      append-only entries, as jcode v1.11.7 writes them, hand-written; a stale journal prefix skipped, a duplicate
+ *      message dropped): sessions, recap and --agent jcode; the test runs fail then pass from bash's `Exit code` and
+ *      the runner's summary; a skip added, a force push and the CI file (apply_patch) flagged; the gate refusal not
+ *      run, background and timeout-promoted runs unknown, a call with no result unknown; the older session by id
+ *      prefix; the snapshot given by path to --session; --export labels it.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -202,6 +208,7 @@ import { MAIN_ID as CODEBUFF_MAIN, mainStory as codebuffStory, OLD_ID as CODEBUF
 import { MAIN_ID as OPENHANDS_MAIN, mainStory as openhandsStory, OLD_ID as OPENHANDS_OLD, oldStory as openhandsOldStory, writeOpenHandsConversation } from "../../backend/tests/support/openhands-fixture.mjs";
 import { mainStory as oiStory, MAIN_ID as OI_MAIN, OLD_ID as OI_OLD, oldStory as oiOldStory, SUB_ID as OI_SUB, subStory as oiSubStory, writeIndex as writeOiIndex, writeSession as writeOiSession } from "../../backend/tests/support/open-interpreter-fixture.mjs";
 import { MAIN_ID as MIMOCODE_MAIN, mainStory as mimocodeStory, OLD_ID as MIMOCODE_OLD, oldStory as mimocodeOldStory, writeMiMoDb } from "../../backend/tests/support/mimocode-fixture.mjs";
+import { MAIN_ID as JCODE_MAIN, mainStory as jcodeStory, OLD_ID as JCODE_OLD, oldStory as jcodeOldStory, otherStory as jcodeOtherStory, writeJcodeSession } from "../../backend/tests/support/jcode-fixture.mjs";
 import { AGENT_ID as CODEWHALE_AGENT, hiddenSessions as codewhaleHidden, mainStory as codewhaleStory, MAIN_ID as CODEWHALE_MAIN, OLD_ID as CODEWHALE_OLD, oldReceipts as codewhaleReceipts, oldStory as codewhaleOldStory, subagentTranscript as codewhaleSubagent, writeCodewhaleSession } from "../../backend/tests/support/codewhale-fixture.mjs";
 import { MAIN_ID as OMP_MAIN, mainStory as ompStory, OLD_ID as OMP_OLD, oldStory as ompOldStory, SUB_ID as OMP_SUB, subStory as ompSubStory, writeOmpSession } from "../../backend/tests/support/omp-fixture.mjs";
 import { AGENT_ID as FORGE_AGENT, mainStory as forgeStory, MAIN_ID as FORGE_MAIN, OLD_ID as FORGE_OLD, oldStory as forgeOldStory, subagentStory as forgeSubStory, T0 as FORGE_T0, writeForgeDb } from "../../backend/tests/support/forge-fixture.mjs";
@@ -295,7 +302,7 @@ fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_pa
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
 const amazonqData = path.join(scratch, "amazonq-data");
-const env = { ...process.env, VIBE_ATLAS_CODEBUFF_DIR: path.join(scratch, "codebuff"), VIBE_ATLAS_AMAZONQ_DIR: amazonqData, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_MIMOCODE_DIR: path.join(scratch, "mimocode"), MIMOCODE_DB: "", MIMOCODE_HOME: "", VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, VIBE_ATLAS_CODEBUFF_DIR: path.join(scratch, "codebuff"), VIBE_ATLAS_AMAZONQ_DIR: amazonqData, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_MIMOCODE_DIR: path.join(scratch, "mimocode"), VIBE_ATLAS_JCODE_DIR: path.join(scratch, "jcode"), JCODE_HOME: "", MIMOCODE_DB: "", MIMOCODE_HOME: "", VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -349,7 +356,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI or Codebuff session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff or jcode session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1763,6 +1770,40 @@ try {
     const mimocodeExport = run("recap", mimocodeRepo, "--agent", "mimocode", "--export", mimocodeHtml);
     const mimocodeExported = fs.existsSync(mimocodeHtml) ? fs.readFileSync(mimocodeHtml, "utf8") : "";
     check("mimocode: --export labels the file as a MiMo Code session and does not carry the folder's path", mimocodeExport.status === 0 && mimocodeExported.includes("MiMo Code session") && !mimocodeExported.includes(mimocodeRepo), mimocodeExport.stderr || mimocodeExport.stdout.slice(0, 300));
+  }
+  // --- 46. jcode (2026-12-22) -------------------------------------------------------------------------
+  {
+    const jcodeRepo = newRepo(path.join("jcode-work", "app"));
+    const jcodeHome = path.join(scratch, "jcode");
+    const jcodeMain = writeJcodeSession(jcodeHome, JCODE_MAIN, jcodeStory(jcodeRepo));
+    const jcodeOld = writeJcodeSession(jcodeHome, JCODE_OLD, jcodeOldStory(jcodeRepo));
+    fs.utimesSync(jcodeOld, new Date(Date.now() - 86_400_000), new Date(Date.now() - 86_400_000));
+    const jcodeOtherRepo = newRepo(path.join("jcode-work", "other"));
+    writeJcodeSession(jcodeHome, "session_0193f0a1b2c3d4e5f6a7b8c9d2", jcodeOtherStory(jcodeOtherRepo));
+    const jcodeList = run("sessions", jcodeRepo, "--agent", "jcode");
+    check("jcode: sessions lists the snapshot + journal sessions as jcode's, titled by its custom title", jcodeList.status === 0 && (jcodeList.stdout.match(/jcode/g) ?? []).length >= 2 && jcodeList.stdout.includes("Fix sum rounding and add docs") && jcodeList.stdout.includes("Docs polish"), jcodeList.stdout || jcodeList.stderr);
+    const jcodeJson = JSON.parse(run("recap", jcodeRepo, "--agent", "jcode", "--json").stdout || "{}");
+    const jcodeItem = (id) => jcodeJson.review?.items?.find((i) => i.id === id);
+    check(
+      "jcode: recap replays the journal; the test runs fail then pass; patches add, update and delete files; the failed edit changed nothing; background, refused and result-less runs are not passes",
+      jcodeJson.source === "jcode" && jcodeJson.session === JCODE_MAIN && jcodeJson.toolCalls === 16 && jcodeJson.edited?.length === 6 && jcodeJson.checks?.filter((c) => c.kind === "test").map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && jcodeJson.edited?.some((f) => f.path === ".github/workflows/ci.yml" && f.created === true),
+      { source: jcodeJson.source, session: jcodeJson.session, edited: jcodeJson.edited?.length, toolCalls: jcodeJson.toolCalls, checks: jcodeJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    check("jcode: the checklist flags the skipped test, the CI file and the force push; lint is unknown", jcodeItem("tests-weakened")?.detail?.includes("1 skip added") && jcodeItem("sensitive")?.files?.includes(".github/workflows/ci.yml") && /force push/i.test(jcodeItem("commands")?.detail ?? "") && jcodeJson.review?.items?.some((i) => i.status === "unknown"), jcodeJson.review?.items?.map((i) => `${i.id}:${i.status}`));
+    const jcodeText = run("recap", jcodeRepo, "--agent", "jcode");
+    check(
+      "jcode: the text recap names the session, flags the force push and the skipped test, and says the failed edit changed nothing",
+      jcodeText.status === 0 && jcodeText.stdout.includes(`jcode session ${JCODE_MAIN.slice(0, 8)}`) && jcodeText.stdout.includes("git push --force origin fix  (force push)") && jcodeText.stdout.includes("1 skip added") && jcodeText.stdout.includes("1 edit failed and changed nothing."),
+      jcodeText.stdout.split("\n").slice(0, 10).join("\n") || jcodeText.stderr,
+    );
+    const jcodeOlder = JSON.parse(run("recap", jcodeRepo, "--agent", "jcode", "--session", JCODE_OLD.slice(0, 8), "--json").stdout || "{}");
+    check("jcode: an older session is read by id prefix; its write has lines and the new file from its result text", jcodeOlder.source === "jcode" && jcodeOlder.edited?.length === 1 && jcodeOlder.edited?.[0]?.added === 3 && jcodeOlder.edited?.[0]?.created === true, { edited: jcodeOlder.edited?.length, first: jcodeOlder.edited?.[0] });
+    const jcodePath = JSON.parse(run("recap", jcodeRepo, "--session", jcodeMain, "--json").stdout || "{}");
+    check("jcode: --session <session-id>.json is read as jcode's, not Claude Code's", jcodePath.source === "jcode" && jcodePath.session === JCODE_MAIN, { source: jcodePath.source, session: jcodePath.session });
+    const jcodeHtml = path.join(scratch, "jcode-recap.html");
+    const jcodeExport = run("recap", jcodeRepo, "--agent", "jcode", "--export", jcodeHtml);
+    const jcodeExported = fs.existsSync(jcodeHtml) ? fs.readFileSync(jcodeHtml, "utf8") : "";
+    check("jcode: --export labels the file as a jcode session and does not carry the folder's path", jcodeExport.status === 0 && jcodeExported.includes("jcode session") && !jcodeExported.includes(jcodeRepo), jcodeExport.stderr || jcodeExport.stdout.slice(0, 300));
   }
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));

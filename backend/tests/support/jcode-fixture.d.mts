@@ -1,0 +1,21 @@
+/** Types for `jcode-fixture.mjs` (plain JavaScript, shared with `infra/scripts/recap-check.mjs`). */
+export const T0: number;
+export const MAIN_ID: string;
+export const OLD_ID: string;
+export const OTHER_ID: string;
+export function ts(m: number, s?: number): number;
+export function resetIds(): void;
+export type JcodeMessage = Record<string, unknown>;
+export function userText(text: string, m: number, s?: number): JcodeMessage;
+export function assistantText(text: string, m: number, s?: number): JcodeMessage;
+export function toolUse(name: string, input: Record<string, unknown>, id: string): JcodeMessage;
+export function assistantToolUses(uses: JcodeMessage[], m: number, s?: number): JcodeMessage;
+export function toolResult(id: string, content: string, isError?: boolean, m?: number, s?: number): JcodeMessage;
+export function snapshot(id: string, root: string, messages: unknown[], options?: { title?: string; customTitle?: string; createdAt?: number; updatedAt?: number; shortName?: string; model?: string; saved?: boolean; saveLabel?: string }): JcodeMessage;
+export function journalMeta(root: string, options?: { title?: string; customTitle?: string; updatedAt?: number; saved?: boolean; saveLabel?: string }): JcodeMessage;
+export function mainStory(root: string): { snapshot: JcodeMessage; journal: { meta: JcodeMessage; append_messages: JcodeMessage[] }[] };
+export function mainMessages(root: string): JcodeMessage[];
+export function oldStory(root: string): { snapshot: JcodeMessage; journal: unknown[] };
+export function otherStory(root: string): { snapshot: JcodeMessage; journal: unknown[] };
+export function writeJcodeSession(jcodeHome: string, id: string, story: { snapshot: JcodeMessage; journal?: unknown[] }): string;
+export function writeJcodeIndex(jcodeHome: string, rows: { id: string; workingDir: string; updatedAt: number; lastActiveAt?: number; title?: string; customTitle?: string }[]): Promise<string>;

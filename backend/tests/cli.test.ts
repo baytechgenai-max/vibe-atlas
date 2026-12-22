@@ -197,7 +197,7 @@ describe("recap", () => {
     expect(parseArgs(["recap", "--agent", "claude-code"], {}).agent).toBe("claude-code");
     expect(parseArgs(["recap", "--agent", "cursor"], {}).agent).toBe("cursor");
     expect(parseArgs(["recap", "--agent", "opencode"], {}).agent).toBe("opencode");
-    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/claude, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q or codebuff/);
+    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/claude, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff or jcode/);
     expect(() => parseArgs(["recap", "--agent"], {})).toThrow(UsageError);
     expect(() => parseArgs(["recap", "--agent", "codex", "--git"], {})).toThrow(/one or the other/);
     expect(() => parseArgs(["open", "--agent", "codex"], {})).toThrow(/only to recap/);

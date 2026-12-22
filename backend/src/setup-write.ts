@@ -440,6 +440,20 @@
  *   points at `setup --write codebuff`. MCP Apps: nothing in the CLI or the rest of the repo reads a `ui://` resource
  *   or the ext-apps bridge (searched cli/, sdk/, packages/, common/, freebuff/ for `ui://`, `resourceUri`, `ext-apps`:
  *   none), so the tools answer in text with the link to the map.
+ * - jcode (github.com/1jehuang/jcode, MIT, the Rust terminal, web and desktop agent), read at tag v1.11.7 (commit
+ *   632b29e, 2026-12-22); jcode was not run here. Its global MCP config is `<home>/mcp.json`, `<home>` being
+ *   `$JCODE_HOME` as given else `~/.jcode` (crates/jcode-storage/src/lib.rs `jcode_dir`; home from `$HOME`, or
+ *   `$USERPROFILE` on Windows). `McpConfig` (crates/jcode-base/src/mcp/protocol.rs) holds servers under `servers`
+ *   (serde field name; Claude Code's `mcpServers` is an alias read too, and a file using only that spelling is
+ *   edited there), a stdio entry `{ command, args, env?, shared?, timeout_secs? }` (`McpServerConfig`; the user's
+ *   `env`, `shared`, `type`, `url`, `headers`, `enabled`, `disabled`, `timeout_secs` are kept). Project files are
+ *   read too, later overriding earlier: `.jcode/mcp.json`, `.mcp.json`, `.claude/mcp.json`, plus `~/.claude.json`
+ *   and legacy `~/.claude/mcp.json` (live Claude Code sources; `load_for_dir`), so a project entry of the same name
+ *   wins there. jcode expands `${VAR}` / `${VAR:-default}` in command, args, env, url and headers, so a path with
+ *   `${` is refused. There is no `jcode mcp add` command (`src/cli/args/mcp.rs`: test, list, login, logout), so the
+ *   file is edited directly. A global stdio server starts in the session's working folder (`ctx.working_dir`), so
+ *   the entry has no `--root`. MCP Apps: jcode mounts MCP-UI `ui://` HTML resources as inline applets
+ *   (`crates/jcode-base/src/applets.rs`), so the map can draw there.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -447,7 +461,7 @@ import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./set
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -478,6 +492,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   vibe: "Mistral Vibe",
   "amazon-q": "Amazon Q CLI",
   codebuff: "Codebuff",
+  jcode: "jcode",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -857,6 +872,9 @@ export function freehandHomeFor(p: path.PlatformPath, home: string, env: Record<
 /** FreeHand's entry keys that are the user's (`freehand mcp add --persistent` sets `persistent`). */
 export const FREEHAND_KEEP = ["persistent"] as const;
 
+/** jcode's entry keys that are the user's (`McpServerConfig`: env, shared, remote fields and switches beside command / args). */
+export const JCODE_KEEP = ["env", "shared", "url", "headers", "enabled", "disabled", "timeout_secs"] as const;
+
 /** Amazon Q's entry keys that are the user's (`q mcp add` itself writes `env`, `timeout` and `disabled` on every entry). */
 export const AMAZONQ_KEEP = ["disabled", "env", "timeout"] as const;
 
@@ -902,6 +920,9 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
     case "codebuff":
       // The user's own `.agents/mcp.json` (Codebuff's user scope, never behind the trust gate); no env moves it.
       return p.join(home, ".agents", "mcp.json");
+    case "jcode":
+      // jcode's home: $JCODE_HOME as given, else ~/.jcode (storage::jcode_dir); one file for every project.
+      return p.join(env.JCODE_HOME || p.join(home, ".jcode"), "mcp.json");
     case "opencode":
       return openCodeFile(p, options.global ? openCodeConfigDir(p, home, env) : input.project, options.exists);
     case "mimocode":
@@ -998,9 +1019,9 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
     // The root .mcp.json is shared with Claude Code, which reads plain JSON: no comments there.
     comments: agent === "gemini" || agent === "qwen" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "zed",
     trailingCommas: agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "zed",
-    key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : agent === "codewhale" ? "servers" : agent === "freehand" ? "mcp_servers" : "mcpServers",
+    key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : agent === "codewhale" || agent === "jcode" ? "servers" : agent === "freehand" ? "mcp_servers" : "mcpServers",
     entry: entryFor(agent, input, options.global),
-    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "mimocode" ? { keep: MIMOCODE_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : agent === "pi" ? { keep: PI_KEEP } : agent === "freehand" ? { keep: FREEHAND_KEEP } : agent === "amazon-q" ? { keep: AMAZONQ_KEEP } : {}),
+    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "mimocode" ? { keep: MIMOCODE_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : agent === "pi" ? { keep: PI_KEEP } : agent === "freehand" ? { keep: FREEHAND_KEEP } : agent === "amazon-q" ? { keep: AMAZONQ_KEEP } : agent === "jcode" ? { keep: JCODE_KEEP } : {}),
   };
 }
 
@@ -2157,6 +2178,12 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("Move or copy Vibe Atlas to a folder without ${ in its path, or add the entry by hand (vibe-atlas setup prints it).");
     return 1;
   }
+  // jcode expands ${VAR} / ${VAR:-default} in a server's command, args, env, url and headers (mcp/protocol.rs).
+  if (action === "write" && agent === "jcode" && [(t.entry as StdioEntry).command, ...(t.entry as StdioEntry).args].some((word) => word.includes("${"))) {
+    say("jcode expands ${VAR} in a server's command and arguments as an environment variable, and a path here has one, so the entry would start the wrong thing. Nothing changed.");
+    say("Move or copy Vibe Atlas to a folder without ${ in its path, or add the entry by hand (vibe-atlas setup prints it).");
+    return 1;
+  }
   if (action === "write" && (agent === "copilot" || rootFile) && [(t.entry as StdioEntry).command, ...(t.entry as StdioEntry).args].some((word) => word.includes("$"))) {
     say(`${label} reads $ in a server's command and arguments as an environment variable, and a path here has one, so the entry would start the wrong thing. Nothing changed.`);
     say("Move or copy Vibe Atlas to a folder without a $ in its path, or add the entry by hand (vibe-atlas setup prints it).");
@@ -2175,8 +2202,8 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
   try {
     if (fs.existsSync(t.file) && !fs.statSync(t.file).isFile()) throw new ConfigError("not a file.");
     original = readConfig(t.file);
-    // Codewhale accepts `mcpServers` as an alias of `servers` on read: a file using only that spelling is edited there.
-    if (agent === "codewhale" && original !== null) {
+    // Codewhale and jcode accept `mcpServers` as an alias of `servers` on read: a file using only that spelling is edited there.
+    if ((agent === "codewhale" || agent === "jcode") && original !== null) {
       try {
         const parsed = JSON.parse(original);
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && !Object.prototype.hasOwnProperty.call(parsed, "servers") && Object.prototype.hasOwnProperty.call(parsed, "mcpServers")) t.key = "mcpServers";
@@ -2477,6 +2504,14 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("Start codebuff (or freebuff) in your project and ask it to \"show me the atlas\". A project's own .agents/mcp.json overrides this file for that project (and needs trust: CODEBUFF_TRUST_AGENT_DIRS=1 or --trust-agents).");
     say("Codebuff draws no MCP Apps views, so the map does not draw in its chat: the tools answer in text, with the link to open the map in your browser.");
     say("Codebuff users can recap too: vibe-atlas recap --agent codebuff reads what a Codebuff chat there touched (its chat-messages.json and run-state.json under ~/.config/manicode, or $FREEBUFF_CONFIG_DIR).");
+    return 0;
+  }
+  if (agent === "jcode") {
+    say("That is jcode's user MCP file (~/.jcode/mcp.json, or $JCODE_HOME/mcp.json when set): it applies to every project, and jcode starts the server in the session's working folder, so it maps that folder.");
+    say("Start jcode in your project and ask it to \"show me the atlas\"; jcode mcp list shows the server (jcode mcp test vibe-atlas tries it).");
+    say("jcode mounts MCP-UI ui:// HTML resources as inline applets, so the map can draw in its app; the terminal's tools also answer in text with the link to the map.");
+    say("jcode also reads a project's .jcode/mcp.json, .mcp.json and .claude/mcp.json (later files override earlier ones), plus ~/.claude.json and ~/.claude/mcp.json; a project entry of the same name wins there.");
+    say("jcode users can recap too: vibe-atlas recap --agent jcode reads what a jcode session there touched (its snapshot and journal under ~/.jcode/sessions).");
     return 0;
   }
   if (agent === "codewhale") {
