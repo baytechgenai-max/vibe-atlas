@@ -169,6 +169,12 @@
  *      and the refused rm not run; the older conversation in another folder by id prefix; data.sqlite3 given by
  *      path to --session; --export labels it.
  *
+ *  44. Codebuff in a scratch `VIBE_ATLAS_CODEBUFF_DIR` (`projects/<folder>/chats/<id>/chat-messages.json` and
+ *      `run-state.json` as the CLI's HEAD 9d361ed saves them, hand-written): sessions, recap and --agent codebuff; the
+ *      edits' lines from str_replace's replacements, write_file's content and apply_patch's diff; the test runs fail
+ *      then pass from run-state.json's exit codes; a force push, a skipped test and a failed edit flagged; a sub-agent's
+ *      edit from the chat's output string; the older chat by id prefix; a chat folder given by path to --session; --export.
+ *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
  * Run `bun run build` (or `npm run build:node`) first.
@@ -187,6 +193,7 @@ import { FORK_ID as PI_FORK, MAIN_ID as PI_MAIN, OLD_ID as PI_OLD, forkTail as p
 import { MAIN_ID as AMAZONQ_MAIN, OLD_ID as AMAZONQ_OLD, oldStory as amazonQOldStory, T0 as AMAZONQ_T0, conversationState as amazonQState, mainStory as amazonQStory, writeAmazonQDb } from "../../backend/tests/support/amazon-q-fixture.mjs";
 import { AGENT_CALL as CRUSH_AGENT, mainStory as crushStory, MAIN_ID as CRUSH_MAIN, OLD_ID as CRUSH_OLD, oldStory as crushOldStory, subagentStory as crushSubStory, T0 as CRUSH_T0, writeCrushDb } from "../../backend/tests/support/crush-fixture.mjs";
 import { MAIN_ID as DEEPCODE_MAIN, mainStory as deepcodeStory, OLD_ID as DEEPCODE_OLD, oldStory as deepcodeOldStory, projectCode as deepcodeProjectCode, writeDeepCodeSession } from "../../backend/tests/support/deepcode-fixture.mjs";
+import { MAIN_ID as CODEBUFF_MAIN, mainStory as codebuffStory, OLD_ID as CODEBUFF_OLD, oldStory as codebuffOldStory, writeCodebuffChat } from "../../backend/tests/support/codebuff-fixture.mjs";
 import { MAIN_ID as OPENHANDS_MAIN, mainStory as openhandsStory, OLD_ID as OPENHANDS_OLD, oldStory as openhandsOldStory, writeOpenHandsConversation } from "../../backend/tests/support/openhands-fixture.mjs";
 import { mainStory as oiStory, MAIN_ID as OI_MAIN, OLD_ID as OI_OLD, oldStory as oiOldStory, SUB_ID as OI_SUB, subStory as oiSubStory, writeIndex as writeOiIndex, writeSession as writeOiSession } from "../../backend/tests/support/open-interpreter-fixture.mjs";
 import { AGENT_ID as CODEWHALE_AGENT, hiddenSessions as codewhaleHidden, mainStory as codewhaleStory, MAIN_ID as CODEWHALE_MAIN, OLD_ID as CODEWHALE_OLD, oldReceipts as codewhaleReceipts, oldStory as codewhaleOldStory, subagentTranscript as codewhaleSubagent, writeCodewhaleSession } from "../../backend/tests/support/codewhale-fixture.mjs";
@@ -282,7 +289,7 @@ fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_pa
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
 const amazonqData = path.join(scratch, "amazonq-data");
-const env = { ...process.env, VIBE_ATLAS_AMAZONQ_DIR: amazonqData, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, VIBE_ATLAS_CODEBUFF_DIR: path.join(scratch, "codebuff"), VIBE_ATLAS_AMAZONQ_DIR: amazonqData, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -336,7 +343,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI or Mistral Vibe or Amazon Q CLI session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI or Mistral Vibe or Amazon Q CLI or Codebuff session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1690,6 +1697,39 @@ try {
     const amazonqExport = run("recap", amazonqRepo, "--agent", "amazon-q", "--export", amazonqHtml);
     const amazonqExported = fs.existsSync(amazonqHtml) ? fs.readFileSync(amazonqHtml, "utf8") : "";
     check("amazon-q: --export labels the file as an Amazon Q CLI session and does not carry the folder's path", amazonqExport.status === 0 && amazonqExported.includes("Amazon Q CLI session") && !amazonqExported.includes(amazonqRepo), amazonqExport.stderr || amazonqExport.stdout.slice(0, 300));
+  }
+
+  // --- 44. Codebuff (2026-12-22) ----------------------------------------------------------------------
+  {
+    const codebuffRepo = newRepo(path.join("codebuff-work", "app"));
+    const codebuffDir = path.join(scratch, "codebuff");
+    const codebuffMain = writeCodebuffChat(codebuffDir, "app", CODEBUFF_MAIN, codebuffStory(codebuffRepo), { title: "Fix sum rounding" });
+    const codebuffOld = writeCodebuffChat(codebuffDir, "app", CODEBUFF_OLD, codebuffOldStory(codebuffRepo));
+    for (const name of fs.readdirSync(codebuffMain)) fs.utimesSync(path.join(codebuffMain, name), new Date(), new Date());
+    for (const name of fs.readdirSync(codebuffOld)) fs.utimesSync(path.join(codebuffOld, name), new Date(Date.now() - 86_400_000), new Date(Date.now() - 86_400_000));
+    const codebuffList = run("sessions", codebuffRepo, "--agent", "codebuff");
+    check("codebuff: sessions lists the chats as Codebuff's, titled from chat-title.txt", codebuffList.status === 0 && (codebuffList.stdout.match(/Codebuff/g) ?? []).length >= 2 && codebuffList.stdout.includes("Fix sum rounding"), codebuffList.stdout || codebuffList.stderr);
+    const codebuffJson = JSON.parse(run("recap", codebuffRepo, "--agent", "codebuff", "--json").stdout || "{}");
+    check(
+      "codebuff: recap reads chat-messages.json with run-state.json's results; the test runs fail then pass; the sub-agent's edit counts",
+      codebuffJson.source === "codebuff" && codebuffJson.session === CODEBUFF_MAIN && codebuffJson.edited?.length === 5 && codebuffJson.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && codebuffJson.toolCalls === 19,
+      { source: codebuffJson.source, session: codebuffJson.session, edited: codebuffJson.edited?.length, toolCalls: codebuffJson.toolCalls, checks: codebuffJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const codebuffText = run("recap", codebuffRepo, "--agent", "codebuff");
+    check(
+      "codebuff: the text recap names the session, flags the force push and the skipped test, and counts the failed edits",
+      codebuffText.status === 0 && codebuffText.stdout.includes(`Codebuff session ${CODEBUFF_MAIN.slice(0, 8)}`) && codebuffText.stdout.includes("git push --force origin fix  (force push)") && codebuffText.stdout.includes("1 skip added") && codebuffText.stdout.includes("2 edits failed and changed nothing."),
+      codebuffText.stdout.split("\n").slice(0, 10).join("\n") || codebuffText.stderr,
+    );
+    // Chat ids are timestamps (2026-12-19T09-30-00.000Z): a prefix past the date tells two chats apart.
+    const codebuffOlder = JSON.parse(run("recap", codebuffRepo, "--agent", "codebuff", "--session", CODEBUFF_OLD.slice(0, 16), "--json").stdout || "{}");
+    check("codebuff: an older chat is read by id prefix; its str_replace added 3 lines", codebuffOlder.source === "codebuff" && codebuffOlder.edited?.length === 1 && codebuffOlder.edited?.[0]?.added === 3, { edited: codebuffOlder.edited?.length, first: codebuffOlder.edited?.[0] });
+    const codebuffPath = JSON.parse(run("recap", codebuffRepo, "--session", codebuffMain, "--json").stdout || "{}");
+    check("codebuff: --session <chat folder> is read as Codebuff's, not Claude Code's", codebuffPath.source === "codebuff" && codebuffPath.session === CODEBUFF_MAIN, { source: codebuffPath.source, session: codebuffPath.session });
+    const codebuffHtml = path.join(scratch, "codebuff-recap.html");
+    const codebuffExport = run("recap", codebuffRepo, "--agent", "codebuff", "--export", codebuffHtml);
+    const codebuffExported = fs.existsSync(codebuffHtml) ? fs.readFileSync(codebuffHtml, "utf8") : "";
+    check("codebuff: --export labels the file as a Codebuff session and does not carry the folder's path", codebuffExport.status === 0 && codebuffExported.includes("Codebuff session") && !codebuffExported.includes(codebuffRepo), codebuffExport.stderr || codebuffExport.stdout.slice(0, 300));
   }
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));

@@ -30,12 +30,13 @@ import { findForgeSessions, isForgeDatabase, loadForgeSession, newestForgeFolder
 import { findPiSessions, isPiSession, loadPiSession, newestPiFolders } from "./pi-session.ts";
 import { findFreeHandSessions, isFreeHandSession, loadFreeHandSession, newestFreeHandFolders } from "./freehand-session.ts";
 import { findAmazonQSessions, isAmazonQDatabase, loadAmazonQSession, newestAmazonQFolders } from "./amazon-q-session.ts";
+import { findCodebuffSessions, isCodebuffSession, loadCodebuffSession, newestCodebuffFolders } from "./codebuff-session.ts";
 import { claudeConfigDir, findClaudeSessions, loadClaudeSession, type Agent, type GitRunner, type ParsedSession, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
 
 /** `auto`: every agent's sessions for the folder, newest first. */
 export type AgentChoice = Agent | "auto";
 
-export const AGENT_LABELS: Record<AgentChoice, string> = { auto: "Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI or Mistral Vibe or Amazon Q CLI", "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose", qwen: "Qwen Code", kimi: "Kimi CLI", crush: "Crush", openhands: "OpenHands", codewhale: "Codewhale", omp: "oh-my-pi", forge: "Forge", pi: "pi", freehand: "FreeHand", deepcode: "Deep Code CLI", vibe: "Mistral Vibe", "amazon-q": "Amazon Q CLI" };
+export const AGENT_LABELS: Record<AgentChoice, string> = { auto: "Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI or Mistral Vibe, Amazon Q CLI or Codebuff", "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose", qwen: "Qwen Code", kimi: "Kimi CLI", crush: "Crush", openhands: "OpenHands", codewhale: "Codewhale", omp: "oh-my-pi", forge: "Forge", pi: "pi", freehand: "FreeHand", deepcode: "Deep Code CLI", vibe: "Mistral Vibe", "amazon-q": "Amazon Q CLI", codebuff: "Codebuff" };
 
 /** Whose transcript a file is, when it was given by path: Codex's, Cursor's, Gemini CLI's and Copilot CLI's are told by their first line, Cline's, Roo Code's and Kilo Code's by their file names and folders, Aider's by the header it writes at each start. */
 export async function agentOfFile(file: string, env: Record<string, string | undefined> = process.env): Promise<Agent> {
@@ -74,6 +75,8 @@ export async function agentOfFile(file: string, env: Record<string, string | und
   if (await isVibeSession(file)) return "vibe";
   // Amazon Q CLI's database, `data.sqlite3` (SQLite).
   if (await isAmazonQDatabase(file)) return "amazon-q";
+  // Codebuff: a chat folder holding chat-messages.json, or that file (an array of ChatMessage records).
+  if (await isCodebuffSession(file)) return "codebuff";
   // Before Gemini CLI: Qwen Code's older files are Gemini's format with `qwen` messages, and its newer logs share Claude Code's `uuid`.
   if (await isQwenSession(file)) return "qwen";
   if (await isGeminiSession(file)) return "gemini";
@@ -83,7 +86,7 @@ export async function agentOfFile(file: string, env: Record<string, string | und
 /** The sessions recorded for `dirs` by the chosen agent(s), newest first. */
 export async function findSessions(dirs: readonly string[], agent: AgentChoice = "auto", env: Record<string, string | undefined> = process.env): Promise<SessionFile[]> {
   const want = (a: Agent) => agent === "auto" || agent === a;
-  const [claude, codex, interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continueSessions, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazonq] = await Promise.all([
+  const [claude, codex, interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continueSessions, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazonq, codebuff] = await Promise.all([
     want("claude-code") ? findClaudeSessions(dirs, env) : [],
     want("codex") ? findCodexSessions(dirs, env) : [],
     want("open-interpreter") ? findCodexSessions(dirs, env, false, "open-interpreter") : [],
@@ -111,8 +114,9 @@ export async function findSessions(dirs: readonly string[], agent: AgentChoice =
     want("freehand") ? findFreeHandSessions(dirs, env) : [],
     want("vibe") ? findVibeSessions(dirs, env) : [],
     want("amazon-q") ? findAmazonQSessions(dirs, env) : [],
+    want("codebuff") ? findCodebuffSessions(dirs, env) : [],
   ]);
-  return [...claude, ...codex, ...interpreter, ...cursor, ...gemini, ...opencode, ...copilot, ...cline, ...roo, ...kilo, ...aider, ...zed, ...continueSessions, ...vscode, ...goose, ...qwen, ...kimi, ...crush, ...openhands, ...codewhale, ...omp, ...forge, ...pi, ...freehand, ...deepcode, ...vibe, ...amazonq].sort((a, b) => b.modified - a.modified);
+  return [...claude, ...codex, ...interpreter, ...cursor, ...gemini, ...opencode, ...copilot, ...cline, ...roo, ...kilo, ...aider, ...zed, ...continueSessions, ...vscode, ...goose, ...qwen, ...kimi, ...crush, ...openhands, ...codewhale, ...omp, ...forge, ...pi, ...freehand, ...deepcode, ...vibe, ...amazonq, ...codebuff].sort((a, b) => b.modified - a.modified);
 }
 
 /**
@@ -172,7 +176,9 @@ export async function loadSession(session: SessionFile, fallbackCwd: string, met
                                                   ? await loadVibeSession(session, fallbackCwd, meta)
                                                   : agent === "amazon-q"
                                                     ? await loadAmazonQSession(session, fallbackCwd, meta)
-                                                    : await loadClaudeSession(session, fallbackCwd, meta ? { meta } : {});
+                                                    : agent === "codebuff"
+                                                      ? await loadCodebuffSession(session, fallbackCwd, meta)
+                                                      : await loadClaudeSession(session, fallbackCwd, meta ? { meta } : {});
   parsed.agent = agent;
   // Aider names its commits: git, when the repository has them, gives exact line counts and times.
   if (agent === "aider" && git) await aiderGitDetails(parsed, parsed.cwd ?? fallbackCwd, git).catch(() => false);
@@ -199,7 +205,7 @@ export async function nearestSessionFolder(
   if (ancestors.length === 0) return undefined;
   const real = await Promise.all(ancestors.map((a) => fs.realpath(a).catch(() => a)));
   const want = (a: Agent) => agent === "auto" || agent === a;
-  const [claude, codex, interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continueSessions, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazonq] = await Promise.all([
+  const [claude, codex, interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continueSessions, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazonq, codebuff] = await Promise.all([
     want("claude-code") ? Promise.all(ancestors.map((a, i) => findClaudeSessions([a, real[i]!], env))) : Promise.resolve([]),
     want("codex") ? findCodexSessions([...ancestors, ...real], env, true) : Promise.resolve([]),
     want("open-interpreter") ? findCodexSessions([...ancestors, ...real], env, true, "open-interpreter") : Promise.resolve([]),
@@ -247,8 +253,10 @@ export async function nearestSessionFolder(
     want("vibe") ? findVibeSessions([...ancestors, ...real], env) : Promise.resolve([]),
     // Amazon Q keys each conversation by the folder it ran in: found in an ancestor.
     want("amazon-q") ? findAmazonQSessions([...ancestors, ...real], env) : Promise.resolve([]),
+    // Codebuff names the folder it was started in in run-state.json (its project folder is only the basename).
+    want("codebuff") ? findCodebuffSessions([...ancestors, ...real], env) : Promise.resolve([]),
   ]);
-  const ranIn = new Set([...codex, ...interpreter, ...opencode, ...copilot, ...cline, ...roo, ...kilo, ...aider, ...zed, ...continueSessions, ...vscode, ...goose, ...crush, ...openhands, ...codewhale, ...omp, ...forge, ...pi.flat(), ...freehand, ...deepcode, ...vibe, ...amazonq].map((s) => (s.cwd ? path.resolve(s.cwd) : "")));
+  const ranIn = new Set([...codex, ...interpreter, ...opencode, ...copilot, ...cline, ...roo, ...kilo, ...aider, ...zed, ...continueSessions, ...vscode, ...goose, ...crush, ...openhands, ...codewhale, ...omp, ...forge, ...pi.flat(), ...freehand, ...deepcode, ...vibe, ...amazonq, ...codebuff].map((s) => (s.cwd ? path.resolve(s.cwd) : "")));
   for (let i = 0; i < ancestors.length; i++) {
     if ((claude[i]?.length ?? 0) > 0 || (cursor[i]?.length ?? 0) > 0 || (gemini[i]?.length ?? 0) > 0 || (qwen[i]?.length ?? 0) > 0 || (kimi[i]?.length ?? 0) > 0 || (pi[i]?.length ?? 0) > 0 || ranIn.has(ancestors[i]!) || ranIn.has(real[i]!)) return ancestors[i];
   }
@@ -398,6 +406,9 @@ export async function newestSessionFolders(
   if (agent === "auto" || agent === "amazon-q") {
     for (const c of await newestAmazonQFolders(env, max * 2)) found.push({ dir: c.dir, agent: "amazon-q", modified: c.modified });
   }
+  }
+  if (agent === "auto" || agent === "codebuff") {
+    for (const c of await newestCodebuffFolders(env, max * 2)) found.push({ dir: c.dir, agent: "codebuff", modified: c.modified });
   }
   // Aider keeps its history in the repository, with no list of repositories: no folder can be named from here.
   const seen = new Set<string>();

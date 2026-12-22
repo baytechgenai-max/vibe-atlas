@@ -48,6 +48,7 @@ import { loadPiSession } from "./pi-session.ts";
 import { loadFreeHandSession } from "./freehand-session.ts";
 import { loadVibeSession } from "./vibe-session.ts";
 import { loadAmazonQSession } from "./amazon-q-session.ts";
+import { loadCodebuffSession } from "./codebuff-session.ts";
 import { loadCrushSession } from "./crush-session.ts";
 import { loadOpenCodeSession } from "./opencode-session.ts";
 import { loadClineSession } from "./cline-session.ts";
@@ -179,7 +180,9 @@ export async function loadForRow(session: SessionFile, fallbackCwd: string, want
                                                   ? await loadVibeSession(session, fallbackCwd, meta)
                                                   : agent === "amazon-q"
                                                     ? await loadAmazonQSession(session, fallbackCwd, meta)
-                                                    : await loadClaudeSession(session, fallbackCwd, options);
+                                                    : agent === "codebuff"
+                                                      ? await loadCodebuffSession(session, fallbackCwd, meta)
+                                                      : await loadClaudeSession(session, fallbackCwd, options);
   parsed.agent = agent;
   return { parsed, meta };
 }
@@ -406,7 +409,7 @@ export function viewReview(recap: Recap): SessionReview {
   };
 }
 
-const AGENT_SHORT: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", "open-interpreter": "Open Interpreter", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose", qwen: "Qwen Code", kimi: "Kimi CLI", crush: "Crush", openhands: "OpenHands", codewhale: "Codewhale", omp: "oh-my-pi", forge: "Forge", pi: "pi", freehand: "FreeHand", deepcode: "Deep Code CLI", vibe: "Mistral Vibe", "amazon-q": "Amazon Q CLI" };
+const AGENT_SHORT: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", "open-interpreter": "Open Interpreter", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose", qwen: "Qwen Code", kimi: "Kimi CLI", crush: "Crush", openhands: "OpenHands", codewhale: "Codewhale", omp: "oh-my-pi", forge: "Forge", pi: "pi", freehand: "FreeHand", deepcode: "Deep Code CLI", vibe: "Mistral Vibe", "amazon-q": "Amazon Q CLI", codebuff: "Codebuff" };
 
 function clock(ms: number): string {
   const d = new Date(ms);
@@ -427,7 +430,7 @@ export function took(ms: number | undefined): string {
 /** The list as a table for a terminal. */
 export function sessionsText(list: SessionList, folderName = path.basename(list.root) || list.root): string {
   const out: string[] = [];
-  if (list.total === 0) return `No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI or Mistral Vibe or Amazon Q CLI session found for ${folderName}.`;
+  if (list.total === 0) return `No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI or Mistral Vibe or Amazon Q CLI or Codebuff session found for ${folderName}.`;
   const shown = list.rows.length;
   out.push(`Sessions in ${folderName}: ${shown === list.total ? list.total : `newest ${shown} of ${list.total}`}, newest first.`);
   out.push("");

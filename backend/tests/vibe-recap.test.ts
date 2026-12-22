@@ -235,7 +235,7 @@ describe("Mistral Vibe sessions on disk", () => {
     expect(await findSessions([repo], "qwen", env)).toEqual([]);
     expect((await findSessions([repo], "vibe", env)).length).toBe(3);
     expect(parseArgs(["recap", "--agent", "vibe"], {}).agent).toBe("vibe");
-    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/qwen, kimi, crush, openhands, codewhale or vibe/);
+    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/claude, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q or codebuff/);
   });
 
   test("loadSession: meta.json gives the title and the span; the touches have no times of their own", async () => {

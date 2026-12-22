@@ -401,6 +401,20 @@
  *   --name vibe-atlas --command <command> --args <arg> ...` writes the same entry (`cli/mcp.rs` `AddArgs`; no
  *   `--scope` is the global file). MCP Apps: nothing in Amazon Q reads a `ui://` resource or the MCP Apps extension
  *   (a terminal UI), so the tools answer in text with the link to the map.
+ * - Codebuff (Freebuff, github.com/CodebuffAI/freebuff), read at the public snapshot's HEAD 9d361ed (commit
+ *   9d361eda4ed457c1d095e5583a1b48cf9f6245ce, 2026-12-22, no release tag); Codebuff was not run here. MCP servers are
+ *   `mcpServers` in the user's own `~/.agents/mcp.json` (sdk/src/agents/load-mcp-config.ts `getDefaultMcpConfigDirs`:
+ *   `{cwd}/.agents/mcp.json`, `{cwd}/../.agents/mcp.json`, then `~/.agents/mcp.json`, later ones winning; `~/.agents` is
+ *   never behind the trust gate, cli/src/index.tsx `resolveTrustedAgentDirs`). A repository's `.agents/mcp.json` needs
+ *   trust (`CODEBUFF_TRUST_AGENT_DIRS=1` or `--trust-agents`) and serves only that repository, so the user file is the
+ *   one to write: every project, no trust. The schema is strict (common/src/types/mcp.ts): a stdio server is
+ *   `{ "type"?: "stdio", "command", "args", "env"? }`; `mcp.json` is read with JSON.parse (no comments). Codebuff starts
+ *   a stdio server in the folder it was started in (StdioClientTransport, no cwd set, common/src/mcp/client.ts), the
+ *   project it maps: no `--root`. `$VAR` in an entry's `env` values is expanded from the environment; command and args
+ *   are used as written. Codebuff has no `mcp add` command (cli/src/commands/), so `setup` prints the lines and
+ *   points at `setup --write codebuff`. MCP Apps: nothing in the CLI or the rest of the repo reads a `ui://` resource
+ *   or the ext-apps bridge (searched cli/, sdk/, packages/, common/, freebuff/ for `ui://`, `resourceUri`, `ext-apps`:
+ *   none), so the tools answer in text with the link to the map.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -408,7 +422,7 @@ import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./set
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "freehand", "deepcode", "vibe", "amazon-q", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -437,6 +451,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   freehand: "FreeHand",
   vibe: "Mistral Vibe",
   "amazon-q": "Amazon Q CLI",
+  codebuff: "Codebuff",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -844,6 +859,9 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return p.join(freehandHomeFor(p, home, env, input.project), "config.json");
     case "amazon-q":
       return p.join(home, ".aws", "amazonq", "mcp.json");
+    case "codebuff":
+      // The user's own `.agents/mcp.json` (Codebuff's user scope, never behind the trust gate); no env moves it.
+      return p.join(home, ".agents", "mcp.json");
     case "opencode":
       return openCodeFile(p, options.global ? openCodeConfigDir(p, home, env) : input.project, options.exists);
     case "copilot":
@@ -2410,6 +2428,13 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("\"exposure\": \"direct\" on the entry (or run pi mcp add with --exposure direct). pi draws no MCP Apps views (ui:// resources are left out),");
     say("so the map does not draw in its chat: the tools answer in text, with the link to open the map in your browser.");
     say("pi users can recap too: vibe-atlas recap --agent pi reads what a pi session there touched.");
+    return 0;
+  }
+  if (agent === "codebuff") {
+    say("That is Codebuff's user MCP file (~/.agents/mcp.json): it applies to every project, is loaded without the project trust prompt, and Codebuff starts the server in its project folder, so it maps that folder.");
+    say("Start codebuff (or freebuff) in your project and ask it to \"show me the atlas\". A project's own .agents/mcp.json overrides this file for that project (and needs trust: CODEBUFF_TRUST_AGENT_DIRS=1 or --trust-agents).");
+    say("Codebuff draws no MCP Apps views, so the map does not draw in its chat: the tools answer in text, with the link to open the map in your browser.");
+    say("Codebuff users can recap too: vibe-atlas recap --agent codebuff reads what a Codebuff chat there touched (its chat-messages.json and run-state.json under ~/.config/manicode, or $FREEBUFF_CONFIG_DIR).");
     return 0;
   }
   if (agent === "codewhale") {
