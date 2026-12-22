@@ -317,12 +317,15 @@ export async function newestSessionFolders(
   }
   // Cursor's project folders are named after a path with runs of other characters turned into one
   // `-`, and its transcripts do not name the folder: they cannot be pointed at from here.
+  // Codex-like sessions can live on any drive: on Windows the current folder, the home folder and the
+  // temp folder need not share one, so look on the drive of each (on macOS and Linux all are "/").
+  const codexRoots = [...new Set([process.cwd(), os.homedir(), os.tmpdir()].map((p) => path.parse(p).root))];
   if (agent === "auto" || agent === "codex") {
-    for (const s of await findCodexSessions([path.parse(process.cwd()).root], env)) if (s.cwd) found.push({ dir: s.cwd, agent: "codex", modified: s.modified });
+    for (const s of await findCodexSessions(codexRoots, env)) if (s.cwd) found.push({ dir: s.cwd, agent: "codex", modified: s.modified });
   }
   // Open Interpreter is a Codex fork: the same rollouts under its own home.
   if (agent === "auto" || agent === "open-interpreter") {
-    for (const s of await findCodexSessions([path.parse(process.cwd()).root], env, false, "open-interpreter")) if (s.cwd) found.push({ dir: s.cwd, agent: "open-interpreter", modified: s.modified });
+    for (const s of await findCodexSessions(codexRoots, env, false, "open-interpreter")) if (s.cwd) found.push({ dir: s.cwd, agent: "open-interpreter", modified: s.modified });
   }
   // Gemini CLI writes the folder's path in `.project_root` beside its sessions.
   if (agent === "auto" || agent === "gemini") {

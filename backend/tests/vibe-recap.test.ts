@@ -184,14 +184,18 @@ describe("Mistral Vibe's folders", () => {
 
   test("the save folder: <VIBE_HOME>/logs/session, or session_logging.save_dir in config.toml; VIBE_ATLAS_VIBE_DIR wins", async () => {
     const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-vibe-home-")));
+    // `tmp` is a real folder, so its path shape is this host's: ask for the host platform (a Windows path
+    // is not absolute to path.posix) and join expectations the same way.
+    const platform: NodeJS.Platform = process.platform === "win32" ? "win32" : "linux";
+    const join = platform === "win32" ? path.win32.join : path.posix.join;
     try {
       fs.mkdirSync(path.join(tmp, ".vibe"), { recursive: true });
       await unguarded(async () => {
-        expect(await vibeSaveDir({ HOME: tmp }, "linux", tmp)).toBe(path.posix.join(tmp, ".vibe", "logs", "session"));
+        expect(await vibeSaveDir({ HOME: tmp }, platform, tmp)).toBe(join(tmp, ".vibe", "logs", "session"));
         fs.writeFileSync(path.join(tmp, ".vibe", "config.toml"), `# my config\nmodel = "x"\n\n[session_logging]\nsave_dir = "~/vibe-logs" # where\nsession_prefix = "chat"\n`);
-        expect(await vibeSaveDir({ HOME: tmp }, "linux", tmp)).toBe(path.posix.join(tmp, "vibe-logs"));
+        expect(await vibeSaveDir({ HOME: tmp }, platform, tmp)).toBe(join(tmp, "vibe-logs"));
         fs.writeFileSync(path.join(tmp, ".vibe", "config.toml"), `[session_logging]\nsave_dir = ''\n`);
-        expect(await vibeSaveDir({ HOME: tmp }, "linux", tmp)).toBe(path.posix.join(tmp, ".vibe", "logs", "session"));
+        expect(await vibeSaveDir({ HOME: tmp }, platform, tmp)).toBe(join(tmp, ".vibe", "logs", "session"));
       });
       expect(await vibeSaveDir({ VIBE_ATLAS_VIBE_DIR: "/scratch/v" }, "linux", tmp)).toBe("/scratch/v");
     } finally {
