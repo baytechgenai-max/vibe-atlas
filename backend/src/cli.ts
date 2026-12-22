@@ -110,7 +110,7 @@ Usage:
                                   (changes nothing)
   vibe-atlas setup --write <agent> [dir]
                                   add Vibe Atlas to one agent's config (claude-code, codex, open-interpreter, cursor,
-                                  gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff, jcode, claude-desktop, vscode): shows the change as a
+                                  gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff, jcode, claude-desktop, vscode or aider (no MCP client: writes nothing and says so)): shows the change as a
                                   diff and asks first (--yes: do not ask), backs the file up,
                                   touches no other entry; run again to update it. cursor writes the
                                   project's .cursor/mcp.json, or ~/.cursor/mcp.json with --global;
@@ -432,7 +432,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         const value = argv[++i];
         const agent = value === "claude" ? "claude-code" : value;
         if (agent !== "claude-code" && agent !== "codex" && agent !== "open-interpreter" && agent !== "cursor" && agent !== "gemini" && agent !== "opencode" && agent !== "mimocode" && agent !== "copilot" && agent !== "cline" && agent !== "roo" && agent !== "kilo" && agent !== "zed" && agent !== "continue" && agent !== "goose" && agent !== "qwen" && agent !== "kimi" && agent !== "crush" && agent !== "openhands" && agent !== "codewhale" && agent !== "omp" && agent !== "forge" && agent !== "pi" && agent !== "janus" && agent !== "reasonix" && agent !== "freehand" && agent !== "deepcode" && agent !== "vibe" && agent !== "amazon-q" && agent !== "codebuff" && agent !== "jcode" && agent !== "claude-desktop" && agent !== "vscode" && agent !== "aider") {
-          const agents = "claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff, jcode, claude-desktop or vscode";
+          const agents = "claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff, jcode, claude-desktop, vscode or aider (aider has no MCP client, so it writes nothing)";
           throw new UsageError(value === undefined || value.startsWith("-") ? `${arg} needs an agent: ${agents}.` : `${arg}: unknown agent "${value}". The agents: ${agents}.`);
         }
         if (options.setupWrite) throw new UsageError("give one of --write and --remove, once.");
