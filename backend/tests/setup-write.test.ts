@@ -2038,13 +2038,17 @@ describe("oh-my-pi (omp): setup --write omp", () => {
   });
 
   let home = "";
+  let project = "";
   let output = "";
   beforeEach(() => {
-    home = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-omp-setup-"));
+    home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-omp-setup-")));
+    project = path.join(home, "work", "shop");
+    fs.mkdirSync(project, { recursive: true });
     output = "";
   });
   afterEach(() => removeTempDir(home));
-  const input = () => posix;
+  // Like the generic harness: the input is for this host, so the temporary HOME (a host path) fits.
+  const input = (): SetupInput => ({ ...posix, platform: process.platform, project });
   const run = async (action: "write" | "remove", opts: { env?: Record<string, string>; input?: SetupInput } = {}) =>
     runSetupWrite({
       action,

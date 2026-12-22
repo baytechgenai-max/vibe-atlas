@@ -560,7 +560,7 @@ function xdgDataDir(env: Env, platform: NodeJS.Platform, profile: string | undef
   if (agentOverride || profile) return undefined;
   const value = env.XDG_DATA_HOME;
   if (!value) return undefined;
-  return path.join(value, "omp");
+  return (platform === "win32" ? path.win32 : path.posix).join(value, "omp");
 }
 
 /** The normalized profile name from `OMP_PROFILE` (else the legacy `PI_PROFILE`): "default" or empty is none. */
@@ -593,11 +593,11 @@ export function ompAgentDir(env: Env = process.env, platform: NodeJS.Platform = 
 /** oh-my-pi's sessions folder: `<agent dir>/sessions`, or `$XDG_DATA_HOME/omp/sessions` once migrated (see top). */
 export function ompSessionsDir(env: Env = process.env, platform: NodeJS.Platform = process.platform, cwd = process.cwd()): string {
   const ours = env.VIBE_ATLAS_OMP_DIR || process.env.VIBE_ATLAS_OMP_DIR;
-  if (ours) return path.join(ours, "sessions");
   const p = platform === "win32" ? path.win32 : path.posix;
+  if (ours) return p.join(ours, "sessions");
   const profile = ompProfile(env);
   const data = xdgDataDir(env, platform, profile, env.PI_CODING_AGENT_DIR);
-  if (data) return path.join(data, "sessions");
+  if (data) return p.join(data, "sessions");
   return p.join(ompAgentDir(env, platform, cwd), "sessions");
 }
 
