@@ -43,6 +43,7 @@ import {
   type ClaudeCli,
   type SetupWriteRun,
   type WriteAgent,
+  NO_MCP_AGENTS,
   WRITE_AGENTS,
 } from "../src/setup-write.ts";
 import { continueYaml } from "../src/setup.ts";
@@ -104,13 +105,27 @@ describe("setup --write: parsing", () => {
     for (const bad of [["setup", "--write", "vscode", "--vscode-file"], ["setup", "--write", "vscode", "--vscode-file", "profile"], ["setup", "--write", "cursor", "--vscode-file", "root"], ["setup", "--vscode-file", "root"], ["setup", "--write", "vscode", "--vscode-file", "root", "--global"], ["scan", "--vscode-file", "root"], ["setup", "--write", "copilot", "--global"]]) {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
-    for (const bad of [["setup", "--write"], ["setup", "--write", "aider"], ["setup", "--write", "codex", "--remove", "codex"], ["scan", "--write", "codex"], ["setup", "--yes"], ["setup", "--write", "codex", "--global"], ["setup", "--write", "claude-desktop", "--global"], ["setup", "--write", "code"]]) {
+    for (const bad of [["setup", "--write"], ["setup", "--write", "windsurf"], ["setup", "--write", "codex", "--remove", "codex"], ["scan", "--write", "codex"], ["setup", "--yes"], ["setup", "--write", "codex", "--global"], ["setup", "--write", "claude-desktop", "--global"], ["setup", "--write", "code"]]) {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
     expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff, jcode, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff, jcode, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "windsurf"], {})).toThrow('--remove: unknown agent "windsurf". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff, jcode, claude-desktop or vscode.');
+    // Aider has no MCP client: --write/--remove name it (so the answer says why) instead of "unknown agent".
+    expect(parseArgs(["setup", "--write", "aider"], {})).toMatchObject({ setupWrite: { action: "write", agent: "aider" } });
+    expect(parseArgs(["setup", "--remove", "aider", "--yes"], {})).toMatchObject({ yes: true, setupWrite: { action: "remove", agent: "aider" } });
+    // --global is still only for the agents with a user file (aider has none).
+    expect(() => parseArgs(["setup", "--write", "aider", "--global"], {})).toThrow(UsageError);
+  });
+
+  test("every agent Atlas reads is either writable or listed as having no MCP client", async () => {
+    const { AGENT_LABELS } = await import("../src/sessions.ts");
+    const read = Object.keys(AGENT_LABELS).filter((a) => a !== "auto");
+    const handled = new Set<string>([...WRITE_AGENTS, ...NO_MCP_AGENTS]);
+    for (const agent of read) expect(handled.has(agent)).toBe(true);
+    // ...and every write agent except the two MCP hosts (Claude Desktop, VS Code's own panel) is a session agent.
+    for (const agent of WRITE_AGENTS) if (agent !== "claude-desktop" && agent !== "vscode") expect(read).toContain(agent);
   });
 });
 
@@ -2658,4 +2673,47 @@ describe("oh-my-pi (omp): setup --write omp", () => {
     expect(text).toContain("recap --agent omp /home/ana/work/shop");
     expect(text).toContain("setup --write omp");
   });
+});
+
+describe("setup --write aider: no MCP client, nothing written", () => {
+  let home = "";
+  let project = "";
+  let output = "";
+  beforeEach(() => {
+    home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-write-aider-")));
+    project = path.join(home, "work", "shop");
+    fs.mkdirSync(project, { recursive: true });
+    output = "";
+  });
+  afterEach(() => removeTempDir(home));
+
+  const noClaude: ClaudeCli = { find: () => null, run: () => ({ status: 1, stdout: "", stderr: "not expected" }) };
+  const run = (action: "write" | "remove") =>
+    runSetupWrite({
+      action,
+      agent: "aider",
+      yes: true,
+      global: false,
+      input: { ...posix, platform: process.platform, project },
+      home,
+      env: {},
+      confirm: null,
+      out: (text) => (output += text),
+      claude: noClaude,
+    });
+  const tree = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? tree(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+
+  for (const action of ["write", "remove"] as const) {
+    test(`${action}: says Aider has no MCP client, cites the source, points at recap, writes nothing`, async () => {
+      expect(await run(action)).toBe(0);
+      expect(output).toContain("Aider has no MCP client");
+      expect(output).toContain("Nothing changed.");
+      expect(output).toContain("v0.86.2");
+      expect(output).toContain("issue #3314");
+      expect(output).toContain("recap --agent aider");
+      // Nothing was created anywhere in the throwaway HOME, not even a .aider file.
+      expect(tree(home).filter((f) => !f.startsWith(project))).toEqual([]);
+      expect(tree(project)).toEqual([]);
+    });
+  }
 });

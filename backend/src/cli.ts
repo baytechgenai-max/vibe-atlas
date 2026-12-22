@@ -17,7 +17,7 @@ export interface CliOptions {
   /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's, Gemini CLI's, OpenCode's, MiMo Code's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's, Aider's, Zed's, Continue's, VS Code Copilot Chat's, Goose's, Qwen Code's, Kimi CLI's, Crush's, OpenHands's and Codewhale's, oh-my-pi's, Forge's, pi's and FreeHand's). */
   agent?: "claude-code" | "codex" | "open-interpreter" | "cursor" | "gemini" | "opencode" | "mimocode" | "copilot" | "cline" | "roo" | "kilo" | "aider" | "zed" | "continue" | "vscode" | "goose" | "qwen" | "kimi" | "crush" | "openhands" | "codewhale" | "omp" | "forge" | "pi" | "freehand" | "deepcode" | "vibe" | "amazon-q" | "codebuff" | "jcode";
   /** `setup --write <agent>` / `--remove <agent>`: change that agent's config (`setup-write.ts`). */
-  setupWrite?: { action: "write" | "remove"; agent: "claude-code" | "codex" | "open-interpreter" | "cursor" | "gemini" | "opencode" | "mimocode" | "copilot" | "cline" | "roo" | "kilo" | "zed" | "continue" | "goose" | "qwen" | "kimi" | "crush" | "openhands" | "codewhale" | "omp" | "forge" | "pi" | "freehand" | "deepcode" | "vibe" | "amazon-q" | "codebuff" | "jcode" | "claude-desktop" | "vscode" };
+  setupWrite?: { action: "write" | "remove"; agent: "claude-code" | "codex" | "open-interpreter" | "cursor" | "gemini" | "opencode" | "mimocode" | "copilot" | "cline" | "roo" | "kilo" | "zed" | "continue" | "goose" | "qwen" | "kimi" | "crush" | "openhands" | "codewhale" | "omp" | "forge" | "pi" | "freehand" | "deepcode" | "vibe" | "amazon-q" | "codebuff" | "jcode" | "claude-desktop" | "vscode" | "aider" };
   /** `setup --write cline --editor code`: Cline 3.x's file in that editor's storage (`shared`: the 4.x file); default: found by looking. `setup --write roo --global --editor cursor`: Roo Code's file in that editor's storage. */
   editor?: "shared" | "code" | "insiders" | "vscodium" | "cursor" | "windsurf";
   /** `setup --write vscode --vscode-file root`: the project's `.mcp.json` instead of `.vscode/mcp.json` (default `vscode`). */
@@ -217,7 +217,9 @@ Usage:
                                   own code --add-mcp line instead; --vscode-file root writes the
                                   project's .mcp.json, the file VS Code's docs now point to);
                                   claude-desktop writes claude_desktop_config.json for the
-                                  project [dir]
+                                  project [dir]; aider is named too but has no MCP client (its
+                                  own source has no MCP support), so it writes nothing and says
+                                  so, pointing at recap --agent aider
   vibe-atlas setup --remove <agent> [dir]
                                   take it out again, the same way
   vibe-atlas help                 show this help
@@ -416,7 +418,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--remove": {
         const value = argv[++i];
         const agent = value === "claude" ? "claude-code" : value;
-        if (agent !== "claude-code" && agent !== "codex" && agent !== "open-interpreter" && agent !== "cursor" && agent !== "gemini" && agent !== "opencode" && agent !== "mimocode" && agent !== "copilot" && agent !== "cline" && agent !== "roo" && agent !== "kilo" && agent !== "zed" && agent !== "continue" && agent !== "goose" && agent !== "qwen" && agent !== "kimi" && agent !== "crush" && agent !== "openhands" && agent !== "codewhale" && agent !== "omp" && agent !== "forge" && agent !== "pi" && agent !== "freehand" && agent !== "deepcode" && agent !== "vibe" && agent !== "amazon-q" && agent !== "codebuff" && agent !== "jcode" && agent !== "claude-desktop" && agent !== "vscode") {
+        if (agent !== "claude-code" && agent !== "codex" && agent !== "open-interpreter" && agent !== "cursor" && agent !== "gemini" && agent !== "opencode" && agent !== "mimocode" && agent !== "copilot" && agent !== "cline" && agent !== "roo" && agent !== "kilo" && agent !== "zed" && agent !== "continue" && agent !== "goose" && agent !== "qwen" && agent !== "kimi" && agent !== "crush" && agent !== "openhands" && agent !== "codewhale" && agent !== "omp" && agent !== "forge" && agent !== "pi" && agent !== "freehand" && agent !== "deepcode" && agent !== "vibe" && agent !== "amazon-q" && agent !== "codebuff" && agent !== "jcode" && agent !== "claude-desktop" && agent !== "vscode" && agent !== "aider") {
           const agents = "claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, codebuff, jcode, claude-desktop or vscode";
           throw new UsageError(value === undefined || value.startsWith("-") ? `${arg} needs an agent: ${agents}.` : `${arg}: unknown agent "${value}". The agents: ${agents}.`);
         }

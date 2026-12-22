@@ -454,6 +454,14 @@
  *   file is edited directly. A global stdio server starts in the session's working folder (`ctx.working_dir`), so
  *   the entry has no `--root`. MCP Apps: jcode mounts MCP-UI `ui://` HTML resources as inline applets
  *   (`crates/jcode-base/src/applets.rs`), so the map can draw there.
+ *
+ * Agents Atlas reads that have no MCP client (so there is no config file to write):
+ * - Aider (`aider-chat`): read in github.com/Aider-AI/aider at tag v0.86.2 (the newest release tag on
+ *   2026-12-22): no MCP option in `aider/args.py` / `aider/main.py`, no MCP module or dependency in the
+ *   tree, nothing about MCP in `aider/website/docs/config/options.md` or `aider_conf.md`; its open
+ *   request is issue #3314 ("MCP SUPPORT") and PR #5539 (MCP support) is open, not merged. So
+ *   `setup --write aider` / `--remove aider` write nothing and say so, and point at
+ *   `recap --agent aider`, which reads the repository's `.aider.chat.history.md`.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -463,6 +471,11 @@ import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobal
 export const SERVER_NAME = "vibe-atlas";
 export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
+/** Agents Atlas reads whose own tool has no MCP client: `setup --write` names them, writes nothing and says why. */
+export const NO_MCP_AGENTS = ["aider"] as const;
+export type NoMcpAgent = (typeof NO_MCP_AGENTS)[number];
+/** Every agent `setup --write` / `--remove` accepts: the ones it edits a file for, and the ones with no MCP client. */
+export type SetupAgent = WriteAgent | NoMcpAgent;
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
   "claude-code": "Claude Code",
@@ -1998,7 +2011,7 @@ export interface ClaudeCli {
 
 export interface SetupWriteRun {
   action: "write" | "remove";
-  agent: WriteAgent;
+  agent: SetupAgent;
   /** Write without asking. */
   yes: boolean;
   /** Cursor, OpenCode, Roo Code, Kilo Code and Zed: the user's file instead of the project's. VS Code: print `code --add-mcp` and write nothing. */
@@ -2103,8 +2116,17 @@ const AGENT_EDITOR_NAME = (editor: ClineEditor): string => (editor === "shared" 
 /** `setup --write` / `--remove`. Returns the exit code. */
 export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
   const { agent, action, out } = run;
-  const label = AGENT_NAMES[agent];
   const say = (line = "") => out(`${line}\n`);
+
+  if (agent === "aider") {
+    // Aider has no MCP client (github.com/Aider-AI/aider v0.86.2: no MCP code, option or config file;
+    // issue #3314 open, PR #5539 open and unmerged), so there is no file to edit: say so, do not guess one.
+    say(`Aider has no MCP client, so there is no MCP config file to ${action === "write" ? "add Vibe Atlas to" : "take Vibe Atlas out of"}. Nothing changed.`);
+    say("Checked in Aider's own source, github.com/Aider-AI/aider at v0.86.2 (the newest release): no MCP option, module or dependency, and no MCP setting in its config docs (open request: issue #3314; PR #5539 is open, not merged).");
+    say("Read what an Aider session did afterwards: vibe-atlas recap --agent aider <dir> (it reads the repository's .aider.chat.history.md).");
+    return 0;
+  }
+  const label = AGENT_NAMES[agent];
 
   if (agent === "vscode" && run.global) {
     // VS Code documents no file path for the user-profile mcp.json: its own command adds the entry.
