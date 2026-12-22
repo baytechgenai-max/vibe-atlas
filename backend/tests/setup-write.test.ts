@@ -24,6 +24,8 @@ import {
   continueEnvProblem,
   crushLiteral,
   entryFor,
+  ompAgentDirFor,
+  ompProfileFor,
   planJson,
   planToml,
   planYaml,
@@ -101,9 +103,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, claude-desktop or vscode.');
   });
 });
 
@@ -307,6 +309,17 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("codewhale", win, home)).toBe("C:\\Users\\Ana Li\\.codewhale\\mcp.json");
     expect(configFile("codewhale", win, { home: "C:\\Users\\Ana Li", env: { CODEWHALE_HOME: "D:\\cw" } })).toBe("D:\\cw\\mcp.json");
     expect(configFile("codewhale", win, { home: "C:\\Users\\Ana Li", env: { CODEWHALE_MCP_CONFIG: "~\\m.json" } })).toBe("C:\\Users\\Ana Li\\m.json");
+    expect(configFile("omp", posix, options)).toBe("/home/ana/.omp/agent/mcp.json");
+    expect(configFile("omp", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/.omp/agent/mcp.json");
+    // oh-my-pi: PI_CODING_AGENT_DIR is the agent folder; PI_CONFIG_DIR is the folder under home (default .omp).
+    expect(configFile("omp", posix, { home: "/home/ana", env: { PI_CODING_AGENT_DIR: "/srv/omp" } })).toBe("/srv/omp/mcp.json");
+    expect(configFile("omp", posix, { home: "/home/ana", env: { PI_CONFIG_DIR: ".oh-my-pi" } })).toBe("/home/ana/.oh-my-pi/agent/mcp.json");
+    // A named profile (OMP_PROFILE, else PI_PROFILE) has its own agent folder and ignores PI_CODING_AGENT_DIR.
+    expect(configFile("omp", posix, { home: "/home/ana", env: { OMP_PROFILE: "work", PI_CODING_AGENT_DIR: "/srv/omp" } })).toBe("/home/ana/.omp/profiles/work/agent/mcp.json");
+    expect(configFile("omp", posix, { home: "/home/ana", env: { PI_PROFILE: "work" } })).toBe("/home/ana/.omp/profiles/work/agent/mcp.json");
+    expect(configFile("omp", posix, { home: "/home/ana", env: { OMP_PROFILE: "default", PI_PROFILE: "work" } })).toBe("/home/ana/.omp/agent/mcp.json");
+    expect(configFile("omp", win, home)).toBe("C:\\Users\\Ana Li\\.omp\\agent\\mcp.json");
+    expect(configFile("omp", win, { home: "C:\\Users\\Ana Li", env: { PI_CODING_AGENT_DIR: "D:\\omp" } })).toBe("D:\\omp\\mcp.json");
     expect(configFile("claude-desktop", win, home)).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Claude\\claude_desktop_config.json");
     expect(configFile("vscode", win, home)).toBe("C:\\work\\shop\\.vscode\\mcp.json");
     expect(configFile("opencode", win, home)).toBe("C:\\work\\shop\\opencode.json");
@@ -345,6 +358,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     // Codewhale: `codewhale mcp add --command ... --arg ...`'s { command, args }, started in the folder it was started in.
     expect(entryFor("codewhale", posix)).toEqual(SERVER);
     expect(entryFor("codewhale", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
+    // oh-my-pi: its file shape writes type "stdio", started in the session's project folder; no --root.
+    expect(entryFor("omp", posix)).toEqual({ type: "stdio", ...SERVER });
+    expect(entryFor("omp", win)).toEqual({ type: "stdio", command: "node", args: [win.script, "--stdio", "--live"] });
     // Copilot CLI: its own `local` type, all tools, no --root (it starts the server in the folder it runs in).
     expect(entryFor("copilot", posix)).toEqual({ type: "local", ...SERVER, tools: ["*"] });
     // Cline: an editor's extension host, so Claude Desktop's entry (absolute Node, --root the project) with Cline's own `type`.
@@ -401,8 +417,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(JSON.parse(edit.text).mcpServers["vibe-atlas"].env).toEqual({ PATH: `${bin}:/usr/local/bin:/usr/bin:/bin` });
     expect(planJson(edit.text, entryFor("claude-desktop", viaNpx)).status).toBe("same");
     // The printed Claude Desktop member is the entry --write writes.
-    // The sixth such line: OpenCode's, Copilot CLI's, Cline's, Roo Code's and Kilo Code's come first.
-    const line = setupText(viaNpx).split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`))[5]!;
+    // The eighth such line: oh-my-pi's, OpenCode's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's and Zed's come first.
+    const line = setupText(viaNpx).split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`))[7]!;
     expect(JSON.parse(`{${line.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", viaNpx));
   });
 });
@@ -717,6 +733,7 @@ describe("setup --write: in a temporary HOME", () => {
     crush: () => path.join(desktopEnv().XDG_CONFIG_HOME, "crush", "crush.json"),
     openhands: () => path.join(home, ".openhands", "mcp.json"),
     codewhale: () => path.join(home, ".codewhale", "mcp.json"),
+    omp: () => path.join(home, ".omp", "agent", "mcp.json"),
     opencode: () => path.join(project, "opencode.json"),
     copilot: () => path.join(home, ".copilot", "mcp-config.json"),
     cline: () => path.join(home, ".cline", "data", "settings", "cline_mcp_settings.json"),
@@ -746,6 +763,8 @@ describe("setup --write: in a temporary HOME", () => {
     openhands: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "transport": "stdio",\n      "enabled": true,\n      "env": {\n        "GITHUB_TOKEN": "x"\n      }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp",\n      "transport": "http"\n    }\n  }\n}`,
     // Codewhale: `servers` with the user's own switches on an entry (crates/mcp/src/config.rs).
     codewhale: `{\n  "timeouts": { "connect_timeout": 30 },\n  "servers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "disabled": false,\n      "enabled_tools": ["list_issues"],\n      "env": { "GITHUB_TOKEN": "x" }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp"\n    }\n  }\n}\n`,
+    // oh-my-pi's file, plain JSON, with its own $schema and keys of the user's on entries.
+    omp: `{\n  "$schema": "https://raw.githubusercontent.com/can1357/oh-my-pi/main/packages/coding-agent/src/config/mcp-schema.json",\n  "mcpServers": {\n    "github": {\n      "type": "stdio",\n      "command": "gh-mcp",\n      "args": [],\n      "enabled": true,\n      "timeout": 60\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp"\n    }\n  },\n  "disabledServers": ["old"]\n}\n`,
     opencode: `{\n  "$schema": "https://opencode.ai/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n}\n`,
     copilot: `{\n  // personal servers\n  "mcpServers": {\n    "github": {\n      "type": "local",\n      "command": "gh-mcp",\n      "args": ["--all"],\n      "env": {},\n      "tools": ["*"]\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp",\n      "headers": { "CONTEXT7_API_KEY": "YOUR-API-KEY" },\n      "tools": ["*"]\n    }\n  },\n  "trusted_folders": ["/x"]\n}\n`,
     cline: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "disabled": false,\n      "autoApprove": ["list_issues"],\n      "timeout": 60\n    },\n    "remote": {\n      "url": "https://example.com/mcp",\n      "type": "streamableHttp",\n      "disabled": true,\n      "autoApprove": []\n    }\n  }\n}`,
@@ -831,6 +850,15 @@ describe("setup --write: in a temporary HOME", () => {
         expect(parsed.servers.github).toEqual({ command: "gh-mcp", args: [], disabled: false, enabled_tools: ["list_issues"], env: { GITHUB_TOKEN: "x" } });
         expect(parsed.servers.context7).toEqual({ url: "https://mcp.context7.com/mcp" });
         expect(parsed.servers["vibe-atlas"]).toEqual(SERVER);
+      }
+      if (agent === "omp") {
+        // oh-my-pi reads plain JSON: the other servers, its $schema and disabledServers as they were.
+        const parsed = JSON.parse(after);
+        expect(parsed.$schema).toBe("https://raw.githubusercontent.com/can1357/oh-my-pi/main/packages/coding-agent/src/config/mcp-schema.json");
+        expect(parsed.disabledServers).toEqual(["old"]);
+        expect(parsed.mcpServers.github).toEqual({ type: "stdio", command: "gh-mcp", args: [], enabled: true, timeout: 60 });
+        expect(parsed.mcpServers.context7).toEqual({ type: "http", url: "https://mcp.context7.com/mcp" });
+        expect(parsed.mcpServers["vibe-atlas"]).toEqual({ type: "stdio", ...SERVER });
       }
       if (agent === "opencode") {
         expect(after).toContain("// project settings");
@@ -1886,15 +1914,16 @@ describe("setup: the printed Claude Desktop and VS Code entries", () => {
     expect(text).toContain(`"servers" in /home/ana/work/shop/.vscode/mcp.json`);
     // Two spaces in: the Cursor file's own member is deeper.
     const lines = text.split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`));
-    expect(lines).toHaveLength(8);
-    expect(JSON.parse(`{${lines[0]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("opencode", posix));
-    expect(JSON.parse(`{${lines[1]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("copilot", posix));
-    expect(JSON.parse(`{${lines[2]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("cline", posix));
-    expect(JSON.parse(`{${lines[3]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("roo", posix));
-    expect(JSON.parse(`{${lines[4]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("kilo", posix));
-    expect(JSON.parse(`{${lines[5]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("zed", posix));
-    expect(JSON.parse(`{${lines[6]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
-    expect(JSON.parse(`{${lines[7]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    expect(lines).toHaveLength(9);
+    expect(JSON.parse(`{${lines[0]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("omp", posix));
+    expect(JSON.parse(`{${lines[1]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("opencode", posix));
+    expect(JSON.parse(`{${lines[2]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("copilot", posix));
+    expect(JSON.parse(`{${lines[3]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("cline", posix));
+    expect(JSON.parse(`{${lines[4]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("roo", posix));
+    expect(JSON.parse(`{${lines[5]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("kilo", posix));
+    expect(JSON.parse(`{${lines[6]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("zed", posix));
+    expect(JSON.parse(`{${lines[7]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
+    expect(JSON.parse(`{${lines[8]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
     // Zed: the project's file, the user's, and what it does not draw.
     expect(text).toContain(`"context_servers" in /home/ana/work/shop/.zed/settings.json (every project: ~/.config/zed/settings.json, setup --write zed --global)`);
     expect(setupText(win)).toContain(`"context_servers" in C:\\work\\shop\\.zed\\settings.json (every project: %APPDATA%\\Zed\\settings.json`);
@@ -1993,5 +2022,76 @@ describe("setup: the printed Gemini CLI line", () => {
     expect(crushLiteral("/a/`x`")).toBe("/a/\\`x\\`");
     // A backslash before one of the three changes too: every backslash is escaped then.
     expect(crushLiteral("C:\\a\\\\b")).toBe("C:\\\\a\\\\\\\\b");
+  });
+});
+
+describe("oh-my-pi (omp): setup --write omp", () => {
+  test("ompAgentDirFor / ompProfileFor: PI_CODING_AGENT_DIR, PI_CONFIG_DIR, profiles", () => {
+    expect(ompAgentDirFor(path.posix, "/home/ana", {}, "/work/shop")).toBe("/home/ana/.omp/agent");
+    expect(ompAgentDirFor(path.posix, "/home/ana", { PI_CODING_AGENT_DIR: "rel" }, "/work/shop")).toBe("/work/shop/rel");
+    expect(ompAgentDirFor(path.posix, "/home/ana", { PI_CONFIG_DIR: ".omp2" }, "/work/shop")).toBe("/home/ana/.omp2/agent");
+    expect(ompProfileFor({ OMP_PROFILE: "work" })).toBe("work");
+    expect(ompProfileFor({ PI_PROFILE: "work" })).toBe("work");
+    expect(ompProfileFor({ OMP_PROFILE: "", PI_PROFILE: "work" })).toBeUndefined();
+    expect(ompProfileFor({ OMP_PROFILE: "default" })).toBeUndefined();
+    expect(ompProfileFor({ OMP_PROFILE: "../x" })).toBeUndefined();
+  });
+
+  let home = "";
+  let output = "";
+  beforeEach(() => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-omp-setup-"));
+    output = "";
+  });
+  afterEach(() => removeTempDir(home));
+  const input = () => posix;
+  const run = async (action: "write" | "remove", opts: { env?: Record<string, string>; input?: SetupInput } = {}) =>
+    runSetupWrite({
+      action,
+      agent: "omp",
+      yes: true,
+      global: false,
+      input: opts.input ?? input(),
+      home,
+      env: { XDG_DATA_HOME: path.join(home, ".local", "share"), ...(opts.env ?? {}) },
+      confirm: null,
+      out: (t) => (output += t),
+      claude: { find: () => null, run: () => ({ status: 1, stdout: "", stderr: "" }) },
+      now: () => new Date(2026, 11, 21, 2, 3, 4),
+    });
+
+  test("writes mcpServers.vibe-atlas in the user's ~/.omp/agent/mcp.json ($PI_CODING_AGENT_DIR); re-run, update, remove", async () => {
+    expect(await run("write")).toBe(0);
+    const file = path.join(home, ".omp", "agent", "mcp.json");
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).mcpServers["vibe-atlas"]).toEqual({ type: "stdio", ...SERVER });
+    expect(fs.existsSync(path.join(home, ".omp", "profiles"))).toBe(false);
+    expect(output).toContain("vibe-atlas recap --agent omp");
+    expect(output).toContain("draws no MCP Apps views");
+    output = "";
+    expect(await run("write")).toBe(0);
+    expect(output).toContain("nothing to change");
+    output = "";
+    expect(await run("write", { env: { PI_CODING_AGENT_DIR: path.join(home, "custom") } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(home, "custom", "mcp.json"), "utf8")).mcpServers["vibe-atlas"]).toEqual({ type: "stdio", ...SERVER });
+    expect(fs.existsSync(path.join(home, ".omp"))).toBe(true);
+    output = "";
+    expect(await run("remove", { env: { PI_CODING_AGENT_DIR: path.join(home, "custom") } })).toBe(0);
+    expect(output).toContain("Removed Vibe Atlas");
+    expect(JSON.parse(fs.readFileSync(path.join(home, "custom", "mcp.json"), "utf8")).mcpServers).toEqual({});
+  });
+
+  test("a path with ${ is refused (oh-my-pi expands ${VAR} in command and args)", async () => {
+    const script = "/home/ana/${work}/index.js";
+    expect(await run("write", { input: { ...input(), script } })).toBe(1);
+    expect(output).toContain("${VAR}");
+    expect(fs.existsSync(path.join(home, ".omp"))).toBe(false);
+  });
+
+  test("setup prints the mcpServers member and the recap line", () => {
+    const text = setupText(posix);
+    expect(text).toContain(`"vibe-atlas": {"type":"stdio","command":"node","args":["/home/ana/code/vibe atlas/backend/dist/index.js","--stdio","--live"]}`);
+    expect(text).toContain("oh-my-pi (omp), for every project");
+    expect(text).toContain("recap --agent omp /home/ana/work/shop");
+    expect(text).toContain("setup --write omp");
   });
 });

@@ -128,6 +128,12 @@
  *      from the diff in each result; the sub-agent's file read with its parent; the test runs fail then pass from
  *      the bash result; a force push and the CI file flagged; the older session by id prefix; the saved session
  *      given by path to --session; --export labels it.
+ *  36. oh-my-pi (`omp`) in a scratch `VIBE_ATLAS_OMP_DIR` (`sessions/<folder>/<time>_<id>.jsonl` as oh-my-pi v19.8.8
+ *      writes it: a fixed-width 256-byte title slot, a v3 header, JSONL message entries, its own sub-agent transcript
+ *      beside the parent's; hand-written): sessions, recap and --agent omp; edits' lines from its line-numbered diff
+ *      and from oldText/newText; the test runs fail then pass from details.exitCode and the notice; a skipped test, a
+ *      force push and the CI file flagged; the older session by id prefix; the session file given by path to
+ *      --session; --export labels it.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -146,6 +152,7 @@ import { currentStory as gooseStory, oldStory as gooseOldStory, subagentStory as
 import { AGENT_CALL as CRUSH_AGENT, mainStory as crushStory, MAIN_ID as CRUSH_MAIN, OLD_ID as CRUSH_OLD, oldStory as crushOldStory, subagentStory as crushSubStory, T0 as CRUSH_T0, writeCrushDb } from "../../backend/tests/support/crush-fixture.mjs";
 import { MAIN_ID as OPENHANDS_MAIN, mainStory as openhandsStory, OLD_ID as OPENHANDS_OLD, oldStory as openhandsOldStory, writeOpenHandsConversation } from "../../backend/tests/support/openhands-fixture.mjs";
 import { AGENT_ID as CODEWHALE_AGENT, hiddenSessions as codewhaleHidden, mainStory as codewhaleStory, MAIN_ID as CODEWHALE_MAIN, OLD_ID as CODEWHALE_OLD, oldReceipts as codewhaleReceipts, oldStory as codewhaleOldStory, subagentTranscript as codewhaleSubagent, writeCodewhaleSession } from "../../backend/tests/support/codewhale-fixture.mjs";
+import { MAIN_ID as OMP_MAIN, mainStory as ompStory, OLD_ID as OMP_OLD, oldStory as ompOldStory, SUB_ID as OMP_SUB, subStory as ompSubStory, writeOmpSession } from "../../backend/tests/support/omp-fixture.mjs";
 import { backgroundStory as kimiBgStory, BG_AGENT as KIMI_BG, FG_AGENT as KIMI_FG, foregroundStory as kimiFgStory, MAIN_ID as KIMI_MAIN, mainStory as kimiStory, OLD_ID as KIMI_OLD, oldStory as kimiOldStory, writeKimiSession } from "../../backend/tests/support/kimi-fixture.mjs";
 import { legacyStory as qwenLegacyStory, mainStory as qwenStory, MAIN_ID as QWEN_MAIN, subagentStory as qwenSubStory, writeQwenLegacy, writeQwenSession } from "../../backend/tests/support/qwen-fixture.mjs";
 import { besideFile, hasSqlite3, story, v1Sql, v2Sql, writeClosedDb, writeDb, writeStorage } from "../../backend/tests/support/opencode-fixture.mjs";
@@ -233,7 +240,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -287,7 +294,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands or Codewhale session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale or oh-my-pi session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1387,6 +1394,37 @@ try {
     const codewhaleExport = run("recap", codewhaleRepo, "--agent", "codewhale", "--export", codewhaleHtml);
     const codewhaleExported = fs.existsSync(codewhaleHtml) ? fs.readFileSync(codewhaleHtml, "utf8") : "";
     check("codewhale: --export labels the file as a Codewhale session and does not carry the folder's path", codewhaleExport.status === 0 && codewhaleExported.includes("Codewhale session") && !codewhaleExported.includes(codewhaleRepo), codewhaleExport.stderr || codewhaleExport.stdout.slice(0, 300));
+  }
+  // --- 36. oh-my-pi (omp) (2026-12-22) ----------------------------------------------------------------
+  {
+    const ompRepo = newRepo(path.join("omp-work", "app"));
+    const ompDir = path.join(scratch, "omp-agent");
+    const ompFile = writeOmpSession(ompDir, ompRepo, OMP_MAIN, ompStory(ompRepo), { title: "Fix sum rounding", titleSource: "auto", subagents: { [OMP_SUB]: ompSubStory(ompRepo) } });
+    fs.utimesSync(ompFile, new Date(Date.now() - 1000), new Date(Date.now() - 1000));
+    const ompOld = writeOmpSession(ompDir, ompRepo, OMP_OLD, ompOldStory(ompRepo), { titleSlot: false, stamp: "2026-12-19T10-00-00-000Z" });
+    fs.utimesSync(ompOld, new Date(Date.now() - 86_400_000), new Date(Date.now() - 86_400_000));
+    const ompList = run("sessions", ompRepo, "--agent", "omp");
+    check("omp: sessions lists the JSONL files as oh-my-pi's, titled from the title slot", ompList.status === 0 && (ompList.stdout.match(/oh-my-pi/g) ?? []).length >= 2 && ompList.stdout.includes("Fix sum rounding"), ompList.stdout || ompList.stderr);
+    const ompJson = JSON.parse(run("recap", ompRepo, "--agent", "omp", "--json").stdout || "{}");
+    check(
+      "omp: recap reads the session; the test runs fail then pass from details.exitCode and the notice; the sub-agent is read with it",
+      ompJson.source === "omp" && ompJson.session === OMP_MAIN && ompJson.edited?.length === 4 && ompJson.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && ompJson.toolCalls === 17 && ompJson.subagents === 1,
+      { source: ompJson.source, session: ompJson.session, edited: ompJson.edited?.length, toolCalls: ompJson.toolCalls, subagents: ompJson.subagents, checks: ompJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const ompText = run("recap", ompRepo, "--agent", "omp");
+    check(
+      "omp: the text recap names the session and flags the force push and the skipped test",
+      ompText.status === 0 && ompText.stdout.includes(`oh-my-pi session ${OMP_MAIN.slice(0, 8)}`) && ompText.stdout.includes("git push --force origin fix  (force push)") && ompText.stdout.includes("1 skip added"),
+      ompText.stdout.split("\n").slice(0, 10).join("\n") || ompText.stderr,
+    );
+    const ompOlder = JSON.parse(run("recap", ompRepo, "--agent", "omp", "--session", OMP_OLD.slice(0, 8), "--json").stdout || "{}");
+    check("omp: an older session (no title slot, oldText/newText) is read by id prefix, lines from the arguments", ompOlder.source === "omp" && ompOlder.edited?.length === 1 && ompOlder.edited?.[0]?.added === 3, { source: ompOlder.source, edited: ompOlder.edited });
+    const ompPath = JSON.parse(run("recap", ompRepo, "--session", ompFile, "--json").stdout || "{}");
+    check("omp: --session <session.jsonl> is read as oh-my-pi's, not Claude Code's", ompPath.source === "omp" && ompPath.session === OMP_MAIN, { source: ompPath.source, session: ompPath.session });
+    const ompHtml = path.join(scratch, "omp-recap.html");
+    const ompExport = run("recap", ompRepo, "--agent", "omp", "--export", ompHtml);
+    const ompExported = fs.existsSync(ompHtml) ? fs.readFileSync(ompHtml, "utf8") : "";
+    check("omp: --export labels the file as an oh-my-pi session and does not carry the folder's path", ompExport.status === 0 && ompExported.includes("oh-my-pi session") && !ompExported.includes(ompRepo), ompExport.stderr || ompExport.stdout.slice(0, 300));
   }
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));

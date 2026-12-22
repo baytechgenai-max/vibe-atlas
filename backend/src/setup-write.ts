@@ -302,6 +302,16 @@
  *   web` render `ui://` resources (`_meta.ui`, legacy `_meta["ui/resourceUri"]`, `/mcp-app-host.html`,
  *   docs/MCP.md "MCP Apps"), while the terminal TUI answers in text, so the reply says the map draws there and is a
  *   link in the terminal.
+ * - oh-my-pi (github.com/can1357/oh-my-pi, `omp`, a fork of pi), read at tag v19.8.8 (commit 70577af,
+ *   2026-12-21) and not run here. Its user-level MCP file is `<agent dir>/mcp.json`: `~/.omp/agent/mcp.json` by
+ *   default, `$PI_CODING_AGENT_DIR/mcp.json` when set, `~/.omp/profiles/<name>/agent/mcp.json` under a named
+ *   profile (`OMP_PROFILE`, else `PI_PROFILE`), and `~/.omp` is `~/<PI_CONFIG_DIR>` when that is set
+ *   (packages/utils/src/dirs.ts, docs/mcp-config.md). Key `mcpServers`, a stdio entry `{ "type": "stdio",
+ *   "command", "args", "env"?, "cwd"? }`; `enabled`, `timeout`, `requestIdFormat`, `platforms` and `instructions`
+ *   on it are the user's. oh-my-pi reads it as plain JSON; a server without `cwd` starts in the session's project
+ *   directory: no `--root`. It expands `${VAR}` / `${VAR:-default}` in `command` and `args`, so a path with `${`
+ *   is refused. MCP Apps: nothing in oh-my-pi reads a `ui://` resource, so the tools answer in text with the link
+ *   to the map.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -309,7 +319,7 @@ import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./set
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -330,6 +340,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   crush: "Crush",
   openhands: "OpenHands",
   codewhale: "Codewhale",
+  omp: "oh-my-pi",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -621,6 +632,31 @@ export function codewhaleConfigFileFor(p: path.PlatformPath, home: string, env: 
   return exists(legacy) ? legacy : primary;
 }
 
+/** oh-my-pi's entry keys that are the user's (docs/mcp-config.md, "Supported server fields"). */
+export const OMP_KEEP = ["enabled", "timeout", "requestIdFormat", "platforms", "instructions", "env", "cwd"] as const;
+
+/** oh-my-pi's active profile (`OMP_PROFILE`, else the legacy `PI_PROFILE`): "default" or empty is none. */
+export function ompProfileFor(env: Record<string, string | undefined>): string | undefined {
+  const raw = env.OMP_PROFILE !== undefined ? env.OMP_PROFILE : env.PI_PROFILE;
+  const name = typeof raw === "string" ? raw.trim() : "";
+  if (!name || name === "default" || name === "." || name === ".." || !/^[A-Za-z0-9._-]+$/.test(name)) return undefined;
+  return name;
+}
+
+/**
+ * oh-my-pi's agent folder (dirs.ts `getAgentDir`): `$VIBE_ATLAS_OMP_DIR` (ours), else `$PI_CODING_AGENT_DIR`
+ * when set (resolved from `cwd`, no profile), else `<config root>/profiles/<profile>/agent` or
+ * `<config root>/agent`, where `<config root>` is `~/<PI_CONFIG_DIR or ".omp">`.
+ */
+export function ompAgentDirFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>, cwd: string): string {
+  if (env.VIBE_ATLAS_OMP_DIR) return env.VIBE_ATLAS_OMP_DIR;
+  const root = p.join(home, env.PI_CONFIG_DIR || ".omp");
+  const profile = ompProfileFor(env);
+  if (profile) return p.join(root, "profiles", profile, "agent");
+  if (env.PI_CODING_AGENT_DIR) return p.resolve(cwd, env.PI_CODING_AGENT_DIR);
+  return p.join(root, "agent");
+}
+
 /** Codewhale's entry keys that are the user's (`McpServerConfig` switches and tuning beside command / args). */
 export const CODEWHALE_KEEP = ["env", "cwd", "url", "transport", "allow_private_network", "disabled", "enabled", "required", "lazy", "enabled_tools", "disabled_tools", "always_allow_tools", "connect_timeout", "execute_timeout", "read_timeout", "headers", "env_headers", "bearer_token_env_var", "scopes", "oauth", "oauth_resource"] as const;
 
@@ -647,6 +683,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return p.join(openhandsPersistenceDir(p, home, env, input.project), "mcp.json");
     case "codewhale":
       return codewhaleConfigFileFor(p, home, env, options.exists ?? isFile);
+    case "omp":
+      return p.join(ompAgentDirFor(p, home, env, input.project), "mcp.json");
     case "opencode":
       return openCodeFile(p, options.global ? openCodeConfigDir(p, home, env) : input.project, options.exists);
     case "copilot":
@@ -692,6 +730,11 @@ export function entryFor(agent: "opencode" | "kilo", input: SetupInput, global?:
 export function entryFor(agent: Exclude<WriteAgent, "opencode" | "kilo">, input: SetupInput, global?: boolean): StdioEntry;
 export function entryFor(agent: WriteAgent, input: SetupInput, global?: boolean): StdioEntry | OpenCodeEntry;
 export function entryFor(agent: WriteAgent, input: SetupInput, global = false): StdioEntry | OpenCodeEntry {
+  // oh-my-pi: starts the server in the session's project folder; its file shape writes type "stdio".
+  if (agent === "omp") {
+    const [command, ...args] = serverArgs(input);
+    return { type: "stdio", command: command!, args };
+  }
   if (agent === "opencode") {
     const server = entryFor("cursor", input, global);
     return { type: "local", command: [server.command, ...server.args], enabled: true };
@@ -738,7 +781,7 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
     trailingCommas: agent === "opencode" || agent === "kilo" || agent === "zed",
     key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : agent === "codewhale" ? "servers" : "mcpServers",
     entry: entryFor(agent, input, options.global),
-    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : {}),
+    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : {}),
   };
 }
 
@@ -1725,6 +1768,12 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("Move or copy Vibe Atlas to a folder without that in its path, or add the entry by hand (vibe-atlas setup prints it).");
     return 1;
   }
+  // oh-my-pi expands ${VAR} / ${VAR:-default} in a server's command and args (docs/mcp-config.md).
+  if (action === "write" && agent === "omp" && [(t.entry as StdioEntry).command, ...(t.entry as StdioEntry).args].some((word) => word.includes("${"))) {
+    say("oh-my-pi expands ${VAR} in a server's command and arguments as an environment variable, and a path here has one, so the entry would start the wrong thing. Nothing changed.");
+    say("Move or copy Vibe Atlas to a folder without ${ in its path, or add the entry by hand (vibe-atlas setup prints it).");
+    return 1;
+  }
   if (action === "write" && (agent === "copilot" || rootFile) && [(t.entry as StdioEntry).command, ...(t.entry as StdioEntry).args].some((word) => word.includes("$"))) {
     say(`${label} reads $ in a server's command and arguments as an environment variable, and a path here has one, so the entry would start the wrong thing. Nothing changed.`);
     say("Move or copy Vibe Atlas to a folder without a $ in its path, or add the entry by hand (vibe-atlas setup prints it).");
@@ -2008,6 +2057,14 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("Codewhale Desktop and codewhale web render MCP Apps views (ui://), so the map can draw in their chat; the terminal TUI does not, and its tools answer in text with the link to the map.");
     say("A project's .codewhale/mcp.json is read only after the workspace is trusted and /mcp approve <digest> approves that exact file; this writes the global one.");
     say("Codewhale users can recap too: vibe-atlas recap --agent codewhale reads what a Codewhale session there touched.");
+    return 0;
+  }
+  if (agent === "omp") {
+    say("That is oh-my-pi's user MCP file: it applies to every project, and oh-my-pi starts the server in the session's project folder, so it maps that folder.");
+    say("Start omp in your project (or run /mcp reload in a running session) and ask it to \"show me the atlas\"; /mcp lists the server.");
+    say("oh-my-pi draws no MCP Apps views (its terminal and ACP hosts read no ui:// resources), so the map does not draw in its chat:");
+    say("the tools answer in text, with the link to open the map in your browser.");
+    say("oh-my-pi users can recap too: vibe-atlas recap --agent omp reads what an oh-my-pi session there touched.");
     return 0;
   }
   if (agent === "opencode") {
