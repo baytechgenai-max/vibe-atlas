@@ -389,6 +389,18 @@
  *   has no `--root`. MCP Apps: FreeHand gives the model one tool, bash, and reaches servers through `freehand mcp`
  *   commands (mcp.py, docs/usage.md); it draws no `ui://` or ext-apps views, so the tools answer in text with the
  *   link to the map.
+ * - Amazon Q CLI (github.com/aws/amazon-q-developer-cli, AWS's terminal agent, the `q` command), read at tag v1.19.7
+ *   (commit cf39ab6, 2025-11-17; the last code commit is from 2025-12-08 and its README now says it only gets critical
+ *   security fixes, succeeded by the closed-source Kiro CLI); Amazon Q was not run here. Its user file is
+ *   `~/.aws/amazonq/mcp.json` (`crates/chat-cli/src/util/paths.rs` `global::MCP_CONFIG` with `home_dir`; there is also
+ *   a per-project `.amazonq/mcp.json`, `workspace::MCP_CONFIG`). One file for every project: `--global` is not taken.
+ *   Servers are the top-level `mcpServers` object (`cli/agent/mcp_config.rs` `McpServerConfig`), a stdio entry
+ *   `{ command, args, env?, timeout?, disabled? }` (`cli/chat/tools/custom_tool.rs` `CustomToolConfig`; `type`
+ *   defaults to `stdio`). Amazon Q reads the file with `serde_json::from_slice`: plain JSON, no comments or trailing
+ *   commas. It starts a stdio server in the folder `q` runs in (`mcp_client/client.rs`): no `--root`. `q mcp add
+ *   --name vibe-atlas --command <command> --args <arg> ...` writes the same entry (`cli/mcp.rs` `AddArgs`; no
+ *   `--scope` is the global file). MCP Apps: nothing in Amazon Q reads a `ui://` resource or the MCP Apps extension
+ *   (a terminal UI), so the tools answer in text with the link to the map.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -396,7 +408,7 @@ import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./set
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "freehand", "deepcode", "vibe", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "freehand", "deepcode", "vibe", "amazon-q", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -424,6 +436,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   pi: "pi",
   freehand: "FreeHand",
   vibe: "Mistral Vibe",
+  "amazon-q": "Amazon Q CLI",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -789,6 +802,9 @@ export function freehandHomeFor(p: path.PlatformPath, home: string, env: Record<
 /** FreeHand's entry keys that are the user's (`freehand mcp add --persistent` sets `persistent`). */
 export const FREEHAND_KEEP = ["persistent"] as const;
 
+/** Amazon Q's entry keys that are the user's (`q mcp add` itself writes `env`, `timeout` and `disabled` on every entry). */
+export const AMAZONQ_KEEP = ["disabled", "env", "timeout"] as const;
+
 /** The file each agent reads its MCP servers from, for the platform the input is for. */
 export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform" | "project">, options: TargetOptions): string {
   const p = input.platform === "win32" ? path.win32 : path.posix;
@@ -826,6 +842,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return p.join(piAgentDirFor(p, home, env, input.project), "mcp.json");
     case "freehand":
       return p.join(freehandHomeFor(p, home, env, input.project), "config.json");
+    case "amazon-q":
+      return p.join(home, ".aws", "amazonq", "mcp.json");
     case "opencode":
       return openCodeFile(p, options.global ? openCodeConfigDir(p, home, env) : input.project, options.exists);
     case "copilot":
@@ -922,7 +940,7 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
     trailingCommas: agent === "opencode" || agent === "kilo" || agent === "zed",
     key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : agent === "codewhale" ? "servers" : agent === "freehand" ? "mcp_servers" : "mcpServers",
     entry: entryFor(agent, input, options.global),
-    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : agent === "pi" ? { keep: PI_KEEP } : agent === "freehand" ? { keep: FREEHAND_KEEP } : {}),
+    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : agent === "pi" ? { keep: PI_KEEP } : agent === "freehand" ? { keep: FREEHAND_KEEP } : agent === "amazon-q" ? { keep: AMAZONQ_KEEP } : {}),
   };
 }
 
@@ -2426,6 +2444,14 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("The Vibe CLI draws no MCP Apps views (its app server sends _meta.ui apps only to a client that asks for them), so the map does not draw in its chat:");
     say("the tools answer in text, with the link to open the map in your browser.");
     say("Mistral Vibe users can recap too: vibe-atlas recap --agent vibe reads what a Mistral Vibe session there touched.");
+    return 0;
+  }
+  if (agent === "amazon-q") {
+    say("That is Amazon Q CLI's user MCP file: it applies to every project, and Amazon Q starts the server in the folder q runs in, so it maps that folder.");
+    say("Start q in your project (q chat) and ask it to \"show me the atlas\"; q mcp list shows vibe-atlas (a project's .amazonq/mcp.json can hold its own).");
+    say("Amazon Q is a terminal and draws no MCP Apps views, so the map does not draw in its chat: the tools answer in text,");
+    say("with the link to open the map in your browser.");
+    say("Amazon Q users can recap too: vibe-atlas recap --agent amazon-q reads what an Amazon Q conversation there touched (its data.sqlite3).");
     return 0;
   }
   if (agent === "opencode") {

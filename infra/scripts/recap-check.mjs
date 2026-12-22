@@ -163,6 +163,11 @@
  *      --agent vibe; the edits' lines from the arguments; the test runs' exit codes from bash's results; a skipped
  *      test, a force push and the CI file flagged; the older log by id prefix; messages.jsonl given by path to
  *      --session; --export labels it.
+ *  43. Amazon Q CLI in a scratch `VIBE_ATLAS_AMAZONQ_DIR` (`data.sqlite3` as Amazon Q v1.19.7 writes it, hand-written:
+ *      `conversations (key, value)`, key the folder, value the ConversationState JSON): sessions, recap and
+ *      --agent amazon-q; the test runs fail then pass from the command results' JSON exit_status; a force push flagged
+ *      and the refused rm not run; the older conversation in another folder by id prefix; data.sqlite3 given by
+ *      path to --session; --export labels it.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -179,6 +184,7 @@ import { hasZstd, writeThreads, zedStory } from "../../backend/tests/support/zed
 import { cliStory, ideStory, writeContinue } from "../../backend/tests/support/continue-fixture.mjs";
 import { currentStory as gooseStory, oldStory as gooseOldStory, subagentStory as gooseSubStory, T0 as GOOSE_T0, writeLegacy, writeSessions } from "../../backend/tests/support/goose-fixture.mjs";
 import { FORK_ID as PI_FORK, MAIN_ID as PI_MAIN, OLD_ID as PI_OLD, forkTail as piForkTail, mainStory as piStory, oldStory as piOldStory, writePiSession } from "../../backend/tests/support/pi-fixture.mjs";
+import { MAIN_ID as AMAZONQ_MAIN, OLD_ID as AMAZONQ_OLD, oldStory as amazonQOldStory, T0 as AMAZONQ_T0, conversationState as amazonQState, mainStory as amazonQStory, writeAmazonQDb } from "../../backend/tests/support/amazon-q-fixture.mjs";
 import { AGENT_CALL as CRUSH_AGENT, mainStory as crushStory, MAIN_ID as CRUSH_MAIN, OLD_ID as CRUSH_OLD, oldStory as crushOldStory, subagentStory as crushSubStory, T0 as CRUSH_T0, writeCrushDb } from "../../backend/tests/support/crush-fixture.mjs";
 import { MAIN_ID as DEEPCODE_MAIN, mainStory as deepcodeStory, OLD_ID as DEEPCODE_OLD, oldStory as deepcodeOldStory, projectCode as deepcodeProjectCode, writeDeepCodeSession } from "../../backend/tests/support/deepcode-fixture.mjs";
 import { MAIN_ID as OPENHANDS_MAIN, mainStory as openhandsStory, OLD_ID as OPENHANDS_OLD, oldStory as openhandsOldStory, writeOpenHandsConversation } from "../../backend/tests/support/openhands-fixture.mjs";
@@ -275,7 +281,8 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const amazonqData = path.join(scratch, "amazonq-data");
+const env = { ...process.env, VIBE_ATLAS_AMAZONQ_DIR: amazonqData, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -329,7 +336,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI or Mistral Vibe session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI or Mistral Vibe or Amazon Q CLI session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1651,6 +1658,38 @@ try {
     const vibeExport = run("recap", vibeRepo, "--agent", "vibe", "--export", vibeHtml);
     const vibeExported = fs.existsSync(vibeHtml) ? fs.readFileSync(vibeHtml, "utf8") : "";
     check("vibe: --export labels the file as a Mistral Vibe session and does not carry the folder's path", vibeExport.status === 0 && vibeExported.includes("Mistral Vibe session") && !vibeExported.includes(vibeRepo), vibeExport.stderr || vibeExport.stdout.slice(0, 300));
+  }
+
+  // --- 43. Amazon Q CLI (2026-12-22) ----------------------------------------------------------------
+  {
+    const amazonqRepo = newRepo(path.join("amazonq-work", "app"));
+    const amazonqOldRepo = newRepo(path.join("amazonq-work", "old"));
+    const amazonqDb = await writeAmazonQDb(amazonqData, [
+      { key: amazonqRepo, state: amazonQState(AMAZONQ_MAIN, amazonQStory(amazonqRepo)) },
+      { key: amazonqOldRepo, state: amazonQState(AMAZONQ_OLD, amazonQOldStory(amazonqOldRepo)) },
+    ]);
+    const amazonqList = run("sessions", amazonqRepo, "--agent", "amazon-q");
+    check("amazon-q: sessions lists the conversation as Amazon Q CLI's", amazonqList.status === 0 && amazonqList.stdout.includes("Amazon Q CLI"), amazonqList.stdout || amazonqList.stderr);
+    const amazonqJson = JSON.parse(run("recap", amazonqRepo, "--agent", "amazon-q", "--json").stdout || "{}");
+    check(
+      "amazon-q: recap reads data.sqlite3; the test runs fail then pass from the results' JSON; the refused rm never ran",
+      amazonqJson.source === "amazon-q" && amazonqJson.session === AMAZONQ_MAIN && amazonqJson.edited?.length === 3 && amazonqJson.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && amazonqJson.toolCalls === 23,
+      { source: amazonqJson.source, session: amazonqJson.session, edited: amazonqJson.edited?.length, toolCalls: amazonqJson.toolCalls, checks: amazonqJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const amazonqText = run("recap", amazonqRepo, "--agent", "amazon-q");
+    check(
+      "amazon-q: the text recap names the session, flags the force push and says the failed edit changed nothing",
+      amazonqText.status === 0 && amazonqText.stdout.includes(`Amazon Q CLI session ${AMAZONQ_MAIN.slice(0, 8)}`) && amazonqText.stdout.includes("git push --force origin main  (force push)") && amazonqText.stdout.includes("1 edit failed and changed nothing."),
+      amazonqText.stdout.split("\n").slice(0, 12).join("\n") || amazonqText.stderr,
+    );
+    const amazonqOld = JSON.parse(run("recap", amazonqOldRepo, "--agent", "amazon-q", "--session", AMAZONQ_OLD.slice(0, 8), "--json").stdout || "{}");
+    check("amazon-q: an older conversation in its folder is read by id prefix; its run passed", amazonqOld.source === "amazon-q" && amazonqOld.edited?.length === 1 && amazonqOld.checks?.[0]?.outcome === "pass", { edited: amazonqOld.edited?.length, checks: amazonqOld.checks });
+    const amazonqPath = JSON.parse(run("recap", amazonqRepo, "--session", amazonqDb, "--json").stdout || "{}");
+    check("amazon-q: --session <data.sqlite3> is read as Amazon Q CLI's, its newest conversation", amazonqPath.source === "amazon-q" && amazonqPath.session === AMAZONQ_MAIN, { source: amazonqPath.source, session: amazonqPath.session });
+    const amazonqHtml = path.join(scratch, "amazonq-recap.html");
+    const amazonqExport = run("recap", amazonqRepo, "--agent", "amazon-q", "--export", amazonqHtml);
+    const amazonqExported = fs.existsSync(amazonqHtml) ? fs.readFileSync(amazonqHtml, "utf8") : "";
+    check("amazon-q: --export labels the file as an Amazon Q CLI session and does not carry the folder's path", amazonqExport.status === 0 && amazonqExported.includes("Amazon Q CLI session") && !amazonqExported.includes(amazonqRepo), amazonqExport.stderr || amazonqExport.stdout.slice(0, 300));
   }
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));

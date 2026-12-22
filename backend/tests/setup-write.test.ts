@@ -106,9 +106,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, amazon-q, claude-desktop or vscode.');
   });
 });
 
@@ -308,6 +308,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("vibe", posix, { home: "/home/ana", env: { VIBE_HOME: "~/vibe-cfg" } })).toBe("/home/ana/vibe-cfg/config.toml");
     expect(configFile("vibe", posix, { home: "/home/ana", env: { VIBE_HOME: "cfg/vibe" } })).toBe("/home/ana/work/shop/cfg/vibe/config.toml");
     expect(vibeHomeDirFor(path.posix, "/home/ana", {}, "/home/ana/work/shop")).toBe("/home/ana/.vibe");
+    expect(configFile("amazon-q", posix, options)).toBe("/home/ana/.aws/amazonq/mcp.json");
+    expect(configFile("amazon-q", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/.aws/amazonq/mcp.json");
   });
 
   test("Windows paths", () => {
@@ -355,6 +357,7 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("freehand", win, { home: "C:\\Users\\Ana Li", env: { FREEHAND_HOME: "D:\\fh" } })).toBe("D:\\fh\\config.json");
     expect(configFile("vibe", win, home)).toBe("C:\\Users\\Ana Li\\.vibe\\config.toml");
     expect(configFile("vibe", win, { home: "C:\\Users\\Ana Li", env: { VIBE_HOME: "D:\\vibe" } })).toBe("D:\\vibe\\config.toml");
+    expect(configFile("amazon-q", win, home)).toBe("C:\\Users\\Ana Li\\.aws\\amazonq\\mcp.json");
     expect(configFile("claude-desktop", win, home)).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Claude\\claude_desktop_config.json");
     expect(configFile("vscode", win, home)).toBe("C:\\work\\shop\\.vscode\\mcp.json");
     expect(configFile("opencode", win, home)).toBe("C:\\work\\shop\\opencode.json");
@@ -410,6 +413,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     // Mistral Vibe: `[[mcp_servers]]` gets the same { command, args } as Kimi CLI, started in its session folder.
     expect(entryFor("vibe", posix)).toEqual(SERVER);
     expect(entryFor("vibe", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
+    // Amazon Q CLI: { command, args } in ~/.aws/amazonq/mcp.json, started in the folder q runs in.
+    expect(entryFor("amazon-q", posix)).toEqual(SERVER);
+    expect(entryFor("amazon-q", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
     // Copilot CLI: its own `local` type, all tools, no --root (it starts the server in the folder it runs in).
     expect(entryFor("copilot", posix)).toEqual({ type: "local", ...SERVER, tools: ["*"] });
     // Cline: an editor's extension host, so Claude Desktop's entry (absolute Node, --root the project) with Cline's own `type`.
@@ -839,6 +845,7 @@ describe("setup --write: in a temporary HOME", () => {
     pi: () => path.join(home, ".pi", "agent", "mcp.json"),
     freehand: () => path.join(home, ".freehand", "config.json"),
     vibe: () => path.join(home, ".vibe", "config.toml"),
+    "amazon-q": () => path.join(home, ".aws", "amazonq", "mcp.json"),
     opencode: () => path.join(project, "opencode.json"),
     copilot: () => path.join(home, ".copilot", "mcp-config.json"),
     cline: () => path.join(home, ".cline", "data", "settings", "cline_mcp_settings.json"),
@@ -867,11 +874,12 @@ describe("setup --write: in a temporary HOME", () => {
     crush: `{\n  "$schema": "https://charm.land/crush.json",\n  "options": { "debug": false },\n  "mcp": {\n    "github": {\n      "type": "stdio",\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "$(cat ~/.gh-token)" },\n      "disabled_tools": ["delete_repo"]\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp"\n    }\n  }\n}\n`,
     // As OpenHands CLI's `openhands mcp add` writes it (fastmcp MCPConfig, json.dumps(indent=2)), with its own `enabled` on an entry.
     openhands: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "transport": "stdio",\n      "enabled": true,\n      "env": {\n        "GITHUB_TOKEN": "x"\n      }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp",\n      "transport": "http"\n    }\n  }\n}`,
- 
     // Deep Code CLI's settings.json: the env block and other settings beside mcpServers, plain JSON.
-    deepcode: `{\n  "env": {\n    "MODEL": "deepseek-v4-pro",\n    "BASE_URL": "https://api.deepseek.com",\n    "API_KEY": "sk-x"\n  },\n  "thinkingEnabled": true,\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": {\n        "GITHUB_TOKEN": "x"\n      }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp"\n    }\n  }\n}`,    // Codewhale: `servers` with the user's own switches on an entry (crates/mcp/src/config.rs).
+    deepcode: `{\n  "env": {\n    "MODEL": "deepseek-v4-pro",\n    "BASE_URL": "https://api.deepseek.com",\n    "API_KEY": "sk-x"\n  },\n  "thinkingEnabled": true,\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": {\n        "GITHUB_TOKEN": "x"\n      }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp"\n    }\n  }\n}`,
     // As pi's mcp.json is written: plain JSON, other servers (one with a $schema, one HTTP) as they were.
     pi: `{\n  "$schema": "https://pi.dev/schemas/mcp.schema.json",\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "exposure": "direct"\n    },\n    "docs": {\n      "url": "https://example.com/mcp",\n      "headers": { "Authorization": "Bearer x" }\n    }\n  }\n}\n`,
+    // As `q mcp add` writes it (serde_json::to_string_pretty, plain JSON), env, timeout and disabled on every entry.
+    "amazon-q": `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": {},\n      "timeout": 120000,\n      "disabled": false\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp"\n    }\n  }\n}`,
     // Codewhale: `servers` with the user's own switches on an entry (crates/mcp/src/config.rs).
     codewhale: `{\n  "timeouts": { "connect_timeout": 30 },\n  "servers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "disabled": false,\n      "enabled_tools": ["list_issues"],\n      "env": { "GITHUB_TOKEN": "x" }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp"\n    }\n  }\n}\n`,
     // Forge reads it with serde_json (plain JSON, mcpServers only), stdio entries { command, args, env?, timeout?, disable? }.
@@ -982,6 +990,12 @@ describe("setup --write: in a temporary HOME", () => {
         expect(parsed.$schema).toBe("https://pi.dev/schemas/mcp.schema.json");
         expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp", args: [], env: { GITHUB_TOKEN: "x" }, exposure: "direct" });
         expect(parsed.mcpServers.docs).toEqual({ url: "https://example.com/mcp", headers: { Authorization: "Bearer x" } });
+      }
+      if (agent === "amazon-q") {
+        // Amazon Q reads plain JSON (serde_json): the other servers and their keys stay; the new entry is { command, args }.
+        const parsed = JSON.parse(after);
+        expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp", args: [], env: {}, timeout: 120000, disabled: false });
+        expect(parsed.mcpServers.context7).toEqual({ type: "http", url: "https://mcp.context7.com/mcp" });
         expect(parsed.mcpServers["vibe-atlas"]).toEqual(SERVER);
       }
       if (agent === "codewhale") {
@@ -1951,6 +1965,25 @@ describe("setup --write: in a temporary HOME", () => {
     expect(JSON.parse(fs.readFileSync(custom, "utf8")).servers["vibe-atlas"]).toEqual(SERVER);
   });
 
+  test("amazon-q: writes ~/.aws/amazonq/mcp.json; the keys q mcp add itself sets on an entry are kept and count as unchanged", async () => {
+    const file = path.join(home, ".aws", "amazonq", "mcp.json");
+    expect(await run("amazon-q")).toBe(0);
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).mcpServers["vibe-atlas"]).toEqual(SERVER);
+    expect(output).toContain("vibe-atlas recap --agent amazon-q");
+    expect(output).toContain("draws no MCP Apps views");
+    // An entry q mcp add wrote (env, timeout, disabled) in front of the same command: nothing to change.
+    fs.writeFileSync(file, JSON.stringify({ mcpServers: { "vibe-atlas": { ...SERVER, env: {}, timeout: 120000, disabled: false } } }, null, 2) + "\n");
+    output = "";
+    expect(await run("amazon-q")).toBe(0);
+    expect(output).toContain("nothing to change");
+    // The user disabled it: kept on update.
+    fs.writeFileSync(file, JSON.stringify({ mcpServers: { "vibe-atlas": { command: "node", args: ["/old/index.js"], disabled: true, timeout: 5000 } } }, null, 2) + "\n");
+    output = "";
+    expect(await run("amazon-q")).toBe(0);
+    const entry = JSON.parse(fs.readFileSync(file, "utf8")).mcpServers["vibe-atlas"];
+    expect(entry).toEqual({ ...SERVER, disabled: true, timeout: 5000 });
+  });
+
   test("crush: the user's own keys on the entry are kept on update; a $ in a path is written so Crush's expansion gives it back", async () => {
     const file = path.join(home, "c", "crush.json");
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -2313,6 +2346,13 @@ describe("setup: the printed Gemini CLI line", () => {
     expect(winLine).toBe('freehand mcp add vibe-atlas -- node "C:\\Users\\Ana Li\\vibe-atlas\\backend\\dist\\index.js" --stdio --live');
     expect(setupText(posix)).toContain("recap --agent freehand /home/ana/work/shop");
     expect(setupText(posix)).toContain("$FREEHAND_HOME");
+  test("amazon-q: the q mcp add line and setup --write amazon-q", () => {
+    const line = setupText(posix).split("\n").find((l) => l.trim().startsWith("q mcp add"))!.trim();
+    expect(line).toBe("q mcp add --name vibe-atlas --command node --args '/home/ana/code/vibe atlas/backend/dist/index.js' --args --stdio --args --live");
+    const winLine = setupText(win).split("\n").find((l) => l.trim().startsWith("q mcp add"))!.trim();
+    expect(winLine).toBe('q mcp add --name vibe-atlas --command node --args "C:\\Users\\Ana Li\\vibe-atlas\\backend\\dist\\index.js" --args --stdio --args --live');
+    expect(setupText(posix)).toContain("recap --agent amazon-q /home/ana/work/shop");
+    expect(setupText(posix)).toContain("~/.aws/amazonq/mcp.json");
   });
 
   test("crushLiteral: $, backquotes and backslashes before them escaped; anything else as it is", () => {
