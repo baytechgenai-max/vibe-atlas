@@ -1154,7 +1154,7 @@ async function probeEventLog(file: string): Promise<{ schema?: number; type?: st
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
     const prefix = buffer.toString("utf8", 0, bytesRead);
     const start = prefix.search(/\S/);
-    if (start < 0) return {};
+    if (start < 0 || prefix[start] !== "{") return {}; // the first record must be an object (Go's header probe)
     const end = firstJsonObjectEnd(prefix, start);
     const head = end > 0 ? prefix.slice(start, end) : prefix.slice(start);
     const schemaMatch = /"schema_version"\s*:\s*(\d+)/.exec(head);

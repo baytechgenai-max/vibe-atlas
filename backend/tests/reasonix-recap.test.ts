@@ -433,6 +433,16 @@ describe("Reasonix event-log edges: probe, append index 0, pretty-printed head, 
     const meta2: TranscriptMeta = { wantPrompt: true };
     await loadReasonixSession(session(first), repo, meta2);
     expect(meta2.prompt).toBe("checkpoint text");
+    // A first record that is not an object (null) is no head either, though the next record looks native.
+    const nul = "20261220-113000.000000000-deepseek-flash";
+    fs.writeFileSync(path.join(folder, `${nul}.jsonl`), jsonl([user("checkpoint text", 0)]));
+    fs.writeFileSync(
+      path.join(folder, `${nul}.events.jsonl`),
+      "null\n" + JSON.stringify({ schema_version: 1, type: "replace", messages: [user("not the head", 0)] }) + "\n",
+    );
+    const meta3: TranscriptMeta = { wantPrompt: true };
+    await loadReasonixSession(session(nul), repo, meta3);
+    expect(meta3.prompt).toBe("checkpoint text");
   });
 
   test("a 1.x fork without from starts an empty head; a rewind without to empties its head; a fork without new_head stops the fold", async () => {
