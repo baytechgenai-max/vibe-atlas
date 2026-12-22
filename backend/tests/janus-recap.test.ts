@@ -225,6 +225,39 @@ describe("Janus session files on disk", () => {
     expect(await findJanusSessions([project2], e2)).toEqual([]);
   });
 
+  test("--session: a file in a project's own .janus/settings.json sessionDir (relative or shared) or a relative $JANUS_CODING_AGENT_SESSION_DIR is Janus's, resolved from the header cwd", async () => {
+    const e3 = { VIBE_ATLAS_JANUS_DIR: path.join(tmp, "agent3"), VIBE_ATLAS_PI_DIR: path.join(tmp, "pi-agent-3") };
+    const project = path.join(tmp, "own-settings-project");
+    fs.mkdirSync(path.join(project, ".janus"), { recursive: true });
+    fs.writeFileSync(path.join(project, ".janus", "settings.json"), JSON.stringify({ sessionDir: "janus-sessions" }));
+    const dir = path.join(project, "janus-sessions");
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `2026-12-20T11-00-00-000Z_${MAIN_ID}.jsonl`);
+    fs.writeFileSync(file, JSON.stringify({ type: "session", version: 3, id: MAIN_ID, timestamp: "2026-12-20T11:00:00.000Z", cwd: project }) + "\n" + text(oldStory(project)));
+    expect(await isJanusSession(file, e3)).toBe(true);
+    expect(await agentOfFile(file, e3)).toBe("janus");
+    // An absolute sessionDir in the project's settings, in a folder that is not under the project.
+    const shared = path.join(tmp, "shared-janus-sessions");
+    fs.mkdirSync(shared, { recursive: true });
+    fs.writeFileSync(path.join(project, ".janus", "settings.json"), JSON.stringify({ sessionDir: shared }));
+    const sharedFile = path.join(shared, `2026-12-20T11-05-00-000Z_${OLD_ID}.jsonl`);
+    fs.writeFileSync(sharedFile, JSON.stringify({ type: "session", version: 3, id: OLD_ID, timestamp: "2026-12-20T11:05:00.000Z", cwd: project }) + "\n" + text(oldStory(project)));
+    expect(await isJanusSession(sharedFile, e3)).toBe(true);
+    // A file in that folder whose header names another folder is not Janus's (pi lists by header cwd too).
+    const elsewhere = path.join(tmp, "somewhere-else");
+    fs.mkdirSync(elsewhere, { recursive: true });
+    const otherFile = path.join(shared, `2026-12-20T11-06-00-000Z_99999999-0000-4000-8000-000000000009.jsonl`);
+    fs.writeFileSync(otherFile, JSON.stringify({ type: "session", version: 3, id: "99999999-0000-4000-8000-000000000009", timestamp: "2026-12-20T11:06:00.000Z", cwd: elsewhere }) + "\n");
+    expect(await isJanusSession(otherFile, e3)).toBe(false);
+    // A relative JANUS_CODING_AGENT_SESSION_DIR (from the folder Janus started in = the header cwd), no project settings.
+    const relProject = path.join(tmp, "relative-env-project");
+    const relDir = path.join(relProject, "rel-sessions");
+    fs.mkdirSync(relDir, { recursive: true });
+    const relFile = path.join(relDir, `2026-12-20T11-10-00-000Z_${FORK_ID}.jsonl`);
+    fs.writeFileSync(relFile, JSON.stringify({ type: "session", version: 3, id: FORK_ID, timestamp: "2026-12-20T11:10:00.000Z", cwd: relProject }) + "\n" + text(oldStory(relProject)));
+    expect(await isJanusSession(relFile, { ...e3, JANUS_CODING_AGENT_SESSION_DIR: "rel-sessions" })).toBe(true);
+  });
+
   test("nearestSessionFolder finds the folder above one with Janus sessions; newestJanusFolders names the folders", async () => {
     const sub = path.join(ROOT, "src");
     const home = path.join(tmp, "home");

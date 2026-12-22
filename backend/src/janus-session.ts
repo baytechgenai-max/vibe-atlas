@@ -135,14 +135,30 @@ function idFromName(name: string): string {
 
 /** Whether a file is a Janus session: a pi-format header line, inside Janus's sessions folder. */
 export async function isJanusSession(file: string, env: Env = process.env): Promise<boolean> {
-  if (!(await readHeader(file))) return false;
+  const header = await readHeader(file);
+  if (!header) return false;
   const agentDir = janusAgentDir(env);
   const home = homeOf(env, process.platform);
   const p = process.platform === "win32" ? path.win32 : path.posix;
   const roots = [p.join(agentDir, "sessions")];
+  // `$JANUS_CODING_AGENT_SESSION_DIR` and the agent directory's `sessionDir` are relative from the folder Janus
+  // started in, which the header names (`cwd`; the process's folder when the header has none).
+  const started = header.cwd ? p.resolve(header.cwd) : process.cwd();
   const custom = str(env.JANUS_CODING_AGENT_SESSION_DIR) ?? str((await readJson(p.join(agentDir, "settings.json")))?.sessionDir);
-  if (custom) roots.push(resolveFrom(p, custom, home, process.cwd()));
+  if (custom) roots.push(resolveFrom(p, custom, home, started));
+  // A project's own `.janus/settings.json` `sessionDir` (relative from the project, or absolute): the header's `cwd`
+  // names the project, and its folders above the file's folder stand in when the header has none.
   const resolved = path.resolve(file);
+  const fileDir = path.dirname(resolved);
+  const projects = header.cwd ? [p.resolve(header.cwd)] : [];
+  for (let at = fileDir, up = path.dirname(at), n = 0; n < 16 && at !== up; at = up, up = path.dirname(at), n++) projects.push(at);
+  for (const project of projects) {
+    const setting = str((await readJson(p.join(project, ".janus", "settings.json")))?.sessionDir);
+    if (!setting) continue;
+    if (!samePath(resolveFrom(p, setting, home, project), fileDir, process.platform)) continue;
+    if (header.cwd && !samePath(header.cwd, project, process.platform)) continue;
+    roots.push(fileDir);
+  }
   return roots.some((root) => {
     const rel = path.relative(path.resolve(root), resolved);
     return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
