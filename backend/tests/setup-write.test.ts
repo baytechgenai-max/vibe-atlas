@@ -2353,7 +2353,10 @@ describe("setup --write: in a temporary HOME", () => {
     expect(JSON.parse(fs.readFileSync(path.join(home, ".claude.json"), "utf8")).mcpServers["vibe-atlas"].type).toBe("stdio");
     expect(cli("--remove", "gemini", "--yes").status).toBe(0);
     expect(JSON.parse(fs.readFileSync(path.join(home, ".gemini", "settings.json"), "utf8"))).toEqual({ mcpServers: {} });
-    expect(cli("--write", "aider").status).toBe(2);
+    // Aider has no MCP client: named, writes nothing, says so (exit 0).
+    const aider = cli("--write", "aider");
+    expect(aider.status).toBe(0);
+    expect(aider.stdout).toContain("Aider has no MCP client");
     // Copilot CLI: ~/.copilot/mcp-config.json, written and taken out again; the root .mcp.json only with the flag.
     expect(cli("--write", "copilot").status).toBe(1);
     expect(fs.existsSync(path.join(home, ".copilot"))).toBe(false);
