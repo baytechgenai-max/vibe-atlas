@@ -30,6 +30,9 @@ import {
   planToml,
   planVibeToml,
   removeVibeToml,
+  planReasonixToml,
+  removeReasonixToml,
+  reasonixHomeFor,
   vibeHomeDirFor,
   planYaml,
   removeJson,
@@ -81,6 +84,8 @@ describe("setup --write: parsing", () => {
     expect(parseArgs(["setup", "--remove", "mimocode"], {})).toMatchObject({ setupWrite: { action: "remove", agent: "mimocode" } });
     expect(parseArgs(["setup", "--write", "copilot", "--yes"], {})).toMatchObject({ yes: true, setupWrite: { action: "write", agent: "copilot" } });
     expect(parseArgs(["setup", "--write", "janus"], {})).toMatchObject({ setupWrite: { action: "write", agent: "janus" } });
+    expect(parseArgs(["setup", "--write", "reasonix"], {})).toMatchObject({ setupWrite: { action: "write", agent: "reasonix" } });
+    expect(parseArgs(["setup", "--remove", "reasonix"], {})).toMatchObject({ setupWrite: { action: "remove", agent: "reasonix" } });
     // Cline: --editor picks its settings file; only for cline.
     expect(parseArgs(["setup", "--write", "cline", "--yes"], {})).toMatchObject({ yes: true, setupWrite: { action: "write", agent: "cline" } });
     expect(parseArgs(["setup", "--write", "cline"], {}).editor).toBeUndefined();
@@ -110,9 +115,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, freehand, deepcode, vibe, amazon-q, codebuff, jcode, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff, jcode, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "windsurf"], {})).toThrow('--remove: unknown agent "windsurf". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, freehand, deepcode, vibe, amazon-q, codebuff, jcode, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "windsurf"], {})).toThrow('--remove: unknown agent "windsurf". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff, jcode, claude-desktop or vscode.');
     // Aider has no MCP client: --write/--remove name it (so the answer says why) instead of "unknown agent".
     expect(parseArgs(["setup", "--write", "aider"], {})).toMatchObject({ setupWrite: { action: "write", agent: "aider" } });
     expect(parseArgs(["setup", "--remove", "aider", "--yes"], {})).toMatchObject({ yes: true, setupWrite: { action: "remove", agent: "aider" } });
@@ -146,6 +151,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("crush", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/.config/crush/crush.json");
     expect(configFile("vibe", posix, options)).toBe("/home/ana/.vibe/config.toml");
     expect(configFile("vibe", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/.vibe/config.toml");
+    expect(configFile("reasonix", posix, options)).toBe("/home/ana/.reasonix/config.toml");
+    expect(configFile("reasonix", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/.reasonix/config.toml");
     expect(configFile("claude-desktop", posix, options)).toBe("/home/ana/.config/Claude/claude_desktop_config.json");
     expect(configFile("claude-desktop", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/Library/Application Support/Claude/claude_desktop_config.json");
     expect(configFile("vscode", posix, options)).toBe("/home/ana/work/shop/.vscode/mcp.json");
@@ -369,6 +376,11 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("vibe", posix, { home: "/home/ana", env: { VIBE_HOME: "~/vibe-cfg" } })).toBe("/home/ana/vibe-cfg/config.toml");
     expect(configFile("vibe", posix, { home: "/home/ana", env: { VIBE_HOME: "cfg/vibe" } })).toBe("/home/ana/work/shop/cfg/vibe/config.toml");
     expect(vibeHomeDirFor(path.posix, "/home/ana", {}, "/home/ana/work/shop")).toBe("/home/ana/.vibe");
+    // DeepSeek Reasonix: $REASONIX_HOME moves the home folder (tilde and relative as Reasonix's expandDirValue); config is <home>/config.toml.
+    expect(configFile("reasonix", posix, { home: "/home/ana", env: { REASONIX_HOME: "/srv/rx" } })).toBe("/srv/rx/config.toml");
+    expect(configFile("reasonix", posix, { home: "/home/ana", env: { REASONIX_HOME: "~/rx-cfg" } })).toBe("/home/ana/rx-cfg/config.toml");
+    expect(configFile("reasonix", posix, { home: "/home/ana", env: { REASONIX_HOME: "cfg/rx" } })).toBe("/home/ana/work/shop/cfg/rx/config.toml");
+    expect(reasonixHomeFor(path.posix, "/home/ana", {}, "/home/ana/work/shop")).toBe("/home/ana/.reasonix");
     expect(configFile("amazon-q", posix, options)).toBe("/home/ana/.aws/amazonq/mcp.json");
     expect(configFile("amazon-q", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/.aws/amazonq/mcp.json");
   });
@@ -426,6 +438,10 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("freehand", win, { home: "C:\\Users\\Ana Li", env: { FREEHAND_HOME: "D:\\fh" } })).toBe("D:\\fh\\config.json");
     expect(configFile("vibe", win, home)).toBe("C:\\Users\\Ana Li\\.vibe\\config.toml");
     expect(configFile("vibe", win, { home: "C:\\Users\\Ana Li", env: { VIBE_HOME: "D:\\vibe" } })).toBe("D:\\vibe\\config.toml");
+    // Reasonix on Windows: %APPDATA%\reasonix, else <home>\AppData\Roaming\reasonix; REASONIX_HOME wins.
+    expect(configFile("reasonix", win, home)).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\reasonix\\config.toml");
+    expect(configFile("reasonix", win, { home: "C:\\Users\\Ana Li", env: { APPDATA: "D:\\AppData\\Roaming" } })).toBe("D:\\AppData\\Roaming\\reasonix\\config.toml");
+    expect(configFile("reasonix", win, { home: "C:\\Users\\Ana Li", env: { REASONIX_HOME: "D:\\rx" } })).toBe("D:\\rx\\config.toml");
     expect(configFile("amazon-q", win, home)).toBe("C:\\Users\\Ana Li\\.aws\\amazonq\\mcp.json");
     expect(configFile("claude-desktop", win, home)).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Claude\\claude_desktop_config.json");
     expect(configFile("vscode", win, home)).toBe("C:\\work\\shop\\.vscode\\mcp.json");
@@ -485,6 +501,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     // Janus runs the pi engine: the same { command, args } entry.
     expect(entryFor("janus", posix)).toEqual(SERVER);
     expect(entryFor("janus", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
+    // Reasonix: reasonix mcp add's { command, args } (stdio is the default type), started in the session's working folder.
+    expect(entryFor("reasonix", posix)).toEqual(SERVER);
+    expect(entryFor("reasonix", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
     // FreeHand: `freehand mcp add`'s { command, args }, started in the folder freehand runs in.
     expect(entryFor("freehand", posix)).toEqual(SERVER);
     expect(entryFor("freehand", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
@@ -848,6 +867,57 @@ describe("setup --write: Mistral Vibe's TOML", () => {
   });
 });
 
+describe("setup --write: DeepSeek Reasonix's TOML", () => {
+  const updated = { command: "node", args: ["/new/index.js", "--stdio"] };
+  const withAtlas = `# my reasonix config\n[ui]\ntheme = "auto"\n\n# a remote server\n[[plugins]]\nname = "github"\ncommand = "gh-mcp"\nargs = []\n\n# Atlas, keep this comment\n[[plugins]]\nname = "vibe-atlas"\ncommand = "old"   # was\nargs = ["1"]\ntype = "stdio"\nauto_start = false\ntimeout_seconds = 120\n`;
+  // Only the values change: the trailing comment on `command` and the user's own keys stay as written.
+  const edited = `# my reasonix config\n[ui]\ntheme = "auto"\n\n# a remote server\n[[plugins]]\nname = "github"\ncommand = "gh-mcp"\nargs = []\n\n# Atlas, keep this comment\n[[plugins]]\nname = "vibe-atlas"\ncommand = "node"   # was\nargs = ["/new/index.js", "--stdio"]\ntype = "stdio"\nauto_start = false\ntimeout_seconds = 120\n`;
+
+  test("a fresh file: the [[plugins]] block reasonix mcp add writes (no type key: stdio is the default)", () => {
+    expect(planReasonixToml(null, updated)).toEqual({
+      status: "add",
+      text: `[[plugins]]\nname = "vibe-atlas"\ncommand = "node"\nargs = ["/new/index.js", "--stdio"]\n`,
+    });
+  });
+
+  test("an update replaces only command and args: comments and the user's keys on the entry stay", () => {
+    expect(planReasonixToml(withAtlas, updated)).toEqual({ status: "update", text: edited });
+    expect(planReasonixToml(edited, updated)).toEqual({ status: "same", text: edited });
+  });
+
+  test("appended after the other servers, after one blank line; removed cleanly; absent when not there", () => {
+    const base = `[ui]\ntheme = "auto"\n\n[[plugins]]\nname = "github"\ncommand = "gh-mcp"\nargs = []\n`;
+    const added = planReasonixToml(base, updated);
+    expect(added.status).toBe("add");
+    expect(added.text).toBe(`${base}\n[[plugins]]\nname = "vibe-atlas"\ncommand = "node"\nargs = ["/new/index.js", "--stdio"]\n`);
+    expect(removeReasonixToml(added.text)).toEqual({ status: "remove", text: base });
+    expect(removeReasonixToml(withAtlas).text).toBe(withAtlas.slice(0, withAtlas.indexOf('[[plugins]]\nname = "vibe-atlas"')));
+    expect(removeReasonixToml(base).status).toBe("absent");
+    expect(removeReasonixToml(null)).toEqual({ status: "absent", text: "" });
+  });
+
+  test("a subtable of a user's server ([plugins.env]) stays with it; Windows paths are escaped; CRLF kept; a non-stdio entry is rewritten", () => {
+    const text = `[[plugins]]\nname = "github"\ncommand = "gh-mcp"\nargs = []\n[plugins.env]\nA = "1"\n`;
+    const added = planReasonixToml(text, updated);
+    expect(added.text.startsWith(text)).toBe(true);
+    expect(removeReasonixToml(added.text).text).toBe(text);
+    const entry = { command: "cmd", args: ["/c", "C:\\Users\\Ana \"Li\"\\x.js"] };
+    const written = planReasonixToml(null, entry).text;
+    expect(written).toContain(`args = ["/c", "C:\\\\Users\\\\Ana \\"Li\\"\\\\x.js"]`);
+    expect(planReasonixToml(written, entry).status).toBe("same");
+    expect(planReasonixToml(written.replace(/\n/g, "\r\n"), entry).status).toBe("same");
+    // An entry that is an HTTP server named vibe-atlas is replaced by the stdio block.
+    const http = `[[plugins]]\nname = "vibe-atlas"\ntype = "http"\nurl = "https://example.com/mcp"\n`;
+    expect(planReasonixToml(http, updated)).toEqual({ status: "update", text: `[[plugins]]\nname = "vibe-atlas"\ncommand = "node"\nargs = ["/new/index.js", "--stdio"]\n` });
+  });
+
+  test("a file written in a form Reasonix does not read is refused and left alone", () => {
+    expect(() => planReasonixToml(`[plugins.vibe-atlas]\ncommand = "node"\n`, updated)).toThrow(/does not read/);
+    expect(() => planReasonixToml(`plugins = [{ name = "vibe-atlas" }]\n`, updated)).toThrow(ConfigError);
+    expect(() => planReasonixToml(`[[plugins]]\nname = "vibe-atlas"\ncommand = "node"\n[[plugins]]\nname = "vibe-atlas"\ncommand = "x"\n`, updated)).toThrow(/entries named vibe-atlas/);
+  });
+});
+
 describe("setup --write: Continue's block file", () => {
   const entry = { command: "/n/node", args: ["/a/index.js", "--stdio", "--live"], env: { PATH: "/n" } };
   test("the YAML: Continue's block shape, strings double-quoted, the user's connectionTimeout kept", () => {
@@ -934,6 +1004,7 @@ describe("setup --write: in a temporary HOME", () => {
     janus: () => path.join(home, ".janus", "agent", "mcp.json"),
     freehand: () => path.join(home, ".freehand", "config.json"),
     vibe: () => path.join(home, ".vibe", "config.toml"),
+    reasonix: () => path.join(home, ".reasonix", "config.toml"),
     "amazon-q": () => path.join(home, ".aws", "amazonq", "mcp.json"),
     codebuff: () => path.join(home, ".agents", "mcp.json"),
     jcode: () => path.join(home, ".jcode", "mcp.json"),
@@ -987,6 +1058,8 @@ describe("setup --write: in a temporary HOME", () => {
     freehand: `{\n "provider": "openai-responses",\n "model": "gpt-6.1-sol",\n "mcp_servers": {\n  "github": {\n   "command": "gh-mcp",\n   "args": [],\n   "env": {\n    "GITHUB_TOKEN": "x"\n   },\n   "persistent": true\n  }\n }\n}\n`,
     // A user config.toml as Vibe's docs and `vibe mcp add` (tomlkit) write it: comments, other sections, one [[mcp_servers]].
     vibe: `# my vibe config\nactive_model = "devstral-small"\n\n[session_logging]\nsave_dir = "~/vibe-logs" # keep\n\n# a remote server\n[[mcp_servers]]\nname = "github"\ntransport = "stdio"\ncommand = "gh-mcp"\nargs = []\n\n[[mcp_servers]]\nname = "linear"\ntransport = "http"\nurl = "https://mcp.linear.app/mcp"\n`,
+    // As the user's Reasonix config.toml is: TOML with comments and another [[plugins]] server (no vibe-atlas yet).
+    reasonix: `# my reasonix config\n[ui]\ntheme = "auto" # keep\n\n# a remote server\n[[plugins]]\nname = "github"\ncommand = "gh-mcp"\nargs = []\n`,
     opencode: `{\n  "$schema": "https://opencode.ai/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n}\n`,
     // As MiMo Code's configs are written (JSONC, comments and trailing commas): its own schema and keys.
     mimocode: `{\n  "$schema": "https://mimo.xiaomi.com/mimocode/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n  "model": "xiaomi/mimo-v2.5",\n}\n`,
@@ -1006,7 +1079,7 @@ describe("setup --write: in a temporary HOME", () => {
       const file = files[agent]();
       expect(await run(agent)).toBe(0);
       expect(output).toContain(`--- /dev/null\n+++ ${file}`);
-      expect(output).toContain(`+${agent === "codex" || agent === "open-interpreter" ? "[mcp_servers.vibe-atlas]" : agent === "vibe" ? "[[mcp_servers]]" : `    "vibe-atlas": {`}`);
+      expect(output).toContain(`+${agent === "codex" || agent === "open-interpreter" ? "[mcp_servers.vibe-atlas]" : agent === "vibe" ? "[[mcp_servers]]" : agent === "reasonix" ? "[[plugins]]" : `    "vibe-atlas": {`}`);
       const written = fs.readFileSync(file, "utf8");
       expect(backups(file)).toEqual([]);
       // Re-run: nothing to change, nothing written, no backup.
@@ -1058,6 +1131,12 @@ describe("setup --write: in a temporary HOME", () => {
         expect(after).toContain(`[[mcp_servers]]\nname = "vibe-atlas"\ntransport = "stdio"\ncommand = "node"\nargs = [${SERVER.args.map((a) => JSON.stringify(a)).join(", ")}]\n`);
         expect(after).toContain(`name = "github"\ntransport = "stdio"\ncommand = "gh-mcp"\nargs = []`);
         expect(after).toContain(`name = "linear"\ntransport = "http"\nurl = "https://mcp.linear.app/mcp"`);
+      }
+      if (agent === "reasonix") {
+        // Plain TOML text: the comments and the other keys stay; the other server untouched; vibe-atlas appended as a block.
+        for (const kept of ["# my reasonix config", '[ui]', 'theme = "auto" # keep', "# a remote server"]) expect(after).toContain(kept);
+        expect(after).toContain(`[[plugins]]\nname = "vibe-atlas"\ncommand = "node"\nargs = [${SERVER.args.map((a) => JSON.stringify(a)).join(", ")}]\n`);
+        expect(after).toContain(`name = "github"\ncommand = "gh-mcp"\nargs = []`);
       }
       if (agent === "crush") {
         // Crush checks the file with json.Valid: still plain JSON, the other servers and options as they were.
@@ -1208,10 +1287,10 @@ describe("setup --write: in a temporary HOME", () => {
     test(`${agent}: a malformed file is refused and left alone`, async () => {
       const file = files[agent]();
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      const broken = agent === "codex" || agent === "open-interpreter" ? `[mcp_servers.github\ncommand = "gh"` : agent === "vibe" ? `[[mcp_servers]]\nname = "github"\ncommand = "gh` : `{"${agent === "vscode" ? "servers" : agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : "mcpServers"}": {"github": {"command": "gh"}`;
+      const broken = agent === "codex" || agent === "open-interpreter" ? `[mcp_servers.github\ncommand = "gh"` : agent === "vibe" ? `[[mcp_servers]]\nname = "github"\ncommand = "gh` : agent === "reasonix" ? `[[plugins]]\nname = "github"\ncommand = "gh` : `{"${agent === "vscode" ? "servers" : agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : "mcpServers"}": {"github": {"command": "gh"}`;
       fs.writeFileSync(file, broken);
       expect(await run(agent)).toBe(1);
-      expect(output).toContain(agent === "codex" || agent === "open-interpreter" || agent === "vibe" ? "not valid TOML" : "not valid JSON");
+      expect(output).toContain(agent === "codex" || agent === "open-interpreter" || agent === "vibe" || agent === "reasonix" ? "not valid TOML" : "not valid JSON");
       expect(output).toContain("Nothing changed");
       expect(fs.readFileSync(file, "utf8")).toBe(broken);
       expect(backups(file)).toEqual([]);
@@ -2278,6 +2357,30 @@ describe("setup --write: in a temporary HOME", () => {
     // No VIBE_HOME: ~/.vibe/config.toml.
     expect(await run("vibe")).toBe(0);
     expect(fs.readFileSync(path.join(home, ".vibe", "config.toml"), "utf8")).toContain("[[mcp_servers]]");
+  });
+
+  test("reasonix: $REASONIX_HOME is followed; a stale entry keeps its comments and the user's keys; remove gives the file back byte for byte", async () => {
+    const rxHome = path.join(home, "rx-cfg");
+    const file = path.join(rxHome, "config.toml");
+    fs.mkdirSync(rxHome, { recursive: true });
+    const before = `# my reasonix config\n[ui]\ntheme = "auto"\n\n# a remote server\n[[plugins]]\nname = "github"\ncommand = "gh-mcp"\nargs = []\n\n# Atlas\n[[plugins]]\nname = "vibe-atlas"\ncommand = "node"   # was\nargs = ["/old/index.js"]\ntype = "stdio"\nauto_start = false\n`;
+    fs.writeFileSync(file, before);
+    output = "";
+    expect(await run("reasonix", { env: { ...desktopEnv(), REASONIX_HOME: rxHome } })).toBe(0);
+    expect(fs.readFileSync(file, "utf8")).toBe(`# my reasonix config\n[ui]\ntheme = "auto"\n\n# a remote server\n[[plugins]]\nname = "github"\ncommand = "gh-mcp"\nargs = []\n\n# Atlas\n[[plugins]]\nname = "vibe-atlas"\ncommand = "node"   # was\nargs = [${SERVER.args.map((a) => JSON.stringify(a)).join(", ")}]\ntype = "stdio"\nauto_start = false\n`);
+    expect(output).toContain("reasonix mcp list");
+    expect(output).toContain("vibe-atlas recap --agent reasonix");
+    expect(output).toContain("draws no MCP Apps views");
+    expect(fs.existsSync(path.join(home, ".reasonix"))).toBe(false);
+    output = "";
+    expect(await run("reasonix", { env: { ...desktopEnv(), REASONIX_HOME: rxHome } })).toBe(0);
+    expect(output).toContain("nothing to change");
+    expect(await run("reasonix", { env: { ...desktopEnv(), REASONIX_HOME: rxHome }, action: "remove" })).toBe(0);
+    expect(fs.readFileSync(file, "utf8")).toBe(`# my reasonix config\n[ui]\ntheme = "auto"\n\n# a remote server\n[[plugins]]\nname = "github"\ncommand = "gh-mcp"\nargs = []\n\n# Atlas\n`);
+    // No REASONIX_HOME: ~/.reasonix/config.toml (a fresh file with only the [[plugins]] block).
+    expect(await run("reasonix")).toBe(0);
+    const fresh = fs.readFileSync(path.join(home, ".reasonix", "config.toml"), "utf8");
+    expect(fresh).toContain(`[[plugins]]\nname = "vibe-atlas"\ncommand = "node"\nargs = [${SERVER.args.map((a) => JSON.stringify(a)).join(", ")}]\n`);
   });
 
   /** A stand-in for the claude CLI: does what `claude mcp add-json` / `remove --scope user` do to the file (measured with 2.1.351). */

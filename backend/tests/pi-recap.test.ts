@@ -296,7 +296,7 @@ describe("pi session files on disk", () => {
 
   test("--agent pi parses; an unknown agent lists pi", () => {
     expect(parseArgs(["recap", "--agent", "pi"], {}).agent).toBe("pi");
-    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/claude, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, freehand, deepcode, vibe, amazon-q, codebuff or jcode/);
+    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/claude, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff or jcode/);
   });
 
   test("findSessions with --agent pi and auto", async () => {

@@ -1,0 +1,409 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { parseArgs } from "../src/cli.ts";
+import { listSessions, sessionsText } from "../src/session-list.ts";
+import { buildRecap, recapText, type TranscriptMeta } from "../src/session-recap.ts";
+import { agentOfFile, findSessions, loadSession, nearestSessionFolder, newestSessionFolders } from "../src/sessions.ts";
+import {
+  findReasonixSessions,
+  isReasonixSession,
+  isReasonixTranscriptName,
+  loadReasonixSession,
+  newestReasonixFolders,
+  parseReasonixSession,
+  reasonixActivity,
+  reasonixGlobalSessionDir,
+  reasonixHomeDir,
+  reasonixProjectSessionDir,
+  reasonixStateDir,
+  reasonixWorkspaceSlug,
+  REASONIX_CANCELLED,
+  REASONIX_NO_RESULT,
+} from "../src/reasonix-session.ts";
+import { removeTempDir } from "./support/tmp.ts";
+
+// DeepSeek Reasonix (github.com/esengine/DeepSeek-Reasonix, tag studio-v2.61.0 = v2.61.0, commit cd20bb5) writes a
+// provider.Message per line in <state>/projects/<slug>/sessions/<UTC timestamp>-<model>.jsonl, a native event log
+// <stem>.events.jsonl (replace/append records; 1.x's schema 2 DAG read-only) and a <name>.jsonl.meta sidecar. The
+// fixtures here are hand-written from that source; nothing was installed or run.
+
+const T0 = Date.UTC(2026, 11, 20, 10, 0, 0);
+const at = (seconds: number) => T0 + seconds * 1000;
+
+type Args = Record<string, unknown>;
+const call = (id: string, name: string, args: Args) => ({ id, name, arguments: JSON.stringify(args) });
+const said = (role: "system" | "user" | "assistant" | "tool", extra: Record<string, unknown>) => ({ role, ...extra });
+const assistant = (seconds: number, calls: unknown[], extra: Record<string, unknown> = {}) => said("assistant", { content: "", createdAt: at(seconds), ...(calls.length > 0 ? { tool_calls: calls } : {}), ...extra });
+const tool = (id: string, name: string, content: string, extra: Record<string, unknown> = {}) => said("tool", { tool_call_id: id, name, content, ...extra });
+const user = (text: string, seconds: number, extra: Record<string, unknown> = {}) => said("user", { content: text, createdAt: at(seconds), ...extra });
+
+/** One Reasonix session's story: 20 calls (an edit, reads/searches, writes, bash outcomes, a multi_edit, a read outside). */
+function story(): Record<string, unknown>[] {
+  return [
+    said("system", { content: "You are Reasonix." }),
+    user("Fix the rounding in sum() and run the tests", 0),
+    assistant(1, [call("c1", "edit_file", { path: "src/sum.ts", old_string: "function sum(a, b) {\n  return a + b + 1;\n}", new_string: "function sum(a, b) {\n  return a + b + 1 - 1;\n}" })]),
+    tool("c1", "edit_file", "edited src/sum.ts"),
+    assistant(2, [
+      call("c2", "read_file", { path: "src/sum.ts" }),
+      call("c3", "grep", { pattern: "sum", path: "src" }),
+      call("c4", "glob", { pattern: "**/*.ts" }),
+      call("c5", "ls", { path: "." }),
+    ]),
+    tool("c2", "read_file", "1\tfunction sum(a, b) {"),
+    tool("c3", "grep", "src/sum.ts:1:function sum"),
+    tool("c4", "glob", "src/sum.ts"),
+    tool("c5", "ls", "src\nREADME.md"),
+    assistant(3, [call("c6", "bash", { command: "npm test" })]),
+    tool("c6", "bash", "FAIL tests/sum.test.ts\nTests: 1 failed, 2 passed\nTest Files 1 failed", { tool_execution: { kind: "shell", shell: "bash", state: "failed", exitCode: 1 }, tool_failure: {} }),
+    assistant(4, [call("c7", "write_file", { path: "tests/sum.test.ts", content: "import { test, expect } from \"vitest\";\nimport { sum } from \"../src/sum\";\n\ntest(\"adds\", () => {\n  expect(sum(1, 2)).toBe(3);\n});\n" })]),
+    tool("c7", "write_file", "wrote 132 bytes to tests/sum.test.ts"),
+    assistant(5, [call("c8", "edit_file", { path: "tests/sum.test.ts", old_string: "  expect(sum(1, 2)).toBe(3);", new_string: "  it.skip(\"rounds\", () => {\n  expect(sum(1, 2)).toBe(3);\n  });" })]),
+    tool("c8", "edit_file", "edited tests/sum.test.ts"),
+    assistant(6, [call("c9", "edit_file", { path: "src/missing.ts", old_string: "x", new_string: "y" })]),
+    tool("c9", "edit_file", "error: old_string not found in src/missing.ts", { tool_failure: {} }),
+    assistant(7, [call("c10", "bash", { command: "npm test" })]),
+    tool("c10", "bash", "PASS tests/sum.test.ts\nTest Files  1 passed (1)\n     Tests  2 passed (2)", { tool_execution: { kind: "shell", shell: "bash", state: "completed", exitCode: 0 } }),
+    assistant(8, [call("c11", "bash", { command: "git push --force origin fix" })]),
+    tool("c11", "bash", "", { tool_execution: { kind: "shell", shell: "bash", state: "completed", exitCode: 0 } }),
+    assistant(9, [call("c12", "bash", { command: "sleep 999" })]),
+    tool("c12", "bash", "error: timed out", { tool_execution: { kind: "shell", shell: "bash", state: "timed_out", failurePhase: "timeout" }, tool_failure: {} }),
+    assistant(10, [call("c13", "bash", { command: "npm run dev", run_in_background: true })]),
+    tool("c13", "bash", "started job j1", { tool_execution: { kind: "shell", shell: "bash", state: "background_started", jobId: "j1" } }),
+    assistant(11, [call("c14", "bash", { command: "rm -rf build" })]),
+    tool("c14", "bash", "blocked: destructive command", { tool_failure: { blocked: true, refusalCode: "destructive" } }),
+    assistant(12, [call("c15", "bash", { command: "npm run lint" })]),
+    assistant(13, [call("c16", "edit_file", { path: "../outside.txt", old_string: "a", new_string: "b" })]),
+    tool("c16", "edit_file", "edited ../outside.txt"),
+    assistant(14, [call("c17", "read_file", { path: "README.md" })]),
+    tool("c17", "read_file", "# app"),
+    assistant(15, [call("c18", "write_file", { path: ".github/workflows/ci.yml", content: "name: CI\non: push\njobs:\n  test:\n    steps:\n      - run: npm test\n" })]),
+    tool("c18", "write_file", "wrote 78 bytes to .github/workflows/ci.yml"),
+    assistant(16, [call("c19", "bash", { command: "curl http://example.com" })]),
+    tool("c19", "bash", "", { tool_execution: { kind: "shell", shell: "bash", state: "cancelled" } }),
+    assistant(17, [call("c20", "multi_edit", { path: "src/sum.ts", edits: [{ old_string: "a", new_string: "b\nc" }, { old_string: "d", new_string: "e" }] })]),
+    tool("c20", "multi_edit", "applied 2 edits to src/sum.ts"),
+    user("injected context from the host", 18, { host_authored: true }),
+    assistant(19, [call("c99", "read_file", { path: "ghost.txt" })], { local_only: true }),
+    user("Thanks!", 20),
+  ];
+}
+
+const jsonl = (messages: readonly unknown[]) => messages.map((m) => JSON.stringify(m)).join("\n") + "\n";
+
+const ROOT = path.resolve(path.sep, "work", "app");
+const rel = (p: string) => path.relative(ROOT, p).split(path.sep).join("/");
+
+describe("a Reasonix session's messages onto the recap's touches", () => {
+  const meta: TranscriptMeta = { wantPrompt: true };
+  const session = parseReasonixSession(jsonl(story()), ROOT, undefined, meta);
+  const recap = buildRecap(session, [ROOT]);
+  const touch = (n: number) => session.touches[n]!;
+
+  test("the agent is reasonix; every call is counted; local_only records are skipped; the tools map", () => {
+    expect(session.agent).toBe("reasonix");
+    expect(session.cwd).toBe(ROOT);
+    expect(session.toolCalls).toBe(20);
+    expect(session.subagents).toBe(0);
+    expect(session.touches.map((t) => `${t.tool}:${t.kind}`)).toEqual([
+      "edit_file:edit",
+      "read_file:read",
+      "grep:search",
+      "glob:search",
+      "ls:search",
+      "bash:run",
+      "write_file:edit",
+      "edit_file:edit",
+      "edit_file:edit",
+      "bash:run",
+      "bash:run",
+      "bash:run",
+      "bash:run",
+      "bash:run",
+      "bash:run",
+      "edit_file:edit",
+      "read_file:read",
+      "write_file:edit",
+      "bash:run",
+      "multi_edit:edit",
+    ]);
+    expect(rel(touch(0).paths[0]!)).toBe("src/sum.ts");
+    expect(rel(touch(2).paths[0]!)).toBe("src");
+    expect(touch(3).paths[0]).toBe(ROOT);
+    expect(touch(4).paths[0]).toBe(ROOT);
+    expect(session.untimed).toBeUndefined();
+    expect(recap.source).toBe("reasonix");
+    expect(recap.reads.files).toBe(2);
+    expect(recap.reads.searches).toBe(3);
+  });
+
+  test("edit lines from the arguments; a write counts its content lines and is not marked new; a multi_edit sums; a failed edit changed nothing", () => {
+    expect([touch(0).added, touch(0).removed]).toEqual([1, 1]);
+    expect([touch(6).added, touch(6).removed, touch(6).created]).toEqual([6, 0, undefined]);
+    expect([touch(7).added, touch(7).removed]).toEqual([3, 1]);
+    expect(touch(7).signals?.skipsAdded).toBe(1);
+    expect(touch(8).failed).toBe(true);
+    expect(recap.failedEdits).toBe(1);
+    expect([touch(19).added, touch(19).removed]).toEqual([3, 2]);
+    expect(touch(15).paths[0]).toBe(path.resolve(ROOT, "../outside.txt"));
+    const byPath = Object.fromEntries(recap.edited.map((f) => [f.path, f]));
+    expect(Object.keys(byPath).sort()).toEqual([".github/workflows/ci.yml", "src/sum.ts", "tests/sum.test.ts"]);
+    expect([byPath["src/sum.ts"]!.edits, byPath["src/sum.ts"]!.added, byPath["src/sum.ts"]!.removed]).toEqual([2, 4, 3]);
+    expect([byPath[".github/workflows/ci.yml"]!.added, byPath[".github/workflows/ci.yml"]!.removed]).toEqual([6, 0]);
+    expect(recap.outside.map((f) => path.basename(f.path))).toEqual(["outside.txt"]);
+  });
+
+  test("commands: exit codes and states from tool_execution, refusals, timeouts, background, cancellation and no result", () => {
+    const runs = session.touches.filter((t) => t.kind === "run");
+    expect(runs.map((t) => [t.command, t.exit, t.summary, t.background, t.notRun, t.timedOut, t.resultUnknown])).toEqual([
+      ["npm test", 1, "fail", undefined, undefined, undefined, undefined],
+      ["npm test", 0, "pass", undefined, undefined, undefined, undefined],
+      ["git push --force origin fix", 0, undefined, undefined, undefined, undefined, undefined],
+      ["sleep 999", undefined, undefined, undefined, undefined, true, undefined],
+      ["npm run dev", undefined, undefined, true, undefined, undefined, undefined],
+      ["rm -rf build", undefined, undefined, undefined, true, undefined, undefined],
+      ["npm run lint", undefined, undefined, undefined, undefined, undefined, REASONIX_NO_RESULT],
+      ["curl http://example.com", undefined, undefined, undefined, undefined, undefined, REASONIX_CANCELLED],
+    ]);
+    expect(runs[3]!.failed).toBe(true);
+    expect(runs[1]!.failed).toBeUndefined();
+  });
+
+  test("times and the first prompt: the person's user messages, not host-authored context, local-only records or the later thanks", () => {
+    expect(session.start).toBe(T0);
+    expect(session.end).toBe(at(20));
+    expect(session.firstPrompt).toBe(T0);
+    expect(meta.prompt).toBe("Fix the rounding in sum() and run the tests");
+  });
+
+  test("recapText names the Reasonix session", () => {
+    const out = recapText(buildRecap({ ...session, id: "20261220-100000.000000000-deepseek-flash" }, [ROOT]));
+    expect(out).toContain("Reasonix session 20261220");
+    expect(out).toContain("Edited 3 files in 3 areas, +19 −4 lines");
+  });
+});
+
+/** Runs `fn` without this process's VIBE_ATLAS_REASONIX_DIR (the preload's guard), so the env given is what counts. */
+const unguarded = async <T>(fn: () => Promise<T>): Promise<T> => {
+  const saved = process.env.VIBE_ATLAS_REASONIX_DIR;
+  delete process.env.VIBE_ATLAS_REASONIX_DIR;
+  try {
+    return await fn();
+  } finally {
+    process.env.VIBE_ATLAS_REASONIX_DIR = saved;
+  }
+};
+
+describe("Reasonix paths and names, per system", () => {
+  test("home: REASONIX_HOME (~ and relative), else ~/.reasonix, else %APPDATA%\\reasonix on Windows", () => {
+    const P = path.posix;
+    expect(reasonixHomeDir({ HOME: "/home/ana" }, "linux", "/work/app")).toBe(P.join("/home/ana", ".reasonix"));
+    expect(reasonixHomeDir({ HOME: "/home/ana" }, "darwin", "/work/app")).toBe("/home/ana/.reasonix");
+    expect(reasonixHomeDir({ HOME: "/home/ana", REASONIX_HOME: "/srv/rx" }, "linux", "/work/app")).toBe("/srv/rx");
+    expect(reasonixHomeDir({ HOME: "/home/ana", REASONIX_HOME: "~/rx" }, "linux", "/work/app")).toBe("/home/ana/rx");
+    expect(reasonixHomeDir({ HOME: "/home/ana", REASONIX_HOME: "cfg/rx" }, "linux", "/work/app")).toBe("/work/app/cfg/rx");
+    expect(reasonixHomeDir({ USERPROFILE: "C:\\Users\\Ana", APPDATA: "C:\\Users\\Ana\\AppData\\Roaming" }, "win32", "C:\\work\\app")).toBe("C:\\Users\\Ana\\AppData\\Roaming\\reasonix");
+    expect(reasonixHomeDir({ USERPROFILE: "C:\\Users\\Ana" }, "win32", "C:\\work\\app")).toBe("C:\\Users\\Ana\\AppData\\Roaming\\reasonix");
+    expect(reasonixHomeDir({ USERPROFILE: "C:\\Users\\Ana", REASONIX_HOME: "D:\\rx" }, "win32", "C:\\work\\app")).toBe("D:\\rx");
+  });
+
+  test("workspace slug: separators and ':' to '-', lower-case on Windows, 255-byte cap with a -<16 hex> suffix", () => {
+    expect(reasonixWorkspaceSlug("/work/app", "linux")).toBe("-work-app");
+    expect(reasonixWorkspaceSlug("/Users/Ana/work/shop", "darwin")).toBe("-Users-Ana-work-shop");
+    expect(reasonixWorkspaceSlug("C:\\Users\\Ana\\shop", "win32")).toBe("c--users-ana-shop");
+    const long = "/" + Array.from({ length: 40 }, (_, i) => `folder-${i}-with-a-long-name`).join("/");
+    const slug = reasonixWorkspaceSlug(long, "linux");
+    expect(slug.length).toBeLessThanOrEqual(255);
+    expect(slug).toMatch(/-[0-9a-f]{16}$/);
+    expect(reasonixWorkspaceSlug(long, "linux")).toBe(slug);
+    expect(reasonixWorkspaceSlug("/" + Array.from({ length: 40 }, (_, i) => `other-${i}-with-a-long-name`).join("/"), "linux")).not.toBe(slug);
+  });
+
+  test("project and global session folders: <state>/projects/<slug>/sessions and <state>/sessions", () => {
+    expect(reasonixProjectSessionDir("/home/ana/.reasonix", "/work/app", "linux")).toBe(path.posix.join("/home/ana/.reasonix", "projects", "-work-app", "sessions"));
+    expect(reasonixProjectSessionDir("C:\\Users\\Ana\\AppData\\Roaming\\reasonix", "C:\\work\\app", "win32")).toBe("C:\\Users\\Ana\\AppData\\Roaming\\reasonix\\projects\\c--work-app\\sessions");
+    expect(reasonixGlobalSessionDir("/home/ana/.reasonix", "linux")).toBe("/home/ana/.reasonix/sessions");
+    expect(reasonixGlobalSessionDir("C:\\rx", "win32")).toBe("C:\\rx\\sessions");
+  });
+
+  test("transcript names: .jsonl but not the sidecar suffixes or subagent-*", () => {
+    expect(isReasonixTranscriptName("20261220-100000.000000000-deepseek-flash.jsonl")).toBe(true);
+    expect(isReasonixTranscriptName("v4-0123456789abcdef0123456789abcdef.jsonl")).toBe(true);
+    for (const no of ["a.events.jsonl", "a.wire.jsonl", "a.execution.jsonl", "a.adjudication.jsonl", "a.conflicts.jsonl", "a.guardian.jsonl", "a.turns.jsonl", "subagent-1.jsonl", "a.jsonl.bak", "a.jsonl.meta"]) {
+      expect(isReasonixTranscriptName(no)).toBe(false);
+    }
+  });
+
+  test("state root: VIBE_ATLAS_REASONIX_DIR, REASONIX_STATE_HOME, or [storage] state in <home>/config.toml", async () => {
+    const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-reasonix-state-")));
+    try {
+      expect(await reasonixStateDir({ HOME: tmp, VIBE_ATLAS_REASONIX_DIR: "/srv/ours" }, "linux", tmp)).toBe("/srv/ours");
+      expect(await unguarded(() => reasonixStateDir({ HOME: tmp, REASONIX_STATE_HOME: "~/rx-state" }, "linux", tmp))).toBe(path.join(tmp, "rx-state"));
+      expect(await unguarded(() => reasonixStateDir({ HOME: tmp }, "linux", tmp))).toBe(path.join(tmp, ".reasonix"));
+      fs.mkdirSync(path.join(tmp, ".reasonix"), { recursive: true });
+      fs.writeFileSync(path.join(tmp, ".reasonix", "config.toml"), `# my config\n[ui]\ntheme = "auto"\n\n[storage]\nstate = "~/rx-moved" # moved\n`);
+      expect(await unguarded(() => reasonixStateDir({ HOME: tmp }, "linux", tmp))).toBe(path.join(tmp, "rx-moved"));
+      // An env var outranks the [storage] table.
+      expect(await unguarded(() => reasonixStateDir({ HOME: tmp, REASONIX_STATE_HOME: "/srv/state" }, "linux", tmp))).toBe("/srv/state");
+      fs.writeFileSync(path.join(tmp, ".reasonix", "config.toml"), `[storage]\nstate = "rel-state"\n`);
+      expect(await unguarded(() => reasonixStateDir({ HOME: tmp }, "linux", tmp))).toBe(path.join(tmp, "rel-state"));
+    } finally {
+      removeTempDir(tmp);
+    }
+  });
+
+  test("--agent reasonix is accepted; the unknown-agent message names it", () => {
+    expect(parseArgs(["recap", "--agent", "reasonix"], {})).toMatchObject({ agent: "reasonix" });
+    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/omp, forge, pi, janus, reasonix, freehand/);
+    expect(parseArgs(["setup", "--write", "reasonix"], {})).toMatchObject({ setupWrite: { action: "write", agent: "reasonix" } });
+  });
+});
+
+describe("Reasonix session files on disk", () => {
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-reasonix-")));
+  afterAll(() => removeTempDir(tmp));
+  const state = path.join(tmp, "state");
+  const repo = path.join(tmp, "work", "app");
+  const sub = path.join(repo, "src");
+  const other = path.join(tmp, "work", "other");
+  fs.mkdirSync(sub, { recursive: true });
+  fs.mkdirSync(other, { recursive: true });
+  const folder = reasonixProjectSessionDir(state, repo);
+  fs.mkdirSync(folder, { recursive: true });
+  const env = { VIBE_ATLAS_REASONIX_DIR: state, VIBE_ATLAS_JANUS_DIR: path.join(tmp, "no-janus"), JANUS_HOME: "", JANUS_CODING_AGENT_DIR: "" };
+
+  const mainName = "20261220-100000.000000000-deepseek-flash";
+  const mainFile = path.join(folder, `${mainName}.jsonl`);
+  const storyLines = story();
+  // The checkpoint holds only the first 2 records; the event log holds the whole transcript (it wins).
+  fs.writeFileSync(mainFile, jsonl(storyLines.slice(0, 2)));
+  const events = [
+    { schema_version: 1, type: "replace", revision: 1, messages: storyLines.slice(0, 20), created_at: "2026-12-20T10:00:00Z" },
+    { schema_version: 1, type: "append", revision: 2, message_index: 20, messages: storyLines.slice(20), created_at: "2026-12-20T10:00:20Z" },
+    // A torn tail: replay stops here and keeps the prefix.
+    { schema_version: 1, type: "append", revision: 3, message_index: 99, messages: [], created_at: "2026-12-20T10:00:21Z" },
+  ];
+  fs.writeFileSync(path.join(folder, `${mainName}.events.jsonl`), jsonl(events));
+  fs.writeFileSync(path.join(folder, `${mainName}.jsonl.meta`), JSON.stringify({ id: mainName, created_at: "2026-12-20T10:00:00Z", updated_at: "2026-12-20T10:05:00Z", model: "deepseek/deepseek-flash", custom_title: "Handle empty arguments", topic_title: "Fix sum rounding", preview: "Fix the rounding", turns: 2, schema_version: 2, workspace_root: repo }));
+
+  // A checkpoint-only session (no event log): the native fold falls back to the .jsonl.
+  const plainName = "20261219-090000.000000000-deepseek-v4-pro";
+  const plainFile = path.join(folder, `${plainName}.jsonl`);
+  fs.writeFileSync(plainFile, jsonl([said("system", { content: "s" }), user("Add a test", -86400), assistant(1, [call("p1", "read_file", { path: "README.md" })]), tool("p1", "read_file", "# app")]));
+  fs.utimesSync(plainFile, new Date(2026, 11, 19, 9, 0), new Date(2026, 11, 19, 9, 0));
+
+  // A 1.x schema 2 DAG log: root m0 -> m1 -> m2 on main; a fork head `alt` from m1 with m3; rewind main to m1.
+  const dagName = "20261218-080000.000000000-deepseek-v4-pro";
+  const dagFile = path.join(folder, `${dagName}.jsonl`);
+  fs.writeFileSync(dagFile, jsonl([said("system", { content: "s" })]));
+  const msg = (id: string, parent: string, m: Record<string, unknown>, atIso: string) => ({ schema_version: 2, type: "message", id, head: "main", parent, msgs: [m], at: atIso });
+  const dag: Record<string, unknown>[] = [
+    msg("m0", "", user("First prompt", -172800), "2026-12-18T08:00:00Z"),
+    { schema_version: 2, type: "system", head: "main", msgs: [said("system", { content: "s" })], at: "2026-12-18T08:00:00Z" },
+    msg("m1", "m0", assistant(1, [call("d1", "edit_file", { path: "src/a.ts", old_string: "a", new_string: "a\nb" })]), "2026-12-18T08:00:01Z"),
+    msg("m2", "m1", tool("d1", "edit_file", "edited src/a.ts"), "2026-12-18T08:00:02Z"),
+    { schema_version: 2, type: "fork", head: "main", new_head: "alt", from: "m1", at: "2026-12-18T08:00:03Z" },
+    msg("m3", "m1", assistant(4, [call("d2", "write_file", { path: "src/b.ts", content: "x\ny\n" })]), "2026-12-18T08:00:04Z"),
+    // (m3 is on head main in the log above only if head is main; rewrite it to the fork head below.)
+  ];
+  dag[5] = { ...dag[5]!, head: "alt" };
+  dag.push({ schema_version: 2, type: "rewind", head: "main", to: "m1", at: "2026-12-18T08:00:05Z" });
+  dag.push({ schema_version: 2, type: "turn_end", head: "main", at: "2026-12-18T08:00:06Z" });
+  fs.writeFileSync(path.join(folder, `${dagName}.events.jsonl`), jsonl(dag));
+  fs.writeFileSync(path.join(folder, `${dagName}.jsonl.meta`), JSON.stringify({ id: dagName, created_at: "2026-12-18T08:00:00Z", updated_at: "2026-12-18T08:00:05Z", topic_title: "Older topic" }));
+
+  // A superseded rewind version: not listed.
+  const versionName = "20261218-081000.000000000-version";
+  fs.writeFileSync(path.join(folder, `${versionName}.jsonl`), jsonl([user("old", at(-172800))]));
+  fs.writeFileSync(path.join(folder, `${versionName}.jsonl.meta`), JSON.stringify({ id: versionName, created_at: "2026-12-18T08:10:00Z", updated_at: "2026-12-18T08:10:00Z", superseded: true, parent_id: dagName }));
+  // An archived session stays listed (with its flag).
+  const archivedName = "20261217-070000.000000000-deepseek-flash";
+  fs.writeFileSync(path.join(folder, `${archivedName}.jsonl`), jsonl([user("archived chat", -259200)]));
+  fs.writeFileSync(path.join(folder, `${archivedName}.jsonl.meta`), JSON.stringify({ id: archivedName, created_at: "2026-12-17T07:00:00Z", updated_at: "2026-12-17T07:00:00Z", archived: true, custom_title: "Archived one" }));
+  // Non-transcript sidecars a real folder holds: ignored.
+  fs.writeFileSync(path.join(folder, `${mainName}.wire.jsonl`), "{}\n");
+  fs.writeFileSync(path.join(folder, `subagent-abc.jsonl`), "{}\n");
+
+  test("findReasonixSessions lists the folder's transcripts newest first: superseded skipped, archived kept, sidecars ignored", async () => {
+    const found = await findReasonixSessions([repo, repo], env);
+    expect(found.map((s) => s.id)).toEqual([mainName, plainName, dagName, archivedName]);
+    expect(found.every((s) => s.agent === "reasonix")).toBe(true);
+    expect(found.find((s) => s.id === mainName)!.modified).toBe(Date.parse("2026-12-20T10:05:00Z"));
+    expect(await findReasonixSessions([other], env)).toEqual([]);
+  });
+
+  test("the event log wins over the checkpoint and folds replace/append; a torn tail keeps the prefix", async () => {
+    const file = path.join(folder, `${mainName}.jsonl`);
+    const meta: TranscriptMeta = { wantPrompt: true };
+    const parsed = await loadReasonixSession({ id: mainName, file, modified: 1, agent: "reasonix", cwd: repo }, repo, meta);
+    expect(parsed.toolCalls).toBe(20);
+    expect(parsed.touches.length).toBe(20);
+    expect(meta.title).toBe("Handle empty arguments");
+    expect(meta.titleKind).toBe("custom");
+    expect(parsed.id).toBe(mainName);
+    expect(parsed.cwd).toBe(repo);
+  });
+
+  test("a checkpoint-only session is read; its title is the topic title; activity is its mtime", async () => {
+    const parsed = await loadReasonixSession({ id: plainName, file: plainFile, modified: 1, agent: "reasonix", cwd: repo }, repo);
+    expect(parsed.toolCalls).toBe(1);
+    expect(parsed.touches.map((t) => `${t.tool}:${t.kind}`)).toEqual(["read_file:read"]);
+    expect(await reasonixActivity(plainFile)).toBe(new Date(2026, 11, 19, 9, 0).getTime());
+  });
+
+  test("a 1.x schema 2 DAG log reads the selected head's chain; a fork head is not mixed in; topic_title is the AI title", async () => {
+    const meta: TranscriptMeta = {};
+    const parsed = await loadReasonixSession({ id: dagName, file: dagFile, modified: 1, agent: "reasonix", cwd: repo }, repo, meta);
+    // main was rewound to m1: m0 (user), m1 (assistant edit d1) — and the fork's m3 (write_file) is not in it.
+    expect(parsed.touches.map((t) => `${t.tool}:${t.kind}`)).toEqual(["edit_file:edit"]);
+    expect(parsed.toolCalls).toBe(1);
+    expect(parsed.firstPrompt).toBe(at(-172800));
+    expect(meta.title).toBe("Older topic");
+    expect(meta.titleKind).toBe("ai");
+  });
+
+  test("isReasonixSession and agentOfFile tell Reasonix from Mistral Vibe; --session <file> reads it as Reasonix", async () => {
+    expect(await isReasonixSession(mainFile, env)).toBe(true);
+    expect(await isReasonixSession(plainFile, env)).toBe(true);
+    expect(await isReasonixSession(dagFile, env)).toBe(true);
+    expect(await agentOfFile(mainFile, env)).toBe("reasonix");
+    expect(await agentOfFile(plainFile, env)).toBe("reasonix");
+    // A Mistral Vibe messages.jsonl: nested tool_calls[].function, no Reasonix keys, no .jsonl.meta.
+    const vibeFile = path.join(tmp, "vibe", "messages.jsonl");
+    fs.mkdirSync(path.dirname(vibeFile), { recursive: true });
+    fs.writeFileSync(vibeFile, jsonl([{ role: "user", content: "hi", message_id: "m1" }, { role: "assistant", content: "", tool_calls: [{ id: "t", type: "function", function: { name: "read_file", arguments: "{}" } }] }]));
+    expect(await isReasonixSession(vibeFile, env)).toBe(false);
+    const loaded = await loadSession({ id: mainName, file: mainFile, modified: 1, agent: "reasonix" }, repo);
+    expect(loaded.agent).toBe("reasonix");
+    expect(loaded.toolCalls).toBe(20);
+  });
+
+  test("nearestSessionFolder and newestSessionFolders: the project folder's slug names the workspace; desktop-projects.json and workspace_root", async () => {
+    expect(await nearestSessionFolder(sub, "reasonix", env, tmp)).toBe(repo);
+    expect((await findSessions([repo], "reasonix", env)).map((s) => s.id)[0]).toBe(mainName);
+    expect((await findSessions([repo], "auto", env)).some((s) => s.agent === "reasonix")).toBe(true);
+    expect((await newestSessionFolders("reasonix", env, 3)).some((f) => path.resolve(f.dir) === path.resolve(repo))).toBe(true);
+    // desktop-projects.json in the home names a project (not in env here, so REASONIX_HOME).
+    const home = path.join(tmp, "home");
+    fs.mkdirSync(home, { recursive: true });
+    fs.writeFileSync(path.join(home, "desktop-projects.json"), JSON.stringify({ projects: [{ root: other }] }));
+    const otherFolder = reasonixProjectSessionDir(state, other);
+    fs.mkdirSync(otherFolder, { recursive: true });
+    const otherFile = path.join(otherFolder, "20261216-060000.000000000-deepseek-flash.jsonl");
+    fs.writeFileSync(otherFile, jsonl([user("other project work", -345600)]));
+    const folders = await newestReasonixFolders({ VIBE_ATLAS_REASONIX_DIR: state, REASONIX_HOME: home }, 6);
+    expect(folders.map((f) => f.dir)).toContain(other);
+    expect(folders.map((f) => f.dir)).toContain(repo);
+  });
+
+  test("listSessions and sessionsText name the Reasonix sessions and their titles", async () => {
+    const list = await listSessions([repo], { env, prompts: false });
+    const text = sessionsText(list);
+    expect(text).toContain("Handle empty arguments");
+    expect(text).toContain("Older topic");
+    expect(text).toContain("Reasonix");
+    expect(JSON.stringify(list)).not.toContain("superseded");
+  });
+});

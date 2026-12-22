@@ -266,7 +266,7 @@ describe("Codebuff chats on disk", () => {
     expect(await findSessions([repo], "qwen", env)).toEqual([]);
     expect((await findSessions([repo], "codebuff", env)).length).toBe(2);
     expect(parseArgs(["recap", "--agent", "codebuff"], {}).agent).toBe("codebuff");
-    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/claude, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, freehand, deepcode, vibe, amazon-q, codebuff or jcode/);
+    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/claude, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff or jcode/);
   });
 
   test("loadSession: the chat with its run-state results and its title from chat-title.txt", async () => {

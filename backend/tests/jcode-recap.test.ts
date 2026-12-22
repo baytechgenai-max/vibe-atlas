@@ -324,7 +324,7 @@ describe("jcode's folders and index", () => {
     expect(await findSessions([repo], "qwen", env)).toEqual([]);
     expect((await findSessions([repo], "jcode", env)).length).toBe(2);
     expect(parseArgs(["recap", "--agent", "jcode"], {}).agent).toBe("jcode");
-    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/claude, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, freehand, deepcode, vibe, amazon-q, codebuff or jcode/);
+    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/claude, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff or jcode/);
     expect(await isJcodeSession(main)).toBe(true);
     expect(await isJcodeSession(path.join(path.dirname(main), `${MAIN_ID}.journal.jsonl`))).toBe(true);
     expect(await isJcodeSession(path.join(home, "sessions", "not-jcode.json"))).toBe(false);

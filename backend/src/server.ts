@@ -227,9 +227,9 @@ export function createServer(deps: ServerDeps): McpServer {
   server.registerTool(
     "session_recap",
     {
-      title: "Recap a Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff or jcode session",
+      title: "Recap a Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff or jcode session",
       description:
-        "What a finished (or running) Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff or jcode session in this folder touched, read from the agent's own " +
+        "What a finished (or running) Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff or jcode session in this folder touched, read from the agent's own " +
         "transcripts, with a review checklist (did the last test run pass after the last code edit, did tests change with the " +
         "code or get weakened, sensitive files, risky commands): files edited and created with line counts, files its shell commands changed (from git), edits " +
         "outside the folder, edits worth a second look (CI, dependencies, secrets, the agent's own settings) and risky " +
@@ -244,7 +244,7 @@ export function createServer(deps: ServerDeps): McpServer {
           .optional()
           .describe("Which session: latest (default), a number from the list, a session id or an id prefix of 4+ characters; list = the folder's sessions, numbered, newest first."),
         agent: z
-          .enum(["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "aider", "zed", "continue", "vscode", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "janus", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode"])
+          .enum(["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "aider", "zed", "continue", "vscode", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "janus", "reasonix", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode"])
           .optional()
           .describe("Whose transcripts to read. Default: the newest session of any. Cursor's record no command results, so its test outcomes are unknown; Aider records no exit code, so only its /test and auto-lint failures show."),
         from_git: z

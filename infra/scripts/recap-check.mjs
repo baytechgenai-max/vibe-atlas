@@ -191,6 +191,12 @@
  *      patch, test runs fail then pass from its status line; a skip added, a force push and the CI file flagged; the
  *      fork counts only its own turn; the older session by id prefix; the session file given by path to --session;
  *      --export labels it as a Janus session.
+ *  48. DeepSeek Reasonix in a scratch `VIBE_ATLAS_REASONIX_DIR` (`projects/<slug>/sessions/<UTC timestamp>-<model>.jsonl`
+ *      as studio-v2.61.0 writes them: a `provider.Message` per line; the native event log `replace`/`append` preferred
+ *      over the checkpoint, hand-written): sessions, recap and --agent reasonix; edit/write/multi_edit line counts from
+ *      the arguments, a failed edit changed nothing, test runs fail then pass from `tool_execution.exitCode`/`state`, a
+ *      skip added, a force push and the CI file flagged; the older session by id prefix; the session file given by path
+ *      to --session; --export labels it as a Reasonix session.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -308,7 +314,7 @@ fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_pa
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
 const amazonqData = path.join(scratch, "amazonq-data");
-const env = { ...process.env, VIBE_ATLAS_CODEBUFF_DIR: path.join(scratch, "codebuff"), VIBE_ATLAS_AMAZONQ_DIR: amazonqData, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_MIMOCODE_DIR: path.join(scratch, "mimocode"), VIBE_ATLAS_JCODE_DIR: path.join(scratch, "jcode"), JCODE_HOME: "", MIMOCODE_DB: "", MIMOCODE_HOME: "", VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_JANUS_DIR: path.join(scratch, "janus"), JANUS_HOME: "", JANUS_CODING_AGENT_DIR: "", JANUS_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, VIBE_ATLAS_CODEBUFF_DIR: path.join(scratch, "codebuff"), VIBE_ATLAS_AMAZONQ_DIR: amazonqData, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_MIMOCODE_DIR: path.join(scratch, "mimocode"), VIBE_ATLAS_JCODE_DIR: path.join(scratch, "jcode"), JCODE_HOME: "", MIMOCODE_DB: "", MIMOCODE_HOME: "", VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_JANUS_DIR: path.join(scratch, "janus"), JANUS_HOME: "", JANUS_CODING_AGENT_DIR: "", JANUS_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_REASONIX_DIR: path.join(scratch, "reasonix"), REASONIX_HOME: "", REASONIX_STATE_HOME: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -362,7 +368,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff or jcode session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff or jcode session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1844,6 +1850,106 @@ try {
     const janusExport = run("recap", janusRepo, "--agent", "janus", "--export", janusHtml);
     const janusExported = fs.existsSync(janusHtml) ? fs.readFileSync(janusHtml, "utf8") : "";
     check("janus: --export labels the file as a Janus session and does not carry the folder's path", janusExport.status === 0 && janusExported.includes("Janus session") && !janusExported.includes(janusRepo), janusExport.stderr || janusExport.stdout.slice(0, 300));
+  }
+
+  // --- 48. DeepSeek Reasonix (2026-12-23) ---------------------------------------------------------------
+  {
+    const rxRepo = newRepo(path.join("reasonix-work", "app"));
+    const rxState = path.join(scratch, "reasonix");
+    const rxFolder = path.join(rxState, "projects", rxRepo.replace(/[/\\:]/g, "-"), "sessions");
+    fs.mkdirSync(rxFolder, { recursive: true });
+    const RXT = Date.UTC(2026, 11, 20, 10, 0, 0);
+    const rxAt = (sec) => RXT + sec * 1000;
+    const rxc = (id, name, args) => ({ id, name, arguments: JSON.stringify(args) });
+    const rxUser = (text, sec, extra = {}) => ({ role: "user", content: text, createdAt: rxAt(sec), ...extra });
+    const rxAssistant = (sec, calls, extra = {}) => ({ role: "assistant", content: "", createdAt: rxAt(sec), ...(calls.length > 0 ? { tool_calls: calls } : {}), ...extra });
+    const rxTool = (id, name, content, extra = {}) => ({ role: "tool", tool_call_id: id, name, content, ...extra });
+    const rxMsgs = [
+      { role: "system", content: "You are Reasonix." },
+      rxUser("Fix the rounding in sum() and run the tests", 0),
+      rxAssistant(1, [rxc("c1", "edit_file", { path: "src/sum.ts", old_string: "return a + b + 1;", new_string: "return a + b + 1 - 1;" })]),
+      rxTool("c1", "edit_file", "edited src/sum.ts"),
+      rxAssistant(2, [rxc("c2", "read_file", { path: "src/sum.ts" }), rxc("c3", "grep", { pattern: "sum", path: "src" })]),
+      rxTool("c2", "read_file", "1\tfunction sum(a, b) {"),
+      rxTool("c3", "grep", "src/sum.ts:1:function sum"),
+      rxAssistant(3, [rxc("c4", "bash", { command: "npm test" })]),
+      rxTool("c4", "bash", "FAIL tests/sum.test.ts\nTests: 1 failed, 2 passed", { tool_execution: { kind: "shell", state: "failed", exitCode: 1 }, tool_failure: {} }),
+      rxAssistant(4, [rxc("c5", "write_file", { path: "tests/sum.test.ts", content: "import { test } from \"vitest\";\nimport { sum } from \"../src/sum\";\n\ntest(\"adds\", () => {\n  expect(sum(1, 2)).toBe(3);\n});\n" })]),
+      rxTool("c5", "write_file", "wrote 112 bytes to tests/sum.test.ts"),
+      rxAssistant(5, [rxc("c6", "edit_file", { path: "tests/sum.test.ts", old_string: "  expect(sum(1, 2)).toBe(3);", new_string: "  it.skip(\"rounds\", () => {\n  expect(sum(1, 2)).toBe(3);\n  });" })]),
+      rxTool("c6", "edit_file", "edited tests/sum.test.ts"),
+      rxAssistant(6, [rxc("c7", "edit_file", { path: "src/missing.ts", old_string: "x", new_string: "y" })]),
+      rxTool("c7", "edit_file", "error: old_string not found in src/missing.ts", { tool_failure: {} }),
+      rxAssistant(7, [rxc("c8", "bash", { command: "npm test" })]),
+      rxTool("c8", "bash", "PASS tests/sum.test.ts\nTest Files  1 passed (1)\n     Tests  2 passed (2)", { tool_execution: { kind: "shell", state: "completed", exitCode: 0 } }),
+      rxAssistant(8, [rxc("c9", "bash", { command: "git push --force origin fix" })]),
+      rxTool("c9", "bash", "", { tool_execution: { kind: "shell", state: "completed", exitCode: 0 } }),
+      rxAssistant(9, [rxc("c10", "bash", { command: "sleep 999" })]),
+      rxTool("c10", "bash", "error: timed out", { tool_execution: { kind: "shell", state: "timed_out" }, tool_failure: {} }),
+      rxAssistant(10, [rxc("c11", "edit_file", { path: path.join(scratch, "rx-elsewhere", "notes.txt"), old_string: "a", new_string: "b" })]),
+      rxTool("c11", "edit_file", "edited notes.txt"),
+      rxAssistant(11, [rxc("c12", "write_file", { path: ".github/workflows/ci.yml", content: "name: CI\non: push\njobs:\n  test:\n    steps:\n      - run: npm test\n" })]),
+      rxTool("c12", "write_file", "wrote 78 bytes to .github/workflows/ci.yml"),
+      rxAssistant(12, [rxc("c13", "multi_edit", { path: "src/sum.ts", edits: [{ old_string: "a", new_string: "b\nc" }, { old_string: "d", new_string: "e" }] })]),
+      rxTool("c13", "multi_edit", "applied 2 edits to src/sum.ts"),
+    ];
+    const rxMain = "20261220-100000.000000000-deepseek-flash";
+    // The checkpoint holds only the first two records; the native event log holds the whole transcript and wins.
+    fs.writeFileSync(path.join(rxFolder, `${rxMain}.jsonl`), rxMsgs.slice(0, 2).map((m) => JSON.stringify(m)).join("\n") + "\n");
+    fs.writeFileSync(
+      path.join(rxFolder, `${rxMain}.events.jsonl`),
+      [
+        { schema_version: 1, type: "replace", revision: 1, messages: rxMsgs, created_at: "2026-12-20T10:00:00Z" },
+        { schema_version: 1, type: "append", revision: 2, message_index: 99, messages: [], created_at: "2026-12-20T10:00:21Z" },
+      ].map((r) => JSON.stringify(r)).join("\n") + "\n",
+    );
+    fs.writeFileSync(path.join(rxFolder, `${rxMain}.jsonl.meta`), JSON.stringify({ id: rxMain, created_at: "2026-12-20T10:00:00Z", updated_at: "2026-12-20T10:05:00Z", custom_title: "Handle empty arguments", topic_title: "Fix sum rounding", turns: 2, schema_version: 2, workspace_root: rxRepo }));
+    const rxOlder = "20261219-090000.000000000-deepseek-v4-pro";
+    fs.writeFileSync(path.join(rxFolder, `${rxOlder}.jsonl`), [rxUser("Add a test", -86400), rxAssistant(-86399, [rxc("p1", "read_file", { path: "README.md" })]), rxTool("p1", "read_file", "# app")].map((m) => JSON.stringify(m)).join("\n") + "\n");
+    fs.writeFileSync(path.join(rxFolder, `${rxOlder}.jsonl.meta`), JSON.stringify({ id: rxOlder, created_at: "2026-12-19T09:00:00Z", updated_at: "2026-12-19T09:00:00Z", topic_title: "Older topic" }));
+    // A 1.x schema 2 DAG log: the rewritten main head (m0 -> m1) is read, the fork's m3 is not mixed in.
+    const rxDag = "20261218-080000.000000000-deepseek-v4-pro";
+    const rxDagFile = path.join(rxFolder, `${rxDag}.jsonl`);
+    fs.writeFileSync(rxDagFile, JSON.stringify({ role: "system", content: "s" }) + "\n");
+    fs.writeFileSync(
+      path.join(rxFolder, `${rxDag}.events.jsonl`),
+      [
+        { schema_version: 2, type: "message", id: "m0", head: "main", parent: "", msgs: [rxUser("First prompt", -172800)], at: "2026-12-18T08:00:00Z" },
+        { schema_version: 2, type: "system", head: "main", msgs: [{ role: "system", content: "s" }], at: "2026-12-18T08:00:00Z" },
+        { schema_version: 2, type: "message", id: "m1", head: "main", parent: "m0", msgs: [rxAssistant(-172799, [rxc("d1", "edit_file", { path: "src/a.ts", old_string: "a", new_string: "a\nb" })])], at: "2026-12-18T08:00:01Z" },
+        { schema_version: 2, type: "message", id: "m2", head: "main", parent: "m1", msgs: [rxTool("d1", "edit_file", "edited src/a.ts")], at: "2026-12-18T08:00:02Z" },
+        { schema_version: 2, type: "fork", head: "main", new_head: "alt", from: "m1", at: "2026-12-18T08:00:03Z" },
+        { schema_version: 2, type: "message", id: "m3", head: "alt", parent: "m1", msgs: [rxAssistant(-172795, [rxc("d2", "write_file", { path: "src/b.ts", content: "x\ny\n" })])], at: "2026-12-18T08:00:04Z" },
+        { schema_version: 2, type: "rewind", head: "main", to: "m1", at: "2026-12-18T08:00:05Z" },
+        { schema_version: 2, type: "turn_end", head: "main", at: "2026-12-18T08:00:06Z" },
+      ].map((r) => JSON.stringify(r)).join("\n") + "\n",
+    );
+    fs.writeFileSync(path.join(rxFolder, `${rxDag}.jsonl.meta`), JSON.stringify({ id: rxDag, created_at: "2026-12-18T08:00:00Z", updated_at: "2026-12-18T08:00:05Z", topic_title: "Older topic" }));
+
+    const rxList = run("sessions", rxRepo, "--agent", "reasonix");
+    check("reasonix: sessions lists the folder's three Reasonix sessions, custom title then topic titles", rxList.status === 0 && (rxList.stdout.match(/Reasonix/g) ?? []).length >= 3 && rxList.stdout.includes("Handle empty arguments") && rxList.stdout.includes("Older topic") && rxList.stdout.includes("3, newest first"), rxList.stdout || rxList.stderr);
+    const rxJson = JSON.parse(run("recap", rxRepo, "--agent", "reasonix", "--session", rxMain.slice(0, 8), "--json").stdout || "{}");
+    check(
+      "reasonix: recap reads the event log over the checkpoint; tests fail then pass from tool_execution; edits, a write (not new), a multi_edit and an outside edit count; a failed edit changed nothing",
+      rxJson.source === "reasonix" && rxJson.session === rxMain && rxJson.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && rxJson.toolCalls === 13 && rxJson.edited?.length === 3 && rxJson.outside?.length === 1 && rxJson.edited?.every((f) => f.created !== true),
+      { source: rxJson.source, session: rxJson.session, edited: rxJson.edited?.length, toolCalls: rxJson.toolCalls, checks: rxJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const rxText = run("recap", rxRepo, "--agent", "reasonix", "--session", rxMain.slice(0, 8));
+    check(
+      "reasonix: the text recap names the Reasonix session, flags the force push and the skipped test, and says the failed edit changed nothing",
+      rxText.status === 0 && rxText.stdout.includes(`Reasonix session ${rxMain.slice(0, 8)}`) && rxText.stdout.includes("git push --force origin fix  (force push)") && rxText.stdout.includes("1 edit failed and changed nothing.") && rxText.stdout.includes("1 skip added"),
+      rxText.stdout.split("\n").slice(0, 12).join("\n") || rxText.stderr,
+    );
+    const rxOlderJson = JSON.parse(run("recap", rxRepo, "--agent", "reasonix", "--session", rxOlder.slice(0, 8), "--json").stdout || "{}");
+    check("reasonix: the older checkpoint-only session is read by id prefix", rxOlderJson.source === "reasonix" && rxOlderJson.session === rxOlder && rxOlderJson.toolCalls === 1 && rxOlderJson.edited?.length === 0, { session: rxOlderJson.session, toolCalls: rxOlderJson.toolCalls });
+    const rxDagJson = JSON.parse(run("recap", rxRepo, "--agent", "reasonix", "--session", rxDag.slice(0, 8), "--json").stdout || "{}");
+    check("reasonix: a 1.x schema 2 DAG log reads the rewound main head, not the fork head", rxDagJson.source === "reasonix" && rxDagJson.session === rxDag && rxDagJson.toolCalls === 1 && rxDagJson.edited?.length === 1, { session: rxDagJson.session, toolCalls: rxDagJson.toolCalls, edited: rxDagJson.edited?.length });
+    const rxPath = JSON.parse(run("recap", rxRepo, "--session", path.join(rxFolder, `${rxMain}.jsonl`), "--json").stdout || "{}");
+    check("reasonix: --session <file.jsonl> is read as Reasonix's, not Claude Code's or Mistral Vibe's", rxPath.source === "reasonix" && rxPath.session === rxMain && rxPath.toolCalls === 13, { source: rxPath.source, session: rxPath.session, toolCalls: rxPath.toolCalls });
+    const rxHtml = path.join(scratch, "reasonix-recap.html");
+    const rxExport = run("recap", rxRepo, "--agent", "reasonix", "--export", rxHtml);
+    const rxExported = fs.existsSync(rxHtml) ? fs.readFileSync(rxHtml, "utf8") : "";
+    check("reasonix: --export labels the file as a Reasonix session and does not carry the folder's path", rxExport.status === 0 && rxExported.includes("Reasonix session") && !rxExported.includes(rxRepo), rxExport.stderr || rxExport.stdout.slice(0, 300));
   }
 
 } catch (error) {

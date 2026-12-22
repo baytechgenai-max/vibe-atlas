@@ -484,7 +484,7 @@ import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./set
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "janus", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "janus", "reasonix", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 /** Agents Atlas reads whose own tool has no MCP client: `setup --write` names them, writes nothing and says why. */
 export const NO_MCP_AGENTS = ["aider"] as const;
@@ -517,6 +517,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   forge: "Forge",
   pi: "pi",
   janus: "Janus",
+  reasonix: "Reasonix",
   freehand: "FreeHand",
   vibe: "Mistral Vibe",
   "amazon-q": "Amazon Q CLI",
@@ -554,7 +555,7 @@ export interface OpenCodeEntry {
 export interface Target {
   agent: WriteAgent;
   file: string;
-  format: "json" | "toml" | "vibe-toml" | "yaml" | "goose-yaml";
+  format: "json" | "toml" | "vibe-toml" | "reasonix-toml" | "yaml" | "goose-yaml";
   /** JSON with `//` and `/* *\/` comments allowed (Gemini CLI strips them; Cursor's, VS Code's and OpenCode's editors read JSONC). */
   comments: boolean;
   /** Trailing commas allowed too (OpenCode's JSONC). */
@@ -779,6 +780,21 @@ export function vibeHomeDirFor(p: path.PlatformPath, home: string, env: Record<s
   return p.isAbsolute(expanded) ? expanded : p.resolve(cwd, expanded);
 }
 
+/**
+ * DeepSeek Reasonix's home (`Roots.defaultHomeDir`, storage_roots.go:252-273): `$REASONIX_HOME` (a leading `~` expanded,
+ * a relative path from `cwd`), else `~/.reasonix` on macOS and Linux; on Windows `%APPDATA%\\reasonix`, else
+ * `<home>\\AppData\\Roaming\\reasonix`. Its user config is `<home>/config.toml` ([[plugins]]).
+ */
+export function reasonixHomeFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>, cwd: string): string {
+  const value = env.REASONIX_HOME;
+  if (value) {
+    const expanded = value === "~" ? home : value.startsWith("~/") || value.startsWith("~\\") ? p.join(home, ...value.slice(2).split(/[/\\]+/).filter(Boolean)) : value;
+    return p.isAbsolute(expanded) ? expanded : p.resolve(cwd, expanded);
+  }
+  if (p === path.win32) return env.APPDATA ? p.join(env.APPDATA, "reasonix") : p.join(home, "AppData", "Roaming", "reasonix");
+  return p.join(home, ".reasonix");
+}
+
 /** Crush's entry keys that are the user's (its MCP screens and docs set them). */
 export const CRUSH_KEEP = ["disabled", "disabled_tools", "enabled_tools", "timeout", "sessionless"] as const;
 
@@ -952,6 +968,9 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return p.join(crushConfigDirFor(p, home, env), "crush.json");
     case "vibe":
       return p.join(vibeHomeDirFor(p, home, env, input.project), "config.toml");
+    case "reasonix":
+      // Reasonix's home: $REASONIX_HOME (tilde/relative) else ~/.reasonix (%APPDATA%\reasonix on Windows); one config.toml.
+      return p.join(reasonixHomeFor(p, home, env, input.project), "config.toml");
     case "openhands":
       return p.join(openhandsPersistenceDir(p, home, env, input.project), "mcp.json");
     case "deepcode":
@@ -1068,7 +1087,7 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
   return {
     agent,
     file: configFile(agent, input, options),
-    format: agent === "codex" || agent === "open-interpreter" ? "toml" : agent === "vibe" ? "vibe-toml" : agent === "continue" ? "yaml" : agent === "goose" ? "goose-yaml" : "json",
+    format: agent === "codex" || agent === "open-interpreter" ? "toml" : agent === "vibe" ? "vibe-toml" : agent === "reasonix" ? "reasonix-toml" : agent === "continue" ? "yaml" : agent === "goose" ? "goose-yaml" : "json",
     // The root .mcp.json is shared with Claude Code, which reads plain JSON: no comments there.
     comments: agent === "gemini" || agent === "qwen" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "zed",
     trailingCommas: agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "zed",
@@ -1981,6 +2000,170 @@ export function removeVibeToml(text: string | null, name = SERVER_NAME): Edit {
 }
 
 // ---------------------------------------------------------------------------------------------
+// DeepSeek Reasonix's TOML: `[[plugins]]` is an array of tables, one block per MCP server (config.toml). The block
+// named `vibe-atlas` gets its `command` and `args` values replaced (or is appended), and is cut on remove; comments
+// and every other key stay. `type` defaults to stdio, so it is not written (reasonix mcp add writes the same keys).
+
+interface ReasonixBlock {
+  start: number;
+  end: number;
+  statements: TomlStatement[];
+}
+const reasonixKv = (block: ReasonixBlock, key: string) => block.statements.find((st) => st.kind === "kv" && st.path.length === 2 && st.path[1] === key);
+const reasonixBlockName = (block: ReasonixBlock): string | undefined => {
+  const st = reasonixKv(block, "name");
+  return st?.value === undefined ? undefined : tomlString(st.value.trim());
+};
+
+function reasonixBlocks(text: string, statements: TomlStatement[]): ReasonixBlock[] {
+  const blocks: ReasonixBlock[] = [];
+  let current: ReasonixBlock | null = null;
+  for (const st of statements) {
+    const line = text.slice(0, st.start).split("\n").length;
+    const ours = st.path[0] === "plugins";
+    if (st.kind === "array" && st.path.length === 1 && ours) {
+      current = { start: st.start, end: st.end, statements: [st] };
+      blocks.push(current);
+      continue;
+    }
+    if (!ours) {
+      current = null;
+      continue;
+    }
+    if (st.kind === "kv" && st.path.length >= 2) {
+      if (!current) throw new ConfigError(`plugins is written in a form this does not edit (line ${line}): add or remove the [[plugins]] vibe-atlas entry by hand.`);
+      current.statements.push(st);
+      current.end = st.end;
+      continue;
+    }
+    // `[plugins.env]` and other subtables of the [[plugins]] entry above it belong to that entry.
+    if (st.kind === "table" && st.path.length > 1) {
+      if (!current) throw new ConfigError(`plugins is written as [${st.path.join(".")}] (line ${line}), which Reasonix does not read; use [[plugins]] instead. Nothing was written.`);
+      current.statements.push(st);
+      current.end = st.end;
+      continue;
+    }
+    throw new ConfigError(`plugins is written as [${st.path.join(".")}] (line ${line}), which Reasonix does not read; use [[plugins]] instead. Nothing was written.`);
+  }
+  return blocks;
+}
+
+function reasonixTable(entry: StdioEntry, name: string, nl: string): string {
+  return [`[[plugins]]`, `name = ${tomlQuote(name)}`, `command = ${tomlQuote(entry.command)}`, `args = [${entry.args.map(tomlQuote).join(", ")}]`, ""].join(nl);
+}
+
+/** The `[[plugins]]` block for `name` holds this stdio server (other keys of the user's aside). */
+function sameReasonixEntry(block: ReasonixBlock, entry: StdioEntry, name: string): boolean {
+  const get = (key: string) => reasonixKv(block, key)?.value;
+  const raw = (key: string) => {
+    const st = reasonixKv(block, key);
+    return st ? tomlString(st.value!.trim()) : undefined;
+  };
+  if (get("name") === undefined || raw("name") !== name) return false;
+  const type = raw("type");
+  if (type !== undefined && type !== "stdio") return false;
+  if (raw("command") !== entry.command) return false;
+  const parsedArgs = tomlStringArray(get("args") ?? "");
+  return parsedArgs !== undefined && parsedArgs.length === entry.args.length && parsedArgs.every((a, i) => a === entry.args[i]);
+}
+
+const reasonixStatementRaw = (text: string, st: TomlStatement) => text.slice(st.start, st.end);
+function reasonixOutside(text: string, name: string): string[] {
+  const statements = scanToml(text);
+  const inside = new Set<TomlStatement>();
+  for (const block of reasonixBlocks(text, statements)) if (reasonixBlockName(block) === name) for (const st of block.statements) inside.add(st);
+  return statements.filter((st) => !inside.has(st)).map((st) => `${st.kind} ${JSON.stringify(st.path)} ${reasonixStatementRaw(text, st).trimEnd()}`);
+}
+
+function checkReasonixToml(oldText: string, newText: string, name: string, entry: StdioEntry | null): void {
+  const before = reasonixOutside(oldText, name);
+  const after = reasonixOutside(newText, name);
+  const blocks = reasonixBlocks(newText, scanToml(newText)).filter((b) => reasonixBlockName(b) === name);
+  const ok = entry ? blocks.length === 1 && sameReasonixEntry(blocks[0]!, entry, name) : blocks.length === 0;
+  if (!ok || before.length !== after.length || before.some((line, i) => line !== after[i])) {
+    throw new Error("internal check failed: the edited file would differ in more than the vibe-atlas entry. Nothing was written.");
+  }
+}
+
+function reasonixValueSpan(text: string, st: TomlStatement): { start: number; end: number } {
+  const eq = text.indexOf("=", st.start);
+  let i = eq + 1;
+  while (text[i] === " " || text[i] === "\t") i++;
+  return { start: i, end: i + (st.value?.length ?? 0) };
+}
+
+/** Adds or updates the `[[plugins]]` block named `name`, changing nothing else. */
+export function planReasonixToml(text: string | null, entry: StdioEntry, name = SERVER_NAME): Edit {
+  const old = text ?? "";
+  const nl = newline(old);
+  const statements = scanToml(old);
+  const blocks = reasonixBlocks(old, statements).filter((b) => reasonixBlockName(b) === name);
+  if (blocks.length > 1) throw new ConfigError(`plugins has ${blocks.length} entries named ${name}: remove the extra ones by hand. Nothing was written.`);
+  const block = blocks[0];
+  const table = reasonixTable(entry, name, nl);
+  if (!block) {
+    let base = old;
+    if (base.trim() !== "") {
+      if (!base.endsWith("\n")) base += nl;
+      if (!base.endsWith(nl + nl)) base += nl;
+    } else base = "";
+    const next = base + table;
+    checkReasonixToml(old, next, name, entry);
+    return { status: "add", text: next };
+  }
+  const cmd = reasonixKv(block, "command");
+  const args = reasonixKv(block, "args");
+  const named = reasonixKv(block, "name");
+  const type = reasonixKv(block, "type");
+  if (named && cmd && args && sameReasonixEntry(block, entry, name)) return { status: "same", text: old };
+  if (named && cmd && args && tomlString(named.value!.trim()) === name && (type === undefined || tomlString(type.value!.trim()) === "stdio")) {
+    // Replace only the command and args values: comments and the user's own keys stay as they were.
+    const edits = [
+      { st: cmd, value: tomlQuote(entry.command) },
+      { st: args, value: `[${entry.args.map(tomlQuote).join(", ")}]` },
+    ]
+      .map((e) => ({ ...reasonixValueSpan(old, e.st), value: e.value }))
+      .sort((a, b) => b.start - a.start);
+    let next = old;
+    for (const e of edits) next = next.slice(0, e.start) + e.value + next.slice(e.end);
+    checkReasonixToml(old, next, name, entry);
+    const afterBlock = reasonixBlocks(next, scanToml(next)).find((b) => reasonixBlockName(b) === name)!;
+    const beforeBlock = block;
+    if (afterBlock.statements.length !== beforeBlock.statements.length) throw new Error("internal check failed: the edited file would differ in more than the vibe-atlas entry. Nothing was written.");
+    const ignored = new Set(["command", "args"]);
+    for (let i = 0; i < beforeBlock.statements.length; i++) {
+      const a = beforeBlock.statements[i]!;
+      const b = afterBlock.statements[i]!;
+      if (a.kind === "kv" && a.path.length === 2 && ignored.has(a.path[1]!)) continue;
+      if (reasonixStatementRaw(old, a) !== reasonixStatementRaw(next, b)) throw new Error("internal check failed: the edited file would differ in more than the vibe-atlas entry. Nothing was written.");
+    }
+    return { status: "update", text: next };
+  }
+  const next = old.slice(0, block.start) + table + old.slice(block.end);
+  checkReasonixToml(old, next, name, entry);
+  return { status: "update", text: next };
+}
+
+/** Takes the `[[plugins]]` block named `name` out, changing nothing else. */
+export function removeReasonixToml(text: string | null, name = SERVER_NAME): Edit {
+  if (text === null) return { status: "absent", text: "" };
+  const nl = newline(text);
+  const statements = scanToml(text);
+  const blocks = reasonixBlocks(text, statements).filter((b) => reasonixBlockName(b) === name);
+  if (blocks.length === 0) return { status: "absent", text };
+  let next = text;
+  for (const block of [...blocks].sort((a, b) => b.start - a.start)) {
+    let before = next.slice(0, block.start);
+    let after = next.slice(block.end);
+    if ((before === "" || before.endsWith(nl + nl)) && after.startsWith(nl)) after = after.slice(nl.length);
+    if (after.trim() === "" && before.endsWith(nl + nl)) before = before.replace(/(\r?\n)+$/, nl);
+    next = before + after;
+  }
+  checkReasonixToml(text, next, name, null);
+  return { status: "remove", text: next };
+}
+
+// ---------------------------------------------------------------------------------------------
 // The diff shown before writing.
 
 /**
@@ -2240,6 +2423,12 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("Move or copy Vibe Atlas to a folder without ${ in its path, or add the entry by hand (vibe-atlas setup prints it).");
     return 1;
   }
+  // Reasonix expands ${VAR} / ${VAR:-default} in a server's command, args, env, url and headers (docs/GUIDE.md, MCP).
+  if (action === "write" && agent === "reasonix" && [(t.entry as StdioEntry).command, ...(t.entry as StdioEntry).args].some((word) => word.includes("${"))) {
+    say("Reasonix expands ${VAR} in a server's command and arguments as an environment variable, and a path here has one, so the entry would start the wrong thing. Nothing changed.");
+    say("Move or copy Vibe Atlas to a folder without ${ in its path, or add the entry by hand (vibe-atlas setup prints it).");
+    return 1;
+  }
   // jcode expands ${VAR} / ${VAR:-default} in a server's command, args, env, url and headers (mcp/protocol.rs).
   if (action === "write" && agent === "jcode" && [(t.entry as StdioEntry).command, ...(t.entry as StdioEntry).args].some((word) => word.includes("${"))) {
     say("jcode expands ${VAR} in a server's command and arguments as an environment variable, and a path here has one, so the entry would start the wrong thing. Nothing changed.");
@@ -2275,6 +2464,7 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     }
     if (t.format === "toml") edit = action === "write" ? planToml(original, t.entry as StdioEntry) : removeToml(original);
     else if (t.format === "vibe-toml") edit = action === "write" ? planVibeToml(original, t.entry as StdioEntry) : removeVibeToml(original);
+    else if (t.format === "reasonix-toml") edit = action === "write" ? planReasonixToml(original, t.entry as StdioEntry) : removeReasonixToml(original);
     else if (t.format === "goose-yaml") {
       // Goose's first run (provider, default extensions) looks for config.yaml: a file made here with only this entry could stand in for it.
       if (action === "write" && original === null) throw new ConfigError("does not exist. Goose has not been set up on this machine: run goose configure (or start Goose Desktop) once, then run this again. This does not create the file.");
@@ -2618,6 +2808,15 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("The Vibe CLI draws no MCP Apps views (its app server sends _meta.ui apps only to a client that asks for them), so the map does not draw in its chat:");
     say("the tools answer in text, with the link to open the map in your browser.");
     say("Mistral Vibe users can recap too: vibe-atlas recap --agent vibe reads what a Mistral Vibe session there touched.");
+    return 0;
+  }
+  if (agent === "reasonix") {
+    say("That is DeepSeek Reasonix's user config (~/.reasonix/config.toml, or $REASONIX_HOME/config.toml when set; %APPDATA%\\reasonix\\config.toml on Windows): it applies to every project,");
+    say("and Reasonix starts a stdio server in the session's working folder, so it maps that folder. Start reasonix in your project and ask it to \"show me the atlas\";");
+    say("reasonix mcp list (or /mcp in a session) shows the server.");
+    say("A project's reasonix.toml [[plugins]] or .mcp.json entry of the same name overrides this user entry there (reasonix.toml wins among the two).");
+    say("Reasonix draws no MCP Apps views (it reads no ui:// resources), so the map does not draw in its chat: the tools answer in text, with the link to open the map in your browser.");
+    say("Reasonix users can recap too: vibe-atlas recap --agent reasonix reads what a Reasonix session there touched (its session files under ~/.reasonix/projects/<workspace>/sessions).");
     return 0;
   }
   if (agent === "amazon-q") {
