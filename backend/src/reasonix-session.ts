@@ -430,6 +430,213 @@ interface MessageLine {
   host_authored?: boolean;
 }
 
+// ---------------------------------------------------------------------------------------------
+// The person's words (sessionstore/preview.go, user_said_text.go, markers.go, steertext.go)
+
+/**
+ * Blocks the host prepends to a user turn as runtime context (`TransientUserBlockTags`, preview.go:19-43). Previews,
+ * titles and the rewind picker strip them; `content` holds them while `raw_content` holds the person's text.
+ */
+const TRANSIENT_USER_BLOCK_TAGS = [
+  "response-language",
+  "reasoning-language",
+  "turn-narration",
+  "memory-update",
+  "background-jobs",
+  "active-goal",
+  "autoresearch-runtime",
+  "hook-context",
+  "available-skills",
+  "current-date",
+  "session-scratch",
+  "project-instructions",
+  "project-rules",
+  "scoped-rules",
+  "capability-route",
+  "interrupted-turn-recovery",
+  "execution-policy",
+  "workspace",
+  "scheduled-run",
+  "mcp-prompt-failure",
+  "refused-calls",
+] as const;
+
+/** `ReTransientUserBlock` (preview.go:74-78): one leading transient block, its own closing tag, and the line break after it. */
+const TRANSIENT_USER_BLOCK = new RegExp(
+  `^\\s*<(?:${TRANSIENT_USER_BLOCK_TAGS.join("|")})(?:\\s+[^>]*)?>[\\s\\S]*?</(?:${TRANSIENT_USER_BLOCK_TAGS.join("|")})>\\s*\\n?`,
+);
+
+/** `DeliveryRuntimeMarker` (markers.go:36-42): the retired delivery block that trailed user turns. */
+const DELIVERY_RUNTIME_MARKER = `<delivery-runtime>
+This session is in delivery-first mode. Before any state-changing tool call,
+establish concrete, verifiable acceptance criteria with todo_write. After the
+change, inspect the result, run relevant verification, and sign off each step
+with complete_step citing the successful verification command. The host enforces
+these gates and will reject mutation or finalization when evidence is missing.
+</delivery-runtime>`;
+
+/** `SyntheticUserPrefixes` (preview.go:291-315): user-role turns the host injected, never the person. */
+const SYNTHETIC_USER_PREFIXES = [
+  "<reasoning-language>",
+  "Plan approved — plan mode is off",
+  "Host final-answer readiness check failed",
+  "Host: this turn ended with work still outstanding",
+  "This turn ended with work still outstanding",
+  "You are already in the executor phase",
+  "The previous assistant response was interrupted while a tool call",
+  "The previous assistant response was interrupted during streaming",
+  "The previous assistant response was interrupted before visible",
+  "The previous assistant response finished without any visible answer",
+  "<compaction-summary>",
+  "Summary of the later conversation (compacted from here on):",
+  "Summary of earlier conversation (compacted up to here):",
+  "Continue pursuing the active goal",
+  "The agent signaled goal completion and all tasks are marked done.",
+  "Goal signaled complete but issues remain:",
+  "No tool calls in recent turns.",
+];
+
+/** `MidTurnSteerPrefix` / `HostNoticePrefix` (steertext.go:9-18): guidance queued mid-turn, not a prompt. */
+const MID_TURN_STEER_PREFIX =
+  "[Mid-turn steer queued by the user. Do not treat this as a new task; use it only as additional guidance for the current task after completing the current step.]";
+const HOST_NOTICE_PREFIX =
+  "[Mid-turn notice from the host runtime; the user did not send this. Do not treat this as a new task or as a message to answer; use it only as additional guidance for the current task after completing the current step.]";
+
+const MEMORY_COMPILER_OPEN = "<memory-compiler-execution>";
+const trimRightSpace = (s: string): string => s.replace(/[ \t\r\n]+$/, "");
+const trimLeftSpace = (s: string): string => s.replace(/^[ \t\r\n]+/, "");
+
+/** `memoryCompilerSourceEvent` (preview.go:200-215): the original prompt a legacy Memory v5 contract was compiled from. */
+function memoryCompilerSourceEvent(body: string): string {
+  try {
+    const contract = obj(JSON.parse(body.trim()));
+    const planner = obj(contract.planner_ir);
+    const inner = str(planner.source_event)?.trim();
+    if (inner) return inner;
+    return str(contract.source_event)?.trim() ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** `unwrapMemoryCompilerExecution` (preview.go:163-195): a contract becomes the prompt it came from; a dangling one is cut. */
+function unwrapMemoryCompilerExecution(content: string): string {
+  const block = /<memory-compiler-execution>\s*([\s\S]*?)\s*<\/memory-compiler-execution>/g;
+  for (let depth = 0; depth < 24; depth++) {
+    if (!content.includes(MEMORY_COMPILER_OPEN)) return content;
+    const next = content.replace(block, (_m, body: string) => memoryCompilerSourceEvent(body));
+    if (next === content) break;
+    content = next;
+  }
+  const open = content.indexOf(MEMORY_COMPILER_OPEN);
+  return open >= 0 ? trimRightSpace(content.slice(0, open)) : content;
+}
+
+/** `DropLeadingTransientBlocks` (preview.go:137-147). */
+function dropLeadingTransientBlocks(s: string): string {
+  for (;;) {
+    const m = TRANSIENT_USER_BLOCK.exec(s);
+    if (!m) return s;
+    s = s.slice(m[0].length);
+  }
+}
+
+/** `stripTrailingExecutionPolicy` (preview.go:154-167). */
+function stripTrailingExecutionPolicy(s: string): string {
+  const trimmed = trimRightSpace(s);
+  if (!trimmed.endsWith("</execution-policy>")) return s;
+  const index = trimmed.lastIndexOf("<execution-policy");
+  return index >= 0 ? trimRightSpace(trimmed.slice(0, index)) : s;
+}
+
+/** `stripTrailingMemoryRecall` (preview.go:169-178). */
+function stripTrailingMemoryRecall(s: string): string {
+  const trimmed = trimRightSpace(s);
+  if (!trimmed.endsWith("</memory-recall>")) return s;
+  const index = trimmed.lastIndexOf("<memory-recall>");
+  return index >= 0 ? trimRightSpace(trimmed.slice(0, index)) : s;
+}
+
+/** `StripTransientUserBlocks` (preview.go:121-128): the host's injected blocks out of a persisted user turn. */
+export function stripTransientUserBlocks(content: string): string {
+  let s = dropLeadingTransientBlocks(unwrapMemoryCompilerExecution(content));
+  const trimmed = trimRightSpace(s);
+  if (trimmed.endsWith(DELIVERY_RUNTIME_MARKER)) s = trimRightSpace(trimmed.slice(0, -DELIVERY_RUNTIME_MARKER.length));
+  s = stripTrailingExecutionPolicy(s);
+  s = stripTrailingMemoryRecall(s);
+  return trimLeftSpace(s);
+}
+
+/** `HandoffTask` (markers.go:11-29): an executor handoff prompt reads as the task it carried. */
+function handoffTask(s: string): string {
+  const trimmed = s.trim();
+  if (!trimmed.startsWith("# Reasonix executor handoff")) return s;
+  const at = trimmed.indexOf("Original task:\n");
+  if (at < 0) return s;
+  let rest = trimmed.slice(at + "Original task:\n".length);
+  const planner = rest.indexOf("\n\nPlanner output:");
+  if (planner >= 0) rest = rest.slice(0, planner);
+  return rest.trim() !== "" ? rest.trim() : s;
+}
+
+/** `userAuthoredText` (user_said_text.go:11-16). */
+function userAuthoredText(content: string): string {
+  return stripTransientUserBlocks(handoffTask(stripTransientUserBlocks(content))).trim();
+}
+
+/** `UserSaidText` (user_said_text.go:22-30): what a persisted user turn says, without the plan-mode marker. */
+export function reasonixUserSaidText(content: string): string {
+  const trimmed = userAuthoredText(content);
+  if (!trimmed.startsWith("[Plan mode")) return trimmed;
+  const close = trimmed.indexOf("]");
+  return close >= 0 ? trimmed.slice(close + 1).trim() : trimmed;
+}
+
+/** `UserMessageText` (preview.go:253-258): `raw_content` (the person's text) when present, else `content`. */
+export function reasonixUserMessageText(content: string, rawContent?: string): string {
+  return reasonixUserSaidText(typeof rawContent === "string" && rawContent !== "" ? rawContent : content);
+}
+
+/** `IsSyntheticUserText` (preview.go:319-327). */
+export function isSyntheticReasonixUserText(content: string): boolean {
+  const trimmed = stripTransientUserBlocks(content).trim();
+  return SYNTHETIC_USER_PREFIXES.some((prefix) => trimmed.startsWith(prefix));
+}
+
+/** `SteerText` (steertext.go:28-56): the user's text of a mid-turn steer, or undefined when it is not one. */
+export function reasonixSteerText(content: string): string | undefined {
+  let s = content;
+  for (;;) {
+    for (const prefix of [MID_TURN_STEER_PREFIX, HOST_NOTICE_PREFIX]) {
+      if (!s.startsWith(prefix)) continue;
+      let after = s.slice(prefix.length);
+      if (after.startsWith("\n")) after = after.slice(1);
+      const trailer = `\n\n${DELIVERY_RUNTIME_MARKER}`;
+      if (after.endsWith(trailer)) after = after.slice(0, -trailer.length);
+      return after;
+    }
+    const trimmed = trimLeftSpace(s);
+    let next: string | undefined;
+    for (const tag of TRANSIENT_USER_BLOCK_TAGS) {
+      if (!(trimmed.startsWith(`<${tag}>`) || trimmed.startsWith(`<${tag} `))) continue;
+      const close = `</${tag}>`;
+      const at = trimmed.indexOf(close);
+      if (at < 0) continue;
+      next = trimLeftSpace(trimmed.slice(at + close.length));
+      break;
+    }
+    if (next === undefined) return undefined;
+    s = next;
+  }
+}
+
+/** `IsUserAuthoredTurn` (preview.go:351-362): a turn the person wrote — not injected, not synthetic, not a steer. */
+export function isReasonixUserAuthoredTurn(content: string): boolean {
+  if (stripTransientUserBlocks(content).trim() === "") return false;
+  if (isSyntheticReasonixUserText(content)) return false;
+  return reasonixSteerText(content) === undefined;
+}
+
 /**
  * Reads a Reasonix transcript (a sequence of `provider.Message` records) line by line. Feed every line to
  * {@link line}, then call {@link finish}.
@@ -473,8 +680,11 @@ export class ReasonixSession {
     this.span(at);
     if (r.role === "user") {
       if (r.host_authored === true) return true;
-      const words = typeof r.content === "string" ? r.content.trim() : "";
-      if (words === "") return true;
+      // What the person typed: `raw_content` when the host kept it, with the transient blocks and legacy wrappers
+      // stripped (`UserMessageText`). Synthetic turns, mid-turn steers and turns that were only injected context are
+      // not prompts (`IsUserAuthoredTurn`).
+      const words = reasonixUserMessageText(typeof r.content === "string" ? r.content : "", r.raw_content);
+      if (words === "" || !isReasonixUserAuthoredTurn(words)) return true;
       if (at !== undefined && (this.session.firstPrompt === undefined || at < this.session.firstPrompt)) this.session.firstPrompt = at;
       if (this.meta?.wantPrompt && this.meta.prompt === undefined && !words.startsWith("/")) this.meta.prompt = words;
       return true;

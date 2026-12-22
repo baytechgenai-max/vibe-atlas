@@ -10,6 +10,8 @@ import {
   findReasonixSessions,
   isReasonixSession,
   isReasonixTranscriptName,
+  isReasonixUserAuthoredTurn,
+  isSyntheticReasonixUserText,
   loadReasonixSession,
   newestReasonixFolders,
   parseReasonixSession,
@@ -18,6 +20,7 @@ import {
   reasonixHomeDir,
   reasonixProjectSessionDir,
   reasonixStateDir,
+  reasonixUserMessageText,
   reasonixWorkspaceSlug,
   REASONIX_CANCELLED,
   REASONIX_NO_RESULT,
@@ -182,6 +185,53 @@ describe("a Reasonix session's messages onto the recap's touches", () => {
     const out = recapText(buildRecap({ ...session, id: "20261220-100000.000000000-deepseek-flash" }, [ROOT]));
     expect(out).toContain("Reasonix session 20261220");
     expect(out).toContain("Edited 3 files in 3 areas, +19 −4 lines");
+  });
+});
+
+describe("user turns: the person's words, not the host's blocks (sessionstore/preview.go, user_said_text.go, steertext.go)", () => {
+  const message = (content: string, seconds: number, extra: Record<string, unknown> = {}) => ({ role: "user", content, createdAt: at(seconds), ...extra });
+  // As withTurnPreferences + openUserTurn write a turn: language and workspace blocks, the text, then the policy trailer.
+  const wrap = (text: string) =>
+    `<response-language>Chinese</response-language>\n\n<reasoning-language>auto</reasoning-language>\n\n<workspace>\nroot: /work/app\n</workspace>\n\n${text}\n\n<execution-policy preset="balanced" version="1">\nverify=auto\n</execution-policy>`;
+
+  test("transient blocks come off the content; raw_content (the person's text) wins when the host kept it", () => {
+    const meta: TranscriptMeta = { wantPrompt: true };
+    const parsed = parseReasonixSession(jsonl([message(wrap("Fix the rounding"), 0, { raw_content: "Fix the rounding" })]), ROOT, undefined, meta);
+    expect(meta.prompt).toBe("Fix the rounding");
+    expect(parsed.firstPrompt).toBe(T0);
+    // No raw_content (an older session): the same stripping applies to content.
+    const old: TranscriptMeta = { wantPrompt: true };
+    parseReasonixSession(jsonl([message(wrap("Fix the rounding"), 0)]), ROOT, undefined, old);
+    expect(old.prompt).toBe("Fix the rounding");
+  });
+
+  test("turns that were only injected context, synthetic turns and mid-turn steers are not prompts", () => {
+    const meta: TranscriptMeta = { wantPrompt: true };
+    const parsed = parseReasonixSession(
+      jsonl([
+        message("<current-date>2026-12-20</current-date>\n", 0),
+        message("Host final-answer readiness check failed: the turn ended without a visible answer", 1),
+        message("<compaction-summary>\nSummary of earlier conversation (compacted up to here): ...\n</compaction-summary>", 2),
+        message("[Mid-turn steer queued by the user. Do not treat this as a new task; use it only as additional guidance for the current task after completing the current step.]\nuse tabs", 3),
+        message(wrap("Real prompt"), 4),
+        message("A later turn", 5),
+      ]),
+      ROOT,
+      undefined,
+      meta,
+    );
+    expect(meta.prompt).toBe("Real prompt");
+    expect(parsed.firstPrompt).toBe(at(4));
+  });
+
+  test("a legacy Memory v5 contract unwraps to its source_event; the delivery-runtime trailer and the plan-mode marker come off", () => {
+    expect(reasonixUserMessageText(`<memory-compiler-execution>\n{"planner_ir":{"source_event":"Fix the bug"}}\n</memory-compiler-execution>`)).toBe("Fix the bug");
+    const delivery = `<delivery-runtime>\nThis session is in delivery-first mode. Before any state-changing tool call,\nestablish concrete, verifiable acceptance criteria with todo_write. After the\nchange, inspect the result, run relevant verification, and sign off each step\nwith complete_step citing the successful verification command. The host enforces\nthese gates and will reject mutation or finalization when evidence is missing.\n</delivery-runtime>`;
+    expect(reasonixUserMessageText(`Fix it\n\n${delivery}`)).toBe("Fix it");
+    expect(reasonixUserMessageText("[Plan mode: read-only] Explain sum()")).toBe("Explain sum()");
+    expect(reasonixUserMessageText("<project-instructions>\nUse tabs\n</project-instructions>\n\nShip it")).toBe("Ship it");
+    expect(isSyntheticReasonixUserText("Continue pursuing the active goal")).toBe(true);
+    expect(isSyntheticReasonixUserText("Ship it")).toBe(false);
   });
 });
 
