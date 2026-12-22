@@ -242,7 +242,13 @@ export function buildWorkspace(options = {}) {
 
 /** Replaces the temp paths and `sessions --json`'s timing so the output hashes the same every run. */
 export function normalizeOutput(text, work) {
-  let out = text.split(work.repo).join("<WORK>").split(work.dir).join("<TMP>").split(work.home).join("<HOME>");
+  // Paths appear plain (text output) and JSON-escaped (JSON output: backslashes doubled on Windows).
+  let out = text;
+  for (const [p, tag] of [[work.repo, "<WORK>"], [work.dir, "<TMP>"], [work.home, "<HOME>"]]) {
+    const escaped = JSON.stringify(p).slice(1, -1);
+    out = out.split(p).join(tag);
+    if (escaped !== p) out = out.split(escaped).join(tag);
+  }
   out = out.replace(/"ms":\d+/g, '"ms":0');
   return out;
 }
