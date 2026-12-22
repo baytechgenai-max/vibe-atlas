@@ -394,6 +394,9 @@ try {
     check("highlights: package.json and CLAUDE.md are Issue", byPath["package.json"]?.kind === "issue" && byPath["CLAUDE.md"]?.kind === "issue");
     check("highlights: notes say what happened", byPath["src/api/new.ts"]?.note === "Created (Write) +2 −0" && /Worth a look: dependencies/.test(byPath["package.json"]?.note ?? ""));
     check("highlights: nothing outside the folder, no failed edit", !Object.keys(byPath).some((p) => p.includes("notes.txt") || p === "src/api/b.ts"));
+    // The link is printed before the watcher starts (index.ts writes the "Live mode: ..." line once it is up):
+    // wait for that line, or under load this check can race the watcher's first git status and fail.
+    for (let i = 0; i < 600 && !printed.includes("Live mode") && !printed.includes("Press Ctrl+C"); i++) await sleep(50);
     const live = printed.includes("Live mode: files pulse");
     check("live mode is on, as in open", live);
 
