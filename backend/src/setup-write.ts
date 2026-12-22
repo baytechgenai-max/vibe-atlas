@@ -850,13 +850,18 @@ export const PI_KEEP = ["enabled", "exposure", "toolExposure", "timeout", "proto
  * `$ANUS_HOME`, adopted by `adoptOldEnv`) else `~/.janus`.
  */
 export function janusAgentDirFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>, cwd: string): string {
-  const given = env.JANUS_CODING_AGENT_DIR;
-  if (given) {
+  // lib/main.mjs reads JANUS_CODING_AGENT_DIR with `??`, so an empty value is kept; the pi engine's `getAgentDir`
+  // (`if (envDir)`) then treats "" as unset and falls back to the OS home's ~/.janus/agent (not JANUS_HOME, not cwd).
+  if (env.JANUS_CODING_AGENT_DIR !== undefined) {
+    const given = env.JANUS_CODING_AGENT_DIR;
+    if (given === "") return p.join(home, ".janus", "agent");
     const expanded = tildePath(p, given, home);
     return p.isAbsolute(expanded) ? expanded : p.resolve(cwd, expanded);
   }
-  const homeRaw = env.JANUS_HOME?.trim() || env.ANUS_HOME?.trim();
-  if (homeRaw) {
+  // JANUS_HOME (else the old ANUS_HOME, adopted by `adoptOldEnv`) is read with `??` too: "" is a home, so the
+  // agent directory is the relative "agent" from the folder Janus starts in.
+  const homeRaw = env.JANUS_HOME !== undefined ? env.JANUS_HOME : env.ANUS_HOME;
+  if (homeRaw !== undefined) {
     const expanded = tildePath(p, homeRaw, home);
     return p.join(p.isAbsolute(expanded) ? expanded : p.resolve(cwd, expanded), "agent");
   }

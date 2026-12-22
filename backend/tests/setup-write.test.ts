@@ -361,6 +361,11 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("janus", posix, { home: "/home/ana", env: { JANUS_HOME: "/srv/jh", JANUS_CODING_AGENT_DIR: "/srv/janus" } })).toBe("/srv/janus/mcp.json");
     expect(configFile("janus", posix, { home: "/home/ana", env: { JANUS_CODING_AGENT_DIR: "~/cfg/janus" } })).toBe("/home/ana/cfg/janus/mcp.json");
     expect(configFile("janus", posix, { home: "/home/ana", env: { JANUS_CODING_AGENT_DIR: "cfg/janus" } })).toBe("/home/ana/work/shop/cfg/janus/mcp.json");
+    // Empty variables are set, not unset: Janus keeps JANUS_CODING_AGENT_DIR="" (the pi engine then falls back to
+    // ~/.janus/agent), and JANUS_HOME="" makes the agent dir the relative "agent" from the project.
+    expect(configFile("janus", posix, { home: "/home/ana", env: { JANUS_HOME: "/srv/jh", JANUS_CODING_AGENT_DIR: "" } })).toBe("/home/ana/.janus/agent/mcp.json");
+    expect(configFile("janus", posix, { home: "/home/ana", env: { JANUS_HOME: "" } })).toBe("/home/ana/work/shop/agent/mcp.json");
+    expect(configFile("janus", posix, { home: "/home/ana", env: { ANUS_HOME: "" } })).toBe("/home/ana/work/shop/agent/mcp.json");
     // A relative CODEWHALE_MCP_CONFIG is ignored by Codewhale; the default is used.
     expect(configFile("codewhale", posix, { home: "/home/ana", env: { CODEWHALE_MCP_CONFIG: "rel/m.json" } })).toBe("/home/ana/.codewhale/mcp.json");
     // The legacy ~/.deepseek/mcp.json is read only while ~/.codewhale/mcp.json does not exist.

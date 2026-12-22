@@ -137,6 +137,13 @@ describe("Janus session files on disk", () => {
       expect(janusAgentDir({ USERPROFILE: "C:\\Users\\Ana Li" }, "win32")).toBe(W.join("C:\\Users\\Ana Li", ".janus", "agent"));
       expect(janusAgentDir({ USERPROFILE: "C:\\Users\\Ana Li", JANUS_HOME: "D:\\jh" }, "win32")).toBe(W.join("D:\\jh", "agent"));
       expect(janusAgentDir({ USERPROFILE: "C:\\Users\\Ana Li", JANUS_CODING_AGENT_DIR: "~\\cfg" }, "win32")).toBe(W.join("C:\\Users\\Ana Li", "cfg"));
+      // An empty JANUS_CODING_AGENT_DIR is defined, so Janus's `??` keeps it; the pi engine then treats "" as unset and
+      // falls back to the OS home (~/.janus/agent), not JANUS_HOME (lib/main.mjs; pi dist/config.js getAgentDir).
+      expect(janusAgentDir({ HOME: "/home/ana", JANUS_HOME: "/srv/jh", JANUS_CODING_AGENT_DIR: "" }, "linux")).toBe(P.join("/home/ana", ".janus", "agent"));
+      // An empty JANUS_HOME (or old ANUS_HOME) is defined too: Janus's home is "" and the agent dir "agent", from cwd.
+      expect(janusAgentDir({ HOME: "/home/ana", JANUS_HOME: "" }, "linux", "/work/app")).toBe(P.join("/work/app", "agent"));
+      expect(janusAgentDir({ HOME: "/home/ana", ANUS_HOME: "" }, "linux", "/work/app")).toBe(P.join("/work/app", "agent"));
+      expect(janusAgentDir({ USERPROFILE: "C:\\Users\\Ana Li", JANUS_HOME: "" }, "win32", "D:\\work")).toBe(W.join("D:\\work", "agent"));
       expect(janusAgentDir({ VIBE_ATLAS_JANUS_DIR: "/o" }, "darwin")).toBe("/o");
       expect(janusSessionDirName("/work/app")).toBe("--work-app--");
       expect(janusSessionDirName("C:\\Work\\App")).toBe("--C--Work-App--");

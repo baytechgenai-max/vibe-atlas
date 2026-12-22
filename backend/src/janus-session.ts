@@ -75,10 +75,16 @@ export function janusAgentDir(env: Env = process.env, platform: NodeJS.Platform 
   if (ours) return ours;
   const p = platform === "win32" ? path.win32 : path.posix;
   const home = homeOf(env, platform);
-  const given = env.JANUS_CODING_AGENT_DIR;
-  if (given) return resolveFrom(p, given, home, cwd);
-  const homeEnv = str(env.JANUS_HOME) ?? str(env.ANUS_HOME);
-  const root = homeEnv ? resolveFrom(p, homeEnv, home, cwd) : p.join(home, ".janus");
+  // lib/main.mjs reads JANUS_CODING_AGENT_DIR with `??`, so an empty value is kept; the pi engine's `getAgentDir`
+  // (`if (envDir)`) then treats "" as unset and falls back to the OS home's ~/.janus/agent (not JANUS_HOME, not cwd).
+  if (env.JANUS_CODING_AGENT_DIR !== undefined) {
+    const given = env.JANUS_CODING_AGENT_DIR;
+    return given === "" ? p.join(home, ".janus", "agent") : resolveFrom(p, given, home, cwd);
+  }
+  // JANUS_HOME (else the old ANUS_HOME, adopted by `adoptOldEnv`) is taken with `??` too: "" is a home, so the
+  // agent directory is the relative "agent" from the folder Janus starts in.
+  const homeEnv = env.JANUS_HOME !== undefined ? env.JANUS_HOME : env.ANUS_HOME;
+  const root = homeEnv !== undefined ? resolveFrom(p, homeEnv, home, cwd) : p.join(home, ".janus");
   return p.join(root, "agent");
 }
 
