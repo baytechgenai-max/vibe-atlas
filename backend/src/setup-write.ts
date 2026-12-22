@@ -230,6 +230,19 @@
  *   MCP Apps: nothing in Kimi CLI renders a `ui://` resource (its terminal shell, `kimi web`'s browser UI in web/,
  *   `kimi vis`, the ACP server for editors; searched for `ui://`, `resourceUri` and the ext-apps bridge: none), so
  *   the tools answer in text with the link to the map.
+ * - Mistral Vibe (github.com/mistralai/mistral-vibe, Mistral AI's open-source coding agent, the `vibe` CLI), read at
+ *   tag v3.2.7 (commit c3b1461, 2026-12-18); Mistral Vibe was not run here. MCP servers are a list of tables in TOML:
+ *   `[[mcp_servers]]` with `name`, `transport = "stdio"`, `command`, `args` (and optionally `env`, `cwd`, `disabled`,
+ *   `disabled_tools`, timeouts...), in `<VIBE_HOME>/config.toml` (user; `$VIBE_HOME`, leading `~` expanded, relative
+ *   from where Vibe runs, else `~/.vibe`) and in a project's `.vibe/config.toml` (used only when that folder is trusted;
+ *   `vibe/core/config/layers/project.py`, `vibe/core/config/vibe_schema.py`, `vibe/core/config/models.py:477-737,
+ *   1123-1128`, `vibe/core/config/mcp_servers.py`). `vibe mcp add NAME --transport stdio --command COMMAND --arg VALUE`
+ *   appends such a table (tomlkit keeps comments). A stdio server starts in its `cwd`, else the session folder
+ *   (`vibe/plugins/builtins/vibe/skills/vibe/SKILL.md:660`): no `cwd` here. Atlas edits the user config as plain text:
+ *   a new `[[mcp_servers]]` block is appended, or only its `command` / `args` values are replaced, so comments and
+ *   the user's keys stay. MCP Apps: the app server sends `_meta.ui` / `ui://` apps to clients that declare
+ *   `initialize.capabilities.mcpServerApps: true` (`vibe/app_server/_mcp_apps.py`); the CLI does not draw them.
+ *
  * - Crush (github.com/charmbracelet/crush, Charm's terminal agent), read at tag v1.1.0 (commit fab3133, 2026-12-17);
  *   Crush was not run here. Its global JSON config is `$CRUSH_GLOBAL_CONFIG/crush.json`, else `crush/crush.json` in
  *   `$XDG_CONFIG_HOME`, else in `~/.config`, Windows too (internal/config/load.go `GlobalConfig`, internal/home
@@ -383,7 +396,7 @@ import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./set
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "freehand", "deepcode", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "freehand", "deepcode", "vibe", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -410,6 +423,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   forge: "Forge",
   pi: "pi",
   freehand: "FreeHand",
+  vibe: "Mistral Vibe",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -442,7 +456,7 @@ export interface OpenCodeEntry {
 export interface Target {
   agent: WriteAgent;
   file: string;
-  format: "json" | "toml" | "yaml" | "goose-yaml";
+  format: "json" | "toml" | "vibe-toml" | "yaml" | "goose-yaml";
   /** JSON with `//` and `/* *\/` comments allowed (Gemini CLI strips them; Cursor's, VS Code's and OpenCode's editors read JSONC). */
   comments: boolean;
   /** Trailing commas allowed too (OpenCode's JSONC). */
@@ -645,6 +659,14 @@ export function crushLiteral(value: string): string {
   return /[$`]|\\[\\$`]/.test(value) ? value.replace(/[\\$`]/g, "\\$&") : value;
 }
 
+/** Mistral Vibe's home folder (`get_vibe_home`): `$VIBE_HOME` (a leading `~` expanded, a relative path from `cwd`), else `~/.vibe`. */
+export function vibeHomeDirFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>, cwd: string): string {
+  const value = env.VIBE_HOME;
+  if (!value) return p.join(home, ".vibe");
+  const expanded = value === "~" ? home : value.startsWith("~/") || value.startsWith("~\\") ? p.join(home, ...value.slice(2).split(/[/\\]+/).filter(Boolean)) : value;
+  return p.isAbsolute(expanded) ? expanded : p.resolve(cwd, expanded);
+}
+
 /** Crush's entry keys that are the user's (its MCP screens and docs set them). */
 export const CRUSH_KEEP = ["disabled", "disabled_tools", "enabled_tools", "timeout", "sessionless"] as const;
 
@@ -788,6 +810,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return p.join(kimiShareDirFor(p, home, env, input.project), "mcp.json");
     case "crush":
       return p.join(crushConfigDirFor(p, home, env), "crush.json");
+    case "vibe":
+      return p.join(vibeHomeDirFor(p, home, env, input.project), "config.toml");
     case "openhands":
       return p.join(openhandsPersistenceDir(p, home, env, input.project), "mcp.json");
     case "deepcode":
@@ -892,7 +916,7 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
   return {
     agent,
     file: configFile(agent, input, options),
-    format: agent === "codex" || agent === "open-interpreter" ? "toml" : agent === "continue" ? "yaml" : agent === "goose" ? "goose-yaml" : "json",
+    format: agent === "codex" || agent === "open-interpreter" ? "toml" : agent === "vibe" ? "vibe-toml" : agent === "continue" ? "yaml" : agent === "goose" ? "goose-yaml" : "json",
     // The root .mcp.json is shared with Claude Code, which reads plain JSON: no comments there.
     comments: agent === "gemini" || agent === "qwen" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "kilo" || agent === "zed",
     trailingCommas: agent === "opencode" || agent === "kilo" || agent === "zed",
@@ -1641,6 +1665,170 @@ export function removeToml(text: string | null, name = SERVER_NAME): Edit {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Mistral Vibe's TOML: `[[mcp_servers]]` is an array of tables, one block per server. The block named
+// `vibe-atlas` gets its `command` and `args` values replaced (or is appended), and is cut on remove;
+// comments and every other key stay.
+
+interface VibeBlock {
+  start: number;
+  end: number;
+  statements: TomlStatement[];
+}
+const vibeKv = (block: VibeBlock, key: string) => block.statements.find((st) => st.kind === "kv" && st.path.length === 2 && st.path[1] === key);
+const vibeBlockName = (block: VibeBlock): string | undefined => {
+  const st = vibeKv(block, "name");
+  return st?.value === undefined ? undefined : tomlString(st.value.trim());
+};
+
+function vibeBlocks(text: string, statements: TomlStatement[]): VibeBlock[] {
+  const blocks: VibeBlock[] = [];
+  let current: VibeBlock | null = null;
+  for (const st of statements) {
+    const line = text.slice(0, st.start).split("\n").length;
+    const ours = st.path[0] === "mcp_servers";
+    if (st.kind === "array" && st.path.length === 1 && ours) {
+      current = { start: st.start, end: st.end, statements: [st] };
+      blocks.push(current);
+      continue;
+    }
+    if (!ours) {
+      current = null;
+      continue;
+    }
+    if (st.kind === "kv" && st.path.length >= 2) {
+      if (!current) throw new ConfigError(`mcp_servers is written in a form this does not edit (line ${line}): add or remove the [[mcp_servers]] vibe-atlas entry by hand.`);
+      current.statements.push(st);
+      current.end = st.end;
+      continue;
+    }
+    // `[mcp_servers.env]` and other subtables of the [[mcp_servers]] entry above it belong to that entry.
+    if (st.kind === "table" && st.path.length > 1) {
+      if (!current) throw new ConfigError(`mcp_servers is written as [${st.path.join(".")}] (line ${line}), which Vibe refuses; use [[mcp_servers]] instead. Nothing was written.`);
+      current.statements.push(st);
+      current.end = st.end;
+      continue;
+    }
+    throw new ConfigError(`mcp_servers is written as [${st.path.join(".")}] (line ${line}), which Vibe refuses; use [[mcp_servers]] instead. Nothing was written.`);
+  }
+  return blocks;
+}
+
+function vibeTable(entry: StdioEntry, name: string, nl: string): string {
+  return [`[[mcp_servers]]`, `name = ${tomlQuote(name)}`, `transport = "stdio"`, `command = ${tomlQuote(entry.command)}`, `args = [${entry.args.map(tomlQuote).join(", ")}]`, ""].join(nl);
+}
+
+/** The `[[mcp_servers]]` block for `name` holds this server (other keys of the user's aside). */
+function sameVibeEntry(block: VibeBlock, entry: StdioEntry, name: string): boolean {
+  const get = (key: string) => vibeKv(block, key)?.value;
+  const raw = (key: string) => {
+    const st = vibeKv(block, key);
+    return st ? tomlString(st.value!.trim()) : undefined;
+  };
+  if (get("name") === undefined || raw("name") !== name) return false;
+  if (raw("transport") !== "stdio") return false;
+  if (raw("command") !== entry.command) return false;
+  const parsedArgs = tomlStringArray(get("args") ?? "");
+  return parsedArgs !== undefined && parsedArgs.length === entry.args.length && parsedArgs.every((a, i) => a === entry.args[i]);
+}
+
+const vibeStatementRaw = (text: string, st: TomlStatement) => text.slice(st.start, st.end);
+function vibeOutside(text: string, name: string): string[] {
+  const statements = scanToml(text);
+  const inside = new Set<TomlStatement>();
+  for (const block of vibeBlocks(text, statements)) if (vibeBlockName(block) === name) for (const st of block.statements) inside.add(st);
+  return statements.filter((st) => !inside.has(st)).map((st) => `${st.kind} ${JSON.stringify(st.path)} ${vibeStatementRaw(text, st).trimEnd()}`);
+}
+
+function checkVibeToml(oldText: string, newText: string, name: string, entry: StdioEntry | null): void {
+  const before = vibeOutside(oldText, name);
+  const after = vibeOutside(newText, name);
+  const blocks = vibeBlocks(newText, scanToml(newText)).filter((b) => vibeBlockName(b) === name);
+  const ok = entry ? blocks.length === 1 && sameVibeEntry(blocks[0]!, entry, name) : blocks.length === 0;
+  if (!ok || before.length !== after.length || before.some((line, i) => line !== after[i])) {
+    throw new Error("internal check failed: the edited file would differ in more than the vibe-atlas entry. Nothing was written.");
+  }
+}
+
+/** The span of a key/value statement's raw value in the file. */
+function vibeValueSpan(text: string, st: TomlStatement): { start: number; end: number } {
+  const eq = text.indexOf("=", st.start);
+  let i = eq + 1;
+  while (text[i] === " " || text[i] === "\t") i++;
+  return { start: i, end: i + (st.value?.length ?? 0) };
+}
+
+/** Adds or updates the `[[mcp_servers]]` block named `name`, changing nothing else. */
+export function planVibeToml(text: string | null, entry: StdioEntry, name = SERVER_NAME): Edit {
+  const old = text ?? "";
+  const nl = newline(old);
+  const statements = scanToml(old);
+  const blocks = vibeBlocks(old, statements).filter((b) => vibeBlockName(b) === name);
+  if (blocks.length > 1) throw new ConfigError(`mcp_servers has ${blocks.length} entries named ${name}: remove the extra ones by hand. Nothing was written.`);
+  const block = blocks[0];
+  const table = vibeTable(entry, name, nl);
+  if (!block) {
+    let base = old;
+    if (base.trim() !== "") {
+      if (!base.endsWith("\n")) base += nl;
+      if (!base.endsWith(nl + nl)) base += nl;
+    } else base = "";
+    const next = base + table;
+    checkVibeToml(old, next, name, entry);
+    return { status: "add", text: next };
+  }
+  const cmd = vibeKv(block, "command");
+  const args = vibeKv(block, "args");
+  const named = vibeKv(block, "name");
+  const transport = vibeKv(block, "transport");
+  if (named && transport && cmd && args && sameVibeEntry(block, entry, name)) return { status: "same", text: old };
+  if (named && transport && cmd && args && tomlString(named.value!.trim()) === name && tomlString(transport.value!.trim()) === "stdio") {
+    // Replace only the command and args values: comments and the user's own keys stay as they were.
+    const edits = [
+      { st: cmd, value: tomlQuote(entry.command) },
+      { st: args, value: `[${entry.args.map(tomlQuote).join(", ")}]` },
+    ]
+      .map((e) => ({ ...vibeValueSpan(old, e.st), value: e.value }))
+      .sort((a, b) => b.start - a.start);
+    let next = old;
+    for (const e of edits) next = next.slice(0, e.start) + e.value + next.slice(e.end);
+    checkVibeToml(old, next, name, entry);
+    const afterBlock = vibeBlocks(next, scanToml(next)).find((b) => vibeBlockName(b) === name)!;
+    const beforeBlock = block;
+    if (afterBlock.statements.length !== beforeBlock.statements.length) throw new Error("internal check failed: the edited file would differ in more than the vibe-atlas entry. Nothing was written.");
+    const ignored = new Set(["command", "args"]);
+    for (let i = 0; i < beforeBlock.statements.length; i++) {
+      const a = beforeBlock.statements[i]!;
+      const b = afterBlock.statements[i]!;
+      if (a.kind === "kv" && a.path.length === 2 && ignored.has(a.path[1]!)) continue;
+      if (vibeStatementRaw(old, a) !== vibeStatementRaw(next, b)) throw new Error("internal check failed: the edited file would differ in more than the vibe-atlas entry. Nothing was written.");
+    }
+    return { status: "update", text: next };
+  }
+  const next = old.slice(0, block.start) + table + old.slice(block.end);
+  checkVibeToml(old, next, name, entry);
+  return { status: "update", text: next };
+}
+
+/** Takes the `[[mcp_servers]]` block named `name` out, changing nothing else. */
+export function removeVibeToml(text: string | null, name = SERVER_NAME): Edit {
+  if (text === null) return { status: "absent", text: "" };
+  const nl = newline(text);
+  const statements = scanToml(text);
+  const blocks = vibeBlocks(text, statements).filter((b) => vibeBlockName(b) === name);
+  if (blocks.length === 0) return { status: "absent", text };
+  let next = text;
+  for (const block of [...blocks].sort((a, b) => b.start - a.start)) {
+    let before = next.slice(0, block.start);
+    let after = next.slice(block.end);
+    if ((before === "" || before.endsWith(nl + nl)) && after.startsWith(nl)) after = after.slice(nl.length);
+    if (after.trim() === "" && before.endsWith(nl + nl)) before = before.replace(/(\r?\n)+$/, nl);
+    next = before + after;
+  }
+  checkVibeToml(text, next, name, null);
+  return { status: "remove", text: next };
+}
+
+// ---------------------------------------------------------------------------------------------
 // The diff shown before writing.
 
 /**
@@ -1919,6 +2107,7 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
       }
     }
     if (t.format === "toml") edit = action === "write" ? planToml(original, t.entry as StdioEntry) : removeToml(original);
+    else if (t.format === "vibe-toml") edit = action === "write" ? planVibeToml(original, t.entry as StdioEntry) : removeVibeToml(original);
     else if (t.format === "goose-yaml") {
       // Goose's first run (provider, default extensions) looks for config.yaml: a file made here with only this entry could stand in for it.
       if (action === "write" && original === null) throw new ConfigError("does not exist. Goose has not been set up on this machine: run goose configure (or start Goose Desktop) once, then run this again. This does not create the file.");
@@ -2228,6 +2417,15 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("Forge is a terminal and draws no MCP Apps views, so the map does not draw in its chat: the tools answer in text,");
     say("with the link to open the map in your browser.");
     say("Forge users can recap too: vibe-atlas recap --agent forge reads what a Forge session there touched (Forge's .forge.db).");
+    return 0;
+  }
+  if (agent === "vibe") {
+    say("That is Mistral Vibe's user config: it applies to every project, and Vibe starts a stdio server in its session folder, so it maps that folder.");
+    say("A project's trusted .vibe/config.toml can add more servers there (Vibe merges the two by name); this user entry applies everywhere.");
+    say("Start vibe in your project and ask it to \"show me the atlas\"; vibe mcp list shows the server.");
+    say("The Vibe CLI draws no MCP Apps views (its app server sends _meta.ui apps only to a client that asks for them), so the map does not draw in its chat:");
+    say("the tools answer in text, with the link to open the map in your browser.");
+    say("Mistral Vibe users can recap too: vibe-atlas recap --agent vibe reads what a Mistral Vibe session there touched.");
     return 0;
   }
   if (agent === "opencode") {

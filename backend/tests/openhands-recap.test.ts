@@ -216,7 +216,7 @@ describe("OpenHands conversations on disk", () => {
     expect(await findSessions([repo], "qwen", env)).toEqual([]);
     expect((await findSessions([repo], "openhands", env)).length).toBe(3);
     expect(parseArgs(["recap", "--agent", "openhands"], {}).agent).toBe("openhands");
-    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand or deepcode/);
+    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode or vibe/);
   });
 
   test("loadSession: the events with their results, and the title from meta.json", async () => {

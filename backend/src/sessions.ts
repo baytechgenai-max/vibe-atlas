@@ -1,6 +1,6 @@
 /**
  * Which agent's sessions a recap reads: Claude Code's transcripts, Codex's rollouts, Open Interpreter's rollouts (a Codex fork, same format), Cursor's
- * agent transcripts, Gemini CLI's session files, OpenCode's sessions, Copilot CLI's session logs, Cline's, Roo Code's and Kilo Code's task files, Aider's chat history files, Zed's thread database, VS Code's chat session files, Goose's session database, Continue's session files, Qwen Code's session files, Kimi CLI's wire logs, Crush's session databases, OpenHands's conversation events, Deep Code CLI's JSONL messages, Codewhale's saved sessions, oh-my-pi's JSONL sessions, Forge's session database, pi's session files, FreeHand's session folders, or all of them (the newest
+ * agent transcripts, Gemini CLI's session files, OpenCode's sessions, Copilot CLI's session logs, Cline's, Roo Code's and Kilo Code's task files, Aider's chat history files, Zed's thread database, VS Code's chat session files, Goose's session database, Continue's session files, Qwen Code's session files, Kimi CLI's wire logs, Crush's session databases, OpenHands's conversation events, Deep Code CLI's JSONL messages, Codewhale's saved sessions, oh-my-pi's JSONL sessions, Forge's session database, pi's session files, FreeHand's session folders, Mistral Vibe's session logs, or all of them (the newest
  * session of any wins).
  */
 import fs from "node:fs/promises";
@@ -21,6 +21,7 @@ import { findCopilotSessions, isCopilotSession, loadCopilotSession, newestCopilo
 import { findQwenSessions, isQwenSession, loadQwenSession, newestQwenFolders } from "./qwen-session.ts";
 import { findKimiSessions, isKimiSession, loadKimiSession, newestKimiFolders } from "./kimi-session.ts";
 import { findCrushSessions, isCrushDatabase, loadCrushSession, newestCrushFolders } from "./crush-session.ts";
+import { findVibeSessions, isVibeSession, loadVibeSession, newestVibeFolders } from "./vibe-session.ts";
 import { findOpenHandsSessions, isOpenHandsSession, loadOpenHandsSession, newestOpenHandsFolders } from "./openhands-session.ts";
 import { findDeepCodeSessions, isDeepCodeSession, loadDeepCodeSession, newestDeepCodeFolders } from "./deepcode-session.ts";
 import { findCodewhaleSessions, isCodewhaleSession, loadCodewhaleSession, newestCodewhaleFolders } from "./codewhale-session.ts";
@@ -33,7 +34,7 @@ import { claudeConfigDir, findClaudeSessions, loadClaudeSession, type Agent, typ
 /** `auto`: every agent's sessions for the folder, newest first. */
 export type AgentChoice = Agent | "auto";
 
-export const AGENT_LABELS: Record<AgentChoice, string> = { auto: "Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand or Deep Code CLI", "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose", qwen: "Qwen Code", kimi: "Kimi CLI", crush: "Crush", openhands: "OpenHands", codewhale: "Codewhale", omp: "oh-my-pi", forge: "Forge", pi: "pi", freehand: "FreeHand" };
+export const AGENT_LABELS: Record<AgentChoice, string> = { auto: "Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI or Mistral Vibe", "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose", qwen: "Qwen Code", kimi: "Kimi CLI", crush: "Crush", openhands: "OpenHands", codewhale: "Codewhale", omp: "oh-my-pi", forge: "Forge", pi: "pi", freehand: "FreeHand" };
 
 /** Whose transcript a file is, when it was given by path: Codex's, Cursor's, Gemini CLI's and Copilot CLI's are told by their first line, Cline's, Roo Code's and Kilo Code's by their file names and folders, Aider's by the header it writes at each start. */
 export async function agentOfFile(file: string, env: Record<string, string | undefined> = process.env): Promise<Agent> {
@@ -68,6 +69,8 @@ export async function agentOfFile(file: string, env: Record<string, string | und
   if (await isPiSession(file)) return "pi";
   // FreeHand: a session folder (session.json, transcript.json, log/journal.jsonl) or one of its files.
   if (await isFreeHandSession(file)) return "freehand";
+  // Mistral Vibe's `messages.jsonl`: LLMMessage records (a top-level role, no Claude Code type).
+  if (await isVibeSession(file)) return "vibe";
   // Before Gemini CLI: Qwen Code's older files are Gemini's format with `qwen` messages, and its newer logs share Claude Code's `uuid`.
   if (await isQwenSession(file)) return "qwen";
   if (await isGeminiSession(file)) return "gemini";
@@ -77,7 +80,7 @@ export async function agentOfFile(file: string, env: Record<string, string | und
 /** The sessions recorded for `dirs` by the chosen agent(s), newest first. */
 export async function findSessions(dirs: readonly string[], agent: AgentChoice = "auto", env: Record<string, string | undefined> = process.env): Promise<SessionFile[]> {
   const want = (a: Agent) => agent === "auto" || agent === a;
-  const [claude, codex, interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continueSessions, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode] = await Promise.all([
+  const [claude, codex, interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continueSessions, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe] = await Promise.all([
     want("claude-code") ? findClaudeSessions(dirs, env) : [],
     want("codex") ? findCodexSessions(dirs, env) : [],
     want("open-interpreter") ? findCodexSessions(dirs, env, false, "open-interpreter") : [],
@@ -103,8 +106,9 @@ export async function findSessions(dirs: readonly string[], agent: AgentChoice =
     want("forge") ? findForgeSessions(dirs, env) : [],
     want("pi") ? findPiSessions(dirs, env) : [],
     want("freehand") ? findFreeHandSessions(dirs, env) : [],
+    want("vibe") ? findVibeSessions(dirs, env) : [],
   ]);
-  return [...claude, ...codex, ...interpreter, ...cursor, ...gemini, ...opencode, ...copilot, ...cline, ...roo, ...kilo, ...aider, ...zed, ...continueSessions, ...vscode, ...goose, ...qwen, ...kimi, ...crush, ...openhands, ...codewhale, ...omp, ...forge, ...pi, ...freehand, ...deepcode].sort((a, b) => b.modified - a.modified);
+  return [...claude, ...codex, ...interpreter, ...cursor, ...gemini, ...opencode, ...copilot, ...cline, ...roo, ...kilo, ...aider, ...zed, ...continueSessions, ...vscode, ...goose, ...qwen, ...kimi, ...crush, ...openhands, ...codewhale, ...omp, ...forge, ...pi, ...freehand, ...deepcode, ...vibe].sort((a, b) => b.modified - a.modified);
 }
 
 /**
@@ -160,7 +164,9 @@ export async function loadSession(session: SessionFile, fallbackCwd: string, met
                                               ? await loadPiSession(session, fallbackCwd, meta)
                                               : agent === "freehand"
                                                 ? await loadFreeHandSession(session, fallbackCwd, meta)
-                                                : await loadClaudeSession(session, fallbackCwd, meta ? { meta } : {});
+                                                : agent === "vibe"
+                                                  ? await loadVibeSession(session, fallbackCwd, meta)
+                                                  : await loadClaudeSession(session, fallbackCwd, meta ? { meta } : {});
   parsed.agent = agent;
   // Aider names its commits: git, when the repository has them, gives exact line counts and times.
   if (agent === "aider" && git) await aiderGitDetails(parsed, parsed.cwd ?? fallbackCwd, git).catch(() => false);
@@ -187,7 +193,7 @@ export async function nearestSessionFolder(
   if (ancestors.length === 0) return undefined;
   const real = await Promise.all(ancestors.map((a) => fs.realpath(a).catch(() => a)));
   const want = (a: Agent) => agent === "auto" || agent === a;
-  const [claude, codex, interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continueSessions, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode] = await Promise.all([
+  const [claude, codex, interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, aider, zed, continueSessions, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe] = await Promise.all([
     want("claude-code") ? Promise.all(ancestors.map((a, i) => findClaudeSessions([a, real[i]!], env))) : Promise.resolve([]),
     want("codex") ? findCodexSessions([...ancestors, ...real], env, true) : Promise.resolve([]),
     want("open-interpreter") ? findCodexSessions([...ancestors, ...real], env, true, "open-interpreter") : Promise.resolve([]),
@@ -231,8 +237,10 @@ export async function nearestSessionFolder(
     // pi files sessions under the encoded path of the exact folder it ran in (or a custom folder, matched by cwd).
     want("pi") ? Promise.all(ancestors.map((a, i) => findPiSessions([a, real[i]!], env))) : Promise.resolve([]),
     want("freehand") ? findFreeHandSessions([...ancestors, ...real], env) : Promise.resolve([]),
+    // Mistral Vibe names its working folder in each session's meta.json: found in an ancestor.
+    want("vibe") ? findVibeSessions([...ancestors, ...real], env) : Promise.resolve([]),
   ]);
-  const ranIn = new Set([...codex, ...interpreter, ...opencode, ...copilot, ...cline, ...roo, ...kilo, ...aider, ...zed, ...continueSessions, ...vscode, ...goose, ...crush, ...openhands, ...codewhale, ...omp, ...forge, ...pi.flat(), ...freehand, ...deepcode].map((s) => (s.cwd ? path.resolve(s.cwd) : "")));
+  const ranIn = new Set([...codex, ...interpreter, ...opencode, ...copilot, ...cline, ...roo, ...kilo, ...aider, ...zed, ...continueSessions, ...vscode, ...goose, ...crush, ...openhands, ...codewhale, ...omp, ...forge, ...pi.flat(), ...freehand, ...deepcode, ...vibe].map((s) => (s.cwd ? path.resolve(s.cwd) : "")));
   for (let i = 0; i < ancestors.length; i++) {
     if ((claude[i]?.length ?? 0) > 0 || (cursor[i]?.length ?? 0) > 0 || (gemini[i]?.length ?? 0) > 0 || (qwen[i]?.length ?? 0) > 0 || (kimi[i]?.length ?? 0) > 0 || (pi[i]?.length ?? 0) > 0 || ranIn.has(ancestors[i]!) || ranIn.has(real[i]!)) return ancestors[i];
   }
@@ -373,6 +381,10 @@ export async function newestSessionFolders(
   // FreeHand names the folder of each session in its session.json.
   if (agent === "auto" || agent === "freehand") {
     for (const c of await newestFreeHandFolders(env, max * 2)) found.push({ dir: c.dir, agent: "freehand", modified: c.modified });
+  }
+  // Mistral Vibe's meta.json names the working folder of each session.
+  if (agent === "auto" || agent === "vibe") {
+    for (const c of await newestVibeFolders(env, max * 2)) found.push({ dir: c.dir, agent: "vibe", modified: c.modified });
   }
   }
   // Aider keeps its history in the repository, with no list of repositories: no folder can be named from here.

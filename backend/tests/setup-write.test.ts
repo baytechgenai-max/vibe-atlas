@@ -28,6 +28,9 @@ import {
   ompProfileFor,
   planJson,
   planToml,
+  planVibeToml,
+  removeVibeToml,
+  vibeHomeDirFor,
   planYaml,
   removeJson,
   removeYaml,
@@ -103,9 +106,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, claude-desktop or vscode.');
   });
 });
 
@@ -123,6 +126,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("kimi", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/.kimi/mcp.json");
     expect(configFile("crush", posix, options)).toBe("/home/ana/.config/crush/crush.json");
     expect(configFile("crush", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/.config/crush/crush.json");
+    expect(configFile("vibe", posix, options)).toBe("/home/ana/.vibe/config.toml");
+    expect(configFile("vibe", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/.vibe/config.toml");
     expect(configFile("claude-desktop", posix, options)).toBe("/home/ana/.config/Claude/claude_desktop_config.json");
     expect(configFile("claude-desktop", { ...posix, platform: "darwin" }, options)).toBe("/home/ana/Library/Application Support/Claude/claude_desktop_config.json");
     expect(configFile("vscode", posix, options)).toBe("/home/ana/work/shop/.vscode/mcp.json");
@@ -298,6 +303,11 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("freehand", posix, { home: "/home/ana", env: {} })).toBe("/home/ana/.freehand/config.json");
     expect(configFile("freehand", posix, { home: "/home/ana", env: { FREEHAND_HOME: "/srv/fh" } })).toBe("/srv/fh/config.json");
     expect(configFile("freehand", posix, { home: "/home/ana", env: { FREEHAND_HOME: "cfg/fh" } })).toBe("/home/ana/work/shop/cfg/fh/config.json");
+    // Mistral Vibe: $VIBE_HOME replaces ~/.vibe itself; ~ is the home folder, a relative path is from where Vibe runs.
+    expect(configFile("vibe", posix, { home: "/home/ana", env: { VIBE_HOME: "/srv/vibe" } })).toBe("/srv/vibe/config.toml");
+    expect(configFile("vibe", posix, { home: "/home/ana", env: { VIBE_HOME: "~/vibe-cfg" } })).toBe("/home/ana/vibe-cfg/config.toml");
+    expect(configFile("vibe", posix, { home: "/home/ana", env: { VIBE_HOME: "cfg/vibe" } })).toBe("/home/ana/work/shop/cfg/vibe/config.toml");
+    expect(vibeHomeDirFor(path.posix, "/home/ana", {}, "/home/ana/work/shop")).toBe("/home/ana/.vibe");
   });
 
   test("Windows paths", () => {
@@ -343,6 +353,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("pi", win, { home: "C:\\Users\\Ana Li", env: { PI_CODING_AGENT_DIR: "~\\cfg" } })).toBe("C:\\Users\\Ana Li\\cfg\\mcp.json");
     expect(configFile("freehand", win, home)).toBe("C:\\Users\\Ana Li\\.freehand\\config.json");
     expect(configFile("freehand", win, { home: "C:\\Users\\Ana Li", env: { FREEHAND_HOME: "D:\\fh" } })).toBe("D:\\fh\\config.json");
+    expect(configFile("vibe", win, home)).toBe("C:\\Users\\Ana Li\\.vibe\\config.toml");
+    expect(configFile("vibe", win, { home: "C:\\Users\\Ana Li", env: { VIBE_HOME: "D:\\vibe" } })).toBe("D:\\vibe\\config.toml");
     expect(configFile("claude-desktop", win, home)).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Claude\\claude_desktop_config.json");
     expect(configFile("vscode", win, home)).toBe("C:\\work\\shop\\.vscode\\mcp.json");
     expect(configFile("opencode", win, home)).toBe("C:\\work\\shop\\opencode.json");
@@ -395,6 +407,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     // FreeHand: `freehand mcp add`'s { command, args }, started in the folder freehand runs in.
     expect(entryFor("freehand", posix)).toEqual(SERVER);
     expect(entryFor("freehand", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
+    // Mistral Vibe: `[[mcp_servers]]` gets the same { command, args } as Kimi CLI, started in its session folder.
+    expect(entryFor("vibe", posix)).toEqual(SERVER);
+    expect(entryFor("vibe", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
     // Copilot CLI: its own `local` type, all tools, no --root (it starts the server in the folder it runs in).
     expect(entryFor("copilot", posix)).toEqual({ type: "local", ...SERVER, tools: ["*"] });
     // Cline: an editor's extension host, so Claude Desktop's entry (absolute Node, --root the project) with Cline's own `type`.
@@ -689,6 +704,56 @@ describe("setup --write: Codex's TOML", () => {
   });
 });
 
+
+describe("setup --write: Mistral Vibe's TOML", () => {
+  const updated = { command: "node", args: ["/new/index.js", "--stdio"] };
+  const withAtlas = `# my vibe config\nactive_model = "devstral-small"\n\n# a remote server\n[[mcp_servers]]\nname = "github"\ntransport = "stdio"\ncommand = "gh-mcp"\nargs = []\n\n# Atlas, keep this comment\n[[mcp_servers]]\nname = "vibe-atlas"\ntransport = "stdio"\ncommand = "old"   # was\nargs = ["1"]\ntool_timeout_sec = 120\ndisabled_tools = ["show_atlas"]\n`;
+  // Only the values change: the trailing comment on `command` and the user's own keys stay as written.
+  const edited = `# my vibe config\nactive_model = "devstral-small"\n\n# a remote server\n[[mcp_servers]]\nname = "github"\ntransport = "stdio"\ncommand = "gh-mcp"\nargs = []\n\n# Atlas, keep this comment\n[[mcp_servers]]\nname = "vibe-atlas"\ntransport = "stdio"\ncommand = "node"   # was\nargs = ["/new/index.js", "--stdio"]\ntool_timeout_sec = 120\ndisabled_tools = ["show_atlas"]\n`;
+
+  test("a fresh file: the block vibe mcp add appends", () => {
+    expect(planVibeToml(null, updated)).toEqual({
+      status: "add",
+      text: `[[mcp_servers]]\nname = "vibe-atlas"\ntransport = "stdio"\ncommand = "node"\nargs = ["/new/index.js", "--stdio"]\n`,
+    });
+  });
+
+  test("an update replaces only command and args: comments and the user's keys on the entry stay", () => {
+    expect(planVibeToml(withAtlas, updated)).toEqual({ status: "update", text: edited });
+    expect(planVibeToml(edited, updated)).toEqual({ status: "same", text: edited });
+  });
+
+  test("appended after the other servers, after one blank line; removed cleanly; absent when not there", () => {
+    const base = `model = "x"\n\n[[mcp_servers]]\nname = "github"\ntransport = "stdio"\ncommand = "gh-mcp"\nargs = []\n`;
+    const added = planVibeToml(base, updated);
+    expect(added.status).toBe("add");
+    expect(added.text).toBe(`${base}\n[[mcp_servers]]\nname = "vibe-atlas"\ntransport = "stdio"\ncommand = "node"\nargs = ["/new/index.js", "--stdio"]\n`);
+    expect(removeVibeToml(added.text)).toEqual({ status: "remove", text: base });
+    // The comment line just above the block is not part of it and stays.
+    expect(removeVibeToml(withAtlas).text).toBe(withAtlas.slice(0, withAtlas.indexOf('[[mcp_servers]]\nname = "vibe-atlas"')));
+    expect(removeVibeToml(base).status).toBe("absent");
+    expect(removeVibeToml(null)).toEqual({ status: "absent", text: "" });
+  });
+
+  test("a subtable of a user's server ([mcp_servers.env]) stays with it; Windows paths are escaped; CRLF kept", () => {
+    const text = `[[mcp_servers]]\nname = "github"\ntransport = "stdio"\ncommand = "gh-mcp"\nargs = []\n[mcp_servers.env]\nA = "1"\n`;
+    const added = planVibeToml(text, updated);
+    expect(added.text.startsWith(text)).toBe(true);
+    expect(removeVibeToml(added.text).text).toBe(text);
+    const entry = { command: "cmd", args: ["/c", "C:\\Users\\Ana \"Li\"\\x.js"] };
+    const written = planVibeToml(null, entry).text;
+    expect(written).toContain(`args = ["/c", "C:\\\\Users\\\\Ana \\"Li\\"\\\\x.js"]`);
+    expect(planVibeToml(written, entry).status).toBe("same");
+    expect(planVibeToml(written.replace(/\n/g, "\r\n"), entry).status).toBe("same");
+  });
+
+  test("a file written in a form Vibe refuses is refused and left alone", () => {
+    expect(() => planVibeToml(`[mcp_servers.vibe-atlas]\ncommand = "node"\n`, updated)).toThrow(/Vibe refuses/);
+    expect(() => planVibeToml(`mcp_servers = [{ name = "vibe-atlas" }]\n`, updated)).toThrow(ConfigError);
+    expect(() => planVibeToml(`[[mcp_servers]]\nname = "vibe-atlas"\ncommand = "node"\n[[mcp_servers]]\nname = "vibe-atlas"\ncommand = "x"\n`, updated)).toThrow(/entries named vibe-atlas/);
+  });
+});
+
 describe("setup --write: Continue's block file", () => {
   const entry = { command: "/n/node", args: ["/a/index.js", "--stdio", "--live"], env: { PATH: "/n" } };
   test("the YAML: Continue's block shape, strings double-quoted, the user's connectionTimeout kept", () => {
@@ -773,6 +838,7 @@ describe("setup --write: in a temporary HOME", () => {
     forge: () => path.join(home, ".forge", ".mcp.json"),
     pi: () => path.join(home, ".pi", "agent", "mcp.json"),
     freehand: () => path.join(home, ".freehand", "config.json"),
+    vibe: () => path.join(home, ".vibe", "config.toml"),
     opencode: () => path.join(project, "opencode.json"),
     copilot: () => path.join(home, ".copilot", "mcp-config.json"),
     cline: () => path.join(home, ".cline", "data", "settings", "cline_mcp_settings.json"),
@@ -814,6 +880,8 @@ describe("setup --write: in a temporary HOME", () => {
     omp: `{\n  "$schema": "https://raw.githubusercontent.com/can1357/oh-my-pi/main/packages/coding-agent/src/config/mcp-schema.json",\n  "mcpServers": {\n    "github": {\n      "type": "stdio",\n      "command": "gh-mcp",\n      "args": [],\n      "enabled": true,\n      "timeout": 60\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp"\n    }\n  },\n  "disabledServers": ["old"]\n}\n`,
     // As FreeHand's config.json holds it: json.dumps(indent=1) by default, with its own `persistent` on an entry.
     freehand: `{\n "provider": "openai-responses",\n "model": "gpt-6.1-sol",\n "mcp_servers": {\n  "github": {\n   "command": "gh-mcp",\n   "args": [],\n   "env": {\n    "GITHUB_TOKEN": "x"\n   },\n   "persistent": true\n  }\n }\n}\n`,
+    // A user config.toml as Vibe's docs and `vibe mcp add` (tomlkit) write it: comments, other sections, one [[mcp_servers]].
+    vibe: `# my vibe config\nactive_model = "devstral-small"\n\n[session_logging]\nsave_dir = "~/vibe-logs" # keep\n\n# a remote server\n[[mcp_servers]]\nname = "github"\ntransport = "stdio"\ncommand = "gh-mcp"\nargs = []\n\n[[mcp_servers]]\nname = "linear"\ntransport = "http"\nurl = "https://mcp.linear.app/mcp"\n`,
     opencode: `{\n  "$schema": "https://opencode.ai/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n}\n`,
     copilot: `{\n  // personal servers\n  "mcpServers": {\n    "github": {\n      "type": "local",\n      "command": "gh-mcp",\n      "args": ["--all"],\n      "env": {},\n      "tools": ["*"]\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp",\n      "headers": { "CONTEXT7_API_KEY": "YOUR-API-KEY" },\n      "tools": ["*"]\n    }\n  },\n  "trusted_folders": ["/x"]\n}\n`,
     cline: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "disabled": false,\n      "autoApprove": ["list_issues"],\n      "timeout": 60\n    },\n    "remote": {\n      "url": "https://example.com/mcp",\n      "type": "streamableHttp",\n      "disabled": true,\n      "autoApprove": []\n    }\n  }\n}`,
@@ -831,7 +899,7 @@ describe("setup --write: in a temporary HOME", () => {
       const file = files[agent]();
       expect(await run(agent)).toBe(0);
       expect(output).toContain(`--- /dev/null\n+++ ${file}`);
-      expect(output).toContain(`+${agent === "codex" || agent === "open-interpreter" ? "[mcp_servers.vibe-atlas]" : `    "vibe-atlas": {`}`);
+      expect(output).toContain(`+${agent === "codex" || agent === "open-interpreter" ? "[mcp_servers.vibe-atlas]" : agent === "vibe" ? "[[mcp_servers]]" : `    "vibe-atlas": {`}`);
       const written = fs.readFileSync(file, "utf8");
       expect(backups(file)).toEqual([]);
       // Re-run: nothing to change, nothing written, no backup.
@@ -876,6 +944,13 @@ describe("setup --write: in a temporary HOME", () => {
         expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp", args: [], env: { GITHUB_TOKEN: "x" } });
         expect(parsed.mcpServers.context7).toEqual({ url: "https://mcp.context7.com/mcp", transport: "http", headers: { CONTEXT7_API_KEY: "YOUR-API-KEY" } });
         expect(parsed.mcpServers["vibe-atlas"]).toEqual(SERVER);
+      }
+      if (agent === "vibe") {
+        // Plain TOML text: the comments and the other keys stay; the other servers untouched; vibe-atlas appended as a block.
+        for (const kept of ["# my vibe config", 'active_model = "devstral-small"', 'save_dir = "~/vibe-logs" # keep', "# a remote server"]) expect(after).toContain(kept);
+        expect(after).toContain(`[[mcp_servers]]\nname = "vibe-atlas"\ntransport = "stdio"\ncommand = "node"\nargs = [${SERVER.args.map((a) => JSON.stringify(a)).join(", ")}]\n`);
+        expect(after).toContain(`name = "github"\ntransport = "stdio"\ncommand = "gh-mcp"\nargs = []`);
+        expect(after).toContain(`name = "linear"\ntransport = "http"\nurl = "https://mcp.linear.app/mcp"`);
       }
       if (agent === "crush") {
         // Crush checks the file with json.Valid: still plain JSON, the other servers and options as they were.
@@ -1002,10 +1077,10 @@ describe("setup --write: in a temporary HOME", () => {
     test(`${agent}: a malformed file is refused and left alone`, async () => {
       const file = files[agent]();
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      const broken = agent === "codex" || agent === "open-interpreter" ? `[mcp_servers.github\ncommand = "gh"` : `{"${agent === "vscode" ? "servers" : agent === "opencode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : "mcpServers"}": {"github": {"command": "gh"}`;
+      const broken = agent === "codex" || agent === "open-interpreter" ? `[mcp_servers.github\ncommand = "gh"` : agent === "vibe" ? `[[mcp_servers]]\nname = "github"\ncommand = "gh` : `{"${agent === "vscode" ? "servers" : agent === "opencode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : "mcpServers"}": {"github": {"command": "gh"}`;
       fs.writeFileSync(file, broken);
       expect(await run(agent)).toBe(1);
-      expect(output).toContain(agent === "codex" || agent === "open-interpreter" ? "not valid TOML" : "not valid JSON");
+      expect(output).toContain(agent === "codex" || agent === "open-interpreter" || agent === "vibe" ? "not valid TOML" : "not valid JSON");
       expect(output).toContain("Nothing changed");
       expect(fs.readFileSync(file, "utf8")).toBe(broken);
       expect(backups(file)).toEqual([]);
@@ -1889,6 +1964,29 @@ describe("setup --write: in a temporary HOME", () => {
     output = "";
     expect(await run("crush", { env: { CRUSH_GLOBAL_CONFIG: path.dirname(file) }, input: { ...input(), script } })).toBe(0);
     expect(output).toContain("nothing to change");
+  });
+
+  test("vibe: $VIBE_HOME is followed; a stale entry keeps its comments and the user's keys; remove gives the file back byte for byte", async () => {
+    const vibeHome = path.join(home, "vibe-cfg");
+    const file = path.join(vibeHome, "config.toml");
+    fs.mkdirSync(vibeHome, { recursive: true });
+    const before = `# my vibe config\nactive_model = "devstral-small"\n\n# a remote server\n[[mcp_servers]]\nname = "github"\ntransport = "http"\nurl = "https://mcp.example.com"\n\n# Atlas\n[[mcp_servers]]\nname = "vibe-atlas"\ntransport = "stdio"\ncommand = "node"   # was\nargs = ["/old/index.js"]\ndisabled = true\n`;
+    fs.writeFileSync(file, before);
+    output = "";
+    expect(await run("vibe", { env: { ...desktopEnv(), VIBE_HOME: vibeHome } })).toBe(0);
+    const after = fs.readFileSync(file, "utf8");
+    expect(after).toBe(`# my vibe config\nactive_model = "devstral-small"\n\n# a remote server\n[[mcp_servers]]\nname = "github"\ntransport = "http"\nurl = "https://mcp.example.com"\n\n# Atlas\n[[mcp_servers]]\nname = "vibe-atlas"\ntransport = "stdio"\ncommand = "node"   # was\nargs = [${SERVER.args.map((a) => JSON.stringify(a)).join(", ")}]\ndisabled = true\n`);
+    expect(output).toContain("vibe-atlas recap --agent vibe");
+    expect(output).toContain("draws no MCP Apps views");
+    expect(fs.existsSync(path.join(home, ".vibe"))).toBe(false);
+    output = "";
+    expect(await run("vibe", { env: { ...desktopEnv(), VIBE_HOME: vibeHome } })).toBe(0);
+    expect(output).toContain("nothing to change");
+    expect(await run("vibe", { env: { ...desktopEnv(), VIBE_HOME: vibeHome }, action: "remove" })).toBe(0);
+    expect(fs.readFileSync(file, "utf8")).toBe(`# my vibe config\nactive_model = "devstral-small"\n\n# a remote server\n[[mcp_servers]]\nname = "github"\ntransport = "http"\nurl = "https://mcp.example.com"\n\n# Atlas\n`);
+    // No VIBE_HOME: ~/.vibe/config.toml.
+    expect(await run("vibe")).toBe(0);
+    expect(fs.readFileSync(path.join(home, ".vibe", "config.toml"), "utf8")).toContain("[[mcp_servers]]");
   });
 
   /** A stand-in for the claude CLI: does what `claude mcp add-json` / `remove --scope user` do to the file (measured with 2.1.351). */

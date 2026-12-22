@@ -84,7 +84,7 @@ describe("setup --write goose: parsing and where the file is", () => {
     expect(parseArgs(["setup", "--remove", "goose", "--yes"], {})).toMatchObject({ yes: true, setupWrite: { action: "remove", agent: "goose" } });
     expect(() => parseArgs(["setup", "--write", "goose", "--global"], {})).toThrow(UsageError);
     expect(() => parseArgs(["setup", "--write", "goose", "--editor", "code"], {})).toThrow(UsageError);
-    expect(() => parseArgs(["setup", "--write", "gooze"], {})).toThrow(/goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, claude-desktop or vscode/);
+    expect(() => parseArgs(["setup", "--write", "gooze"], {})).toThrow(/goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, deepcode, vibe, claude-desktop or vscode/);
   });
 
   test("config.yaml in ~/.config/goose (macOS and Linux, $XDG_CONFIG_HOME first), %APPDATA%\\Block\\goose\\config, or under an absolute GOOSE_PATH_ROOT", () => {

@@ -158,6 +158,11 @@
  *      read registered; the test runs fail then pass from bash's result; a skip added, a force push and the CI file
  *      flagged; a refused, timed-out, background and result-less command; the older session by id prefix; the JSONL
  *      given by path to --session; --export labels it.
+ *  42. Mistral Vibe in a scratch `VIBE_ATLAS_VIBE_DIR` (`session_<stamp>_<id>/meta.json` + `messages.jsonl` as Mistral
+ *      Vibe v3.2.7 writes them, hand-written; an older session with no `tool_result` objects): sessions, recap and
+ *      --agent vibe; the edits' lines from the arguments; the test runs' exit codes from bash's results; a skipped
+ *      test, a force push and the CI file flagged; the older log by id prefix; messages.jsonl given by path to
+ *      --session; --export labels it.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -182,6 +187,7 @@ import { AGENT_ID as CODEWHALE_AGENT, hiddenSessions as codewhaleHidden, mainSto
 import { MAIN_ID as OMP_MAIN, mainStory as ompStory, OLD_ID as OMP_OLD, oldStory as ompOldStory, SUB_ID as OMP_SUB, subStory as ompSubStory, writeOmpSession } from "../../backend/tests/support/omp-fixture.mjs";
 import { AGENT_ID as FORGE_AGENT, mainStory as forgeStory, MAIN_ID as FORGE_MAIN, OLD_ID as FORGE_OLD, oldStory as forgeOldStory, subagentStory as forgeSubStory, T0 as FORGE_T0, writeForgeDb } from "../../backend/tests/support/forge-fixture.mjs";
 import { MAIN_ID as FREEHAND_MAIN, mainStory as freehandStory, OLD_ID as FREEHAND_OLD, oldStory as freehandOldStory, writeFreeHandSession } from "../../backend/tests/support/freehand-fixture.mjs";
+import { MAIN_ID as VIBE_MAIN, mainStory as vibeStory, OLD_ID as VIBE_OLD, oldStory as vibeOldStory, writeVibeSession } from "../../backend/tests/support/vibe-fixture.mjs";
 import { backgroundStory as kimiBgStory, BG_AGENT as KIMI_BG, FG_AGENT as KIMI_FG, foregroundStory as kimiFgStory, MAIN_ID as KIMI_MAIN, mainStory as kimiStory, OLD_ID as KIMI_OLD, oldStory as kimiOldStory, writeKimiSession } from "../../backend/tests/support/kimi-fixture.mjs";
 import { legacyStory as qwenLegacyStory, mainStory as qwenStory, MAIN_ID as QWEN_MAIN, subagentStory as qwenSubStory, writeQwenLegacy, writeQwenSession } from "../../backend/tests/support/qwen-fixture.mjs";
 import { besideFile, hasSqlite3, story, v1Sql, v2Sql, writeClosedDb, writeDb, writeStorage } from "../../backend/tests/support/opencode-fixture.mjs";
@@ -269,7 +275,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -323,7 +329,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand or Deep Code CLI session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, Deep Code CLI or Mistral Vibe session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1616,6 +1622,36 @@ try {
     check("deepcode: --export labels the file as a Deep Code CLI session and does not carry the folder's path", deepcodeExport.status === 0 && deepcodeExported.includes("Deep Code CLI session") && !deepcodeExported.includes(deepcodeRepo), deepcodeExport.stderr || deepcodeExport.stdout.slice(0, 300));
   }
 
+  // --- 42. Mistral Vibe (2026-12-22) -----------------------------------------------------------------
+  {
+    const vibeRepo = newRepo(path.join("vibe-work", "app"));
+    const vibeDir = path.join(scratch, "vibe");
+    const vibeFile = writeVibeSession(vibeDir, vibeRepo, VIBE_MAIN, vibeStory(vibeRepo), { meta: { title: "Fix sum rounding, add docs and CI", title_source: "auto" } });
+    const vibeOld = writeVibeSession(vibeDir, vibeRepo, VIBE_OLD, vibeOldStory(vibeRepo), { stamp: "20261219_090000" });
+    fs.utimesSync(vibeOld, new Date(Date.now() - 86_400_000), new Date(Date.now() - 86_400_000));
+    const vibeList = run("sessions", vibeRepo, "--agent", "vibe");
+    check("vibe: sessions lists the session folders as Mistral Vibe's, titled from meta.json", vibeList.status === 0 && (vibeList.stdout.match(/Mistral Vibe/g) ?? []).length >= 2 && vibeList.stdout.includes("Fix sum rounding, add docs and CI"), vibeList.stdout || vibeList.stderr);
+    const vibeJson = JSON.parse(run("recap", vibeRepo, "--agent", "vibe", "--json").stdout || "{}");
+    check(
+      "vibe: recap reads messages.jsonl; the test runs fail then pass from bash's exit codes; a task is a call only",
+      vibeJson.source === "vibe" && vibeJson.session === VIBE_MAIN && vibeJson.edited?.length === 4 && vibeJson.checks?.slice(0, 2).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && vibeJson.toolCalls === 17,
+      { source: vibeJson.source, session: vibeJson.session, edited: vibeJson.edited?.length, toolCalls: vibeJson.toolCalls, checks: vibeJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const vibeText = run("recap", vibeRepo, "--agent", "vibe");
+    check(
+      "vibe: the text recap names the session and flags the force push and the failed edit",
+      vibeText.status === 0 && vibeText.stdout.includes(`Mistral Vibe session ${VIBE_MAIN.slice(0, 8)}`) && vibeText.stdout.includes("git push --force origin main  (force push)") && vibeText.stdout.includes("1 edit failed and changed nothing."),
+      vibeText.stdout.split("\n").slice(0, 10).join("\n") || vibeText.stderr,
+    );
+    const vibeOlder = JSON.parse(run("recap", vibeRepo, "--agent", "vibe", "--session", VIBE_OLD.slice(0, 8), "--json").stdout || "{}");
+    check("vibe: an older log with no tool_result objects is read by id prefix, lines from the arguments", vibeOlder.source === "vibe" && vibeOlder.edited?.length === 1 && vibeOlder.edited?.[0]?.added === 3, { source: vibeOlder.source, edited: vibeOlder.edited });
+    const vibePath = JSON.parse(run("recap", vibeRepo, "--session", vibeFile, "--json").stdout || "{}");
+    check("vibe: --session <session dir>/messages.jsonl is read as Mistral Vibe's, not Claude Code's", vibePath.source === "vibe" && vibePath.session === VIBE_MAIN, { source: vibePath.source, session: vibePath.session });
+    const vibeHtml = path.join(scratch, "vibe-recap.html");
+    const vibeExport = run("recap", vibeRepo, "--agent", "vibe", "--export", vibeHtml);
+    const vibeExported = fs.existsSync(vibeHtml) ? fs.readFileSync(vibeHtml, "utf8") : "";
+    check("vibe: --export labels the file as a Mistral Vibe session and does not carry the folder's path", vibeExport.status === 0 && vibeExported.includes("Mistral Vibe session") && !vibeExported.includes(vibeRepo), vibeExport.stderr || vibeExport.stdout.slice(0, 300));
+  }
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));
 } finally {
