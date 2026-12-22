@@ -122,6 +122,12 @@
  *      sessions, recap and --agent openhands; the edits' lines from the whole file before and after; the test runs
  *      fail then pass from the terminal result; a skipped test, a force push and the CI file flagged; the older
  *      conversation by id prefix; a conversation given by path to --session; --export labels it.
+ *  35. Codewhale in a scratch `VIBE_ATLAS_CODEWHALE_DIR` (`sessions/<id>.json` SavedSession with a journal, as
+ *      Codewhale v0.10.5 writes it, hand-written; approval receipts for an older session without a journal; a
+ *      sub-agent transcript artifact under the workspace): sessions, recap and --agent codewhale; the edits' lines
+ *      from the diff in each result; the sub-agent's file read with its parent; the test runs fail then pass from
+ *      the bash result; a force push and the CI file flagged; the older session by id prefix; the saved session
+ *      given by path to --session; --export labels it.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -139,6 +145,7 @@ import { cliStory, ideStory, writeContinue } from "../../backend/tests/support/c
 import { currentStory as gooseStory, oldStory as gooseOldStory, subagentStory as gooseSubStory, T0 as GOOSE_T0, writeLegacy, writeSessions } from "../../backend/tests/support/goose-fixture.mjs";
 import { AGENT_CALL as CRUSH_AGENT, mainStory as crushStory, MAIN_ID as CRUSH_MAIN, OLD_ID as CRUSH_OLD, oldStory as crushOldStory, subagentStory as crushSubStory, T0 as CRUSH_T0, writeCrushDb } from "../../backend/tests/support/crush-fixture.mjs";
 import { MAIN_ID as OPENHANDS_MAIN, mainStory as openhandsStory, OLD_ID as OPENHANDS_OLD, oldStory as openhandsOldStory, writeOpenHandsConversation } from "../../backend/tests/support/openhands-fixture.mjs";
+import { AGENT_ID as CODEWHALE_AGENT, hiddenSessions as codewhaleHidden, mainStory as codewhaleStory, MAIN_ID as CODEWHALE_MAIN, OLD_ID as CODEWHALE_OLD, oldReceipts as codewhaleReceipts, oldStory as codewhaleOldStory, subagentTranscript as codewhaleSubagent, writeCodewhaleSession } from "../../backend/tests/support/codewhale-fixture.mjs";
 import { backgroundStory as kimiBgStory, BG_AGENT as KIMI_BG, FG_AGENT as KIMI_FG, foregroundStory as kimiFgStory, MAIN_ID as KIMI_MAIN, mainStory as kimiStory, OLD_ID as KIMI_OLD, oldStory as kimiOldStory, writeKimiSession } from "../../backend/tests/support/kimi-fixture.mjs";
 import { legacyStory as qwenLegacyStory, mainStory as qwenStory, MAIN_ID as QWEN_MAIN, subagentStory as qwenSubStory, writeQwenLegacy, writeQwenSession } from "../../backend/tests/support/qwen-fixture.mjs";
 import { besideFile, hasSqlite3, story, v1Sql, v2Sql, writeClosedDb, writeDb, writeStorage } from "../../backend/tests/support/opencode-fixture.mjs";
@@ -226,7 +233,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_path: path.join(repo, "docs/guide.md") }, "2026-12-16T08:00:00.000Z", { toolUseResult: patch(1, 0) }, "0000bbbb-old").join("\n") + "\n");
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -280,7 +287,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush or OpenHands session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands or Codewhale session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -1349,6 +1356,37 @@ try {
     const openhandsExport = run("recap", openhandsRepo, "--agent", "openhands", "--export", openhandsHtml);
     const openhandsExported = fs.existsSync(openhandsHtml) ? fs.readFileSync(openhandsHtml, "utf8") : "";
     check("openhands: --export labels the file as an OpenHands session and does not carry the folder's path", openhandsExport.status === 0 && openhandsExported.includes("OpenHands session") && !openhandsExported.includes(openhandsRepo), openhandsExport.stderr || openhandsExport.stdout.slice(0, 300));
+  }
+
+  // --- 35. Codewhale (2026-12-22) ---------------------------------------------------------------------
+  {
+    const codewhaleRepo = newRepo(path.join("codewhale-work", "app"));
+    const codewhaleSessions = path.join(scratch, "codewhale", "sessions");
+    const codewhaleMain = writeCodewhaleSession(codewhaleSessions, codewhaleStory(codewhaleRepo), { subagents: codewhaleSubagent(CODEWHALE_AGENT, codewhaleRepo) });
+    writeCodewhaleSession(codewhaleSessions, codewhaleOldStory(codewhaleRepo), { receipts: codewhaleReceipts() });
+    for (const hidden of codewhaleHidden(codewhaleRepo)) writeCodewhaleSession(codewhaleSessions, hidden);
+    const codewhaleList = run("sessions", codewhaleRepo, "--agent", "codewhale");
+    check("codewhale: sessions lists the saved sessions as Codewhale's, titled (archived and empty stubs not listed)", codewhaleList.status === 0 && (codewhaleList.stdout.match(/\bCodewhale\b/g) ?? []).length >= 2 && codewhaleList.stdout.includes("Handle empty arguments"), codewhaleList.stdout || codewhaleList.stderr);
+    const codewhaleJson = JSON.parse(run("recap", codewhaleRepo, "--agent", "codewhale", "--json").stdout || "{}");
+    check(
+      "codewhale: recap reads the journal and messages; the test runs fail then pass from the bash results; the sub-agent's file counts",
+      codewhaleJson.source === "codewhale" && codewhaleJson.session === CODEWHALE_MAIN && codewhaleJson.edited?.length === 5 && codewhaleJson.checks?.filter((c) => c.kind === "test").map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && codewhaleJson.toolCalls === 24,
+      { source: codewhaleJson.source, session: codewhaleJson.session, edited: codewhaleJson.edited?.length, toolCalls: codewhaleJson.toolCalls, checks: codewhaleJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const codewhaleText = run("recap", codewhaleRepo, "--agent", "codewhale");
+    check(
+      "codewhale: the text recap names the session, flags the force push and says the failed edit changed nothing",
+      codewhaleText.status === 0 && codewhaleText.stdout.includes(`Codewhale session ${CODEWHALE_MAIN.slice(0, 8)}`) && codewhaleText.stdout.includes("git push --force origin main  (force push)") && codewhaleText.stdout.includes("1 edit failed and changed nothing."),
+      codewhaleText.stdout.split("\n").slice(0, 10).join("\n") || codewhaleText.stderr,
+    );
+    const codewhaleOlder = JSON.parse(run("recap", codewhaleRepo, "--agent", "codewhale", "--session", CODEWHALE_OLD.slice(0, 8), "--json").stdout || "{}");
+    check("codewhale: an older session without a journal is read by id prefix; its edit has lines from the diff", codewhaleOlder.source === "codewhale" && codewhaleOlder.edited?.length === 1 && codewhaleOlder.edited?.[0]?.added === 2, { edited: codewhaleOlder.edited?.length, first: codewhaleOlder.edited?.[0] });
+    const codewhalePath = JSON.parse(run("recap", codewhaleRepo, "--session", codewhaleMain, "--json").stdout || "{}");
+    check("codewhale: --session <sessions/<id>.json> is read as Codewhale's, that session", codewhalePath.source === "codewhale" && codewhalePath.session === CODEWHALE_MAIN, { source: codewhalePath.source, session: codewhalePath.session });
+    const codewhaleHtml = path.join(scratch, "codewhale-recap.html");
+    const codewhaleExport = run("recap", codewhaleRepo, "--agent", "codewhale", "--export", codewhaleHtml);
+    const codewhaleExported = fs.existsSync(codewhaleHtml) ? fs.readFileSync(codewhaleHtml, "utf8") : "";
+    check("codewhale: --export labels the file as a Codewhale session and does not carry the folder's path", codewhaleExport.status === 0 && codewhaleExported.includes("Codewhale session") && !codewhaleExported.includes(codewhaleRepo), codewhaleExport.stderr || codewhaleExport.stdout.slice(0, 300));
   }
 } catch (error) {
   check("no exception in the check itself", false, String(error?.stack ?? error));

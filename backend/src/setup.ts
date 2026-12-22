@@ -1,6 +1,6 @@
 /**
  * `vibe-atlas setup [dir]`: the exact lines that add this Vibe Atlas to Claude Code, Codex, Cursor,
- * Gemini CLI, Qwen Code, Kimi CLI, Crush, OpenHands, OpenCode, GitHub Copilot CLI, Cline, Claude Desktop and VS Code, with this machine's paths filled in, so nobody has to work out where the clone
+ * Gemini CLI, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, OpenCode, GitHub Copilot CLI, Cline, Claude Desktop and VS Code, with this machine's paths filled in, so nobody has to work out where the clone
  * lives or which config scope reaches their project. It prints; it changes nothing. (`setup --write
  * <agent>` makes the change itself, after showing it and asking: `setup-write.ts`.)
  *
@@ -312,6 +312,8 @@ export function setupText(input: SetupInput): string {
   const crush = ["mcp", "add", "vibe-atlas", "--command", geminiCommand!, ...geminiArgs.flatMap((a) => ["--args", a])].map(bash).join(" ");
   // `openhands mcp add <name> --transport stdio <command> [args...]` (openhands_cli/argparsers/mcp_parser.py, tag 1.16.0): the command is the target, its arguments follow `--`.
   const openhands = ["mcp", "add", "vibe-atlas", "--transport", "stdio", geminiCommand!, ...(geminiArgs.length > 0 ? ["--", ...geminiArgs] : [])].map(bash).join(" ");
+  // `codewhale mcp add <name> --command <cmd> --arg <arg> ...` (docs/MCP.md, tag v0.10.5): one --arg per argument.
+  const codewhale = ["mcp", "add", "vibe-atlas", "--command", geminiCommand!, ...geminiArgs.flatMap((a) => ["--arg", a])].map(q).join(" ");
   return [
     `Add Vibe Atlas to your agent. Each command is complete: paste it as is, in any folder.`,
     ...(input.npx
@@ -351,6 +353,12 @@ export function setupText(input: SetupInput): string {
     `  Neither the OpenHands CLI terminal nor Agent Canvas (the GUI) draws MCP Apps views: the tools answer in text, with the link to the map.`,
     `  Agent Canvas keeps its MCP servers in ~/.openhands/settings.json under agent_settings.mcp_config (not edited here).`,
     `  OpenHands users can recap too: ${[...open, "recap", "--agent", "openhands", input.project].map(q).join(" ")}`,
+    ``,
+    `Codewhale, for every project (written to ~/.codewhale/mcp.json, $CODEWHALE_HOME/mcp.json when set):`,
+    `  codewhale ${codewhale}`,
+    `  Codewhale Desktop and codewhale web draw the map in the chat (MCP Apps); the terminal TUI answers in text, with the link to the map.`,
+    `  Its project .codewhale/mcp.json is read only after the workspace is trusted and /mcp approve <digest> approves that exact file (setup --write codewhale writes the global one).`,
+    `  Codewhale users can recap too: ${[...open, "recap", "--agent", "codewhale", input.project].map(q).join(" ")}`,
     ``,
     `OpenCode, for this project: add this to "mcp" in ${openCodeFile} (or opencode.jsonc)`,
     `  ${memberLine({ type: "local", command: [cursorServer.command, ...cursorServer.args], enabled: true })}`,
@@ -396,7 +404,7 @@ export function setupText(input: SetupInput): string {
     `Aider has no MCP client, so it cannot call Vibe Atlas. Read what an Aider session in this project did afterwards:`,
     `  ${[...open, "recap", "--agent", "aider", input.project].map(q).join(" ")}  (it reads the repository's .aider.chat.history.md)`,
     ``,
-    `The map draws inside the chat in MCP Apps hosts such as Claude Desktop and VS Code.`,
+    `The map draws inside the chat in MCP Apps hosts such as Claude Desktop, VS Code and Codewhale (Desktop and codewhale web).`,
     `Claude Desktop, mapping this project: add this to "mcpServers" in ${claudeDesktopShownFile(input.platform)},`,
     `then quit Claude Desktop and open it again (it reads the file only when it starts)`,
     `  ${memberLine(claudeDesktopServer(input))}`,
@@ -407,13 +415,13 @@ export function setupText(input: SetupInput): string {
     `  VS Code's docs mark .vscode/mcp.json deprecated (removed February 2027): setup --write vscode --vscode-file root writes the project's .mcp.json instead.`,
     ``,
     `Or let Vibe Atlas make the change for one agent (claude-code, codex, cursor, gemini, opencode,`,
-    `copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
+    `copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
     `--remove instead of --write undoes it.`,
     `  ${[...open, "setup", "--write", "claude-code", input.project].map(q).join(" ")}`,
     ``,
     `Then start the agent in your project and ask it to "show me the atlas": the reply has the link`,
     `to the map. Files it edits light up as they change; it can also mark what it reads and plans.`,
-    `Check it in the project: codex mcp list, cursor-agent mcp list, gemini mcp list, qwen mcp list, kimi mcp list, the MCPs list in Crush's sidebar, openhands mcp list, opencode mcp list, /mcp in copilot, the MCP Servers panel in cline or roo, kilo mcp list, the agent panel's MCP Servers settings in zed, Goose's Extensions screen (desktop) or goose info -v (CLI), or claude mcp list once claude`,
+    `Check it in the project: codex mcp list, cursor-agent mcp list, gemini mcp list, qwen mcp list, kimi mcp list, the MCPs list in Crush's sidebar, openhands mcp list, codewhale mcp list, opencode mcp list, /mcp in copilot, the MCP Servers panel in cline or roo, kilo mcp list, the agent panel's MCP Servers settings in zed, Goose's Extensions screen (desktop) or goose info -v (CLI), or claude mcp list once claude`,
     `has been started there (before that it says "not trusted").`,
     `"Already exists"? Remove the old entry first: claude mcp remove --scope user vibe-atlas.`,
     ``,

@@ -13,7 +13,7 @@ The plugin registers [Vibe Atlas](../../backend) as an MCP server, so every `dsh
 | `mcp__vibe-atlas__show_atlas` | Draw the map: files as tiles sized by lines of code, colored by language, churn, or age |
 | `mcp__vibe-atlas__highlight_files` | Mark what it is reading, editing, planning, finishing, or worried about, as it works |
 | `mcp__vibe-atlas__get_hotspots` | Find the large files that change most often, before a refactor |
-| `mcp__vibe-atlas__session_recap` | Recap what the last Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush or OpenHands session in the folder touched, with a review checklist |
+| `mcp__vibe-atlas__session_recap` | Recap what the last Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands or Codewhale session in the folder touched, with a review checklist |
 
 The agent gets a text summary in its context; the full map is delivered out of band, so a
 2,000-file repository does not spend 2,000 files' worth of tokens.

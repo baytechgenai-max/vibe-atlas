@@ -101,9 +101,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, claude-desktop or vscode.');
   });
 });
 
@@ -273,6 +273,18 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("openhands", posix, { home: "/home/ana", env: {} })).toBe("/home/ana/.openhands/mcp.json");
     expect(configFile("openhands", posix, { home: "/home/ana", env: { OPENHANDS_PERSISTENCE_DIR: "/srv/oh" } })).toBe("/srv/oh/mcp.json");
     expect(configFile("openhands", posix, { home: "/home/ana", env: { OPENHANDS_PERSISTENCE_DIR: "cfg/oh" } })).toBe("/home/ana/work/shop/cfg/oh/mcp.json");
+    // Codewhale: ~/.codewhale/mcp.json, $CODEWHALE_HOME/mcp.json when set, $CODEWHALE_MCP_CONFIG when absolute (~ expanded).
+    expect(configFile("codewhale", posix, { home: "/home/ana", env: {} })).toBe("/home/ana/.codewhale/mcp.json");
+    expect(configFile("codewhale", posix, { home: "/home/ana", env: { CODEWHALE_HOME: "/srv/cw" } })).toBe("/srv/cw/mcp.json");
+    expect(configFile("codewhale", posix, { home: "/home/ana", env: { CODEWHALE_HOME: "~/cw" } })).toBe("/home/ana/cw/mcp.json");
+    expect(configFile("codewhale", posix, { home: "/home/ana", env: { CODEWHALE_MCP_CONFIG: "/srv/m.json" } })).toBe("/srv/m.json");
+    expect(configFile("codewhale", posix, { home: "/home/ana", env: { CODEWHALE_MCP_CONFIG: "~/m.json" } })).toBe("/home/ana/m.json");
+    // A relative CODEWHALE_MCP_CONFIG is ignored by Codewhale; the default is used.
+    expect(configFile("codewhale", posix, { home: "/home/ana", env: { CODEWHALE_MCP_CONFIG: "rel/m.json" } })).toBe("/home/ana/.codewhale/mcp.json");
+    // The legacy ~/.deepseek/mcp.json is read only while ~/.codewhale/mcp.json does not exist.
+    expect(configFile("codewhale", posix, { home: "/home/ana", env: {}, exists: (f: string) => f === "/home/ana/.deepseek/mcp.json" })).toBe("/home/ana/.deepseek/mcp.json");
+    expect(configFile("codewhale", posix, { home: "/home/ana", env: {}, exists: (f: string) => f.endsWith("mcp.json") })).toBe("/home/ana/.codewhale/mcp.json");
+    expect(configFile("codewhale", posix, { home: "/home/ana", env: { CODEWHALE_HOME: "/srv/cw" }, exists: (f: string) => f === "/srv/cw/.deepseek/mcp.json" })).toBe("/srv/cw/mcp.json");
   });
 
   test("Windows paths", () => {
@@ -292,6 +304,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("crush", win, { home: "C:\\Users\\Ana Li", env: { CRUSH_GLOBAL_CONFIG: "D:\\crush" } })).toBe("D:\\crush\\crush.json");
     expect(configFile("openhands", win, home)).toBe("C:\\Users\\Ana Li\\.openhands\\mcp.json");
     expect(configFile("openhands", win, { home: "C:\\Users\\Ana Li", env: { OPENHANDS_PERSISTENCE_DIR: "D:\\oh" } })).toBe("D:\\oh\\mcp.json");
+    expect(configFile("codewhale", win, home)).toBe("C:\\Users\\Ana Li\\.codewhale\\mcp.json");
+    expect(configFile("codewhale", win, { home: "C:\\Users\\Ana Li", env: { CODEWHALE_HOME: "D:\\cw" } })).toBe("D:\\cw\\mcp.json");
+    expect(configFile("codewhale", win, { home: "C:\\Users\\Ana Li", env: { CODEWHALE_MCP_CONFIG: "~\\m.json" } })).toBe("C:\\Users\\Ana Li\\m.json");
     expect(configFile("claude-desktop", win, home)).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Claude\\claude_desktop_config.json");
     expect(configFile("vscode", win, home)).toBe("C:\\work\\shop\\.vscode\\mcp.json");
     expect(configFile("opencode", win, home)).toBe("C:\\work\\shop\\opencode.json");
@@ -327,6 +342,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     // OpenHands CLI: `openhands mcp add`'s { command, args }, started in its work folder (fastmcp reads it as stdio).
     expect(entryFor("openhands", posix)).toEqual(SERVER);
     expect(entryFor("openhands", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
+    // Codewhale: `codewhale mcp add --command ... --arg ...`'s { command, args }, started in the folder it was started in.
+    expect(entryFor("codewhale", posix)).toEqual(SERVER);
+    expect(entryFor("codewhale", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
     // Copilot CLI: its own `local` type, all tools, no --root (it starts the server in the folder it runs in).
     expect(entryFor("copilot", posix)).toEqual({ type: "local", ...SERVER, tools: ["*"] });
     // Cline: an editor's extension host, so Claude Desktop's entry (absolute Node, --root the project) with Cline's own `type`.
@@ -698,6 +716,7 @@ describe("setup --write: in a temporary HOME", () => {
     kimi: () => path.join(home, ".kimi", "mcp.json"),
     crush: () => path.join(desktopEnv().XDG_CONFIG_HOME, "crush", "crush.json"),
     openhands: () => path.join(home, ".openhands", "mcp.json"),
+    codewhale: () => path.join(home, ".codewhale", "mcp.json"),
     opencode: () => path.join(project, "opencode.json"),
     copilot: () => path.join(home, ".copilot", "mcp-config.json"),
     cline: () => path.join(home, ".cline", "data", "settings", "cline_mcp_settings.json"),
@@ -725,6 +744,8 @@ describe("setup --write: in a temporary HOME", () => {
     crush: `{\n  "$schema": "https://charm.land/crush.json",\n  "options": { "debug": false },\n  "mcp": {\n    "github": {\n      "type": "stdio",\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "$(cat ~/.gh-token)" },\n      "disabled_tools": ["delete_repo"]\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp"\n    }\n  }\n}\n`,
     // As OpenHands CLI's `openhands mcp add` writes it (fastmcp MCPConfig, json.dumps(indent=2)), with its own `enabled` on an entry.
     openhands: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "transport": "stdio",\n      "enabled": true,\n      "env": {\n        "GITHUB_TOKEN": "x"\n      }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp",\n      "transport": "http"\n    }\n  }\n}`,
+    // Codewhale: `servers` with the user's own switches on an entry (crates/mcp/src/config.rs).
+    codewhale: `{\n  "timeouts": { "connect_timeout": 30 },\n  "servers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "disabled": false,\n      "enabled_tools": ["list_issues"],\n      "env": { "GITHUB_TOKEN": "x" }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp"\n    }\n  }\n}\n`,
     opencode: `{\n  "$schema": "https://opencode.ai/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n}\n`,
     copilot: `{\n  // personal servers\n  "mcpServers": {\n    "github": {\n      "type": "local",\n      "command": "gh-mcp",\n      "args": ["--all"],\n      "env": {},\n      "tools": ["*"]\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp",\n      "headers": { "CONTEXT7_API_KEY": "YOUR-API-KEY" },\n      "tools": ["*"]\n    }\n  },\n  "trusted_folders": ["/x"]\n}\n`,
     cline: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "disabled": false,\n      "autoApprove": ["list_issues"],\n      "timeout": 60\n    },\n    "remote": {\n      "url": "https://example.com/mcp",\n      "type": "streamableHttp",\n      "disabled": true,\n      "autoApprove": []\n    }\n  }\n}`,
@@ -802,6 +823,14 @@ describe("setup --write: in a temporary HOME", () => {
         expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp", args: [], transport: "stdio", enabled: true, env: { GITHUB_TOKEN: "x" } });
         expect(parsed.mcpServers.context7).toEqual({ url: "https://mcp.context7.com/mcp", transport: "http" });
         expect(parsed.mcpServers["vibe-atlas"]).toEqual(SERVER);
+      }
+      if (agent === "codewhale") {
+        // Codewhale reads it with serde_json: still plain JSON, the other servers and timeouts as they were.
+        const parsed = JSON.parse(after);
+        expect(parsed.timeouts).toEqual({ connect_timeout: 30 });
+        expect(parsed.servers.github).toEqual({ command: "gh-mcp", args: [], disabled: false, enabled_tools: ["list_issues"], env: { GITHUB_TOKEN: "x" } });
+        expect(parsed.servers.context7).toEqual({ url: "https://mcp.context7.com/mcp" });
+        expect(parsed.servers["vibe-atlas"]).toEqual(SERVER);
       }
       if (agent === "opencode") {
         expect(after).toContain("// project settings");
@@ -1597,6 +1626,18 @@ describe("setup --write: in a temporary HOME", () => {
     expect(output).toContain("vibe-atlas recap --agent openhands");
     expect(output).toContain("draws MCP Apps views");
     expect(output).toContain("Agent Canvas");
+    output = "";
+    expect(await run("codewhale", { env: { CODEWHALE_HOME: path.join(home, "cw") } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(home, "cw", "mcp.json"), "utf8")).servers["vibe-atlas"]).toEqual(SERVER);
+    expect(fs.existsSync(path.join(home, ".codewhale"))).toBe(false);
+    expect(output).toContain("vibe-atlas recap --agent codewhale");
+    expect(output).toContain("MCP Apps");
+    expect(output).toContain("/mcp approve");
+    // A relative CODEWHALE_HOME is refused by Codewhale; setup writes nothing.
+    output = "";
+    expect(await run("codewhale", { env: { CODEWHALE_HOME: "rel/cw" } })).toBe(1);
+    expect(output).toContain("CODEWHALE_HOME");
+    expect(output).toContain("Nothing changed");
   });
 
   test("openhands: the user's own keys on the entry are kept on update; a transport: stdio entry counts as the same server", async () => {
@@ -1612,6 +1653,37 @@ describe("setup --write: in a temporary HOME", () => {
     output = "";
     expect(await run("openhands", { env: { OPENHANDS_PERSISTENCE_DIR: path.dirname(file) } })).toBe(0);
     expect(output).toContain("nothing to change");
+  });
+
+  test("codewhale: the user's keys on the entry are kept; an mcpServers file is edited there (the alias Codewhale reads)", async () => {
+    const file = path.join(home, "cw2", "mcp.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `{\n  "servers": {\n    "vibe-atlas": {\n      "command": "node",\n      "args": ["/old/index.js"],\n      "disabled": true,\n      "enabled_tools": ["show_atlas"],\n      "env": { "X": "1" }\n    }\n  }\n}\n`);
+    expect(await run("codewhale", { env: { CODEWHALE_HOME: path.dirname(file) } })).toBe(0);
+    const entry = JSON.parse(fs.readFileSync(file, "utf8")).servers["vibe-atlas"];
+    expect(entry.disabled).toBe(true);
+    expect(entry.enabled_tools).toEqual(["show_atlas"]);
+    expect(entry.env).toEqual({ X: "1" });
+    expect([entry.command, ...entry.args]).toEqual([SERVER.command, ...SERVER.args]);
+    output = "";
+    expect(await run("codewhale", { env: { CODEWHALE_HOME: path.dirname(file) } })).toBe(0);
+    expect(output).toContain("nothing to change");
+    // A file spelled with the mcpServers alias is updated there, not given a second key.
+    const alias = path.join(home, "cw3", "mcp.json");
+    fs.mkdirSync(path.dirname(alias), { recursive: true });
+    fs.writeFileSync(alias, `{\n  "mcpServers": {\n    "github": { "command": "gh-mcp" }\n  }\n}\n`);
+    expect(await run("codewhale", { env: { CODEWHALE_HOME: path.dirname(alias) } })).toBe(0);
+    const parsed = JSON.parse(fs.readFileSync(alias, "utf8"));
+    expect(parsed.servers).toBeUndefined();
+    expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp" });
+    expect(parsed.mcpServers["vibe-atlas"]).toEqual(SERVER);
+    output = "";
+    expect(await run("codewhale", { env: { CODEWHALE_HOME: path.dirname(alias) }, action: "remove" })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(alias, "utf8")).mcpServers["vibe-atlas"]).toBeUndefined();
+    // CODEWHALE_MCP_CONFIG names the file instead.
+    const custom = path.join(home, "cw-custom", "custom-mcp.json");
+    expect(await run("codewhale", { env: { CODEWHALE_MCP_CONFIG: custom } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(custom, "utf8")).servers["vibe-atlas"]).toEqual(SERVER);
   });
 
   test("crush: the user's own keys on the entry are kept on update; a $ in a path is written so Crush's expansion gives it back", async () => {
@@ -1901,6 +1973,17 @@ describe("setup: the printed Gemini CLI line", () => {
     const winLine = setupText(win).split("\n").find((l) => l.trim().startsWith("openhands mcp add"))!.trim();
     expect(winLine).toBe("openhands mcp add vibe-atlas --transport stdio node -- 'C:\\Users\\Ana Li\\vibe-atlas\\backend\\dist\\index.js' --stdio --live");
     expect(setupText(posix)).toContain("recap --agent openhands /home/ana/work/shop");
+  });
+
+  test("codewhale mcp add: the name, --command, then one --arg per argument (docs/MCP.md, tag v0.10.5)", () => {
+    const line = setupText(posix).split("\n").find((l) => l.trim().startsWith("codewhale mcp add"))!.trim();
+    expect(line).toBe("codewhale mcp add vibe-atlas --command node --arg '/home/ana/code/vibe atlas/backend/dist/index.js' --arg --stdio --arg --live");
+    const winLine = setupText(win).split("\n").find((l) => l.trim().startsWith("codewhale mcp add"))!.trim();
+    expect(winLine).toBe('codewhale mcp add vibe-atlas --command node --arg "C:\\Users\\Ana Li\\vibe-atlas\\backend\\dist\\index.js" --arg --stdio --arg --live');
+    expect(setupText(posix)).toContain("recap --agent codewhale /home/ana/work/shop");
+    expect(setupText(posix)).toContain("$CODEWHALE_HOME/mcp.json");
+    expect(setupText(posix)).toContain("/mcp approve");
+    expect(setupText(posix)).toContain("Codewhale Desktop and codewhale web draw the map");
   });
 
   test("crushLiteral: $, backquotes and backslashes before them escaped; anything else as it is", () => {

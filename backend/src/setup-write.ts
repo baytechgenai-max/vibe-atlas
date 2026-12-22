@@ -285,6 +285,23 @@
  *   secrets, so not edited here); `setup` says so. MCP Apps: Agent Canvas has no MCP Apps (`ui://`) renderer (searched
  *   its src/ for `ui://`, `resourceUri` and the ext-apps bridge: none), and the CLI's terminal does not draw them
  *   either, so the tools answer in text with the link to the map.
+ * - Codewhale (github.com/codewhale-hq/Codewhale, the Rust terminal, web and desktop agent), read at tag v0.10.5
+ *   (commit fbfb047, 2026-12-09, the newest release tag on 2026-12-22); Codewhale was not run here. Its global MCP
+ *   config is `<home>/mcp.json`: `$CODEWHALE_MCP_CONFIG` (or legacy `$DEEPSEEK_MCP_CONFIG`) when absolute (a leading
+ *   `~` is expanded; a relative one is ignored and the default used, crates/runtime/src/config.rs `mcp_config_path`),
+ *   else `$CODEWHALE_HOME/mcp.json` when that is set (it must be absolute, crates/paths/src/lib.rs `codewhale_home`),
+ *   else `~/.codewhale/mcp.json`, or `~/.deepseek/mcp.json` while only that file exists (crates/runtime/src/config/
+ *   paths.rs `default_user_state_path_from_environment`). A `mcp_config_path` in `config.toml` is not read here. The
+ *   file is one JSON object (`crates/mcp/src/config.rs` `McpConfig`): servers under `servers` (an alias `mcpServers`
+ *   is also accepted on read; a file using only that spelling is edited there), a stdio entry `{ "command", "args",
+ *   "env"? }` (`McpServerConfig`; the user's `env`, `disabled`, `enabled`, `enabled_tools`, `disabled_tools`, `lazy`,
+ *   timeouts and the rest are kept). Plain JSON (serde_json). A global stdio server is spawned in the folder
+ *   Codewhale was started in (`crates/engine/src/mcp.rs`), so no `--root`. The project `<workspace>/.codewhale/mcp.json`
+ *   is loaded only after the workspace is trusted and `/mcp approve <digest>` approves its exact bytes, so this
+ *   writes the global file and `setup` says how the project one works. MCP Apps: Codewhale Desktop and `codewhale
+ *   web` render `ui://` resources (`_meta.ui`, legacy `_meta["ui/resourceUri"]`, `/mcp-app-host.html`,
+ *   docs/MCP.md "MCP Apps"), while the terminal TUI answers in text, so the reply says the map draws there and is a
+ *   link in the terminal.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -292,7 +309,7 @@ import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./set
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -312,6 +329,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   kimi: "Kimi CLI",
   crush: "Crush",
   openhands: "OpenHands",
+  codewhale: "Codewhale",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -560,6 +578,52 @@ export function openhandsPersistenceDir(p: path.PlatformPath, home: string, env:
 /** OpenHands CLI's entry keys that are the user's (`openhands mcp add` sets `enabled`; `transport: "stdio"` is read as the same stdio server). */
 export const OPENHANDS_KEEP = ["enabled"] as const;
 
+/** A leading `~` expanded against `home`, else the value as given. */
+function tildePath(p: path.PlatformPath, value: string, home: string): string {
+  if (value === "~") return home;
+  if (value.startsWith("~/") || value.startsWith("~\\")) return p.join(home, ...value.slice(2).split(/[/\\]+/).filter(Boolean));
+  return value;
+}
+
+/** Codewhale's home for its config: `$CODEWHALE_HOME` (absolute; `~` expanded), else `~/.codewhale`. A relative override is refused by Codewhale. */
+export function codewhaleHomeFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>): { dir?: string; problem?: string } {
+  const raw = env.CODEWHALE_HOME?.trim();
+  if (!raw) return { dir: p.join(home, ".codewhale") };
+  const expanded = tildePath(p, raw, home);
+  if (!p.isAbsolute(expanded)) return { problem: `CODEWHALE_HOME is "${raw}", a relative path: Codewhale needs an absolute path for it.` };
+  return { dir: expanded };
+}
+
+/** A reason `setup --write codewhale` cannot use the environment, or null. */
+export function codewhaleEnvProblem(p: path.PlatformPath, home: string, env: Record<string, string | undefined>): string | null {
+  return codewhaleHomeFor(p, home, env).problem ?? null;
+}
+
+/**
+ * Codewhale's MCP config file: `$CODEWHALE_MCP_CONFIG` (or legacy `$DEEPSEEK_MCP_CONFIG`) when absolute (`~`
+ * expanded), else `$CODEWHALE_HOME/mcp.json`, else `~/.codewhale/mcp.json` (or `~/.deepseek/mcp.json` while only that
+ * exists). A relative `CODEWHALE_MCP_CONFIG` is ignored by Codewhale and the default is used.
+ */
+export function codewhaleConfigFileFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>, exists: (file: string) => boolean = isFile): string {
+  const override = (env.CODEWHALE_MCP_CONFIG?.trim() || env.DEEPSEEK_MCP_CONFIG?.trim()) ?? "";
+  if (override) {
+    const expanded = tildePath(p, override, home);
+    if (p.isAbsolute(expanded)) return expanded;
+  }
+  const rawHome = env.CODEWHALE_HOME?.trim();
+  if (rawHome) {
+    const resolved = codewhaleHomeFor(p, home, env);
+    return p.join(resolved.dir ?? p.join(home, ".codewhale"), "mcp.json");
+  }
+  const primary = p.join(home, ".codewhale", "mcp.json");
+  if (exists(primary)) return primary;
+  const legacy = p.join(home, ".deepseek", "mcp.json");
+  return exists(legacy) ? legacy : primary;
+}
+
+/** Codewhale's entry keys that are the user's (`McpServerConfig` switches and tuning beside command / args). */
+export const CODEWHALE_KEEP = ["env", "cwd", "url", "transport", "allow_private_network", "disabled", "enabled", "required", "lazy", "enabled_tools", "disabled_tools", "always_allow_tools", "connect_timeout", "execute_timeout", "read_timeout", "headers", "env_headers", "bearer_token_env_var", "scopes", "oauth", "oauth_resource"] as const;
+
 /** The file each agent reads its MCP servers from, for the platform the input is for. */
 export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform" | "project">, options: TargetOptions): string {
   const p = input.platform === "win32" ? path.win32 : path.posix;
@@ -581,6 +645,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return p.join(crushConfigDirFor(p, home, env), "crush.json");
     case "openhands":
       return p.join(openhandsPersistenceDir(p, home, env, input.project), "mcp.json");
+    case "codewhale":
+      return codewhaleConfigFileFor(p, home, env, options.exists ?? isFile);
     case "opencode":
       return openCodeFile(p, options.global ? openCodeConfigDir(p, home, env) : input.project, options.exists);
     case "copilot":
@@ -670,9 +736,9 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
     // The root .mcp.json is shared with Claude Code, which reads plain JSON: no comments there.
     comments: agent === "gemini" || agent === "qwen" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "kilo" || agent === "zed",
     trailingCommas: agent === "opencode" || agent === "kilo" || agent === "zed",
-    key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : "mcpServers",
+    key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : agent === "codewhale" ? "servers" : "mcpServers",
     entry: entryFor(agent, input, options.global),
-    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : {}),
+    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : {}),
   };
 }
 
@@ -1625,6 +1691,13 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
       return 1;
     }
   }
+  if (agent === "codewhale") {
+    const problem = codewhaleEnvProblem(platformPath, run.home, run.env);
+    if (problem) {
+      say(`${problem} Nothing changed.`);
+      return 1;
+    }
+  }
   if (agent === "roo" && run.editor === "shared") {
     say("--editor shared is Cline's own file. Roo Code keeps its settings in the editor's storage: use --editor code, insiders, vscodium, cursor or windsurf. Nothing changed.");
     return 1;
@@ -1666,6 +1739,15 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
   try {
     if (fs.existsSync(t.file) && !fs.statSync(t.file).isFile()) throw new ConfigError("not a file.");
     original = readConfig(t.file);
+    // Codewhale accepts `mcpServers` as an alias of `servers` on read: a file using only that spelling is edited there.
+    if (agent === "codewhale" && original !== null) {
+      try {
+        const parsed = JSON.parse(original);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && !Object.prototype.hasOwnProperty.call(parsed, "servers") && Object.prototype.hasOwnProperty.call(parsed, "mcpServers")) t.key = "mcpServers";
+      } catch {
+        // planJson reports malformed JSON.
+      }
+    }
     if (t.format === "toml") edit = action === "write" ? planToml(original, t.entry as StdioEntry) : removeToml(original);
     else if (t.format === "goose-yaml") {
       // Goose's first run (provider, default extensions) looks for config.yaml: a file made here with only this entry could stand in for it.
@@ -1918,6 +2000,14 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("Crush is a terminal and draws no MCP Apps views, so the map does not draw in its chat: the tools answer in text,");
     say("with the link to open the map in your browser.");
     say("Crush users can recap too: vibe-atlas recap --agent crush reads what a Crush session there touched.");
+    return 0;
+  }
+  if (agent === "codewhale") {
+    say("That is Codewhale's global MCP config: it applies to every project, and Codewhale starts a global stdio server in the folder it is started in, so it maps that folder.");
+    say("Start codewhale in your project and ask it to \"show me the atlas\"; codewhale mcp list (or /mcp in the TUI) shows the server.");
+    say("Codewhale Desktop and codewhale web render MCP Apps views (ui://), so the map can draw in their chat; the terminal TUI does not, and its tools answer in text with the link to the map.");
+    say("A project's .codewhale/mcp.json is read only after the workspace is trusted and /mcp approve <digest> approves that exact file; this writes the global one.");
+    say("Codewhale users can recap too: vibe-atlas recap --agent codewhale reads what a Codewhale session there touched.");
     return 0;
   }
   if (agent === "opencode") {
