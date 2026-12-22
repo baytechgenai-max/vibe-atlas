@@ -1004,7 +1004,7 @@ describe("setup --write: in a temporary HOME", () => {
     janus: () => path.join(home, ".janus", "agent", "mcp.json"),
     freehand: () => path.join(home, ".freehand", "config.json"),
     vibe: () => path.join(home, ".vibe", "config.toml"),
-    reasonix: () => path.join(home, ".reasonix", "config.toml"),
+    reasonix: () => path.join(process.platform === "win32" ? path.join(desktopEnv().APPDATA, "reasonix") : path.join(home, ".reasonix"), "config.toml"),
     "amazon-q": () => path.join(home, ".aws", "amazonq", "mcp.json"),
     codebuff: () => path.join(home, ".agents", "mcp.json"),
     jcode: () => path.join(home, ".jcode", "mcp.json"),
@@ -2372,6 +2372,7 @@ describe("setup --write: in a temporary HOME", () => {
     expect(output).toContain("vibe-atlas recap --agent reasonix");
     expect(output).toContain("draws no MCP Apps views");
     expect(fs.existsSync(path.join(home, ".reasonix"))).toBe(false);
+    expect(fs.existsSync(path.join(desktopEnv().APPDATA, "reasonix"))).toBe(false);
     output = "";
     expect(await run("reasonix", { env: { ...desktopEnv(), REASONIX_HOME: rxHome } })).toBe(0);
     expect(output).toContain("nothing to change");
@@ -2379,7 +2380,7 @@ describe("setup --write: in a temporary HOME", () => {
     expect(fs.readFileSync(file, "utf8")).toBe(`# my reasonix config\n[ui]\ntheme = "auto"\n\n# a remote server\n[[plugins]]\nname = "github"\ncommand = "gh-mcp"\nargs = []\n\n# Atlas\n`);
     // No REASONIX_HOME: ~/.reasonix/config.toml (a fresh file with only the [[plugins]] block).
     expect(await run("reasonix")).toBe(0);
-    const fresh = fs.readFileSync(path.join(home, ".reasonix", "config.toml"), "utf8");
+    const fresh = fs.readFileSync(path.join(process.platform === "win32" ? path.join(desktopEnv().APPDATA, "reasonix") : path.join(home, ".reasonix"), "config.toml"), "utf8");
     expect(fresh).toContain(`[[plugins]]\nname = "vibe-atlas"\ncommand = "node"\nargs = [${SERVER.args.map((a) => JSON.stringify(a)).join(", ")}]\n`);
   });
 
