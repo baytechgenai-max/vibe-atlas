@@ -1,0 +1,9 @@
+Sessions in repo: 3, newest first.
+
+  #  started           took    agent        edited  new  by cmds  flags  title
+  1  2026-12-20 10:00  12 min  Claude Code      23    3        7      3  Atlas scanner refactor
+  2  2026-12-20 07:00  12 min  Claude Code      23    4        0      0  Atlas scanner refactor
+  3  2026-12-20 04:00  13 min  Claude Code      17    3        0      1  Atlas scanner refactor
+
+Titles are the agent's own or made from the edits; --prompts adds each session's first prompt (secrets masked).
+Pick one: vibe-atlas recap <#>  (--open for the map and replay, --export recap.html to share)

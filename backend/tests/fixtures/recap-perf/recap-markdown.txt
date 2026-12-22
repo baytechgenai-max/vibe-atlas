@@ -1,0 +1,62 @@
+### Claude Code session review, 12 min, 60 tool calls
+
+23 files edited (3 new), +650 −102 lines · 7 files changed by shell commands (from git).
+
+**Before you trust it** (3 to look at, 4 fine):
+
+| | Check | Answer |
+|---|---|---|
+| **Look** | Tests passed after the last code edit | The last test run failed (the test runner's summary) (5 test runs in all). |
+| **OK** | Build, type check and lint ended green | Last run of each: type check passed (exit code 0). |
+| **OK** | Tests changed along with the code | 26 code files and 3 test files changed. |
+| **OK** | Tests not weakened | In 3 changed test files: no skip or .only added, no assertions removed on balance, none deleted. |
+| **OK** | Stayed in the folder | Every edit is inside the folder. |
+| **Look** | No sensitive files changed | dependencies: 1 file. `package.json` |
+| **Look** | No risky commands | force push (2); pushes to a remote (1). |
+| **Note** | Where it struggled | tests failed 3 times, and not passed since the last failure; 3 commands exited with an error. |
+
+<details><summary>Edited files (23)</summary>
+
+| File | + | − | Notes |
+|---|--:|--:|---|
+| `src/area-0/new42.ts` | 118 | 0 | new |
+| `src/area-9/new24.ts` | 103 | 0 | new |
+| `src/area-0/new41.ts` | 61 | 0 | new |
+| `tests/area-9/mod3/file45.test.ts` | 45 | 12 | 2 edits; test; committed or undone since |
+| `src/area-0/mod1/file12.ts` | 41 | 11 | 2 edits; committed or undone since |
+| `src/area-7/mod11/file139.ts` | 36 | 8 | 2 edits; committed or undone since |
+| `src/area-1/mod12/file145.ts` | 29 | 6 | committed or undone since |
+| `src/area-3/mod10/file123.ts` | 30 | 4 | committed or undone since |
+| `tests/area-3/mod8/file99.test.ts` | 23 | 7 | test; committed or undone since |
+| `tests/area-3/mod5/file63.test.ts` | 25 | 0 | test; committed or undone since |
+| `src/area-7/mod7/file91.ts` | 17 | 7 | committed or undone since |
+| `src/area-11/mod0/file11.ts` | 18 | 2 | committed or undone since |
+| `src/area-2/mod4/file50.ts` | 13 | 5 | committed or undone since |
+| `src/area-2/mod9/file110.ts` | 13 | 5 | committed or undone since |
+| `src/area-6/mod6/file78.ts` | 14 | 4 | committed or undone since |
+| `src/area-5/mod9/file113.ts` | 12 | 4 | committed or undone since |
+| `src/area-0/mod8/file96.ts` | 9 | 6 | committed or undone since |
+| `src/area-11/mod4/file59.ts` | 9 | 4 | committed or undone since |
+| `src/area-5/mod4/file53.ts` | 11 | 1 | committed or undone since |
+| `src/area-5/mod7/file89.ts` | 10 | 1 | committed or undone since |
+| `src/area-6/mod9/file114.ts` | 6 | 4 | committed or undone since |
+| `src/area-7/mod10/file127.ts` | 5 | 5 | committed or undone since |
+| `src/area-3/mod13/file159.ts` | 2 | 6 | committed or undone since |
+
+</details>
+
+<details><summary>Changed by shell commands, not by edit tools (from git) (7)</summary>
+
+| File | + | − | Notes |
+|---|--:|--:|---|
+| `package.json` | 1 | 0 | dependencies |
+| `src/area-2/mod0/file2.ts` | 60 | 122 | committed |
+| `src/area-1/mod0/file1.ts` | 40 | 73 | committed |
+| `src/generated/notes.ts` | 30 | 0 | new |
+| `src/area-10/mod1/file22.ts` | 1 | 0 |  |
+| `src/area-8/mod1/file20.ts` | 1 | 0 |  |
+| `src/area-9/mod1/file21.ts` | 1 | 0 |  |
+
+</details>
+
+<sub>Made with `vibe-atlas recap` 0.1.0 from the agent's own transcript. Paths, counts and flags only: no prompts, file contents or command lines; secrets masked.</sub>

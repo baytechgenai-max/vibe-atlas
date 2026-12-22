@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-OxvtLS4UO+ucuJ9fFkAakbkAOTTngoaIfMIFfitv+8I='; style-src 'sha256-7ly3gGV42qTbitQfGSzhhnFCOcI/KBxYtsV8yTmtgWk='; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="vibe-atlas 0.1.0">
+<title>Claude Code session bench000 in repo</title>
+<style>
+:root{color-scheme:light dark;--bg:#fbfbfa;--fg:#1d1d1f;--muted:#6b6b70;--line:#e3e3e6;--card:#fff;--edit:#0a84a8;--read:#4a6cf7;--risk:#c4314b;--add:#1a7f37;--del:#b3261e;--now:#f5b400}
+@media (prefers-color-scheme:dark){:root{--bg:#141416;--fg:#ececef;--muted:#9a9aa2;--line:#2c2c31;--card:#1c1c20;--edit:#35c4e6;--read:#8ea2ff;--risk:#ff6b81;--add:#4cc46a;--del:#ff7a6e}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:960px;margin:0 auto;padding:24px 16px 48px}h1{font-size:1.4rem;margin:0 0 4px}h2{font-size:1.05rem;margin:28px 0 8px}
+.sub,.note,footer{color:var(--muted)}.sub{margin:0 0 16px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;padding:0;margin:0;list-style:none}.chips li{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 10px}.chips b{font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+th,td{text-align:left;padding:6px 10px;border-top:1px solid var(--line);vertical-align:top}th{font-weight:600;color:var(--muted);border-top:0}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.add{color:var(--add)}.del{color:var(--del)}
+.path{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em;word-break:break-all}
+tr.risk td:first-child{box-shadow:inset 3px 0 var(--risk)}tr.done td{background:color-mix(in srgb,var(--edit) 10%,transparent)}tr.now td{background:color-mix(in srgb,var(--now) 30%,transparent)}
+ul.flags{padding-left:20px}ul.flags li::marker{color:var(--risk)}
+ul.review{list-style:none;padding:0;margin:0;background:var(--card);border:1px solid var(--line);border-radius:8px}ul.review li{padding:8px 12px;border-top:1px solid var(--line)}ul.review li:first-child{border-top:0}
+.st{display:inline-block;min-width:5.2em;font-weight:600;font-size:.85em}.st-look{color:var(--risk)}.st-ok{color:var(--add)}.st-unknown,.st-note{color:var(--muted)}ul.review .files{display:block;margin:2px 0 0 5.6em}
+.replay{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px}
+.controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}.controls button{font:inherit;padding:4px 12px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
+.controls input[type=range]{flex:1 1 200px}svg.track{width:100%;height:56px;display:block}svg .e{fill:var(--edit)}svg .r{fill:var(--read)}svg .x{fill:var(--risk)}svg .head{stroke:var(--now);stroke-width:2}svg .base{stroke:var(--line)}
+#now{min-height:1.5em;font-variant-numeric:tabular-nums}.js-only{display:none}.has-js .js-only{display:flex}
+footer{margin-top:32px;font-size:.85em;border-top:1px solid var(--line);padding-top:12px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>Claude Code session bench000 in repo</h1>
+<p class="sub"><time datetime="2026-12-20T10:00:01Z">2026-12-20 10:00:01 UTC</time> → <time datetime="2026-12-20T10:12:03Z">10:12:03 UTC</time> (12 min) · 60 tool calls</p>
+<ul class="chips"><li>Edited <b>23</b> files <span class="add">+650</span> <span class="del">−102</span></li><li>New <b>3</b></li><li>Changed by commands <b>7</b></li><li>Worth a look <b>3</b></li><li>Commands <b>11</b></li><li>Files read <b>51</b></li></ul>
+<section aria-labelledby="h-review"><h2 id="h-review">Before you trust it (3 to look at, 4 fine)</h2><ul class="review"><li><span class="st st-look">Look</span> <b>Tests passed after the last code edit</b>: The last test run failed (the test runner&#39;s summary) (5 test runs in all).</li><li><span class="st st-ok">OK</span> <b>Build, type check and lint ended green</b>: Last run of each: type check passed (exit code 0).</li><li><span class="st st-ok">OK</span> <b>Tests changed along with the code</b>: 26 code files and 3 test files changed.</li><li><span class="st st-ok">OK</span> <b>Tests not weakened</b>: In 3 changed test files: no skip or .only added, no assertions removed on balance, none deleted.</li><li><span class="st st-ok">OK</span> <b>Stayed in the folder</b>: Every edit is inside the folder.</li><li><span class="st st-look">Look</span> <b>No sensitive files changed</b>: dependencies: 1 file.<span class="files path">package.json</span></li><li><span class="st st-look">Look</span> <b>No risky commands</b>: force push (2); pushes to a remote (1).</li><li><span class="st st-note">Note</span> <b>Where it struggled</b>: tests failed 3 times, and not passed since the last failure; 3 commands exited with an error.</li></ul></section>
+<section aria-labelledby="h-flags"><h2 id="h-flags">Worth a look</h2><ul class="flags"><li>2 commands: force push</li><li>1 command: pushes to a remote</li><li>package.json (dependencies; changed by a command)</li></ul></section>
+<section aria-labelledby="h-replay"><h2 id="h-replay">Replay</h2><div class="replay">
+<svg id="track" class="track" viewBox="0 0 1000 56" preserveAspectRatio="none" role="img" aria-label="49 touches over 12 min: edits above the line, reads and searches below, flagged edits in red"></svg>
+<div class="controls js-only"><button id="play" type="button">Play</button><label>Speed <select id="speed"><option value="1">1×</option><option value="4">4×</option><option value="16">16×</option></select></label><input id="pos" type="range" min="0" step="1" aria-label="Position in the session"></div>
+<p id="now" class="note" aria-live="polite">49 touches in time order. The timeline plays with JavaScript on.</p></div></section>
+<section aria-labelledby="h-edited"><h2 id="h-edited">Edited files</h2><table><thead><tr><th>File</th><th class="num">Added</th><th class="num">Removed</th><th>Notes</th></tr></thead><tbody>
+<tr id="f0"><td class="path">src/area-0/new42.ts</td><td class="num add">+118</td><td class="num del">−0</td><td>new</td></tr>
+<tr id="f1"><td class="path">src/area-9/new24.ts</td><td class="num add">+103</td><td class="num del">−0</td><td>new</td></tr>
+<tr id="f2"><td class="path">src/area-0/new41.ts</td><td class="num add">+61</td><td class="num del">−0</td><td>new</td></tr>
+<tr id="f3"><td class="path">tests/area-9/mod3/file45.test.ts</td><td class="num add">+45</td><td class="num del">−12</td><td>2 edits; committed or undone since</td></tr>
+<tr id="f4"><td class="path">src/area-0/mod1/file12.ts</td><td class="num add">+41</td><td class="num del">−11</td><td>2 edits; committed or undone since</td></tr>
+<tr id="f5"><td class="path">src/area-7/mod11/file139.ts</td><td class="num add">+36</td><td class="num del">−8</td><td>2 edits; committed or undone since</td></tr>
+<tr id="f6"><td class="path">src/area-1/mod12/file145.ts</td><td class="num add">+29</td><td class="num del">−6</td><td>committed or undone since</td></tr>
+<tr id="f7"><td class="path">src/area-3/mod10/file123.ts</td><td class="num add">+30</td><td class="num del">−4</td><td>committed or undone since</td></tr>
+<tr id="f8"><td class="path">tests/area-3/mod8/file99.test.ts</td><td class="num add">+23</td><td class="num del">−7</td><td>committed or undone since</td></tr>
+<tr id="f9"><td class="path">tests/area-3/mod5/file63.test.ts</td><td class="num add">+25</td><td class="num del">−0</td><td>committed or undone since</td></tr>
+<tr id="f10"><td class="path">src/area-7/mod7/file91.ts</td><td class="num add">+17</td><td class="num del">−7</td><td>committed or undone since</td></tr>
+<tr id="f11"><td class="path">src/area-11/mod0/file11.ts</td><td class="num add">+18</td><td class="num del">−2</td><td>committed or undone since</td></tr>
+<tr id="f12"><td class="path">src/area-2/mod4/file50.ts</td><td class="num add">+13</td><td class="num del">−5</td><td>committed or undone since</td></tr>
+<tr id="f13"><td class="path">src/area-2/mod9/file110.ts</td><td class="num add">+13</td><td class="num del">−5</td><td>committed or undone since</td></tr>
+<tr id="f14"><td class="path">src/area-6/mod6/file78.ts</td><td class="num add">+14</td><td class="num del">−4</td><td>committed or undone since</td></tr>
+<tr id="f15"><td class="path">src/area-5/mod9/file113.ts</td><td class="num add">+12</td><td class="num del">−4</td><td>committed or undone since</td></tr>
+<tr id="f16"><td class="path">src/area-0/mod8/file96.ts</td><td class="num add">+9</td><td class="num del">−6</td><td>committed or undone since</td></tr>
+<tr id="f17"><td class="path">src/area-11/mod4/file59.ts</td><td class="num add">+9</td><td class="num del">−4</td><td>committed or undone since</td></tr>
+<tr id="f18"><td class="path">src/area-5/mod4/file53.ts</td><td class="num add">+11</td><td class="num del">−1</td><td>committed or undone since</td></tr>
+<tr id="f19"><td class="path">src/area-5/mod7/file89.ts</td><td class="num add">+10</td><td class="num del">−1</td><td>committed or undone since</td></tr>
+<tr id="f20"><td class="path">src/area-6/mod9/file114.ts</td><td class="num add">+6</td><td class="num del">−4</td><td>committed or undone since</td></tr>
+<tr id="f21"><td class="path">src/area-7/mod10/file127.ts</td><td class="num add">+5</td><td class="num del">−5</td><td>committed or undone since</td></tr>
+<tr id="f22"><td class="path">src/area-3/mod13/file159.ts</td><td class="num add">+2</td><td class="num del">−6</td><td>committed or undone since</td></tr>
+</tbody></table></section>
+<section aria-labelledby="h-commands"><h2 id="h-commands">Changed by shell commands, not by edit tools (from git)</h2><table><thead><tr><th>File</th><th class="num">Added</th><th class="num">Removed</th><th>Notes</th></tr></thead><tbody>
+<tr id="f23" class="risk"><td class="path">package.json</td><td class="num add">+1</td><td class="num del">−0</td><td>dependencies</td></tr>
+<tr id="f24"><td class="path">src/area-2/mod0/file2.ts</td><td class="num add">+60</td><td class="num del">−122</td><td>committed</td></tr>
+<tr id="f25"><td class="path">src/area-1/mod0/file1.ts</td><td class="num add">+40</td><td class="num del">−73</td><td>committed</td></tr>
+<tr id="f26"><td class="path">src/generated/notes.ts</td><td class="num add">+30</td><td class="num del">−0</td><td>new</td></tr>
+<tr id="f27"><td class="path">src/area-10/mod1/file22.ts</td><td class="num add">+1</td><td class="num del">−0</td><td></td></tr>
+<tr id="f28"><td class="path">src/area-8/mod1/file20.ts</td><td class="num add">+1</td><td class="num del">−0</td><td></td></tr>
+<tr id="f29"><td class="path">src/area-9/mod1/file21.ts</td><td class="num add">+1</td><td class="num del">−0</td><td></td></tr>
+</tbody></table></section>
+<p class="note">Git cannot tell who changed a file: a person or another program working at the same time shows up here too. Line counts are git's, against the last commit: they include any change a file already had, uncommitted, before the session.</p>
+
+
+
+<footer>Made with <code>vibe-atlas recap --export</code> on 2026-12-22. Paths, counts, flags and times only: no prompts, file contents or command lines; secrets masked; the home folder written ~. This file loads nothing from the network.</footer>
+</main>
+<script type="application/json" id="data">{"timeline":{"start":1797760801605,"end":1797761523344,"paths":["src/area-3/mod13/file159.ts","tests/area-6/mod7/file90.test.ts","src/area-11/mod4/file59.ts","src/area-11/mod11/file143.ts","src/area-0/mod1/file12.ts","src/area-10/mod4/file58.ts","src/area-1/mod4/file49.ts","src/area-2/mod5/file62.ts","src/area-3/mod6/file75.ts","src/area-4/mod7/file88.ts","src/area-5/mod8/file101.ts","src/area-6/mod9/file114.ts","src/area-7/mod10/file127.ts","src/area-8/mod11/file140.ts","src/area-5/mod4/file53.ts","src/area-7/mod2/file31.ts","src/area-1/mod12/file145.ts","src/area-3/mod10/file123.ts","src/area-5/mod7/file89.ts","tests/area-9/mod3/file45.test.ts","src/area-4/mod5/file64.ts","tests/area-3/mod8/file99.test.ts","src/area-7/mod11/file139.ts","src/area-4/mod3/file40.ts","src/area-3/mod0/file3.ts","src/area-6/mod5/file66.ts","src/area-9/new24.ts","src/area-1/mod7/file85.ts","src/area-2/mod2/file26.ts","src/area-3/mod3/file39.ts","src/area-4/mod4/file52.ts","src/area-5/mod5/file65.ts","src/area-6/mod6/file78.ts","src/area-7/mod7/file91.ts","src/area-8/mod8/file104.ts","tests/area-9/mod9/file117.test.ts","src/area-11/mod3/file47.ts","src/area-0/mod5/file60.ts","src/area-1/mod6/file73.ts","src/area-2/mod7/file86.ts","src/area-4/mod9/file112.ts","src/area-5/mod10/file125.ts","docs/area-6/note138.md","src/area-5/mod9/file113.ts","src/area-2/mod1/file14.ts","src/area-10/mod0/file10.ts","src/area-10/mod6/file82.ts","src/area-11/mod7/file95.ts","tests/area-0/mod9/file108.test.ts","src/area-1/mod10/file121.ts","src/area-2/mod11/file134.ts","src/area-3/mod12/file147.ts","package.json","src/area-0/mod8/file96.ts","docs/area-10/note46.md","src/area-4/mod12/file148.ts","src/area-0/new41.ts","src/area-0/new42.ts","src/area-7/mod12/file151.ts","src/area-1/mod0/file1.ts","tests/area-3/mod2/file27.test.ts",".github/workflows/ci.yml","src/area-11/mod0/file11.ts","src/area-1/mod2/file25.ts","src/area-2/mod4/file50.ts","src/area-2/mod9/file110.ts","tests/area-3/mod5/file63.test.ts"],"risky":[],"events":[{"t":5149,"k":"read","p":[0]},{"t":13748,"k":"read","p":[1]},{"t":26290,"k":"edit","p":[2],"add":9,"del":4},{"t":39482,"k":"read","p":[3]},{"t":50694,"k":"edit","p":[4],"add":28,"del":4},{"t":71413,"k":"read","p":[5]},{"t":85542,"k":"search","p":[6,7,8,9,10,11,12,13]},{"t":98256,"k":"edit","p":[14],"add":11,"del":1},{"t":109865,"k":"read","p":[15]},{"t":136702,"k":"edit","p":[16],"add":29,"del":6},{"t":166380,"k":"edit","p":[17],"add":30,"del":4},{"t":173332,"k":"edit","p":[18],"add":10,"del":1},{"t":197716,"k":"edit","p":[19],"add":30,"del":5},{"t":226753,"k":"read","p":[20]},{"t":240778,"k":"edit","p":[21],"add":23,"del":7},{"t":250144,"k":"edit","p":[22],"add":6,"del":4},{"t":259411,"k":"read","p":[23]},{"t":271284,"k":"read","p":[24]},{"t":278139,"k":"read","p":[25]},{"t":288088,"k":"edit","p":[26],"add":103,"new":true},{"t":298420,"k":"read","p":[27]},{"t":329876,"k":"search","p":[28,29,30,31,32,33,34,35]},{"t":370392,"k":"search","p":[36,37,38,39,21,40,41,42]},{"t":386051,"k":"edit","p":[43],"add":12,"del":4},{"t":401186,"k":"read","p":[44]},{"t":414099,"k":"read","p":[45]},{"t":441786,"k":"search","p":[46,47,48,49,50,51,52,45]},{"t":454742,"k":"edit","p":[53],"add":9,"del":6},{"t":467577,"k":"edit","p":[33],"add":17,"del":7},{"t":480146,"k":"read","p":[54]},{"t":496944,"k":"edit","p":[19],"add":15,"del":7},{"t":507130,"k":"read","p":[55]},{"t":516940,"k":"edit","p":[56],"add":61,"new":true},{"t":523040,"k":"edit","p":[57],"add":118,"new":true},{"t":533030,"k":"search","p":[42,58,59,44,60,23,14,25]},{"t":539989,"k":"edit","p":[32],"add":14,"del":4},{"t":551577,"k":"read","p":[40]},{"t":572445,"k":"read","p":[61]},{"t":577616,"k":"edit","p":[12],"add":5,"del":5},{"t":591227,"k":"read","p":[3]},{"t":603186,"k":"edit","p":[11],"add":6,"del":4},{"t":612045,"k":"edit","p":[62],"add":18,"del":2},{"t":630467,"k":"read","p":[63]},{"t":660345,"k":"edit","p":[64],"add":13,"del":5},{"t":667694,"k":"edit","p":[65],"add":13,"del":5},{"t":682320,"k":"edit","p":[66],"add":25},{"t":696592,"k":"edit","p":[4],"add":13,"del":7},{"t":708217,"k":"edit","p":[0],"add":2,"del":6},{"t":721739,"k":"edit","p":[22],"add":30,"del":4}],"counts":{"edit":{"shown":26,"total":26},"read":{"shown":18,"total":18},"search":{"shown":5,"total":5}},"outside":0},"rows":{"0":"f22","2":"f17","4":"f4","11":"f20","12":"f21","14":"f18","16":"f6","17":"f7","18":"f19","19":"f3","21":"f8","22":"f5","26":"f1","32":"f14","33":"f10","43":"f15","52":"f23","53":"f16","56":"f2","57":"f0","59":"f25","62":"f11","64":"f12","65":"f13","66":"f9"}}</script>
+<script>
+(function(){
+var el=document.getElementById("data");if(!el)return;var d=JSON.parse(el.textContent);var t=d.timeline;if(!t)return;
+document.documentElement.className+=" has-js";
+var span=Math.max(1,t.end-t.start),ev=t.events,risky={};t.risky.forEach(function(i){risky[i]=1});
+var svg=document.getElementById("track"),NS=svg.namespaceURI,W=1000;
+function mk(n,a){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);return e}
+svg.appendChild(mk("line",{x1:0,x2:W,y1:28,y2:28,"class":"base"}));
+ev.forEach(function(e){var x=e.t/span*W,edit=e.k==="edit",r=edit&&e.p.some(function(i){return risky[i]});
+svg.appendChild(mk("rect",{x:x-1,y:edit?6:32,width:2.5,height:18,"class":r?"x":edit?"e":"r"}))});
+var head=mk("line",{x1:0,x2:0,y1:0,y2:56,"class":"head"});svg.appendChild(head);
+var range=document.getElementById("pos"),play=document.getElementById("play"),speed=document.getElementById("speed"),now=document.getElementById("now");
+range.max=String(span);var pos=span,playing=false,last=0,rate=1;
+function fmt(ms){var s=Math.round(ms/1000),m=Math.floor(s/60);return m>=60?Math.floor(m/60)+" h "+(m%60)+" min":m+":"+String(s%60).padStart(2,"0")}
+function upto(p){var lo=0,hi=ev.length;while(lo<hi){var mid=(lo+hi)>>1;if(ev[mid].t<=p)lo=mid+1;else hi=mid}return lo}
+function draw(){var n=upto(pos),done={},cur={};for(var i=0;i<n;i++){var e=ev[i];if(e.k==="edit")e.p.forEach(function(j){done[j]=1})}
+var e=ev[n-1];if(e)e.p.forEach(function(j){cur[j]=1});
+for(var k in d.rows){var row=document.getElementById(d.rows[k]);if(!row)continue;row.classList.toggle("done",!!done[k]);row.classList.toggle("now",!!cur[k])}
+var x=pos/span*W;head.setAttribute("x1",x);head.setAttribute("x2",x);range.value=String(pos);
+now.textContent=e?fmt(e.t)+"  "+(e.k==="edit"?"edited":e.k==="read"?"read":"searched")+" "+(e.p.length?t.paths[e.p[0]]+(e.p.length>1?" +"+(e.p.length-1):""):"the folder")+(e.k==="edit"?"  +"+(e.add||0)+" \u2212"+(e.del||0):"")+"   ("+n+" of "+ev.length+")":"Start of the session"}
+function tick(ts){if(!playing)return;var dt=Math.min(250,ts-last);last=ts;pos=Math.min(span,pos+dt*Math.max(1,span/60000)*rate);
+var n=upto(pos),nx=ev[n];if(nx&&(nx.t-pos)/(Math.max(1,span/60000)*rate)>1500)pos=nx.t-300*Math.max(1,span/60000)*rate;
+if(pos>=span){pos=span;playing=false;play.textContent="Play"}draw();if(playing)requestAnimationFrame(tick)}
+play.addEventListener("click",function(){playing=!playing;play.textContent=playing?"Pause":"Play";if(playing){if(pos>=span)pos=0;last=performance.now();requestAnimationFrame(tick)}});
+speed.addEventListener("change",function(){rate=Number(speed.value)||1});
+range.addEventListener("input",function(){pos=Number(range.value);draw()});
+draw();
+})();
+</script>
+</body>
+</html>

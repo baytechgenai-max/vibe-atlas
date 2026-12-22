@@ -1,0 +1,47 @@
+Claude Code session bench000, 2026-12-20 10:00 → 10:12 (12 min): 60 tool calls.
+
+Before you trust it (3 to look at, 4 fine):
+  ! Tests passed after the last code edit: The last test run failed (the test runner's summary) (5 test runs in all).  [bun test tests/area-1]
+  ✓ Build, type check and lint ended green: Last run of each: type check passed (exit code 0).
+  ✓ Tests changed along with the code: 26 code files and 3 test files changed.
+  ✓ Tests not weakened: In 3 changed test files: no skip or .only added, no assertions removed on balance, none deleted.
+  ✓ Stayed in the folder: Every edit is inside the folder.
+  ! No sensitive files changed: dependencies: 1 file. package.json.
+  ! No risky commands: force push (2); pushes to a remote (1).
+  · Where it struggled: tests failed 3 times, and not passed since the last failure; 3 commands exited with an error.
+
+Edited 23 files in 2 areas, +650 −102 lines:
+  src    20 files  +557 −83
+  tests  3 files   +93 −19
+
+  src/area-0/new42.ts               +118 −0     new
+  src/area-9/new24.ts               +103 −0     new
+  src/area-0/new41.ts               +61 −0      new
+  tests/area-9/mod3/file45.test.ts  +45 −12     2 edits, committed or undone since
+  src/area-0/mod1/file12.ts         +41 −11     2 edits, committed or undone since
+  src/area-7/mod11/file139.ts       +36 −8      2 edits, committed or undone since
+  src/area-1/mod12/file145.ts       +29 −6      committed or undone since
+  src/area-3/mod10/file123.ts       +30 −4      committed or undone since
+  tests/area-3/mod8/file99.test.ts  +23 −7      committed or undone since
+  tests/area-3/mod5/file63.test.ts  +25 −0      committed or undone since
+  src/area-7/mod7/file91.ts         +17 −7      committed or undone since
+  src/area-11/mod0/file11.ts        +18 −2      committed or undone since
+  … 11 more files (--json lists all)
+
+Worth a look (3):
+  ! git push --force-with-lease  (force push; 2 commands like this)
+  ! git push origin main  (pushes to a remote)
+  ! package.json  (dependencies; changed by a command)
+
+Changed by commands, not by edit tools (7), from git:
+  package.json                +1 −0      
+  src/area-2/mod0/file2.ts    +60 −122    committed
+  src/area-1/mod0/file1.ts    +40 −73     committed
+  src/generated/notes.ts      +30 −0      new
+  src/area-10/mod1/file22.ts  +1 −0      
+  src/area-8/mod1/file20.ts   +1 −0      
+  src/area-9/mod1/file21.ts   +1 −0      
+
+Read 51 files (src 42, tests 5, docs 2, …), 5 searches, 11 shell commands.
+Those files changed in git during the session (uncommitted, or in a commit made then) with no edit tool touching them: a shell command most likely changed them, but you or another program could have too. Their line counts are git's, against the last commit: they include any change a file already had, uncommitted, before the session.
+Add --open to see these edits on the map.
