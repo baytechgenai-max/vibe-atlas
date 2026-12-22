@@ -174,6 +174,21 @@ describe("a Reasonix session's messages onto the recap's touches", () => {
     expect(runs[1]!.failed).toBeUndefined();
   });
 
+  test("a bash run's exit code decides its outcome: exit 0 is a pass even when the output starts with 'error'", () => {
+    const parsed = parseReasonixSession(
+      jsonl([
+        assistant(0, [call("x1", "bash", { command: "npm test" })]),
+        tool("x1", "bash", "error: this is log output, not a failure\nPASS tests/a.test.ts\nTest Files  1 passed (1)\n     Tests  2 passed (2)", { tool_execution: { kind: "shell", shell: "bash", state: "completed", exitCode: 0 } }),
+        assistant(1, [call("x2", "bash", { command: "npm test" })]),
+        tool("x2", "bash", "error: exit status 2\nFAIL tests/a.test.ts", { tool_execution: { kind: "shell", shell: "bash", state: "failed", exitCode: 2 }, tool_failure: {} }),
+      ]),
+      ROOT,
+    );
+    const [pass, fail] = parsed.touches;
+    expect([pass!.exit, pass!.failed, pass!.summary]).toEqual([0, undefined, "pass"]);
+    expect([fail!.exit, fail!.failed]).toEqual([2, true]);
+  });
+
   test("times and the first prompt: the person's user messages, not host-authored context, local-only records or the later thanks", () => {
     expect(session.start).toBe(T0);
     expect(session.end).toBe(at(20));

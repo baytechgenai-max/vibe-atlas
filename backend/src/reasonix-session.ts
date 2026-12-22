@@ -867,8 +867,11 @@ export class ReasonixSession {
       touch.background = true;
       return;
     }
+    // bash's exit code is the outcome (bash.go applyTerminalResult): 0 is completed and a non-zero code is failed,
+    // whatever the command printed (a passing run can print a line starting with "error"). The text prefix rule
+    // is only for results that carry no exit code.
     if (exit !== undefined) {
-      if (exit === 0 && !errored) runResult(touch, text, false);
+      if (exit === 0 && state !== "failed") runResult(touch, text, false);
       else {
         runResult(touch, `Exit code ${exit}\n${text}`, true);
         touch.exit = exit;
