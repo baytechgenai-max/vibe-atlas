@@ -1,6 +1,6 @@
 /**
  * `vibe-atlas setup [dir]`: the exact lines that add this Vibe Atlas to Claude Code, Codex, Cursor,
- * Gemini CLI, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, OpenCode, GitHub Copilot CLI, Cline, Claude Desktop and VS Code, with this machine's paths filled in, so nobody has to work out where the clone
+ * Gemini CLI, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand, OpenCode, GitHub Copilot CLI, Cline, Claude Desktop and VS Code, with this machine's paths filled in, so nobody has to work out where the clone
  * lives or which config scope reaches their project. It prints; it changes nothing. (`setup --write
  * <agent>` makes the change itself, after showing it and asking: `setup-write.ts`.)
  *
@@ -378,6 +378,10 @@ export function setupText(input: SetupInput): string {
     `  pi reaches MCP servers through its codemode tool by default; add --exposure direct (or "exposure": "direct" on the entry) to declare the four tools to the model directly.`,
     `  pi draws no MCP Apps views (ui:// resources are left out): the tools answer in text, with the link to the map.`,
     `  pi users can recap too: ${[...open, "recap", "--agent", "pi", input.project].map(q).join(" ")}`,
+    `FreeHand, for every project (written to ~/.freehand/config.json, $FREEHAND_HOME/config.json when set):`,
+    `  freehand mcp add vibe-atlas -- ${server}`,
+    `  FreeHand gives the model one bash tool and reaches MCP servers through freehand mcp commands; it draws no MCP Apps views, so the tools answer in text with the link to the map.`,
+    `  FreeHand users can recap too: ${[...open, "recap", "--agent", "freehand", input.project].map(q).join(" ")}`,
     ``,
     `OpenCode, for this project: add this to "mcp" in ${openCodeFile} (or opencode.jsonc)`,
     `  ${memberLine({ type: "local", command: [cursorServer.command, ...cursorServer.args], enabled: true })}`,
@@ -434,13 +438,13 @@ export function setupText(input: SetupInput): string {
     `  VS Code's docs mark .vscode/mcp.json deprecated (removed February 2027): setup --write vscode --vscode-file root writes the project's .mcp.json instead.`,
     ``,
     `Or let Vibe Atlas make the change for one agent (claude-code, codex, cursor, gemini, opencode,`,
-    `copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
+    `copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, claude-desktop or vscode): it shows the change to the config file, asks first and keeps a backup;`,
     `--remove instead of --write undoes it.`,
     `  ${[...open, "setup", "--write", "claude-code", input.project].map(q).join(" ")}`,
     ``,
     `Then start the agent in your project and ask it to "show me the atlas": the reply has the link`,
     `to the map. Files it edits light up as they change; it can also mark what it reads and plans.`,
-    `Check it in the project: codex mcp list, cursor-agent mcp list, gemini mcp list, qwen mcp list, kimi mcp list, the MCPs list in Crush's sidebar, /mcp in omp, openhands mcp list, codewhale mcp list, forge mcp list, pi mcp list, opencode mcp list, /mcp in copilot, the MCP Servers panel in cline or roo, kilo mcp list, the agent panel's MCP Servers settings in zed, Goose's Extensions screen (desktop) or goose info -v (CLI), or claude mcp list once claude`,
+    `Check it in the project: codex mcp list, cursor-agent mcp list, gemini mcp list, qwen mcp list, kimi mcp list, the MCPs list in Crush's sidebar, /mcp in omp, openhands mcp list, codewhale mcp list, forge mcp list, pi mcp list, freehand mcp, opencode mcp list, /mcp in copilot, the MCP Servers panel in cline or roo, kilo mcp list, the agent panel's MCP Servers settings in zed, Goose's Extensions screen (desktop) or goose info -v (CLI), or claude mcp list once claude`,
     `has been started there (before that it says "not trusted").`,
     `"Already exists"? Remove the old entry first: claude mcp remove --scope user vibe-atlas.`,
     ``,

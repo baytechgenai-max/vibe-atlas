@@ -103,9 +103,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, claude-desktop or vscode.");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, claude-desktop or vscode.");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, claude-desktop or vscode.');
+    expect(() => parseArgs(["setup", "--remove", "aider"], {})).toThrow('--remove: unknown agent "aider". The agents: claude-code, codex, cursor, gemini, opencode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, freehand, claude-desktop or vscode.');
   });
 });
 
@@ -292,6 +292,10 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("codewhale", posix, { home: "/home/ana", env: {}, exists: (f: string) => f === "/home/ana/.deepseek/mcp.json" })).toBe("/home/ana/.deepseek/mcp.json");
     expect(configFile("codewhale", posix, { home: "/home/ana", env: {}, exists: (f: string) => f.endsWith("mcp.json") })).toBe("/home/ana/.codewhale/mcp.json");
     expect(configFile("codewhale", posix, { home: "/home/ana", env: { CODEWHALE_HOME: "/srv/cw" }, exists: (f: string) => f === "/srv/cw/.deepseek/mcp.json" })).toBe("/srv/cw/mcp.json");
+    // FreeHand: $FREEHAND_HOME replaces ~/.freehand, taken as given (no ~), a relative path from the current folder.
+    expect(configFile("freehand", posix, { home: "/home/ana", env: {} })).toBe("/home/ana/.freehand/config.json");
+    expect(configFile("freehand", posix, { home: "/home/ana", env: { FREEHAND_HOME: "/srv/fh" } })).toBe("/srv/fh/config.json");
+    expect(configFile("freehand", posix, { home: "/home/ana", env: { FREEHAND_HOME: "cfg/fh" } })).toBe("/home/ana/work/shop/cfg/fh/config.json");
   });
 
   test("Windows paths", () => {
@@ -335,6 +339,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("pi", win, home)).toBe("C:\\Users\\Ana Li\\.pi\\agent\\mcp.json");
     expect(configFile("pi", win, { home: "C:\\Users\\Ana Li", env: { PI_CODING_AGENT_DIR: "D:\\pi" } })).toBe("D:\\pi\\mcp.json");
     expect(configFile("pi", win, { home: "C:\\Users\\Ana Li", env: { PI_CODING_AGENT_DIR: "~\\cfg" } })).toBe("C:\\Users\\Ana Li\\cfg\\mcp.json");
+    expect(configFile("freehand", win, home)).toBe("C:\\Users\\Ana Li\\.freehand\\config.json");
+    expect(configFile("freehand", win, { home: "C:\\Users\\Ana Li", env: { FREEHAND_HOME: "D:\\fh" } })).toBe("D:\\fh\\config.json");
     expect(configFile("claude-desktop", win, home)).toBe("C:\\Users\\Ana Li\\AppData\\Roaming\\Claude\\claude_desktop_config.json");
     expect(configFile("vscode", win, home)).toBe("C:\\work\\shop\\.vscode\\mcp.json");
     expect(configFile("opencode", win, home)).toBe("C:\\work\\shop\\opencode.json");
@@ -382,6 +388,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     // pi: `pi mcp add`'s { command, args } (no type), started in the session's working folder.
     expect(entryFor("pi", posix)).toEqual(SERVER);
     expect(entryFor("pi", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
+    // FreeHand: `freehand mcp add`'s { command, args }, started in the folder freehand runs in.
+    expect(entryFor("freehand", posix)).toEqual(SERVER);
+    expect(entryFor("freehand", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
     // Copilot CLI: its own `local` type, all tools, no --root (it starts the server in the folder it runs in).
     expect(entryFor("copilot", posix)).toEqual({ type: "local", ...SERVER, tools: ["*"] });
     // Cline: an editor's extension host, so Claude Desktop's entry (absolute Node, --root the project) with Cline's own `type`.
@@ -757,6 +766,7 @@ describe("setup --write: in a temporary HOME", () => {
     omp: () => path.join(home, ".omp", "agent", "mcp.json"),
     forge: () => path.join(home, ".forge", ".mcp.json"),
     pi: () => path.join(home, ".pi", "agent", "mcp.json"),
+    freehand: () => path.join(home, ".freehand", "config.json"),
     opencode: () => path.join(project, "opencode.json"),
     copilot: () => path.join(home, ".copilot", "mcp-config.json"),
     cline: () => path.join(home, ".cline", "data", "settings", "cline_mcp_settings.json"),
@@ -792,6 +802,8 @@ describe("setup --write: in a temporary HOME", () => {
     forge: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "timeout": 60,\n      "disable": false\n    },\n    "remote": { "url": "https://example.com/mcp" }\n  }\n}\n`,
     // oh-my-pi's file, plain JSON, with its own $schema and keys of the user's on entries.
     omp: `{\n  "$schema": "https://raw.githubusercontent.com/can1357/oh-my-pi/main/packages/coding-agent/src/config/mcp-schema.json",\n  "mcpServers": {\n    "github": {\n      "type": "stdio",\n      "command": "gh-mcp",\n      "args": [],\n      "enabled": true,\n      "timeout": 60\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp"\n    }\n  },\n  "disabledServers": ["old"]\n}\n`,
+    // As FreeHand's config.json holds it: json.dumps(indent=1) by default, with its own `persistent` on an entry.
+    freehand: `{\n "provider": "openai-responses",\n "model": "gpt-6.1-sol",\n "mcp_servers": {\n  "github": {\n   "command": "gh-mcp",\n   "args": [],\n   "env": {\n    "GITHUB_TOKEN": "x"\n   },\n   "persistent": true\n  }\n }\n}\n`,
     opencode: `{\n  "$schema": "https://opencode.ai/config.json",\n  // project settings\n  "mcp": {\n    "github": {\n      "type": "local",\n      "command": ["gh-mcp"],\n      "environment": { "GITHUB_TOKEN": "{env:GITHUB_TOKEN}" },\n    },\n  },\n}\n`,
     copilot: `{\n  // personal servers\n  "mcpServers": {\n    "github": {\n      "type": "local",\n      "command": "gh-mcp",\n      "args": ["--all"],\n      "env": {},\n      "tools": ["*"]\n    },\n    "context7": {\n      "type": "http",\n      "url": "https://mcp.context7.com/mcp",\n      "headers": { "CONTEXT7_API_KEY": "YOUR-API-KEY" },\n      "tools": ["*"]\n    }\n  },\n  "trusted_folders": ["/x"]\n}\n`,
     cline: `{\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "env": { "GITHUB_TOKEN": "x" },\n      "disabled": false,\n      "autoApprove": ["list_issues"],\n      "timeout": 60\n    },\n    "remote": {\n      "url": "https://example.com/mcp",\n      "type": "streamableHttp",\n      "disabled": true,\n      "autoApprove": []\n    }\n  }\n}`,
@@ -901,6 +913,13 @@ describe("setup --write: in a temporary HOME", () => {
         expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp", args: [], env: { GITHUB_TOKEN: "x" }, timeout: 60, disable: false });
         expect(parsed.mcpServers.remote).toEqual({ url: "https://example.com/mcp" });
         expect(parsed.mcpServers["vibe-atlas"]).toEqual(SERVER);
+      }
+      if (agent === "freehand") {
+        // FreeHand reads config.json with json.loads: plain JSON, its own keys and servers as they were.
+        const parsed = JSON.parse(after);
+        expect(parsed.provider).toBe("openai-responses");
+        expect(parsed.mcp_servers.github).toEqual({ command: "gh-mcp", args: [], env: { GITHUB_TOKEN: "x" }, persistent: true });
+        expect(parsed.mcp_servers["vibe-atlas"]).toEqual(SERVER);
       }
       if (agent === "opencode") {
         expect(after).toContain("// project settings");
@@ -1734,6 +1753,28 @@ describe("setup --write: in a temporary HOME", () => {
     expect(output).toContain("nothing to change");
   });
 
+    expect(await run("freehand", { env: { FREEHAND_HOME: path.join(home, "fh") } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(home, "fh", "config.json"), "utf8")).mcp_servers["vibe-atlas"]).toEqual(SERVER);
+    expect(fs.existsSync(path.join(home, ".freehand"))).toBe(false);
+    expect(output).toContain("vibe-atlas recap --agent freehand");
+    expect(output).toContain("freehand mcp commands");
+  });
+
+  test("freehand: the user's persistent key on the entry is kept on update; a broken config.json is refused", async () => {
+    const file = path.join(home, "fh", "config.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `{\n "mcp_servers": {\n  "vibe-atlas": {\n   "command": "node",\n   "args": ["/old/index.js"],\n   "persistent": true\n  }\n }\n}\n`);
+    expect(await run("freehand", { env: { FREEHAND_HOME: path.dirname(file) } })).toBe(0);
+    const entry = JSON.parse(fs.readFileSync(file, "utf8")).mcp_servers["vibe-atlas"];
+    expect(entry.persistent).toBe(true);
+    expect([entry.command, ...entry.args]).toEqual([SERVER.command, ...SERVER.args]);
+    // FreeHand stops on invalid JSON and never writes over it: setup refuses and leaves the file as it was.
+    fs.writeFileSync(file, `{\n "mcp_servers": {,}\n}\n`);
+    output = "";
+    expect(await run("freehand", { env: { FREEHAND_HOME: path.dirname(file) } })).toBe(1);
+    expect(fs.readFileSync(file, "utf8")).toBe(`{\n "mcp_servers": {,}\n}\n`);
+  });
+
   test("openhands: the user's own keys on the entry are kept on update; a transport: stdio entry counts as the same server", async () => {
     const file = path.join(home, "oh", "mcp.json");
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -2120,6 +2161,15 @@ describe("setup: the printed Gemini CLI line", () => {
     expect(text).toContain("setup --write forge");
     const winText = setupText(win);
     expect(winText).toContain(`  "vibe-atlas": ${JSON.stringify({ command: "node", args: [win.script, "--stdio", "--live"] })}`);
+  });
+
+  test("freehand mcp add: the name, then --, the command and its arguments", () => {
+    const line = setupText(posix).split("\n").find((l) => l.trim().startsWith("freehand mcp add"))!.trim();
+    expect(line).toBe("freehand mcp add vibe-atlas -- node '/home/ana/code/vibe atlas/backend/dist/index.js' --stdio --live");
+    const winLine = setupText(win).split("\n").find((l) => l.trim().startsWith("freehand mcp add"))!.trim();
+    expect(winLine).toBe('freehand mcp add vibe-atlas -- node "C:\\Users\\Ana Li\\vibe-atlas\\backend\\dist\\index.js" --stdio --live');
+    expect(setupText(posix)).toContain("recap --agent freehand /home/ana/work/shop");
+    expect(setupText(posix)).toContain("$FREEHAND_HOME");
   });
 
   test("crushLiteral: $, backquotes and backslashes before them escaped; anything else as it is", () => {

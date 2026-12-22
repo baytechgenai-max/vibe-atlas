@@ -1,5 +1,5 @@
 /**
- * `vibe-atlas sessions`: the agent sessions recorded for a folder (Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi), newest
+ * `vibe-atlas sessions`: the agent sessions recorded for a folder (Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, FreeHand), newest
  * first, one row each: when, how long, which agent, files edited and created, files changed by
  * shell commands (from git), flags worth a look, and a short title.
  *
@@ -44,6 +44,7 @@ import { loadCodewhaleSession } from "./codewhale-session.ts";
 import { loadOmpSession } from "./omp-session.ts";
 import { loadForgeSession } from "./forge-session.ts";
 import { loadPiSession } from "./pi-session.ts";
+import { loadFreeHandSession } from "./freehand-session.ts";
 import { loadCrushSession } from "./crush-session.ts";
 import { loadOpenCodeSession } from "./opencode-session.ts";
 import { loadClineSession } from "./cline-session.ts";
@@ -167,7 +168,9 @@ export async function loadForRow(session: SessionFile, fallbackCwd: string, want
                                             ? await loadForgeSession(session, fallbackCwd, meta)
                                             : agent === "pi"
                                               ? await loadPiSession(session, fallbackCwd, meta)
-                                              : await loadClaudeSession(session, fallbackCwd, options);
+                                              : agent === "freehand"
+                                                ? await loadFreeHandSession(session, fallbackCwd, meta)
+                                                : await loadClaudeSession(session, fallbackCwd, options);
   parsed.agent = agent;
   return { parsed, meta };
 }
@@ -392,7 +395,7 @@ export function viewReview(recap: Recap): SessionReview {
   };
 }
 
-const AGENT_SHORT: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose", qwen: "Qwen Code", kimi: "Kimi CLI", crush: "Crush", openhands: "OpenHands", codewhale: "Codewhale", omp: "oh-my-pi", forge: "Forge", pi: "pi" };
+const AGENT_SHORT: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose", qwen: "Qwen Code", kimi: "Kimi CLI", crush: "Crush", openhands: "OpenHands", codewhale: "Codewhale", omp: "oh-my-pi", forge: "Forge", pi: "pi", freehand: "FreeHand" };
 
 function clock(ms: number): string {
   const d = new Date(ms);
@@ -413,7 +416,7 @@ export function took(ms: number | undefined): string {
 /** The list as a table for a terminal. */
 export function sessionsText(list: SessionList, folderName = path.basename(list.root) || list.root): string {
   const out: string[] = [];
-  if (list.total === 0) return `No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge or pi session found for ${folderName}.`;
+  if (list.total === 0) return `No Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi or FreeHand session found for ${folderName}.`;
   const shown = list.rows.length;
   out.push(`Sessions in ${folderName}: ${shown === list.total ? list.total : `newest ${shown} of ${list.total}`}, newest first.`);
   out.push("");

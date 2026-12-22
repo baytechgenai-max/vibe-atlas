@@ -469,6 +469,6 @@ describe("the command line", () => {
   test("--agent vscode", () => {
     expect(parseArgs(["recap", "--agent", "vscode"], {})).toMatchObject({ command: "recap", agent: "vscode" });
     expect(parseArgs(["sessions", "--agent", "vscode"], {})).toMatchObject({ command: "sessions", agent: "vscode" });
-    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge or pi/);
+    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi or freehand/);
   });
 });

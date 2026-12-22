@@ -343,6 +343,18 @@
  *   expansion), so the user entry has no `--root`. MCP Apps: no `ui://` resource or ext-apps handling in its terminal
  *   or elsewhere in the crate tree, so the tools answer in text with the link to the map. `forge mcp list` shows the
  *   server; Forge's README still calls the global file `~/forge/.mcp.json`, the older folder.
+ * - FreeHand (github.com/microsoft/FreeHand, Microsoft's MIT agent, the `freehand` CLI and desktop app), read at
+ *   commit e8dfbed (2026-12-21; no release tag yet); FreeHand was not run here. MCP servers are `mcp_servers` in one
+ *   user file, `<home>/config.json` (src/freehand/mcp.py: "Servers are named under \"mcp_servers\" in
+ *   ~/.freehand/config.json"), `<home>` being `$FREEHAND_HOME` taken as given (no `~`; a relative path from the
+ *   current folder) or `~/.freehand` (runtime/auth.py `home`; docs/config.md "There is no project configuration").
+ *   `freehand mcp add NAME -- COMMAND [ARGS...]` writes `{ "command", "args", "env"?, "persistent"? }`
+ *   (cli.py `cmd_mcp`); `persistent` is the user's and is kept. FreeHand reads the file with json.loads (plain JSON,
+ *   comments refused) and a file that is not valid JSON stops it, so a broken file is refused and left as it is. A
+ *   stdio server starts in the folder freehand runs in (mcp.py `Stdio`: `cwd=spec.get("cwd") or None`), so the entry
+ *   has no `--root`. MCP Apps: FreeHand gives the model one tool, bash, and reaches servers through `freehand mcp`
+ *   commands (mcp.py, docs/usage.md); it draws no `ui://` or ext-apps views, so the tools answer in text with the
+ *   link to the map.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -350,7 +362,7 @@ import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./set
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "cursor", "gemini", "opencode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "freehand", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 
 export const AGENT_NAMES: Record<WriteAgent, string> = {
@@ -374,6 +386,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   omp: "oh-my-pi",
   forge: "Forge",
   pi: "pi",
+  freehand: "FreeHand",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -716,6 +729,15 @@ export function ompAgentDirFor(p: path.PlatformPath, home: string, env: Record<s
 
 /** Codewhale's entry keys that are the user's (`McpServerConfig` switches and tuning beside command / args). */
 export const CODEWHALE_KEEP = ["env", "cwd", "url", "transport", "allow_private_network", "disabled", "enabled", "required", "lazy", "enabled_tools", "disabled_tools", "always_allow_tools", "connect_timeout", "execute_timeout", "read_timeout", "headers", "env_headers", "bearer_token_env_var", "scopes", "oauth", "oauth_resource"] as const;
+/** FreeHand's home (`auth.home`): `$FREEHAND_HOME` as given (a relative path is from `cwd`; no `~`), else `~/.freehand`. */
+export function freehandHomeFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>, cwd: string): string {
+  const value = env.FREEHAND_HOME;
+  if (!value) return p.join(home, ".freehand");
+  return p.isAbsolute(value) ? value : p.resolve(cwd, value);
+}
+
+/** FreeHand's entry keys that are the user's (`freehand mcp add --persistent` sets `persistent`). */
+export const FREEHAND_KEEP = ["persistent"] as const;
 
 /** The file each agent reads its MCP servers from, for the platform the input is for. */
 export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform" | "project">, options: TargetOptions): string {
@@ -746,6 +768,8 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       return forgeConfigFile(p, home, env, options.exists);
     case "pi":
       return p.join(piAgentDirFor(p, home, env, input.project), "mcp.json");
+    case "freehand":
+      return p.join(freehandHomeFor(p, home, env, input.project), "config.json");
     case "opencode":
       return openCodeFile(p, options.global ? openCodeConfigDir(p, home, env) : input.project, options.exists);
     case "copilot":
@@ -840,9 +864,9 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
     // The root .mcp.json is shared with Claude Code, which reads plain JSON: no comments there.
     comments: agent === "gemini" || agent === "qwen" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "kilo" || agent === "zed",
     trailingCommas: agent === "opencode" || agent === "kilo" || agent === "zed",
-    key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : agent === "codewhale" ? "servers" : "mcpServers",
+    key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : agent === "codewhale" ? "servers" : agent === "freehand" ? "mcp_servers" : "mcpServers",
     entry: entryFor(agent, input, options.global),
-    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : agent === "pi" ? { keep: PI_KEEP } : {}),
+    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : agent === "pi" ? { keep: PI_KEEP } : agent === "freehand" ? { keep: FREEHAND_KEEP } : {}),
   };
 }
 
@@ -2101,6 +2125,14 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("Neither the OpenHands CLI terminal nor Agent Canvas draws MCP Apps views, so the map does not draw in their chat:");
     say("the tools answer in text, with the link to the map. Open it in a browser: vibe-atlas open");
     say("OpenHands users can recap too: vibe-atlas recap --agent openhands reads what an OpenHands conversation there touched.");
+    return 0;
+  }
+  if (agent === "freehand") {
+    say("That is FreeHand's config.json: it applies to every project, and FreeHand runs its bash tool in the folder you start it in, so it maps that folder.");
+    say("Start freehand in your project and ask it to \"show me the atlas\" (freehand mcp lists the servers; freehand mcp tools vibe-atlas checks one).");
+    say("FreeHand gives the model one tool, bash, and reaches MCP servers through freehand mcp commands; it draws no MCP Apps views, so the map does not draw in its chat:");
+    say("the tools answer in text, with the link to open the map in your browser.");
+    say("FreeHand users can recap too: vibe-atlas recap --agent freehand reads what a FreeHand session there touched.");
     return 0;
   }
   if (agent === "crush") {
