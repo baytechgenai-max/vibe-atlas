@@ -921,25 +921,67 @@ function decodeMessages(raw: unknown): Record<string, unknown>[] {
   return raw.filter((m) => m && typeof m === "object" && !Array.isArray(m)).map((m) => obj(m));
 }
 
+/** Where the JSON object starting at `start` ends (one past its closing `}`), or 0 when it is not an object or does not close. */
+function firstJsonObjectEnd(text: string, start = 0): number {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i]!;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (c === "\\") escaped = true;
+      else if (c === '"') inString = false;
+      continue;
+    }
+    if (c === '"') inString = true;
+    else if (c === "{") depth++;
+    else if (c === "}") {
+      depth--;
+      if (depth === 0) return i + 1;
+    } else if (depth === 0 && c.trim() !== "") return 0;
+  }
+  return 0;
+}
+
+/**
+ * The records of an event log as Go's `sessionRecordReader` reads them (session_replay_reader.go): whitespace-
+ * separated JSON objects delimited by their braces (a record may span lines), stopping at the first non-object or
+ * unterminated record (a torn tail).
+ */
+function jsonObjectRecords(text: string): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  let i = 0;
+  while (i < text.length) {
+    while (i < text.length && (text[i] === " " || text[i] === "\t" || text[i] === "\r" || text[i] === "\n")) i++;
+    if (i >= text.length || text[i] !== "{") break;
+    const end = firstJsonObjectEnd(text, i);
+    if (end === 0) break;
+    try {
+      const rec: unknown = JSON.parse(text.slice(i, end));
+      if (!rec || typeof rec !== "object" || Array.isArray(rec)) break;
+      out.push(rec as Record<string, unknown>);
+    } catch {
+      break;
+    }
+    i = end;
+  }
+  return out;
+}
+
 /** Folds the native event log (`replace` / `append` records); `undefined` when it is not a usable native log. */
 function foldNativeEventLog(text: string): Record<string, unknown>[] | undefined {
   let msgs: Record<string, unknown>[] = [];
   let records = 0;
-  for (const line of text.split("\n")) {
-    if (!line.trim()) continue;
-    let rec: Record<string, unknown>;
-    try {
-      rec = obj(JSON.parse(line));
-    } catch {
-      break;
-    }
+  for (const rec of jsonObjectRecords(text)) {
     const schema = finite(rec.schema_version);
     if (schema === undefined || !NATIVE_SCHEMAS.has(schema)) break;
     const type = rec.type;
     if (type === "replace") {
       msgs = decodeMessages(rec.messages);
     } else if (type === "append") {
-      const index = finite(rec.message_index);
+      // message_index is omitempty in Go: an append at index 0 carries no field.
+      const index = finite(rec.message_index) ?? 0;
       if (index !== msgs.length) break;
       msgs = [...msgs, ...decodeMessages(rec.messages)];
     } else break;
@@ -976,21 +1018,15 @@ function foldDagEventLog(text: string): Record<string, unknown>[] | undefined {
     return h;
   };
   const atOf = (e: Record<string, unknown>): number => ms(e.at) ?? 0;
+  /** One message from a DAG entry (`decodeOne`, session_dag_read.go:235-251): exactly one message, or the entry is damaged. */
   const one = (raw: unknown): Record<string, unknown> | undefined => {
-    if (Array.isArray(raw)) return decodeMessages(raw)[0];
+    if (Array.isArray(raw)) return raw.length === 1 ? decodeMessages(raw)[0] : undefined;
     if (raw && typeof raw === "object") return obj(raw);
     return undefined;
   };
   let offset = 0;
-  for (const line of text.split("\n")) {
-    if (!line.trim()) continue;
+  for (const e of jsonObjectRecords(text)) {
     offset++;
-    let e: Record<string, unknown>;
-    try {
-      e = obj(JSON.parse(line));
-    } catch {
-      break;
-    }
     if (finite(e.schema_version) !== DAG_SCHEMA) break;
     const type = e.type;
     if (type === "message") {
@@ -1019,14 +1055,17 @@ function foldDagEventLog(text: string): Record<string, unknown>[] | undefined {
       }
     } else if (type === "fork") {
       const name = str(e.new_head);
-      if (name && !heads.has(name)) {
+      // A fork without a new head is a damaged entry: replay stops there (session_dag_read.go:172-182).
+      if (!name) break;
+      if (!heads.has(name)) {
         const parent = head(e.head);
-        heads.set(name, { leaf: str(e.from) ?? parent.leaf, system: parent.system, lastActivity: atOf(e), lastOffset: offset, retired: false });
+        // leaf is e.From verbatim: a fork with no from starts an empty head, as in Go.
+        heads.set(name, { leaf: str(e.from) ?? "", system: parent.system, lastActivity: atOf(e), lastOffset: offset, retired: false });
         headOrder.push(name);
       }
     } else if (type === "rewind") {
       const h = head(e.head);
-      h.leaf = str(e.to) ?? h.leaf;
+      h.leaf = str(e.to) ?? "";
       h.lastActivity = atOf(e);
       h.lastOffset = offset;
     } else if (type === "select") {
@@ -1075,9 +1114,9 @@ function foldDagEventLog(text: string): Record<string, unknown>[] | undefined {
 }
 
 /**
- * The first record of an event log: its schema and type (session_event_probe.go). The fields are read from the first
- * 4 KiB, after the first record's schema_version and type as Go's probe does (a `replace` record holds the whole
- * transcript and is far larger than the prefix).
+ * The first record of an event log: its schema and type (`probeSessionEventHeader`, session_event_probe.go:116-152).
+ * Only the first object counts (a foreign first record's later records are not this log's head), and the fields are
+ * read from the first 4 KiB — a `replace` record holds the whole transcript and is far larger than that prefix.
  */
 async function probeEventLog(file: string): Promise<{ schema?: number; type?: string }> {
   let handle: fs.FileHandle | undefined;
@@ -1085,8 +1124,11 @@ async function probeEventLog(file: string): Promise<{ schema?: number; type?: st
     handle = await fs.open(file, "r");
     const buffer = Buffer.alloc(4096);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const head = buffer.toString("utf8", 0, bytesRead).split("\n").find((l) => l.trim() !== "") ?? "";
-    if (head === "") return {};
+    const prefix = buffer.toString("utf8", 0, bytesRead);
+    const start = prefix.search(/\S/);
+    if (start < 0) return {};
+    const end = firstJsonObjectEnd(prefix, start);
+    const head = end > 0 ? prefix.slice(start, end) : prefix.slice(start);
     const schemaMatch = /"schema_version"\s*:\s*(\d+)/.exec(head);
     const typeMatch = /"type"\s*:\s*"([^"]+)"/.exec(head);
     let schema = schemaMatch ? Number(schemaMatch[1]) : undefined;

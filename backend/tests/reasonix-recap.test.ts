@@ -247,6 +247,9 @@ describe("user turns: the person's words, not the host's blocks (sessionstore/pr
     expect(reasonixUserMessageText("<project-instructions>\nUse tabs\n</project-instructions>\n\nShip it")).toBe("Ship it");
     expect(isSyntheticReasonixUserText("Continue pursuing the active goal")).toBe(true);
     expect(isSyntheticReasonixUserText("Ship it")).toBe(false);
+    expect(isReasonixUserAuthoredTurn("Ship it")).toBe(true);
+    expect(isReasonixUserAuthoredTurn("<current-date>2026-12-20</current-date>\n")).toBe(false);
+    expect(isReasonixUserAuthoredTurn("Continue pursuing the active goal")).toBe(false);
   });
 });
 
@@ -335,6 +338,101 @@ describe("Reasonix paths and names, per system", () => {
     expect(parseArgs(["recap", "--agent", "reasonix"], {})).toMatchObject({ agent: "reasonix" });
     expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/omp, forge, pi, janus, reasonix, freehand/);
     expect(parseArgs(["setup", "--write", "reasonix"], {})).toMatchObject({ setupWrite: { action: "write", agent: "reasonix" } });
+  });
+});
+
+describe("Reasonix event-log edges: probe, append index 0, pretty-printed head, 1.x DAG damage", () => {
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-reasonix-log-")));
+  afterAll(() => removeTempDir(tmp));
+  const state = path.join(tmp, "state");
+  const repo = path.join(tmp, "work", "app");
+  fs.mkdirSync(repo, { recursive: true });
+  const folder = reasonixProjectSessionDir(state, repo);
+  fs.mkdirSync(folder, { recursive: true });
+  const env = { VIBE_ATLAS_REASONIX_DIR: state };
+  const session = (name: string) => ({ id: name, file: path.join(folder, `${name}.jsonl`), modified: 1, agent: "reasonix" as const, cwd: repo });
+  const msg = (id: string, parent: string, m: Record<string, unknown>, atIso: string, head = "main") => ({ schema_version: 2, type: "message", id, head, parent, msgs: [m], at: atIso });
+
+  test("an append at index 0 carries no message_index (omitempty) and is folded; a pretty-printed first record is still probed", async () => {
+    const name = "20261220-110000.000000000-deepseek-flash";
+    fs.writeFileSync(path.join(folder, `${name}.jsonl`), jsonl([said("system", { content: "checkpoint only" })]));
+    const events = [
+      { schema_version: 1, type: "append", revision: 1, messages: [user("Hello", 0)] },
+      { schema_version: 1, type: "append", revision: 2, message_index: 1, messages: [assistant(1, [call("e1", "edit_file", { path: "src/a.ts", old_string: "a", new_string: "b" })]), tool("e1", "edit_file", "edited src/a.ts")] },
+    ];
+    fs.writeFileSync(path.join(folder, `${name}.events.jsonl`), jsonl(events));
+    const meta: TranscriptMeta = { wantPrompt: true };
+    const parsed = await loadReasonixSession(session(name), repo, meta);
+    expect(meta.prompt).toBe("Hello");
+    expect(parsed.touches.map((t) => t.tool)).toEqual(["edit_file"]);
+
+    // The same replace record written pretty-printed: the first 4 KiB still name its schema and type.
+    const pretty = "20261220-110500.000000000-deepseek-flash";
+    fs.writeFileSync(path.join(folder, `${pretty}.jsonl`), jsonl([user("from the checkpoint", 0)]));
+    const record = { schema_version: 1, type: "replace", revision: 1, messages: [user("from the log", 0), assistant(1, [call("e2", "write_file", { path: "src/b.ts", content: "x\ny\n" })]), tool("e2", "write_file", "wrote 4 bytes")] };
+    fs.writeFileSync(path.join(folder, `${pretty}.events.jsonl`), JSON.stringify(record, null, 2) + "\n");
+    const meta2: TranscriptMeta = { wantPrompt: true };
+    const parsed2 = await loadReasonixSession(session(pretty), repo, meta2);
+    expect(meta2.prompt).toBe("from the log");
+    expect(parsed2.touches.map((t) => t.tool)).toEqual(["write_file"]);
+  });
+
+  test("a foreign first record is not the native head, even when a later record looks native: the checkpoint is read", async () => {
+    const name = "20261220-111000.000000000-deepseek-flash";
+    fs.writeFileSync(path.join(folder, `${name}.jsonl`), jsonl([user("checkpoint text", 0), assistant(1, [call("e3", "read_file", { path: "README.md" })]), tool("e3", "read_file", "# app")]));
+    const events = [
+      { type: "user.message", text: "v0.x leftover" },
+      { schema_version: 1, type: "replace", messages: [user("not this one", 0), assistant(1, [call("e4", "write_file", { path: "src/c.ts", content: "z\n" })]), tool("e4", "write_file", "wrote 2 bytes")] },
+    ];
+    fs.writeFileSync(path.join(folder, `${name}.events.jsonl`), jsonl(events));
+    const meta: TranscriptMeta = { wantPrompt: true };
+    const parsed = await loadReasonixSession(session(name), repo, meta);
+    expect(meta.prompt).toBe("checkpoint text");
+    expect(parsed.touches.map((t) => t.tool)).toEqual(["read_file"]);
+  });
+
+  test("a 1.x fork without from starts an empty head; a rewind without to empties its head; a fork without new_head stops the fold", async () => {
+    // fork with no from, selected: Go sets leaf = e.From = "" (session_dag_read.go:176).
+    const a = "20261218-090000.000000000-deepseek-v4-pro";
+    fs.writeFileSync(path.join(folder, `${a}.jsonl`), jsonl([said("system", { content: "s" })]));
+    fs.writeFileSync(
+      path.join(folder, `${a}.events.jsonl`),
+      jsonl([
+        msg("m0", "", user("hi", -100), "2026-12-18T09:00:00Z"),
+        msg("m1", "m0", assistant(1, [call("d1", "edit_file", { path: "src/a.ts", old_string: "a", new_string: "b" })]), "2026-12-18T09:00:01Z"),
+        { schema_version: 2, type: "fork", head: "main", new_head: "alt", at: "2026-12-18T09:00:02Z" },
+        { schema_version: 2, type: "select", head: "alt", at: "2026-12-18T09:00:03Z" },
+      ]),
+    );
+    expect((await loadReasonixSession(session(a), repo)).touches).toEqual([]);
+
+    // rewind with no to: Go sets leaf = e.To = "" (session_dag_read.go:183).
+    const b = "20261218-091000.000000000-deepseek-v4-pro";
+    fs.writeFileSync(path.join(folder, `${b}.jsonl`), jsonl([said("system", { content: "s" })]));
+    fs.writeFileSync(
+      path.join(folder, `${b}.events.jsonl`),
+      jsonl([
+        msg("m0", "", user("hi", -100), "2026-12-18T09:10:00Z"),
+        msg("m1", "m0", assistant(1, [call("d2", "edit_file", { path: "src/a.ts", old_string: "a", new_string: "b" })]), "2026-12-18T09:10:01Z"),
+        { schema_version: 2, type: "rewind", head: "main", at: "2026-12-18T09:10:02Z" },
+      ]),
+    );
+    expect((await loadReasonixSession(session(b), repo)).touches).toEqual([]);
+
+    // fork with no new_head: Go treats the entry as damaged and stops (session_dag_read.go:173); m2 is never folded.
+    const c = "20261218-092000.000000000-deepseek-v4-pro";
+    fs.writeFileSync(path.join(folder, `${c}.jsonl`), jsonl([said("system", { content: "s" })]));
+    fs.writeFileSync(
+      path.join(folder, `${c}.events.jsonl`),
+      jsonl([
+        msg("m0", "", user("hi", -100), "2026-12-18T09:20:00Z"),
+        msg("m1", "m0", assistant(1, [call("d3", "edit_file", { path: "src/a.ts", old_string: "a", new_string: "b" })]), "2026-12-18T09:20:01Z"),
+        { schema_version: 2, type: "fork", head: "main", at: "2026-12-18T09:20:02Z" },
+        msg("m2", "m1", assistant(2, [call("d4", "write_file", { path: "src/b.ts", content: "x\n" })]), "2026-12-18T09:20:03Z"),
+      ]),
+    );
+    expect((await loadReasonixSession(session(c), repo)).touches.map((t) => t.tool)).toEqual(["edit_file"]);
+    expect(await isReasonixSession(path.join(folder, `${c}.jsonl`), env)).toBe(true);
   });
 });
 
