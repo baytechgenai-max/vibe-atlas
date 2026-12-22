@@ -329,6 +329,26 @@ describe("Reasonix paths and names, per system", () => {
       expect(await unguarded(() => reasonixStateDir({ HOME: tmp, REASONIX_STATE_HOME: "/srv/state" }, process.platform, tmp))).toBe("/srv/state");
       fs.writeFileSync(path.join(rxHome, "config.toml"), `[storage]\nstate = "rel-state"\n`);
       expect(await unguarded(() => reasonixStateDir({ HOME: tmp }, process.platform, tmp))).toBe(path.join(tmp, "rel-state"));
+      const config = path.join(rxHome, "config.toml");
+      const defaultState = rxHome;
+      // TOML Reasonix's own decoder accepts: dotted key, literal string, quoted key, other string keys in [storage], comments.
+      fs.writeFileSync(config, `storage.state = "~/dotted" # moved\n`);
+      expect(await unguarded(() => reasonixStateDir({ HOME: tmp }, process.platform, tmp))).toBe(path.join(tmp, "dotted"));
+      fs.writeFileSync(config, `[storage]\nstate = '~/literal'\n`);
+      expect(await unguarded(() => reasonixStateDir({ HOME: tmp }, process.platform, tmp))).toBe(path.join(tmp, "literal"));
+      fs.writeFileSync(config, `[storage]\n"state" = "~/quoted"\n`);
+      expect(await unguarded(() => reasonixStateDir({ HOME: tmp }, process.platform, tmp))).toBe(path.join(tmp, "quoted"));
+      fs.writeFileSync(config, `[ui]\ntheme = "auto"\n[storage]\nstate = "~/kept"\ncache = "/tmp/c"\n`);
+      expect(await unguarded(() => reasonixStateDir({ HOME: tmp }, process.platform, tmp))).toBe(path.join(tmp, "kept"));
+      // What Reasonix's toml.Decode refuses (and so ignores [storage] for): malformed TOML, an array of tables, a
+      // nested table, a non-string value. The default state root stands.
+      for (const bad of [`[storage]\nstate = "~/rx-moved"\n[broken\n`, `[[storage]]\nstate = "~/rx-moved"\n`, `[storage]\nstate = "~/rx-moved"\n[storage.sub]\nx = "1"\n`, `[storage]\nstate = 5\n`]) {
+        fs.writeFileSync(config, bad);
+        expect(await unguarded(() => reasonixStateDir({ HOME: tmp }, process.platform, tmp))).toBe(defaultState);
+      }
+      // No config.toml at all (a fresh home): the home itself.
+      fs.rmSync(config);
+      expect(await unguarded(() => reasonixStateDir({ HOME: tmp }, process.platform, tmp))).toBe(defaultState);
     } finally {
       removeTempDir(tmp);
     }

@@ -83,6 +83,7 @@ import os from "node:os";
 import path from "node:path";
 import { testSignals } from "./session-checks.ts";
 import { forEachLine, runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { scanToml, tomlString, type TomlStatement } from "./setup-write.ts";
 
 /** Why a command's outcome is unknown when Reasonix cancelled it before it finished. */
 export const REASONIX_CANCELLED = "Reasonix cancelled the command before it finished";
@@ -132,7 +133,12 @@ export function reasonixHomeDir(env: Env = process.env, platform: NodeJS.Platfor
   return p.join(home, ".reasonix");
 }
 
-/** The `[storage]` table's `state` value from `<home>/config.toml`, when set (storage_config.go:66-110; a light scan). */
+/**
+ * The `[storage]` table's `state` value from `<home>/config.toml`, when set (storage_config.go:66-110; paths.go:157-178).
+ * Reasonix decodes the whole file into `struct{ Storage map[string]string }` with BurntSushi TOML and answers an empty
+ * set on any error — malformed TOML, `[[storage]]`, a nested table, a non-string value — so the same scanner the
+ * setup writer uses decides it here: what Reasonix cannot decode, this does not honour either.
+ */
 async function storageStateDir(configFile: string): Promise<string | undefined> {
   let text: string;
   try {
@@ -140,31 +146,22 @@ async function storageStateDir(configFile: string): Promise<string | undefined> 
   } catch {
     return undefined;
   }
-  let section = "";
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line === "" || line.startsWith("#")) continue;
-    if (line.startsWith("[")) {
-      const m = /^\[\[?\s*([^\]]+?)\s*\]\]?\s*(?:#.*)?$/.exec(line);
-      section = m ? m[1]!.replace(/^["']|["']$/g, "") : "";
-      continue;
-    }
-    if (section !== "storage") continue;
-    const m = /^state\s*=\s*(.+)$/.exec(line);
-    if (!m) continue;
-    const v = m[1]!.trim();
-    const literal = /^'([^']*)'/.exec(v);
-    if (literal) return literal[1];
-    const basic = /^"((?:[^"\\]|\\.)*)"/.exec(v);
-    if (basic) {
-      try {
-        return JSON.parse(`"${basic[1]}"`) as string;
-      } catch {
-        return basic[1];
-      }
-    }
+  let statements: TomlStatement[];
+  try {
+    statements = scanToml(text);
+  } catch {
+    return undefined;
   }
-  return undefined;
+  let state: string | undefined;
+  for (const st of statements) {
+    if (st.path[0] !== "storage") continue;
+    if (st.kind === "table" && st.path.length === 1) continue; // the [storage] header itself
+    if (st.kind !== "kv" || st.path.length !== 2 || st.value === undefined) return undefined;
+    const value = tomlString(st.value.trim());
+    if (value === undefined) return undefined;
+    if (st.path[1] === "state") state = value;
+  }
+  return state;
 }
 
 /**
