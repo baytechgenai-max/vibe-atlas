@@ -180,7 +180,7 @@ describe("oh-my-pi's folders", () => {
       expect(ompSessionsDir({ USERPROFILE: "C:\\Users\\Ana Li" }, "win32", "C:\\work\\app")).toBe(path.win32.join("C:\\Users\\Ana Li", ".omp", "agent", "sessions"));
       expect(ompSessionsDir({ USERPROFILE: "C:\\Users\\Ana Li", PI_CONFIG_DIR: "omp" }, "win32", "C:\\work\\app")).toBe(path.win32.join("C:\\Users\\Ana Li", "omp", "agent", "sessions"));
     });
-    expect(ompSessionsDir({ VIBE_ATLAS_OMP_DIR: "/scratch/omp" }, "linux", "/work/app")).toBe(path.join("/scratch/omp", "sessions"));
+    expect(ompSessionsDir({ VIBE_ATLAS_OMP_DIR: "/scratch/omp" }, "linux", "/work/app")).toBe(path.posix.join("/scratch/omp", "sessions"));
   });
 
   test("the session folder name: home-relative, tmp-relative, or the dashed absolute path", () => {
