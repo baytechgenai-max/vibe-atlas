@@ -307,7 +307,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("openhands", posix, { home: "/home/ana", env: { OPENHANDS_PERSISTENCE_DIR: "cfg/oh" } })).toBe("/home/ana/work/shop/cfg/oh/mcp.json");
     // Deep Code CLI: ~/.deepcode/settings.json on every platform (no override of its own).
     expect(configFile("deepcode", posix, { home: "/home/ana", env: {} })).toBe("/home/ana/.deepcode/settings.json");
-    expect(configFile("deepcode", { ...posix, platform: "darwin" }, { home: "/home/ana", env: {} })).toBe("/home/ana/.deepcode/settings.json");    // jcode: ~/.jcode/mcp.json, $JCODE_HOME/mcp.json when set (used as given).
+    expect(configFile("deepcode", { ...posix, platform: "darwin" }, { home: "/home/ana", env: {} })).toBe("/home/ana/.deepcode/settings.json");
+    // jcode: ~/.jcode/mcp.json, $JCODE_HOME/mcp.json when set (used as given).
     expect(configFile("jcode", posix, { home: "/home/ana", env: {} })).toBe("/home/ana/.jcode/mcp.json");
     expect(configFile("jcode", posix, { home: "/home/ana", env: { JCODE_HOME: "/srv/jc" } })).toBe("/srv/jc/mcp.json");
     expect(configFile("jcode", { ...posix, platform: "darwin" }, { home: "/home/ana", env: {} })).toBe("/home/ana/.jcode/mcp.json");

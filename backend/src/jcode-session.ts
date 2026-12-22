@@ -166,7 +166,8 @@ function patchOps(text: string): PatchOp[] {
  */
 export function jcodeDisplayRole(message: Record<string, unknown>, text: string | undefined): string | undefined {
   const explicit = str(message.display_role);
-  if (explicit) return explicit;
+  // `is_visible_conversation_message` counts "user" and "jarvis_user" as the person; the other roles are not human.
+  if (explicit) return explicit === "jarvis_user" || explicit === "user" ? undefined : explicit;
   if (message.role !== "user" || text === undefined) return undefined;
   const trimmed = text.trimStart();
   if (trimmed.startsWith("🐝 **Swarm await finished**") || /^Swarm wait [0-9a-f-]{36} (?:satisfied|timed out|interrupted by gateway restart\. Check worker status\.)/.test(trimmed)) return "background_task";
@@ -223,6 +224,7 @@ export class JcodeSession {
   private generatedTitle: string | undefined;
   private saved = false;
   private workingDir: string | undefined;
+  private firstPromptText: string | undefined;
 
   constructor(
     private readonly cwd: string,
@@ -244,7 +246,11 @@ export class JcodeSession {
     return path.resolve(this.cwd, p);
   }
 
-  /** Session metadata: the snapshot's top-level fields, or a journal entry's `meta`. */
+  /**
+   * Session metadata: the snapshot's top-level fields, or a journal entry's `meta`. A journal meta is the whole
+   * metadata record and replaces the snapshot's (jcode's `apply_journal_meta`): `custom_title` is omitted when it is
+   * none and `title`/`save_label` are null when cleared, so an absent one clears it here too.
+   */
   applyMeta(m: Record<string, unknown>): void {
     const created = timeOf(m.created_at);
     if (created !== undefined) this.span(created);
@@ -252,20 +258,25 @@ export class JcodeSession {
     this.span(timeOf(m.last_active_at));
     const wd = str(m.working_dir) ?? str(m.original_working_dir);
     if (wd) this.workingDir = wd;
-    const custom = str(m.custom_title);
-    if (custom !== undefined) this.customTitle = custom;
-    if (typeof m.saved === "boolean") this.saved = m.saved;
-    const label = str(m.save_label);
-    if (label !== undefined) this.saveLabel = label;
-    const title = str(m.title);
-    if (title !== undefined) this.generatedTitle = title;
+    this.customTitle = str(m.custom_title);
+    this.saved = m.saved === true;
+    this.saveLabel = str(m.save_label);
+    this.generatedTitle = str(m.title);
   }
 
-  /** The snapshot JSON object. */
+  /** The snapshot JSON object. Messages whose id repeats are dropped, keeping the first (jcode's `dedupe_messages_by_id`). */
   snapshot(value: unknown): void {
     const s = obj(value);
     this.applyMeta(s);
-    this.messages(s.messages);
+    const seen = new Set<string>();
+    const list = arr(s.messages).filter((raw) => {
+      const id = str(obj(raw).id);
+      if (id === undefined) return true;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+    this.messages(list);
   }
 
   /** One message list (a snapshot's `messages` or a journal entry's `append_messages`). */
@@ -292,7 +303,10 @@ export class JcodeSession {
       if (words !== undefined) {
         if (at !== undefined && (this.session.firstPrompt === undefined || at < this.session.firstPrompt)) this.session.firstPrompt = at;
         // A slash command is the person acting, not a prompt to show.
-        if (this.meta?.wantPrompt && this.meta.prompt === undefined && !words.trim().startsWith("/")) this.meta.prompt = words.trim();
+        if (!words.trim().startsWith("/")) {
+          this.firstPromptText ??= words.trim();
+          if (this.meta?.wantPrompt && this.meta.prompt === undefined) this.meta.prompt = words.trim();
+        }
       }
       for (const block of blocks) {
         if (block.type !== "tool_result") continue;
@@ -354,6 +368,10 @@ export class JcodeSession {
       if (title) {
         this.meta.title = title.trim();
         this.meta.titleKind = custom ? "custom" : "ai";
+      } else if (this.meta.title === undefined && this.firstPromptText !== undefined) {
+        // No title on disk: the first real user prompt, as jcode's `backfill_prompt_title` generates it.
+        this.meta.title = this.firstPromptText;
+        this.meta.titleKind = "ai";
       }
     }
     return this.session;

@@ -3,12 +3,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "../src/cli.ts";
-import { JCODE_NO_RESULT, findJcodeSessions, isJcodeSession, jcodeDir, jcodeSessionsDir, loadJcodeSession, newestJcodeFolders, parseJcodeSession } from "../src/jcode-session.ts";
+import { JCODE_NO_RESULT, JcodeSession, findJcodeSessions, isJcodeSession, jcodeDir, jcodeSessionsDir, loadJcodeSession, newestJcodeFolders, parseJcodeSession } from "../src/jcode-session.ts";
 import { listSessions, sessionsText } from "../src/session-list.ts";
 import { buildRecap, pickSession, recapText, type TranscriptMeta } from "../src/session-recap.ts";
 import { reviewOf } from "../src/session-review.ts";
 import { agentOfFile, findSessions, loadSession, nearestSessionFolder, newestSessionFolders } from "../src/sessions.ts";
-import { MAIN_ID, OLD_ID, OTHER_ID, assistantToolUses, mainStory, oldStory, otherStory, resetIds, snapshot, toolResult, toolUse, ts, userText, writeJcodeIndex, writeJcodeSession } from "./support/jcode-fixture.mjs";
+import { MAIN_ID, OLD_ID, OTHER_ID, assistantText, assistantToolUses, journalMeta, mainStory, oldStory, otherStory, resetIds, snapshot, toolResult, toolUse, ts, userText, writeJcodeIndex, writeJcodeSession } from "./support/jcode-fixture.mjs";
 import { removeTempDir } from "./support/tmp.ts";
 
 // jcode (github.com/1jehuang/jcode, MIT) keeps each session as a JSON snapshot at ~/.jcode/sessions/<id>.json (or
@@ -394,5 +394,172 @@ describe("jcode's folders and index", () => {
     // The snapshot beside the indexed session still loads its own working_dir when loaded by path.
     const loaded = await loadSession({ id: OTHER_ID, file: x, modified: 0 }, repo);
     expect(loaded.cwd).toBe(other);
+  });
+});
+
+// --- round-20 QA additions: jcode's own load semantics, edge by edge ---------------------------------------------
+
+describe("jcode QA: message provenance and titles", () => {
+  test("display_role jarvis_user is a person's prompt; system, background_task and file_activity are not", () => {
+    const meta: TranscriptMeta = { wantPrompt: true };
+    resetIds();
+    const parsed = parseJcodeSession(
+      JSON.stringify(
+        snapshot("session_t", ROOT, [
+          { ...userText("internal note", 0, 0), display_role: "system" },
+          { ...userText("task card", 0, 0), display_role: "background_task" },
+          { ...userText("edited a file", 0, 0), display_role: "file_activity" },
+          { ...userText("Spoken request: fix the build", 0, 1), display_role: "jarvis_user" },
+          userText("Second prompt", 0, 2),
+        ], { title: "T" }),
+      ),
+      ROOT,
+      undefined,
+      meta,
+    );
+    expect(meta.prompt).toBe("Spoken request: fix the build");
+    expect(parsed.firstPrompt).toBe(at(0, 1));
+  });
+
+  test("title precedence: custom_title, save_label only when saved, generated title, then the first real user prompt", () => {
+    const title = (opts: Record<string, unknown>, messages?: unknown[]) => {
+      resetIds();
+      const m: TranscriptMeta = {};
+      parseJcodeSession(
+        JSON.stringify(snapshot("session_t", ROOT, messages ?? [userText("/model gpt-5", 0, 0), userText("  Fix the rounding  ", 0, 1), assistantText("ok", 0, 2)], opts)),
+        ROOT,
+        undefined,
+        m,
+      );
+      return [m.title, m.titleKind];
+    };
+    expect(title({ customTitle: "Renamed", saved: true, saveLabel: "Bookmark", title: "Generated" })).toEqual(["Renamed", "custom"]);
+    expect(title({ saved: true, saveLabel: "Bookmark", title: "Generated" })).toEqual(["Bookmark", "custom"]);
+    expect(title({ saved: false, saveLabel: "Bookmark", title: "Generated" })).toEqual(["Generated", "ai"]);
+    // No title at all: the first real user prompt (not a slash command, not a reminder or envelope).
+    expect(title({ title: null })).toEqual(["Fix the rounding", "ai"]);
+    expect(
+      title({ title: null }, [userText("<system-reminder>x</system-reminder>", 0, 0), userText("[Scheduled task]\nrun", 0, 1), userText("DM from fox: hi", 0, 2), assistantText("ok", 0, 3)]),
+    ).toEqual([undefined, undefined]);
+  });
+
+  test("duplicate message ids inside a snapshot are dropped, keeping the first (jcode's load repairs them)", () => {
+    resetIds();
+    const prompt = userText("go", 0, 0);
+    const call = assistantToolUses([toolUse("bash", { command: "npm test" }, "c1")], 0, 1);
+    const res = toolResult("c1", "Tests: 2 passed, 2 total", false, 0, 2);
+    const parsed = parseJcodeSession(JSON.stringify(snapshot("session_t", ROOT, [prompt, call, res, call, res], { title: "T" })), ROOT);
+    expect(parsed.toolCalls).toBe(1);
+    expect(parsed.touches.length).toBe(1);
+    expect(parsed.touches[0]!.resultUnknown).toBeUndefined();
+    expect(parsed.touches[0]!.exit).toBe(0);
+  });
+});
+
+describe("jcode QA: journal meta replaces, meta-only entries, journal-only sessions", () => {
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-jcode-qa-")));
+  afterAll(() => removeTempDir(tmp));
+  const repo = path.join(tmp, "repo");
+  fs.mkdirSync(repo, { recursive: true });
+  const msgs = [userText("Build the parser", 0, 0), assistantText("ok", 0, 1)];
+  const id = "session_fox_1797760900000_aaaaaaaaaaaaaaaa";
+
+  test("a journal entry's meta replaces the snapshot's: a cleared custom title, save_label and title do not stick", () => {
+    const snap = snapshot(id, repo, msgs, { customTitle: "Old name", saved: true, saveLabel: "Old label", title: "Generated title", updatedAt: ts(0, 1) });
+    const step = (entries: Record<string, unknown>[]) => {
+      const m: TranscriptMeta = {};
+      const parser = new JcodeSession(repo, undefined, m);
+      parser.snapshot(snap);
+      for (const e of entries) parser.journalEntry(e);
+      parser.finish();
+      return [m.title, m.titleKind];
+    };
+    // custom_title omitted from the journal meta = cleared (jcode's apply_journal_meta sets it to None): save_label shows.
+    const clearedCustom = { meta: journalMeta(repo, { updatedAt: ts(0, 2), saved: true, saveLabel: "Old label" }), append_messages: [assistantText("two", 0, 2)] };
+    expect(step([clearedCustom])).toEqual(["Old label", "custom"]);
+    // saved false: save_label no longer counts; the generated title shows.
+    const unsaved = { meta: journalMeta(repo, { updatedAt: ts(0, 3), saved: false, title: "Generated title" }), append_messages: [assistantText("three", 0, 3)] };
+    expect(step([clearedCustom, unsaved])).toEqual(["Generated title", "ai"]);
+    // title null: the generated title is cleared too; the first real prompt is the title.
+    const untitled = { meta: { ...journalMeta(repo, { updatedAt: ts(0, 4), saved: false }), title: null }, append_messages: [assistantText("four", 0, 4)] };
+    expect(step([clearedCustom, unsaved, untitled])).toEqual(["Build the parser", "ai"]);
+    // save_label cleared while saved stays true: the generated title shows.
+    const unlabeled = { meta: journalMeta(repo, { updatedAt: ts(0, 5), saved: true, title: "Generated title" }), append_messages: [assistantText("five", 0, 5)] };
+    expect(step([unlabeled])).toEqual(["Generated title", "ai"]);
+  });
+
+  test("a meta-only journal entry (no messages) newer than the snapshot is applied; an older one is a stale prefix and skipped", async () => {
+    const home = path.join(tmp, "jcode-meta");
+    const dir = path.join(home, "sessions");
+    fs.mkdirSync(dir, { recursive: true });
+    const snap = snapshot(id, repo, msgs, { title: "Generated title", updatedAt: ts(0, 5) });
+    const file = path.join(dir, `${id}.json`);
+    fs.writeFileSync(file, JSON.stringify(snap));
+    const stale = { meta: journalMeta(repo, { updatedAt: ts(0, 5), customTitle: "Stale rename" }) };
+    const fresh = { meta: journalMeta(repo, { updatedAt: ts(0, 9), customTitle: "Renamed later" }) };
+    fs.writeFileSync(path.join(dir, `${id}.journal.jsonl`), `${JSON.stringify(stale)}\n${JSON.stringify(fresh)}\n`);
+    const meta: TranscriptMeta = {};
+    const parsed = await loadJcodeSession({ id, file, modified: 0, agent: "jcode", cwd: repo }, repo, meta);
+    expect([meta.title, meta.titleKind]).toEqual(["Renamed later", "custom"]);
+    expect(parsed.end).toBe(at(0, 9));
+    expect(parsed.toolCalls).toBe(0);
+  });
+
+  test("a session with only a journal (no snapshot on disk) replays from the journal", async () => {
+    const home = path.join(tmp, "jcode-journal-only");
+    const dir = path.join(home, "sessions");
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${id}.json`);
+    const call = assistantToolUses([toolUse("write", { file_path: "src/new.ts", content: "one\ntwo\n" }, "c1")], 0, 1);
+    const res = toolResult("c1", "Created src/new.ts (2 lines):\n1+ one\n2+ two", false, 0, 2);
+    const entry = { meta: journalMeta(repo, { updatedAt: ts(0, 2), customTitle: "Journal only" }), append_messages: [userText("Make a file", 0, 0), call, res] };
+    fs.writeFileSync(path.join(dir, `${id}.journal.jsonl`), JSON.stringify(entry) + "\n");
+    const meta: TranscriptMeta = { wantPrompt: true };
+    const parsed = await loadJcodeSession({ id, file, modified: 0, agent: "jcode", cwd: repo }, repo, meta);
+    expect(parsed.toolCalls).toBe(1);
+    expect(parsed.touches[0]).toMatchObject({ tool: "write", kind: "edit", created: true, added: 2 });
+    expect([meta.title, meta.prompt]).toEqual(["Journal only", "Make a file"]);
+  });
+
+  test(".bak and .corrupt files are ignored; a corrupt or unreadable index falls back to the snapshots", async () => {
+    const home = path.join(tmp, "jcode-junk");
+    const good = writeJcodeSession(home, MAIN_ID, mainStory(repo));
+    const dir = path.dirname(good);
+    // jcode's own backups and corrupt journals beside the snapshot.
+    fs.copyFileSync(good, `${good}.bak`);
+    fs.writeFileSync(path.join(dir, `${MAIN_ID}.corrupt.jsonl`), "{not json\n");
+    fs.writeFileSync(path.join(dir, "session_stray_1797760900000_bbbbbbbbbbbbbbbb.json.bak"), JSON.stringify(snapshot("session_stray_1797760900000_bbbbbbbbbbbbbbbb", repo, msgs, { title: "Stray" })));
+    const env = { VIBE_ATLAS_JCODE_DIR: home, HOME: tmp, USERPROFILE: tmp };
+    expect((await findJcodeSessions([repo], env)).map((s) => s.id)).toEqual([MAIN_ID]);
+    expect(await isJcodeSession(`${good}.bak`)).toBe(false);
+    expect(await isJcodeSession(path.join(dir, `${MAIN_ID}.corrupt.jsonl`))).toBe(false);
+    // An index that is not a database at all, and one without the recent_sessions table: both fall back to snapshots.
+    for (const junk of ["this is not sqlite", "CREATE TABLE other (x INTEGER);"]) {
+      const db = path.join(home, "session-metadata-v1.sqlite3");
+      for (const f of [db, `${db}-wal`, `${db}-shm`]) fs.rmSync(f, { force: true });
+      if (junk.startsWith("CREATE")) {
+        const { writeDb } = await import("./support/opencode-fixture.mjs");
+        await writeDb(db, junk);
+      } else {
+        fs.writeFileSync(db, junk);
+      }
+      expect((await findJcodeSessions([repo], env)).map((s) => s.id)).toEqual([MAIN_ID]);
+    }
+  });
+});
+
+describe("jcode QA: path building per platform", () => {
+  test("Windows home and sessions folder are built with path.win32; Linux and macOS with path.posix", () => {
+    const saved = process.env.VIBE_ATLAS_JCODE_DIR;
+    delete process.env.VIBE_ATLAS_JCODE_DIR;
+    try {
+      expect(jcodeDir({ USERPROFILE: "C:\\Users\\Ana Li" }, "win32")).toBe(path.win32.join("C:\\Users\\Ana Li", ".jcode"));
+      expect(jcodeSessionsDir({ USERPROFILE: "C:\\Users\\Ana Li" }, "win32")).toBe("C:\\Users\\Ana Li\\.jcode\\sessions");
+      expect(jcodeSessionsDir({ USERPROFILE: "C:\\Users\\Ana Li", JCODE_HOME: "D:\\jc" }, "win32")).toBe("D:\\jc\\sessions");
+      expect(jcodeDir({ HOME: "/home/ana" }, "linux")).toBe(path.posix.join("/home/ana", ".jcode"));
+      expect(jcodeSessionsDir({ HOME: "/home/ana", JCODE_HOME: "/srv/jc" }, "darwin")).toBe("/srv/jc/sessions");
+    } finally {
+      if (saved !== undefined) process.env.VIBE_ATLAS_JCODE_DIR = saved;
+    }
   });
 });
