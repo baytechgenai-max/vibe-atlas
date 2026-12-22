@@ -415,7 +415,9 @@ export class ClaudeTranscript {
         if (at !== undefined) call.touch.at = at;
         if (call.touch.kind === "run") {
           // A failed Bash call's `toolUseResult` is a string too ("Error: Exit code 1\n..."): a second place for the exit code.
-          runResult(call.touch, resultText(block.content), block.is_error === true, typeof entry.toolUseResult === "string" ? entry.toolUseResult : undefined);
+          // Qoder CLI's Bash and PowerShell results also carry a numeric `exitCode` there (PowerShell appends
+          // "Exit code N" at the END of the result text, after its output).
+          runResult(call.touch, resultText(block.content), block.is_error === true, typeof entry.toolUseResult === "string" ? entry.toolUseResult : undefined, numericExitCode(entry.toolUseResult));
           continue;
         }
         if (block.is_error === true) {
@@ -475,6 +477,20 @@ const NOT_STARTED = /^\s*(?:<tool_use_error>|\[(?:Tool call|Request) interrupted
  */
 const RAN_AND_FAILED = /^(?:npm (?:ERR!|error)|error: script ".*" exited with code|.*\bELIFECYCLE\b|.*: command not found|Traceback \(most recent call last\):)/m;
 
+/** A shell result's numeric `exitCode` in `toolUseResult` (Qoder CLI writes it for Bash and PowerShell; 0 with an error is a signal, not an exit code). */
+function numericExitCode(result: unknown): number | undefined {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return undefined;
+  const code = (result as { exitCode?: unknown }).exitCode;
+  return typeof code === "number" && Number.isInteger(code) && code > 0 ? code : undefined;
+}
+
+/** An exit code at the end of a result: Qoder CLI's PowerShell result text ends with "Exit code N" (after stdout and stderr). */
+function tailExitCode(text: string): number | undefined {
+  if (text.length <= 400) return undefined;
+  const m = /(?:^|\n)[ \t]*(?:Error:[ \t]*)?Exit code:?[ \t]+(\d+)\b/.exec(text.slice(-1000));
+  return m ? Number(m[1]) : undefined;
+}
+
 /**
  * How a command ended, from its result. Claude Code marks a non-zero exit as an error and writes
  * "Exit code N" first (in `toolUseResult`, "Error: Exit code N"). An error result is also used for
@@ -484,14 +500,15 @@ const RAN_AND_FAILED = /^(?:npm (?:ERR!|error)|error: script ".*" exited with co
  * refusal is never reported as a failed test run).
  * A command that runs tests also gets the test runner's own verdict from the end of its output.
  * @param also - another copy of the result that may state the exit code (Claude Code's `toolUseResult` string).
+ * @param exitCode - the result's numeric exit code when it has one (Qoder CLI's `toolUseResult.exitCode`).
  */
-export function runResult(touch: Touch, text: string, isError: boolean, also?: string): void {
+export function runResult(touch: Touch, text: string, isError: boolean, also?: string, exitCode?: number): void {
   if (touch.background) return;
   const tests = touch.command !== undefined && checksIn(touch.command).some((c) => c.kind === "test");
   const verdict = tests ? testSummary(text) : undefined;
   if (isError) {
     touch.failed = true;
-    const code = exitCodeIn(text) ?? (also !== undefined ? exitCodeIn(also) : undefined);
+    const code = (exitCode !== undefined && exitCode > 0 ? exitCode : undefined) ?? exitCodeIn(text) ?? (also !== undefined ? exitCodeIn(also) : undefined) ?? tailExitCode(text);
     if (code !== undefined) touch.exit = code;
     else if (NOT_STARTED.test(text)) touch.notRun = true;
     else if (/timed out/i.test(text.slice(0, 300))) touch.timedOut = true;
