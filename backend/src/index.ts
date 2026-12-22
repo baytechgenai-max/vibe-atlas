@@ -21,7 +21,7 @@ import { openHints, startCompanion, type Companion, type LiveModeName, type Sess
 import { summarize, summaryText } from "./insights.ts";
 import { liveOff, startLiveWatch, type LiveWatch } from "./live-watch.ts";
 import { installHttpAccess, resolveToken } from "./http-access.ts";
-import { createServer, VERSION } from "./server.ts";
+import { VERSION } from "./version.ts";
 import { stopGit } from "./scanner.ts";
 import { parseSince, pickSession, recapFocus, recapHighlights, recapText, type SessionFile } from "./session-recap.ts";
 import { ago, AGENT_LABELS, findSessions, nearestSessionFolder, newestSessionFolders, type AgentChoice } from "./sessions.ts";
@@ -340,6 +340,9 @@ async function main(): Promise<void> {
 
   if (!args.http) {
     const { StdioServerTransport } = await import("@modelcontextprotocol/server/stdio");
+    // The MCP server (and the SDK's schemas) load only when a server actually starts: `recap`,
+    // `sessions` and `scan` print and exit without paying for them.
+    const { createServer } = await import("./server.ts");
     await createServer(deps).connect(new StdioServerTransport());
     // The host closing stdin ends the session. The companion's listener is unref'd, but an open
     // browser tab's connections are not: a polling tab kept the process alive (and its port
@@ -363,6 +366,7 @@ async function main(): Promise<void> {
     return;
   }
 
+  const { createServer } = await import("./server.ts");
   const { createMcpExpressApp } = await import("@modelcontextprotocol/express");
   const { NodeStreamableHTTPServerTransport } = await import("@modelcontextprotocol/node");
   const { default: cors } = await import("cors");

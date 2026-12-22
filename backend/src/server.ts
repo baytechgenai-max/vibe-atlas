@@ -2,6 +2,7 @@ import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@model
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { highlightReply, highlightReplyText, rankHotspots, summarize, summaryText } from "./insights.ts";
+import { VERSION } from "./version.ts";
 import { mapRevision, splitMapRevision } from "./revision.ts";
 import { attachCommandChanges, noGitCommandChanges } from "./command-changes.ts";
 import { buildRecap, gitSession, parseSince, pickSession, recapText } from "./session-recap.ts";
@@ -13,7 +14,7 @@ import { FLAG_DIRTY } from "./types.ts";
 import type { AtlasStore } from "./store.ts";
 import type { AtlasSnapshot } from "./types.ts";
 
-export const VERSION = "0.1.0";
+export { VERSION };
 export const RESOURCE_URI = "ui://vibe-atlas/atlas.html";
 
 export interface ServerDeps {
