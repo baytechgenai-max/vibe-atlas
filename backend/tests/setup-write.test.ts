@@ -33,6 +33,7 @@ import {
   planReasonixToml,
   removeReasonixToml,
   QODER_KEEP,
+  DROID_KEEP,
   reasonixHomeFor,
   qoderHomeFor,
   vibeHomeDirFor,
@@ -117,9 +118,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff, jcode, qoder, claude-desktop, vscode or aider (aider has no MCP client, so it writes nothing).");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff, jcode, qoder, droid, claude-desktop, vscode or aider (aider has no MCP client, so it writes nothing).");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "windsurf"], {})).toThrow('--remove: unknown agent "windsurf". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff, jcode, qoder, claude-desktop, vscode or aider (aider has no MCP client, so it writes nothing).');
+    expect(() => parseArgs(["setup", "--remove", "windsurf"], {})).toThrow('--remove: unknown agent "windsurf". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff, jcode, qoder, droid, claude-desktop, vscode or aider (aider has no MCP client, so it writes nothing).');
     // Aider has no MCP client: --write/--remove name it (so the answer says why) instead of "unknown agent".
     expect(parseArgs(["setup", "--write", "aider"], {})).toMatchObject({ setupWrite: { action: "write", agent: "aider" } });
     expect(parseArgs(["setup", "--remove", "aider", "--yes"], {})).toMatchObject({ yes: true, setupWrite: { action: "remove", agent: "aider" } });
@@ -348,6 +349,11 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("qoder", posix, { home: "/home/ana", env: { QODER_CONFIG_DIR: "", QODER_CLI_HOME: "/opt/qcli" } })).toBe("/opt/qcli/.qoder/settings.json");
     expect(configFile("qoder", posix, { home: "/home/ana", env: { QODER_CONFIG_DIR: "/srv/e\u0301quipe" } })).toBe("/srv/\u00e9quipe/settings.json");
     expect(qoderHomeFor(path.posix, "/home/ana", { QODER_CLI_HOME: "/opt/qcli", QODER_CONFIG_DIR_NAME: "cfg" })).toBe("/opt/qcli/cfg");
+    // Factory Droid CLI: ~/.factory/mcp.json; FACTORY_HOME_OVERRIDE moves the home folder.
+    expect(configFile("droid", posix, { home: "/home/ana", env: {} })).toBe("/home/ana/.factory/mcp.json");
+    expect(configFile("droid", posix, { home: "/home/ana", env: { FACTORY_HOME_OVERRIDE: "/srv/droid" } })).toBe("/srv/droid/mcp.json");
+    expect(configFile("droid", posix, { home: "/home/ana", env: { FACTORY_HOME_OVERRIDE: "" } })).toBe("/home/ana/.factory/mcp.json");
+    expect(configFile("droid", posix, { home: "/home/ana", env: { FACTORY_HOME_OVERRIDE: "/srv/e\u0301quipe" } })).toBe("/srv/\u00e9quipe/mcp.json");
     // Codebuff: the user's own ~/.agents/mcp.json (never behind the trust gate); FREEBUFF_CONFIG_DIR does not move it.
     expect(configFile("codebuff", posix, { home: "/home/ana", env: {} })).toBe("/home/ana/.agents/mcp.json");
     expect(configFile("codebuff", posix, { home: "/home/ana", env: { FREEBUFF_CONFIG_DIR: "/srv/manicode" } })).toBe("/home/ana/.agents/mcp.json");
@@ -429,6 +435,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("qoder", win, home)).toBe("C:\\Users\\Ana Li\\.qoder\\settings.json");
     expect(configFile("qoder", win, { home: "C:\\Users\\Ana Li", env: { QODER_CONFIG_DIR: "D:\\qoder" } })).toBe("D:\\qoder\\settings.json");
     expect(configFile("qoder", win, { home: "C:\\Users\\Ana Li", env: { QODER_CLI_HOME: "D:\\qcli", QODER_CONFIG_DIR_NAME: "cfg" } })).toBe("D:\\qcli\\cfg\\settings.json");
+    // Factory Droid CLI on Windows: %USERPROFILE%\.factory\mcp.json, moved by FACTORY_HOME_OVERRIDE.
+    expect(configFile("droid", win, home)).toBe("C:\\Users\\Ana Li\\.factory\\mcp.json");
+    expect(configFile("droid", win, { home: "C:\\Users\\Ana Li", env: { FACTORY_HOME_OVERRIDE: "D:\\droid" } })).toBe("D:\\droid\\mcp.json");
     expect(configFile("codewhale", win, { home: "C:\\Users\\Ana Li", env: { CODEWHALE_HOME: "D:\\cw" } })).toBe("D:\\cw\\mcp.json");
     expect(configFile("codewhale", win, { home: "C:\\Users\\Ana Li", env: { CODEWHALE_MCP_CONFIG: "~\\m.json" } })).toBe("C:\\Users\\Ana Li\\m.json");
     expect(configFile("omp", posix, options)).toBe("/home/ana/.omp/agent/mcp.json");
@@ -544,6 +553,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     // Qoder CLI: `{ command, args }`, started in the folder it runs in: no --root.
     expect(entryFor("qoder", posix)).toEqual(SERVER);
     expect(entryFor("qoder", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
+    // Factory Droid CLI: a stdio entry { command, args } with no type, no --root (it starts the server in the folder droid runs in).
+    expect(entryFor("droid", posix)).toEqual(SERVER);
+    expect(entryFor("droid", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
     // Copilot CLI: its own `local` type, all tools, no --root (it starts the server in the folder it runs in).
     expect(entryFor("copilot", posix)).toEqual({ type: "local", ...SERVER, tools: ["*"] });
     // Cline: an editor's extension host, so Claude Desktop's entry (absolute Node, --root the project) with Cline's own `type`.
@@ -604,8 +616,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(JSON.parse(edit.text).mcpServers["vibe-atlas"].env).toEqual({ PATH: `${bin}:/usr/local/bin:/usr/bin:/bin` });
     expect(planJson(edit.text, entryFor("claude-desktop", viaNpx)).status).toBe("same");
     // The printed Claude Desktop member is the entry --write writes.
-    // The twelfth such line: Deep Code CLI's, Qoder CLI's, oh-my-pi's, Forge's, OpenCode's, MiMo Code's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's and Zed's come first.
-    const line = setupText(viaNpx).split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`))[11]!;
+    // The thirteenth such line: Deep Code CLI's, Qoder CLI's, Factory Droid CLI's, oh-my-pi's, Forge's, OpenCode's, MiMo Code's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's and Zed's come first.
+    const line = setupText(viaNpx).split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`))[12]!;
     expect(JSON.parse(`{${line.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", viaNpx));
   });
 });
@@ -1125,6 +1137,7 @@ describe("setup --write: in a temporary HOME", () => {
     codebuff: () => path.join(home, ".agents", "mcp.json"),
     jcode: () => path.join(home, ".jcode", "mcp.json"),
     qoder: () => path.join(home, ".qoder", "settings.json"),
+    droid: () => path.join(home, ".factory", "mcp.json"),
     opencode: () => path.join(project, "opencode.json"),
     mimocode: () => path.join(project, "mimocode.json"),
     copilot: () => path.join(home, ".copilot", "mcp-config.json"),
@@ -1168,6 +1181,8 @@ describe("setup --write: in a temporary HOME", () => {
     // Qoder CLI's user settings.json: JSON with comments and trailing commas (its parser allows both), other keys and
     // the user's own trust/timeout on an entry.
     qoder: `{\n  // Qoder CLI user settings\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "timeout": 60,\n      "trust": true,\n    },\n  },\n  "model": { "name": "qoder-pro" },\n}\n`,
+    // Factory Droid CLI reads mcp.json with jsonc-parser: comments, trailing commas and the user's own keys on an entry stay.
+    droid: `{\n  // Factory Droid user MCP servers\n  "mcpServers": {\n    "github": {\n      "type": "stdio",\n      "command": "gh-mcp",\n      "args": [],\n      "disabledTools": ["delete_repo"],\n    },\n    "linear": {\n      "type": "http",\n      "url": "https://mcp.linear.app/mcp",\n      "disabled": false,\n    },\n  },\n  "extra": { "note": "kept" },\n}\n`,
     // Codewhale: `servers` with the user's own switches on an entry (crates/mcp/src/config.rs).
     codewhale: `{\n  "timeouts": { "connect_timeout": 30 },\n  "servers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "disabled": false,\n      "enabled_tools": ["list_issues"],\n      "env": { "GITHUB_TOKEN": "x" }\n    },\n    "context7": {\n      "url": "https://mcp.context7.com/mcp"\n    }\n  }\n}\n`,
     // Forge reads it with serde_json (plain JSON, mcpServers only), stdio entries { command, args, env?, timeout?, disable? }.
@@ -1322,6 +1337,15 @@ describe("setup --write: in a temporary HOME", () => {
         const parsed = JSON.parse(blankTrailingCommas(blankJsonComments(after)));
         expect(parsed.model).toEqual({ name: "qoder-pro" });
         expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp", args: [], timeout: 60, trust: true });
+        expect(parsed.mcpServers["vibe-atlas"]).toEqual(SERVER);
+      }
+      if (agent === "droid") {
+        // Factory Droid CLI parses mcp.json as JSONC: the comments, trailing commas, other keys and the user's disabledTools/disabled stay.
+        for (const kept of ["// Factory Droid user MCP servers", `"disabledTools": ["delete_repo"],`, `"disabled": false,`, `"extra": { "note": "kept" },`]) expect(after).toContain(kept);
+        const parsed = JSON.parse(blankTrailingCommas(blankJsonComments(after)));
+        expect(parsed.extra).toEqual({ note: "kept" });
+        expect(parsed.mcpServers.github).toEqual({ type: "stdio", command: "gh-mcp", args: [], disabledTools: ["delete_repo"] });
+        expect(parsed.mcpServers.linear).toEqual({ type: "http", url: "https://mcp.linear.app/mcp", disabled: false });
         expect(parsed.mcpServers["vibe-atlas"]).toEqual(SERVER);
       }
       if (agent === "omp") {
@@ -2406,6 +2430,49 @@ describe("setup --write: in a temporary HOME", () => {
     expect(fs.existsSync(path.join(home, "qoder-dollar", "settings.json"))).toBe(false);
   });
 
+  test("droid: mcpServers in ~/.factory/mcp.json (FACTORY_HOME_OVERRIDE moves it); JSONC kept; user keys kept; ${ in command left alone", async () => {
+    output = "";
+    expect(await run("droid")).toBe(0);
+    const file = path.join(home, ".factory", "mcp.json");
+    expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ mcpServers: { "vibe-atlas": SERVER } });
+    expect(output).toContain("--- /dev/null\n+++ " + file);
+    expect(output).toContain("Factory Droid CLI's user MCP file");
+    expect(output).toContain("droid mcp list");
+    expect(output).toContain("recap --agent droid");
+    expect(output).toContain("no MCP Apps views");
+    output = "";
+    expect(await run("droid")).toBe(0);
+    expect(output).toContain("nothing to change");
+    // FACTORY_HOME_OVERRIDE is the Factory home (resolved); an empty value falls back to ~/.factory.
+    const moved = path.join(home, "droid-home");
+    expect(await run("droid", { env: { ...desktopEnv(), FACTORY_HOME_OVERRIDE: moved } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(moved, "mcp.json"), "utf8")).mcpServers["vibe-atlas"]).toEqual(SERVER);
+    // The user's keys on the entry are kept (docs "Harness MCP" schema), JSONC comments and trailing commas stay.
+    const custom = path.join(home, "droid-keep", "mcp.json");
+    fs.mkdirSync(path.dirname(custom), { recursive: true });
+    fs.writeFileSync(custom, `{\n  // my Factory Droid servers\n  "mcpServers": {\n    "vibe-atlas": { "type": "stdio", "command": "node", "args": ["/old/index.js"], "env": { "X": "1" }, "disabled": false, "enabledTools": ["show_map"], "timeout": 30, "connectTimeout": 5000, },\n    "github": { "command": "gh-mcp" },\n  },\n}\n`);
+    expect(await run("droid", { env: { ...desktopEnv(), FACTORY_HOME_OVERRIDE: path.dirname(custom) } })).toBe(0);
+    const after = fs.readFileSync(custom, "utf8");
+    expect(after).toContain("// my Factory Droid servers");
+    const parsed = JSON.parse(blankTrailingCommas(blankJsonComments(after)));
+    expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp" });
+    expect(parsed.mcpServers["vibe-atlas"]).toEqual({ type: "stdio", ...SERVER, env: { X: "1" }, disabled: false, enabledTools: ["show_map"], timeout: 30, connectTimeout: 5000 });
+    expect(DROID_KEEP).toContain("connectTimeout");
+    output = "";
+    expect(await run("droid", { env: { ...desktopEnv(), FACTORY_HOME_OVERRIDE: path.dirname(custom) } })).toBe(0);
+    expect(output).toContain("nothing to change");
+    output = "";
+    expect(await run("droid", { env: { ...desktopEnv(), FACTORY_HOME_OVERRIDE: path.dirname(custom) }, action: "remove" })).toBe(0);
+    const removed = fs.readFileSync(custom, "utf8");
+    expect(removed).not.toContain("vibe-atlas");
+    expect(removed).toContain("// my Factory Droid servers");
+    expect(JSON.parse(blankTrailingCommas(blankJsonComments(removed))).mcpServers.github).toEqual({ command: "gh-mcp" });
+    // ${NAME} is expanded in env values, headers and OAuth client fields only, not in command or args: a path with ${ is written as is.
+    const dollar = { ...input(), script: "/home/ana/${HOME}/vibe-atlas/backend/dist/index.js" };
+    expect(await run("droid", { env: { ...desktopEnv(), FACTORY_HOME_OVERRIDE: path.join(home, "droid-dollar") }, input: dollar })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(home, "droid-dollar", "mcp.json"), "utf8")).mcpServers["vibe-atlas"].args).toContain("/home/ana/${HOME}/vibe-atlas/backend/dist/index.js");
+  });
+
   test("jcode: servers in ~/.jcode/mcp.json (JCODE_HOME moves it); user keys kept; an mcpServers file is edited there; ${ refused", async () => {
     output = "";
     expect(await run("jcode")).toBe(0);
@@ -2746,21 +2813,23 @@ describe("setup: the printed Claude Desktop and VS Code entries", () => {
     expect(text).toContain(`"servers" in /home/ana/work/shop/.vscode/mcp.json`);
     // Two spaces in: the Cursor file's own member is deeper.
     const lines = text.split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`));
-    expect(lines).toHaveLength(14);
+    expect(lines).toHaveLength(15);
     expect(JSON.parse(`{${lines[0]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("deepcode", posix));
     expect(JSON.parse(`{${lines[1]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("jcode", posix));
     expect(JSON.parse(`{${lines[2]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("qoder", posix));
-    expect(JSON.parse(`{${lines[3]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("omp", posix));
-    expect(JSON.parse(`{${lines[4]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("forge", posix));
-    expect(JSON.parse(`{${lines[5]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("opencode", posix));
-    expect(JSON.parse(`{${lines[6]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("mimocode", posix));
-    expect(JSON.parse(`{${lines[7]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("copilot", posix));
-    expect(JSON.parse(`{${lines[8]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("cline", posix));
-    expect(JSON.parse(`{${lines[9]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("roo", posix));
-    expect(JSON.parse(`{${lines[10]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("kilo", posix));
-    expect(JSON.parse(`{${lines[11]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("zed", posix));
-    expect(JSON.parse(`{${lines[12]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
-    expect(JSON.parse(`{${lines[13]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    expect(JSON.parse(`{${lines[3]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("droid", posix));
+    expect(JSON.parse(`{${lines[4]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("omp", posix));
+    expect(JSON.parse(`{${lines[5]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("forge", posix));
+    expect(JSON.parse(`{${lines[6]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("opencode", posix));
+    expect(JSON.parse(`{${lines[7]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("mimocode", posix));
+    expect(JSON.parse(`{${lines[8]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("copilot", posix));
+    expect(JSON.parse(`{${lines[9]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("cline", posix));
+    expect(JSON.parse(`{${lines[10]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("roo", posix));
+    expect(JSON.parse(`{${lines[11]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("kilo", posix));
+    expect(JSON.parse(`{${lines[12]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("zed", posix));
+    expect(JSON.parse(`{${lines[13]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
+    expect(JSON.parse(`{${lines[14]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    expect(text).toContain("recap --agent droid");
     expect(text).toContain(`"mcp" in /home/ana/work/shop/mimocode.json`);
     expect(setupText(win)).toContain(`"mcp" in C:\\work\\shop\\mimocode.json`);
     expect(text).toContain("recap --agent mimocode");

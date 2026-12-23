@@ -203,6 +203,13 @@
  *      from Bash and PowerShell results, a skip added, a force push and the CI file flagged; a metadata-first
  *      (resumed/forked) transcript whose PowerShell failure has long output and parallel tool results; the older
  *      session by id prefix; the session file given by path to --session; --export labels it as a Qoder CLI session.
+ *  50. Factory Droid CLI in a scratch `VIBE_ATLAS_DROID_DIR` (`sessions/<project-dir>/<uuid>.jsonl` and the older
+ *      flat `sessions/<uuid>.jsonl`, as `@factory/cli` 1.40.0 writes them: a `session_start` summary line, then
+ *      `message` records with Anthropic-shaped blocks, hand-written): sessions, recap and --agent droid; edit/write
+ *      line counts from `old_str`/`new_str` and `content`, ApplyPatch parsed, a failed edit changed nothing, test runs
+ *      fail then pass from Execute results (`Exit code N`), a background run unknown, a skip added, a force push and
+ *      the CI file flagged, an `llm_only` / `user_only` / hook message not the prompt; the older session by id prefix;
+ *      the session file given by path to --session; --export labels it as a Factory Droid CLI session.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -320,7 +327,7 @@ fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_pa
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
 const amazonqData = path.join(scratch, "amazonq-data");
-const env = { ...process.env, VIBE_ATLAS_CODEBUFF_DIR: path.join(scratch, "codebuff"), VIBE_ATLAS_AMAZONQ_DIR: amazonqData, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_MIMOCODE_DIR: path.join(scratch, "mimocode"), VIBE_ATLAS_JCODE_DIR: path.join(scratch, "jcode"), JCODE_HOME: "", MIMOCODE_DB: "", MIMOCODE_HOME: "", VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_JANUS_DIR: path.join(scratch, "janus"), JANUS_HOME: "", JANUS_CODING_AGENT_DIR: "", JANUS_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_REASONIX_DIR: path.join(scratch, "reasonix"), REASONIX_HOME: "", REASONIX_STATE_HOME: "", VIBE_ATLAS_QODER_DIR: path.join(scratch, "qoder"), QODER_CONFIG_DIR: "", QODER_CLI_HOME: "", QODER_CONFIG_DIR_NAME: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, VIBE_ATLAS_CODEBUFF_DIR: path.join(scratch, "codebuff"), VIBE_ATLAS_AMAZONQ_DIR: amazonqData, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_MIMOCODE_DIR: path.join(scratch, "mimocode"), VIBE_ATLAS_JCODE_DIR: path.join(scratch, "jcode"), JCODE_HOME: "", MIMOCODE_DB: "", MIMOCODE_HOME: "", VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_JANUS_DIR: path.join(scratch, "janus"), JANUS_HOME: "", JANUS_CODING_AGENT_DIR: "", JANUS_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_REASONIX_DIR: path.join(scratch, "reasonix"), REASONIX_HOME: "", REASONIX_STATE_HOME: "", VIBE_ATLAS_QODER_DIR: path.join(scratch, "qoder"), QODER_CONFIG_DIR: "", QODER_CLI_HOME: "", QODER_CONFIG_DIR_NAME: "", VIBE_ATLAS_DROID_DIR: path.join(scratch, "droid"), FACTORY_HOME_OVERRIDE: "", FACTORY_SESSIONS_HOME: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -374,7 +381,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode or Qoder CLI session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI or Factory Droid CLI session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -2083,6 +2090,96 @@ try {
     const qExport = run("recap", qRepo, "--agent", "qoder", "--export", qHtml);
     const qExported = fs.existsSync(qHtml) ? fs.readFileSync(qHtml, "utf8") : "";
     check("qoder: --export labels the file as a Qoder CLI session and does not carry the folder's path", qExport.status === 0 && qExported.includes("Qoder CLI session") && !qExported.includes(qRepo), qExport.stderr || qExport.stdout.slice(0, 300));
+  }
+
+  // --- 50. Factory Droid CLI (2026-12-23) -----------------------------------------------------------------
+  {
+    const dRepo = newRepo(path.join("droid-work", "app"));
+    const dHome = path.join(scratch, "droid");
+    const dSid = "3c2b1a0f-9e8d-4c7b-a6f5-e4d3c2b1a0f9";
+    const dOlder = "8a7b6c5d-4e3f-4a2b-9c1d-0e1f2a3b4c5d";
+    const dFolder = path.join(dHome, "sessions", dRepo.replace(/[^A-Za-z0-9]/g, "-"));
+    fs.mkdirSync(dFolder, { recursive: true });
+    const DT = Date.UTC(2026, 11, 20, 10, 0, 0);
+    const dAt = (sec) => DT + sec * 1000;
+    const dUse = (id, name, input) => ({ type: "tool_use", id, name, input });
+    const dMsg = (role, content, sec, extra = {}) => ({ type: "message", message: { id: `m${sec}_${role}`, role, content, createdAt: dAt(sec), updatedAt: dAt(sec), ...extra } });
+    const dRes = (id, text, sec, isError = false) => dMsg("user", [{ type: "tool_result", toolUseId: id, content: text, ...(isError ? { isError: true } : {}) }], sec);
+    const dNewTest = 'import { test, expect } from "vitest";\nimport { sum } from "../src/sum";\n\ntest("adds", () => {\n  expect(sum(1, 2)).toBe(3);\n});\n';
+    const dCi = "name: CI\non: push\njobs:\n  test:\n    steps:\n      - run: npm test\n";
+    const dTestOld = "  expect(sum(1, 2)).toBe(3);";
+    const dTestNew = '  it.skip("rounds", () => {\n  expect(sum(1, 2)).toBe(3);\n  });';
+    const dRecords = [
+      { type: "session_start", sessionId: dSid, cwd: dRepo, title: "Handle empty arguments", isSessionTitleManuallySet: true, callingSessionId: null },
+      // Injected context and a hook run logged as messages: not the person's prompt, no tools counted.
+      dMsg("user", [{ type: "text", text: "<system-reminder>injected</system-reminder>" }], 0, { visibility: "llm_only" }),
+      dMsg("user", [{ type: "text", text: "You ran a tool" }], 0.1, { visibility: "user_only" }),
+      dMsg("user", [{ type: "text", text: "hook echo" }], 0.2, { hookEventName: "PreToolUse" }),
+      dMsg("user", [{ type: "text", text: "Fix the rounding in sum() and run the tests" }], 1),
+      dMsg("assistant", [dUse("c1", "Edit", { file_path: "src/sum.ts", old_str: "  return a + b + 1;", new_str: "  return a + b;" })], 2),
+      dRes("c1", "Updated src/sum.ts", 3),
+      dMsg("assistant", [dUse("c2", "Read", { file_path: "src/sum.ts" }), dUse("c3", "Grep", { pattern: "sum", path: "src", output_mode: "content" })], 4),
+      dRes("c2", "     1\tfunction sum(a, b) {", 5),
+      dRes("c3", "src/sum.ts:1:function sum", 5.1),
+      dMsg("assistant", [dUse("c4", "Execute", { command: "npm test", description: "Run the test suite" })], 6),
+      dRes("c4", "Exit code 1\nFAIL tests/sum.test.ts\nTests: 1 failed, 2 passed", 7, true),
+      dMsg("assistant", [dUse("c5", "Create", { file_path: "tests/sum.test.ts", content: dNewTest })], 8),
+      dRes("c5", "Created tests/sum.test.ts", 9),
+      dMsg("assistant", [dUse("c6", "Edit", { file_path: "tests/sum.test.ts", old_str: dTestOld, new_str: dTestNew })], 10),
+      dRes("c6", "Updated tests/sum.test.ts", 11),
+      dMsg("assistant", [dUse("c7", "Edit", { file_path: "src/missing.ts", old_str: "x", new_str: "y" })], 12),
+      dRes("c7", "old_str not found in src/missing.ts", 13, true),
+      dMsg("assistant", [dUse("c8", "Execute", { command: "npm test", description: "Run the test suite" })], 14),
+      dRes("c8", "PASS tests/sum.test.ts\nTest Files  1 passed (1)\n     Tests  2 passed (2)", 15),
+      dMsg("assistant", [dUse("c9", "Execute", { command: "git push --force origin fix", description: "Force push the branch" })], 16),
+      dRes("c9", "", 17),
+      dMsg("assistant", [dUse("c10", "Execute", { command: "npm run dev", description: "Start the dev server", background: true })], 18),
+      dRes("c10", "Started in background (pid 4242)", 19),
+      dMsg("assistant", [dUse("c11", "Edit", { file_path: path.join(scratch, "droid-elsewhere", "notes.txt"), old_str: "a", new_str: "b" })], 20),
+      dRes("c11", "Updated notes.txt", 21),
+      dMsg("assistant", [dUse("c12", "Create", { file_path: ".github/workflows/ci.yml", content: dCi })], 22),
+      dRes("c12", "Created .github/workflows/ci.yml", 23),
+      dMsg("assistant", [dUse("c13", "ApplyPatch", { patch: "*** Begin Patch\n*** Update File: src/sum.ts\n@@\n-  return a + b + 1;\n+  return a + b;\n*** End Patch" })], 24),
+      dRes("c13", "Applied patch", 25),
+      { type: "agent_turn_outcome", sessionId: dSid, reason: "completed", createdAt: dAt(26) },
+      { type: "compaction_state", sessionId: dSid, createdAt: dAt(27) },
+      { type: "message_reaction", sessionId: dSid },
+    ];
+    fs.writeFileSync(path.join(dFolder, `${dSid}.jsonl`), dRecords.map((r) => JSON.stringify(r)).join("\n") + "\n");
+    // The older session in the flat layout: sessions/<uuid>.jsonl.
+    const dOlderRecords = [
+      { type: "session_start", sessionId: dOlder, cwd: dRepo, title: "Older Droid topic" },
+      dMsg("user", [{ type: "text", text: "Add a test" }], -86399),
+      dMsg("assistant", [dUse("oc1", "Read", { file_path: "README.md" })], -86398),
+      dRes("oc1", "# app", -86397),
+    ];
+    const dOlderFile = path.join(dHome, "sessions", `${dOlder}.jsonl`);
+    fs.writeFileSync(dOlderFile, dOlderRecords.map((r) => JSON.stringify(r)).join("\n") + "\n");
+    const dOldTime = new Date(Date.now() - 2 * 86_400_000);
+    fs.utimesSync(dOlderFile, dOldTime, dOldTime);
+
+    const dList = run("sessions", dRepo, "--agent", "droid");
+    check("droid: sessions lists the folder's two Factory Droid CLI sessions (nested and flat), custom title then generated title", dList.status === 0 && (dList.stdout.match(/Factory Droid CLI/g) ?? []).length >= 2 && dList.stdout.includes("Handle empty arguments") && dList.stdout.includes("Older Droid topic") && dList.stdout.includes("2, newest first"), dList.stdout || dList.stderr);
+    const dJson = JSON.parse(run("recap", dRepo, "--agent", "droid", "--session", dSid.slice(0, 8), "--json").stdout || "{}");
+    check(
+      "droid: recap reads the transcript; tests fail then pass from Execute; edits, creates, an ApplyPatch and an outside edit count; a failed edit changed nothing; a background run is not a check",
+      dJson.source === "droid" && dJson.session === dSid && dJson.checks?.map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && dJson.toolCalls === 13 && dJson.edited?.length === 3 && dJson.outside?.length === 1 && dJson.edited?.filter((f) => f.created === true).length === 2,
+      { source: dJson.source, session: dJson.session, toolCalls: dJson.toolCalls, edited: dJson.edited?.length, outside: dJson.outside?.length, created: dJson.edited?.filter((f) => f.created === true).length, checks: dJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const dText = run("recap", dRepo, "--agent", "droid", "--session", dSid.slice(0, 8));
+    check(
+      "droid: the text recap names the Factory Droid CLI session, flags the force push and the skipped test, and says the failed edit changed nothing",
+      dText.status === 0 && dText.stdout.includes(`Factory Droid CLI session ${dSid.slice(0, 8)}`) && dText.stdout.includes("git push --force origin fix  (force push)") && dText.stdout.includes("1 edit failed and changed nothing.") && dText.stdout.includes("1 skip added"),
+      dText.stdout.split("\n").slice(0, 12).join("\n") || dText.stderr,
+    );
+    const dOlderJson = JSON.parse(run("recap", dRepo, "--agent", "droid", "--session", dOlder.slice(0, 8), "--json").stdout || "{}");
+    check("droid: the older (flat) session is read by id prefix", dOlderJson.source === "droid" && dOlderJson.session === dOlder && dOlderJson.toolCalls === 1 && dOlderJson.edited?.length === 0, { session: dOlderJson.session, toolCalls: dOlderJson.toolCalls });
+    const dPath = JSON.parse(run("recap", dRepo, "--session", path.join(dFolder, `${dSid}.jsonl`), "--json").stdout || "{}");
+    check("droid: --session <file.jsonl> is read as Factory Droid CLI's", dPath.source === "droid" && dPath.session === dSid && dPath.toolCalls === 13, { source: dPath.source, session: dPath.session, toolCalls: dPath.toolCalls });
+    const dHtml = path.join(scratch, "droid-recap.html");
+    const dExport = run("recap", dRepo, "--agent", "droid", "--export", dHtml);
+    const dExported = fs.existsSync(dHtml) ? fs.readFileSync(dHtml, "utf8") : "";
+    check("droid: --export labels the file as a Factory Droid CLI session and does not carry the folder's path", dExport.status === 0 && dExported.includes("Factory Droid CLI session") && !dExported.includes(dRepo), dExport.stderr || dExport.stdout.slice(0, 300));
   }
 
 } catch (error) {

@@ -483,6 +483,17 @@
  *   refused. There is no `mcp add` command (`qodercli mcp list` and `qodercli mcp get <name>` exist), so the file is
  *   edited directly. MCP Apps: 1.2.3 reads no `ui://` resource (searched the bundle for `ui://`, `mcp-ui`, `mcp-app`:
  *   none), so the tools answer in text.
+ * - Factory Droid CLI (`@factory/cli` 1.40.0, published 2026-12-23; the `droid` command; read from its npm package
+ *   and binary strings, the `@factory/droid-sdk` 0.12.0 types and docs.factory.com; not installed or run here).
+ *   Its home is `~/.factory` (`%USERPROFILE%\.factory` on Windows); `$FACTORY_HOME_OVERRIDE` when non-empty moves it
+ *   (the binary's environment list and sandbox message). The user's MCP servers are `mcpServers` in
+ *   `<home>/mcp.json` (docs "Harness MCP": user, folder `.factory/mcp.json` in an ancestor, and project
+ *   `.factory/mcp.json` in the project root), parsed with `jsonc-parser` (comments and trailing commas allowed;
+ *   `parseJsoncText` in the binary), an entry `{ type?: "stdio" | "http" | "sse", command, args, env?, url?, headers?,
+ *   oauth?, disabled?, enabledTools?, disabledTools?, timeout?, connectTimeout? }` (a stdio entry may omit `type`).
+ *   `droid mcp add` writes the user file. `${NAME}` is expanded in env values, headers values and oauth client id /
+ *   secret only (not command, args or url). A stdio server starts in the folder droid runs in, so the entry has no
+ *   `--root`. The binary has no `ui://`, `mcp-ui` or `ext-apps` handling, so the tools answer in text.
  *
  * Agents Atlas reads that have no MCP client (so there is no config file to write):
  * - Aider (`aider-chat`): read in github.com/Aider-AI/aider at tag v0.86.2 (the newest release tag on
@@ -499,7 +510,7 @@ import { qoderConfigDirName } from "./qoder-session.ts";
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "janus", "reasonix", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "qoder", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "janus", "reasonix", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "qoder", "droid", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 /** Agents Atlas reads whose own tool has no MCP client: `setup --write` names them, writes nothing and says why. */
 export const NO_MCP_AGENTS = ["aider"] as const;
@@ -539,6 +550,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   codebuff: "Codebuff",
   jcode: "jcode",
   qoder: "Qoder CLI",
+  droid: "Factory Droid CLI",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -782,6 +794,15 @@ export function qoderHomeFor(p: path.PlatformPath, home: string, env: Record<str
   return p.join(env.QODER_CLI_HOME || home, qoderConfigDirName(env)).normalize("NFC");
 }
 
+/**
+ * Factory Droid CLI's home (`~/.factory`, `%USERPROFILE%\.factory` on Windows; docs, Droid CLI settings):
+ * `$FACTORY_HOME_OVERRIDE` when non-empty (resolved), else the home folder joined with `.factory`.
+ */
+export function droidHomeFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>): string {
+  if (env.FACTORY_HOME_OVERRIDE) return p.resolve(env.FACTORY_HOME_OVERRIDE).normalize("NFC");
+  return p.join(home, ".factory").normalize("NFC");
+}
+
 /** Crush's global config folder (`GlobalConfig`): `$CRUSH_GLOBAL_CONFIG`, else `crush` in `$XDG_CONFIG_HOME` or `~/.config` (Windows too). */
 export function crushConfigDirFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>): string {
   return env.CRUSH_GLOBAL_CONFIG || p.join(env.XDG_CONFIG_HOME || p.join(home, ".config"), "crush");
@@ -976,6 +997,9 @@ export const JCODE_KEEP = ["env", "shared", "url", "headers", "enabled", "disabl
 /** Qoder CLI's entry keys that are the user's (the bundle's MCPServerConfig schema: env, cwd, remote fields, timeout, trust, description, tool filters). */
 export const QODER_KEEP = ["env", "cwd", "url", "http_url", "headers", "tcp", "type", "timeout", "trust", "description", "include_tools", "exclude_tools"] as const;
 
+/** Factory Droid CLI's entry keys that are the user's (docs "Harness MCP" schema: transport, env, remote fields, OAuth, switches and tuning). */
+export const DROID_KEEP = ["type", "env", "disabled", "enabledTools", "disabledTools", "timeout", "connectTimeout", "url", "headers", "oauth"] as const;
+
 /** Amazon Q's entry keys that are the user's (`q mcp add` itself writes `env`, `timeout` and `disabled` on every entry). */
 export const AMAZONQ_KEEP = ["disabled", "env", "timeout"] as const;
 
@@ -1032,6 +1056,9 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
     case "qoder":
       // Qoder CLI's user settings: $QODER_CONFIG_DIR, else $QODER_CLI_HOME or ~, joined with $QODER_CONFIG_DIR_NAME or .qoder.
       return p.join(qoderHomeFor(p, home, env), "settings.json");
+    case "droid":
+      // Factory Droid CLI's user MCP file: ~/.factory/mcp.json, or $FACTORY_HOME_OVERRIDE/mcp.json when set.
+      return p.join(droidHomeFor(p, home, env), "mcp.json");
     case "opencode":
       return openCodeFile(p, options.global ? openCodeConfigDir(p, home, env) : input.project, options.exists);
     case "mimocode":
@@ -1126,11 +1153,11 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
     file: configFile(agent, input, options),
     format: agent === "codex" || agent === "open-interpreter" ? "toml" : agent === "vibe" ? "vibe-toml" : agent === "reasonix" ? "reasonix-toml" : agent === "continue" ? "yaml" : agent === "goose" ? "goose-yaml" : "json",
     // The root .mcp.json is shared with Claude Code, which reads plain JSON: no comments there.
-    comments: agent === "gemini" || agent === "qwen" || agent === "qoder" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "zed",
-    trailingCommas: agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "zed" || agent === "qoder",
+    comments: agent === "gemini" || agent === "qwen" || agent === "qoder" || agent === "droid" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "zed",
+    trailingCommas: agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "zed" || agent === "qoder" || agent === "droid",
     key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : agent === "codewhale" || agent === "jcode" ? "servers" : agent === "freehand" ? "mcp_servers" : "mcpServers",
     entry: entryFor(agent, input, options.global),
-    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "mimocode" ? { keep: MIMOCODE_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : agent === "pi" ? { keep: PI_KEEP } : agent === "janus" ? { keep: JANUS_KEEP } : agent === "freehand" ? { keep: FREEHAND_KEEP } : agent === "amazon-q" ? { keep: AMAZONQ_KEEP } : agent === "jcode" ? { keep: JCODE_KEEP } : agent === "qoder" ? { keep: QODER_KEEP } : {}),
+    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "mimocode" ? { keep: MIMOCODE_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : agent === "pi" ? { keep: PI_KEEP } : agent === "janus" ? { keep: JANUS_KEEP } : agent === "freehand" ? { keep: FREEHAND_KEEP } : agent === "amazon-q" ? { keep: AMAZONQ_KEEP } : agent === "jcode" ? { keep: JCODE_KEEP } : agent === "qoder" ? { keep: QODER_KEEP } : agent === "droid" ? { keep: DROID_KEEP } : {}),
   };
 }
 
@@ -2869,6 +2896,15 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("A project's .mcp.json entry of the same name overrides this one there and is asked for approval first (mcp.enabledProjectMcpServers or mcp.enableAllProjectMcpServers).");
     say("Qoder CLI draws no MCP Apps views (1.2.3 reads no ui:// resources), so the map does not draw in its chat: the tools answer in text, with the link to open the map in your browser.");
     say("Qoder CLI users can recap too: vibe-atlas recap --agent qoder reads what a Qoder CLI session there touched (its JSONL transcripts under ~/.qoder/projects).");
+    return 0;
+  }
+  if (agent === "droid") {
+    say("That is Factory Droid CLI's user MCP file (~/.factory/mcp.json, or $FACTORY_HOME_OVERRIDE/mcp.json when set): it applies to every project,");
+    say("and Factory Droid starts a stdio server in the folder droid runs in, so it maps that folder. Start droid in your project and ask it to \"show me the atlas\";");
+    say("droid mcp list (or /mcp in a session) shows the server.");
+    say("A project's (or an ancestor folder's) .factory/mcp.json entry of the same name wins there; droid mcp remove only removes user-level servers, so edit the project file to take that one out.");
+    say("Factory Droid draws no MCP Apps views (the binary reads no ui:// resources), so the map does not draw in its chat: the tools answer in text, with the link to open the map in your browser.");
+    say("Factory Droid users can recap too: vibe-atlas recap --agent droid reads what a Factory Droid session there touched (its JSONL transcripts under ~/.factory/sessions).");
     return 0;
   }
   if (agent === "amazon-q") {

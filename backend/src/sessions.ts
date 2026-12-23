@@ -1,6 +1,6 @@
 /**
  * Which agent's sessions a recap reads: Claude Code's transcripts, Codex's rollouts, Open Interpreter's rollouts (a Codex fork, same format), Cursor's
- * agent transcripts, Gemini CLI's session files, OpenCode's and MiMo Code's sessions, Copilot CLI's session logs, Cline's, Roo Code's and Kilo Code's task files, Aider's chat history files, Zed's thread database, VS Code's chat session files, Goose's session database, Continue's session files, Qwen Code's session files, Kimi CLI's wire logs, Crush's session databases, OpenHands's conversation events, Deep Code CLI's JSONL messages, Codewhale's saved sessions, oh-my-pi's JSONL sessions, Forge's session database, pi's session files, Janus's session files, FreeHand's session folders, Mistral Vibe's session logs, Amazon Q CLI's conversation database, jcode's session snapshots and journals, Qoder CLI's JSONL transcripts, or all of them (the newest
+ * agent transcripts, Gemini CLI's session files, OpenCode's and MiMo Code's sessions, Copilot CLI's session logs, Cline's, Roo Code's and Kilo Code's task files, Aider's chat history files, Zed's thread database, VS Code's chat session files, Goose's session database, Continue's session files, Qwen Code's session files, Kimi CLI's wire logs, Crush's session databases, OpenHands's conversation events, Deep Code CLI's JSONL messages, Codewhale's saved sessions, oh-my-pi's JSONL sessions, Forge's session database, pi's session files, Janus's session files, FreeHand's session folders, Mistral Vibe's session logs, Amazon Q CLI's conversation database, jcode's session snapshots and journals, Qoder CLI's JSONL transcripts, Factory Droid CLI's JSONL transcripts, or all of them (the newest
  * session of any wins).
  */
 import fs from "node:fs/promises";
@@ -35,12 +35,13 @@ import { findAmazonQSessions, isAmazonQDatabase, loadAmazonQSession, newestAmazo
 import { findCodebuffSessions, isCodebuffSession, loadCodebuffSession, newestCodebuffFolders } from "./codebuff-session.ts";
 import { findJcodeSessions, isJcodeSession, loadJcodeSession, newestJcodeFolders } from "./jcode-session.ts";
 import { findQoderSessions, isQoderSession, loadQoderSession, newestQoderFolders } from "./qoder-session.ts";
+import { findDroidSessions, isDroidSession, loadDroidSession, newestDroidFolders } from "./droid-session.ts";
 import { claudeConfigDir, findClaudeSessions, loadClaudeSession, type Agent, type GitRunner, type ParsedSession, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
 
 /** `auto`: every agent's sessions for the folder, newest first. */
 export type AgentChoice = Agent | "auto";
 
-export const AGENT_LABELS: Record<AgentChoice, string> = { auto: "Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode or Qoder CLI", "claude-code": "Claude Code", codex: "Codex", "open-interpreter": "Open Interpreter", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", mimocode: "MiMo Code", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose", qwen: "Qwen Code", kimi: "Kimi CLI", crush: "Crush", openhands: "OpenHands", codewhale: "Codewhale", omp: "oh-my-pi", forge: "Forge", pi: "pi", janus: "Janus", reasonix: "Reasonix", freehand: "FreeHand", deepcode: "Deep Code CLI", vibe: "Mistral Vibe", "amazon-q": "Amazon Q CLI", codebuff: "Codebuff", jcode: "jcode", qoder: "Qoder CLI" };
+export const AGENT_LABELS: Record<AgentChoice, string> = { auto: "Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI or Factory Droid CLI", "claude-code": "Claude Code", codex: "Codex", "open-interpreter": "Open Interpreter", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", mimocode: "MiMo Code", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose", qwen: "Qwen Code", kimi: "Kimi CLI", crush: "Crush", openhands: "OpenHands", codewhale: "Codewhale", omp: "oh-my-pi", forge: "Forge", pi: "pi", janus: "Janus", reasonix: "Reasonix", freehand: "FreeHand", deepcode: "Deep Code CLI", vibe: "Mistral Vibe", "amazon-q": "Amazon Q CLI", codebuff: "Codebuff", jcode: "jcode", qoder: "Qoder CLI", droid: "Factory Droid CLI" };
 
 /** Whose transcript a file is, when it was given by path: Codex's, Cursor's, Gemini CLI's and Copilot CLI's are told by their first line, Cline's, Roo Code's and Kilo Code's by their file names and folders, Aider's by the header it writes at each start. */
 export async function agentOfFile(file: string, env: Record<string, string | undefined> = process.env): Promise<Agent> {
@@ -89,6 +90,8 @@ export async function agentOfFile(file: string, env: Record<string, string | und
   if (await isJcodeSession(file)) return "jcode";
   // Qoder CLI: a Claude Code-shaped transcript under its own projects folder (~/.qoder/projects/<project>/<id>.jsonl).
   if (await isQoderSession(file, env)) return "qoder";
+  // Factory Droid CLI: a JSONL transcript under ~/.factory/sessions whose first line is its session_start summary.
+  if (await isDroidSession(file, env)) return "droid";
   // Before Gemini CLI: Qwen Code's older files are Gemini's format with `qwen` messages, and its newer logs share Claude Code's `uuid`.
   if (await isQwenSession(file)) return "qwen";
   if (await isGeminiSession(file)) return "gemini";
@@ -98,7 +101,7 @@ export async function agentOfFile(file: string, env: Record<string, string | und
 /** The sessions recorded for `dirs` by the chosen agent(s), newest first. */
 export async function findSessions(dirs: readonly string[], agent: AgentChoice = "auto", env: Record<string, string | undefined> = process.env): Promise<SessionFile[]> {
   const want = (a: Agent) => agent === "auto" || agent === a;
-  const [claude, codex, interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, aider, zed, continueSessions, vscode, goose, qwen, kimi, crush, openhands, deepcode, codewhale, omp, forge, pi, janus, reasonix, freehand, vibe, amazonq, codebuff, jcode, qoder] = await Promise.all([
+  const [claude, codex, interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, aider, zed, continueSessions, vscode, goose, qwen, kimi, crush, openhands, deepcode, codewhale, omp, forge, pi, janus, reasonix, freehand, vibe, amazonq, codebuff, jcode, qoder, droid] = await Promise.all([
     want("claude-code") ? findClaudeSessions(dirs, env) : [],
     want("codex") ? findCodexSessions(dirs, env) : [],
     want("open-interpreter") ? findCodexSessions(dirs, env, false, "open-interpreter") : [],
@@ -132,8 +135,9 @@ export async function findSessions(dirs: readonly string[], agent: AgentChoice =
     want("codebuff") ? findCodebuffSessions(dirs, env) : [],
     want("jcode") ? findJcodeSessions(dirs, env) : [],
     want("qoder") ? findQoderSessions(dirs, env) : [],
+    want("droid") ? findDroidSessions(dirs, env) : [],
   ]);
-  return [...claude, ...codex, ...interpreter, ...cursor, ...gemini, ...opencode, ...mimocode, ...copilot, ...cline, ...roo, ...kilo, ...aider, ...zed, ...continueSessions, ...vscode, ...goose, ...qwen, ...kimi, ...crush, ...openhands, ...codewhale, ...omp, ...forge, ...pi, ...janus, ...reasonix, ...freehand, ...deepcode, ...vibe, ...amazonq, ...codebuff, ...jcode, ...qoder].sort((a, b) => b.modified - a.modified);
+  return [...claude, ...codex, ...interpreter, ...cursor, ...gemini, ...opencode, ...mimocode, ...copilot, ...cline, ...roo, ...kilo, ...aider, ...zed, ...continueSessions, ...vscode, ...goose, ...qwen, ...kimi, ...crush, ...openhands, ...codewhale, ...omp, ...forge, ...pi, ...janus, ...reasonix, ...freehand, ...deepcode, ...vibe, ...amazonq, ...codebuff, ...jcode, ...qoder, ...droid].sort((a, b) => b.modified - a.modified);
 }
 
 /**
@@ -205,7 +209,9 @@ export async function loadSession(session: SessionFile, fallbackCwd: string, met
                                                         ? await loadJcodeSession(session, fallbackCwd, meta)
                                                         : agent === "qoder"
                                                           ? await loadQoderSession(session, fallbackCwd, meta)
-                                                          : await loadClaudeSession(session, fallbackCwd, meta ? { meta } : {});
+                                                          : agent === "droid"
+                                                            ? await loadDroidSession(session, fallbackCwd, meta)
+                                                            : await loadClaudeSession(session, fallbackCwd, meta ? { meta } : {});
   parsed.agent = agent;
   // Aider names its commits: git, when the repository has them, gives exact line counts and times.
   if (agent === "aider" && git) await aiderGitDetails(parsed, parsed.cwd ?? fallbackCwd, git).catch(() => false);
@@ -232,7 +238,7 @@ export async function nearestSessionFolder(
   if (ancestors.length === 0) return undefined;
   const real = await Promise.all(ancestors.map((a) => fs.realpath(a).catch(() => a)));
   const want = (a: Agent) => agent === "auto" || agent === a;
-  const [claude, codex, interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, aider, zed, continueSessions, vscode, goose, qwen, kimi, crush, openhands, deepcode, codewhale, omp, forge, pi, janus, reasonix, freehand, vibe, amazonq, codebuff, jcode, qoder] = await Promise.all([
+  const [claude, codex, interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, aider, zed, continueSessions, vscode, goose, qwen, kimi, crush, openhands, deepcode, codewhale, omp, forge, pi, janus, reasonix, freehand, vibe, amazonq, codebuff, jcode, qoder, droid] = await Promise.all([
     want("claude-code") ? Promise.all(ancestors.map((a, i) => findClaudeSessions([a, real[i]!], env))) : Promise.resolve([]),
     want("codex") ? findCodexSessions([...ancestors, ...real], env, true) : Promise.resolve([]),
     want("open-interpreter") ? findCodexSessions([...ancestors, ...real], env, true, "open-interpreter") : Promise.resolve([]),
@@ -291,8 +297,10 @@ export async function nearestSessionFolder(
     want("jcode") ? findJcodeSessions([...ancestors, ...real], env) : Promise.resolve([]),
     // Qoder CLI files sessions under the exact folder it ran in, as Claude Code does.
     want("qoder") ? Promise.all(ancestors.map((a, i) => findQoderSessions([a, real[i]!], env))) : Promise.resolve([]),
+    // Factory Droid CLI's sessions name their working folder in the transcript's first line.
+    want("droid") ? findDroidSessions([...ancestors, ...real], env) : Promise.resolve([]),
   ]);
-  const ranIn = new Set([...codex, ...interpreter, ...opencode, ...mimocode, ...copilot, ...cline, ...roo, ...kilo, ...aider, ...zed, ...continueSessions, ...vscode, ...goose, ...crush, ...openhands, ...codewhale, ...omp, ...forge, ...pi.flat(), ...janus.flat(), ...reasonix.flat(), ...freehand, ...deepcode, ...vibe, ...amazonq, ...codebuff, ...jcode].map((s) => (s.cwd ? path.resolve(s.cwd) : "")));
+  const ranIn = new Set([...codex, ...interpreter, ...opencode, ...mimocode, ...copilot, ...cline, ...roo, ...kilo, ...aider, ...zed, ...continueSessions, ...vscode, ...goose, ...crush, ...openhands, ...codewhale, ...omp, ...forge, ...pi.flat(), ...janus.flat(), ...reasonix.flat(), ...freehand, ...deepcode, ...vibe, ...amazonq, ...codebuff, ...jcode, ...droid].map((s) => (s.cwd ? path.resolve(s.cwd) : "")));
   for (let i = 0; i < ancestors.length; i++) {
     if ((claude[i]?.length ?? 0) > 0 || (cursor[i]?.length ?? 0) > 0 || (gemini[i]?.length ?? 0) > 0 || (qwen[i]?.length ?? 0) > 0 || (kimi[i]?.length ?? 0) > 0 || (pi[i]?.length ?? 0) > 0 || (janus[i]?.length ?? 0) > 0 || (reasonix[i]?.length ?? 0) > 0 || (qoder[i]?.length ?? 0) > 0 || ranIn.has(ancestors[i]!) || ranIn.has(real[i]!)) return ancestors[i];
   }
@@ -468,6 +476,10 @@ export async function newestSessionFolders(
   // Qoder CLI's transcripts carry the folder they ran in (the project folder name is lossy).
   if (agent === "auto" || agent === "qoder") {
     for (const c of await newestQoderFolders(env, max * 2)) found.push({ dir: c.dir, agent: "qoder", modified: c.modified });
+  }
+  // Factory Droid CLI's transcripts carry the folder they ran in in their summary line.
+  if (agent === "auto" || agent === "droid") {
+    for (const c of await newestDroidFolders(env, max * 2)) found.push({ dir: c.dir, agent: "droid", modified: c.modified });
   }
   // Aider keeps its history in the repository, with no list of repositories: no folder can be named from here.
   const seen = new Set<string>();
