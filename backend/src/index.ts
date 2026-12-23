@@ -14,6 +14,7 @@
  *                              activity overview as Markdown, one HTML file (--html) or JSON (--json)
  *   vibe-atlas files [dir]     the files agents edited most in the folder (--days, --agent, --limit, --json)
  *   vibe-atlas digest [dir]    what happened across agents in a period as text, JSON or a file (--html, --md)
+ *   vibe-atlas report [dir]    one folder report: stats, timeline, top files and sessions (--html, --md, --json)
  *   vibe-atlas compare <A> <B> compare two sessions of a folder side by side (--folder, --json)
  *   vibe-atlas agents [--json] which agents Vibe Atlas reads are on this machine: sessions found
  *                              (all folders), newest session time, and whether setup --write has a
@@ -45,6 +46,7 @@ import { buildStats, statsText } from "./activity-stats.ts";
 import { buildFiles, filesText } from "./activity-files.ts";
 import { buildOverviewExport, buildSessionExport, exportHtmlDoc, exportMarkdownDoc, type ExportDoc } from "./export-doc.ts";
 import { buildDigest, DEFAULT_DIGEST_DAYS, digestHtml, digestMarkdown, digestText } from "./activity-digest.ts";
+import { buildReport, DEFAULT_REPORT_DAYS, reportHtml, reportMarkdown } from "./activity-report.ts";
 import { compareSides, compareText, loadCompareSide } from "./session-compare.ts";
 import { agentsText, buildAgentsReport } from "./agent-list.ts";
 import { buildDoctorReport, doctorText, showHome } from "./doctor.ts";
@@ -416,6 +418,44 @@ async function main(): Promise<void> {
       return;
     }
     process.stdout.write(args.json ? `${JSON.stringify(digest)}\n` : `${digestText(digest, path.basename(store.base))}\n`);
+    return;
+  }
+
+  if (args.command === "report") {
+    // One folder report: the folder's sessions read once, then summed per agent, laid out by
+    // day, ranked by file and listed session by session (Markdown by default, --md, --html, --json).
+    const roots = [...new Set([base, store.base])];
+    const agent = args.agent ?? "auto";
+    const days = args.days ?? DEFAULT_REPORT_DAYS;
+    const now = Date.now();
+    const cutoff = now - days * 86_400_000;
+    const found = await findSessions(roots, agent);
+    // Sessions whose last write is before the window cannot have been running inside it.
+    const sessions = found.filter((s) => s.modified >= cutoff);
+    const runGit = gitRunner(store.base);
+    const isRepo = (await runGit(["rev-parse", "--is-inside-work-tree"]).catch(() => "")).trim() === "true";
+    const list = await listSessions(roots, {
+      agent,
+      limit: Infinity,
+      sessions,
+      promptCounts: true,
+      paths: true,
+      ...(isRepo ? { git: runGit } : { noGitReason: "this folder is not a git repository, and only git can show them." }),
+    });
+    const report = buildReport(store.base, list.rows, { agent, days, now });
+    const folder = path.basename(store.base) || store.base;
+    if (args.htmlFile !== undefined || args.mdFile !== undefined) {
+      const target = path.resolve((args.htmlFile ?? args.mdFile)!);
+      const html = args.htmlFile !== undefined;
+      const body = html ? reportHtml(report, folder, { version: VERSION }) : reportMarkdown(report, folder, { version: VERSION });
+      await fs.writeFile(target, body);
+      const kind = html ? "one self-contained HTML file (inline CSS, no scripts, loads nothing)" : "Markdown";
+      process.stdout.write(
+        `Wrote ${target} (${Math.max(1, Math.round(body.length / 1024))} KB): the activity report as ${kind}. Paths, counts, times and titles only; no prompts, file contents or command lines; tokens and keys masked.\n`,
+      );
+      return;
+    }
+    process.stdout.write(args.json ? `${JSON.stringify(report)}\n` : reportMarkdown(report, folder, { version: VERSION }));
     return;
   }
 

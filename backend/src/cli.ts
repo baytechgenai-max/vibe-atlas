@@ -3,7 +3,7 @@
  */
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "files" | "export" | "digest" | "compare" | "agents" | "doctor" | "setup";
+  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "files" | "export" | "digest" | "report" | "compare" | "agents" | "doctor" | "setup";
   /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). `export`: the same, or undefined for the folder's activity overview. */
   session?: string;
   /** `compare <A> <B>`: the two sessions to compare (numbers from `sessions`, ids, id prefixes or transcript paths). */
@@ -16,9 +16,9 @@ export interface CliOptions {
   all?: boolean;
   /** `recap --export <file>`: also write the recap as one self-contained HTML file (`.md`: GitHub Markdown). */
   exportFile?: string;
-  /** `export --html <file>` / `digest --html <file>`: write the document as one self-contained HTML file (inline CSS, no scripts, loads nothing). */
+  /** `export --html <file>` / `digest --html <file>` / `report --html <file>`: write the document as one self-contained HTML file (inline CSS, no scripts, loads nothing). */
   htmlFile?: string;
-  /** `export --md <file>` / `digest --md <file>`: write the document as Markdown (for export, Markdown to stdout is the default). */
+  /** `export --md <file>` / `digest --md <file>` / `report --md <file>`: write the document as Markdown (for export and report, Markdown to stdout is the default). */
   mdFile?: string;
   /** `recap --markdown`: print the review as GitHub Markdown (for a pull request) instead of the text recap. */
   markdown?: boolean;
@@ -26,7 +26,7 @@ export interface CliOptions {
   prompts?: boolean;
   /** `sessions --limit <n>` / `--all` (Infinity): how many rows; `search` / `files`: how many results (files). */
   limit?: number;
-  /** `timeline` / `stats` / `files` / `digest` `--days <n>`: only sessions that were running in the last N days (default for `digest`: 7). */
+  /** `timeline` / `stats` / `files` / `digest` / `report` `--days <n>`: only sessions that were running in the last N days (default for `digest`: 7; for `report`: 30). */
   days?: number;
   /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's, Gemini CLI's, OpenCode's, MiMo Code's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's, Aider's, Zed's, Continue's, VS Code Copilot Chat's, Goose's, Qwen Code's, Kimi CLI's, Crush's, OpenHands's and Codewhale's, oh-my-pi's, Forge's, pi's, Janus's and FreeHand's). */
   agent?: "claude-code" | "codex" | "open-interpreter" | "cursor" | "gemini" | "opencode" | "mimocode" | "copilot" | "cline" | "roo" | "kilo" | "aider" | "zed" | "continue" | "vscode" | "goose" | "qwen" | "kimi" | "crush" | "openhands" | "codewhale" | "omp" | "forge" | "pi" | "janus" | "reasonix" | "freehand" | "deepcode" | "vibe" | "amazon-q" | "codebuff" | "jcode" | "qoder" | "qodercn" | "droid" | "devin";
@@ -147,6 +147,17 @@ Usage:
                                   --html writes one self-contained HTML file (inline CSS, no
                                   scripts, loads nothing, print-friendly); --md writes Markdown;
                                   --json prints the same data (one of the three)
+  vibe-atlas report [dir]         one activity report for a folder over a period (default the
+                                  last 30 days): totals per agent, the day-by-day timeline
+                                  (sessions per day, oldest first), the top files and the sessions
+                                  list (time, agent, title, prompt count, files changed, commands).
+                                  Markdown to stdout by default; --md <file> writes Markdown,
+                                  --html <file> one self-contained HTML file (inline CSS, no
+                                  scripts, loads nothing, print-friendly), --json the combined
+                                  data; --days N and --agent ... filter it (one of --html, --md
+                                  and --json). Counts, times, titles and file paths only: no
+                                  prompts, file contents or command lines; secrets masked; the
+                                  home folder written ~
   vibe-atlas compare <A> <B> [--folder <dir>] [--json]
                                   compare two sessions of a folder side by side (numbers from
                                   'vibe-atlas sessions', ids or id prefixes): agent, title, time
@@ -457,7 +468,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--html":
       case "--md": {
         const value = argv[++i];
-        const example = argv[0] === "digest" ? "digest" : "export";
+        const example = argv[0] === "digest" ? "digest" : argv[0] === "report" ? "report" : "export";
         if (!value || value.startsWith("--")) throw new UsageError(`${arg} needs a file name, such as ${example}.${arg === "--html" ? "html" : "md"}.`);
         if (arg === "--html") options.htmlFile = value;
         else options.mdFile = value;
@@ -624,7 +635,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       options.session = rest[0];
     }
     options.dir = options.folder;
-  } else if (command === "scan" || command === "open" || command === "sessions" || command === "timeline" || command === "stats" || command === "files" || command === "digest" || command === "setup") {
+  } else if (command === "scan" || command === "open" || command === "sessions" || command === "timeline" || command === "stats" || command === "files" || command === "digest" || command === "report" || command === "setup") {
     options.command = command;
     options.dir = positional[1];
     if (positional.length > 2) throw new UsageError(`unexpected argument ${positional[2]}.`);
@@ -676,14 +687,17 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   } else if ((options.session !== undefined || options.git || options.exportFile !== undefined || options.markdown) && options.command !== "recap") {
     throw new UsageError("--session, --git, --since, --base, --head, --export and --markdown apply only to recap.");
   }
-  if ((options.htmlFile !== undefined || options.mdFile !== undefined) && options.command !== "export" && options.command !== "digest") {
-    throw new UsageError("--html and --md apply only to export and digest.");
+  if ((options.htmlFile !== undefined || options.mdFile !== undefined) && options.command !== "export" && options.command !== "digest" && options.command !== "report") {
+    throw new UsageError("--html and --md apply only to export, digest and report.");
   }
   if (options.htmlFile !== undefined && options.mdFile !== undefined) throw new UsageError("give one of --html and --md, once.");
-  // `export --json` still prints the document after writing the file; the digest's file is the
-  // whole output, so --json cannot come along.
+  // `export --json` still prints the document after writing the file; the digest's and the
+  // report's files are the whole output, so --json cannot come along.
   if (options.command === "digest" && options.json && (options.htmlFile !== undefined || options.mdFile !== undefined)) {
     throw new UsageError("--json, --html and --md each write the digest; use one.");
+  }
+  if (options.command === "report" && options.json && (options.htmlFile !== undefined || options.mdFile !== undefined)) {
+    throw new UsageError("--json, --html and --md each write the report; use one.");
   }
   if (options.head !== undefined && options.base === undefined) throw new UsageError("--head needs --base: the pull request's commits are base..head.");
   if (options.base !== undefined && options.since !== undefined) throw new UsageError("--base reads a range of commits and --since a time window; use one.");
@@ -691,14 +705,15 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   if (options.openMap && options.command !== "recap" && !listing) {
     throw new UsageError("--open applies only to recap and sessions.");
   }
-  if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline" && options.command !== "search" && options.command !== "stats" && options.command !== "files" && options.command !== "export" && options.command !== "digest" && !listing) {
-    throw new UsageError("--agent applies only to recap, sessions, timeline, search, stats, export, digest and files.");
+  if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline" && options.command !== "search" && options.command !== "stats" && options.command !== "files" && options.command !== "export" && options.command !== "digest" && options.command !== "report" && !listing) {
+    throw new UsageError("--agent applies only to recap, sessions, timeline, search, stats, export, digest, files and report.");
   }
-  if (options.days !== undefined && options.command !== "timeline" && options.command !== "stats" && options.command !== "files" && options.command !== "digest") {
-    throw new UsageError("--days applies only to timeline, stats, digest and files.");
+  if (options.days !== undefined && options.command !== "timeline" && options.command !== "stats" && options.command !== "files" && options.command !== "digest" && options.command !== "report") {
+    throw new UsageError("--days applies only to timeline, stats, digest, files and report.");
   }
-  // The digest is a period report: seven days unless --days says otherwise.
+  // The digest is a period report: seven days unless --days says otherwise; the report: thirty.
   if (options.command === "digest" && options.days === undefined) options.days = 7;
+  if (options.command === "report" && options.days === undefined) options.days = 30;
   if (options.folder !== undefined && options.command !== "search" && options.command !== "export" && options.command !== "compare") {
     throw new UsageError("--folder applies only to search, export and compare (name the folder with --folder <dir>).");
   }
@@ -734,6 +749,6 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   // `scan` and `export` exit at once, so there is nothing to watch.
   // `recap --open` serves the map like `open`; a plain recap prints and exits.
   const serves = options.command === "open" || ((options.command === "recap" || listing) && options.openMap);
-  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || options.command === "doctor" || options.command === "files" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
+  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || options.command === "doctor" || options.command === "files" || options.command === "report" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
   return options;
 }

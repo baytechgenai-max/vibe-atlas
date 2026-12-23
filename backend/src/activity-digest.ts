@@ -248,17 +248,17 @@ export interface DigestRenderOptions {
   home?: string;
 }
 
-const pluralCount = (count: number, word: string): string => `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
-const agentLabel = (agent: DigestAgent): string => AGENT_SHORT[agent] ?? agent;
-const escHtml = (text: string): string => text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+export const pluralCount = (count: number, word: string): string => `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
+export const agentLabel = (agent: DigestAgent): string => AGENT_SHORT[agent] ?? agent;
+export const escHtml = (text: string): string => text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /** Text safe in a Markdown table cell or heading: no newline, HTML and emphasis characters escaped. */
-function mdCell(text: string): string {
+export function mdCell(text: string): string {
   return text.replace(/\s*\n\s*/g, " ").replace(/[\\`*_[\]<>|#~]/g, (c) => `\\${c}`);
 }
 
 /** A path as inline code, safe in a table cell (GFM needs `\|` even inside code). */
-function mdCode(text: string): string {
+export function mdCode(text: string): string {
   const clean = text.replace(/\s*\n\s*/g, " ").replace(/\|/g, "\\|");
   const fence = clean.includes("`") ? "``" : "`";
   return `${fence}${fence === "``" ? " " : ""}${clean}${fence === "``" ? " " : ""}${fence}`;
@@ -343,7 +343,7 @@ export function digestMarkdown(digest: ActivityDigest, folderName?: string, opti
 
 // One self-contained page: inline CSS only, allowed by SHA-256 hash in a Content-Security-Policy
 // that blocks everything else; no <script>, no URL, no link or image; every value escaped.
-const DIGEST_STYLE = `
+export const DIGEST_STYLE = `
 :root{color-scheme:light dark;--bg:#fbfbfa;--fg:#1d1d1f;--muted:#6b6b70;--line:#e3e3e6;--card:#fff}
 @media (prefers-color-scheme:dark){:root{--bg:#141416;--fg:#ececef;--muted:#9a9aa2;--line:#2c2c31;--card:#1c1c20}}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
@@ -371,7 +371,7 @@ footer{margin-top:18pt}
 }
 `;
 
-const sha256 = (text: string): string => `'sha256-${createHash("sha256").update(text, "utf8").digest("base64")}'`;
+export const sha256 = (text: string): string => `'sha256-${createHash("sha256").update(text, "utf8").digest("base64")}'`;
 
 function digestHtmlPage(title: string, body: string[], options: DigestRenderOptions, digest: ActivityDigest): string {
   const csp = `default-src 'none'; style-src ${sha256(DIGEST_STYLE)}; base-uri 'none'; form-action 'none'`;

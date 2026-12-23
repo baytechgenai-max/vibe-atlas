@@ -424,12 +424,12 @@ describe("CLI flags: export [session-id|latest] [--folder DIR] [--agent A] [--ht
     expect(() => parseArgs(["export", "--md"], {})).toThrow("--md needs a file name");
     expect(() => parseArgs(["export", "a", "b"], {})).toThrow("unexpected argument b");
     expect(() => parseArgs(["export", "latest", "--session", "x"], {})).toThrow("give the session once");
-    expect(() => parseArgs(["recap", "--html", "x.html"], {})).toThrow("--html and --md apply only to export and digest.");
-    expect(() => parseArgs(["sessions", "--md", "x.md"], {})).toThrow("--html and --md apply only to export and digest.");
+    expect(() => parseArgs(["recap", "--html", "x.html"], {})).toThrow("--html and --md apply only to export, digest and report.");
+    expect(() => parseArgs(["sessions", "--md", "x.md"], {})).toThrow("--html and --md apply only to export, digest and report.");
     expect(() => parseArgs(["export", "--export", "x.html"], {})).toThrow("apply only to recap");
     expect(() => parseArgs(["export", "--markdown"], {})).toThrow("apply only to recap");
     expect(() => parseArgs(["export", "--git"], {})).toThrow("apply only to recap");
-    expect(() => parseArgs(["export", "--days", "2"], {})).toThrow("--days applies only to timeline, stats, digest and files.");
+    expect(() => parseArgs(["export", "--days", "2"], {})).toThrow("--days applies only to timeline, stats, digest, files and report.");
     expect(() => parseArgs(["export", "--open"], {})).toThrow("--open applies only to recap and sessions.");
     expect(() => parseArgs(["export", "--limit", "3"], {})).toThrow("--limit applies only to sessions, search and files.");
     expect(() => parseArgs(["export", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");

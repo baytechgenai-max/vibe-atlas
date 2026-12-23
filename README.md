@@ -323,6 +323,7 @@ node <clone>/backend/dist/index.js agents                   # which agents are o
 node <clone>/backend/dist/index.js doctor                   # is my setup healthy? config, entries, paths and data folder
 node <clone>/backend/dist/index.js files . --days 7         # the files agents edited most across sessions
 node <clone>/backend/dist/index.js digest . --html digest.html   # the period report as one page to open
+node <clone>/backend/dist/index.js report . --days 30 --html report.html   # one folder report: stats, timeline, top files, sessions
 ```
 
 ```text
@@ -657,6 +658,96 @@ and write a `Wrote <file> (... KB)` note. `--html` and `--md` cannot be combined
 Privacy is the same: counts, times, titles and file paths only — never prompt text, file
 contents or a command line; tokens and keys are masked and the home folder is written `~` in
 titles and paths.
+
+### One folder report (`report`)
+
+`report` is the folder's activity in one place: over the last N days (30 by default) it shows the
+header (folder, period, agent filter), the totals per agent, the day-by-day timeline (sessions
+per day, oldest first), the top files and the sessions list (time, agent, title, prompt count,
+files changed, commands). It reads the folder's sessions once and runs the same `buildStats`,
+`buildTimeline` and `buildDigest` builders as `stats`, `timeline` and `digest` over them, so the
+four sections agree with those reports (no new queries). `--days N` and `--agent <a>` filter
+every section the same way.
+
+Markdown goes to stdout by default; `--md <file>` writes it to a file, `--html <file>` writes one
+self-contained HTML page (inline CSS, no scripts, no external requests, every value escaped,
+print-friendly), and `--json` prints the combined object for scripts; give one of `--html`,
+`--md` and `--json`.
+
+```sh
+node <clone>/backend/dist/index.js report . --days 30
+node <clone>/backend/dist/index.js report . --days 30 --html report.html   # one page to open or print
+node <clone>/backend/dist/index.js report . --days 30 --md report.md       # the same as Markdown
+node <clone>/backend/dist/index.js report . --agent codex --json
+```
+
+```text
+# Activity report in my project in the last 30 days
+
+4 sessions over 3 days by 2 agents · 5 prompts · 8 files changed · 2 commands.
+
+## Totals by agent
+
+| Agent | Sessions | Prompts | Files changed | Commands | Active days | Avg session |
+|---|--:|--:|--:|--:|--:|--:|
+| Claude Code | 2 | 3 | 4 | 2 | 2 | 4 min |
+| Codex | 2 | 2 | 4 | 0 | 2 | 6 min |
+| **Total** | **4** | **5** | **8** | **2** | **3** | **5 min** |
+
+## Timeline
+
+| Date | Sessions | Agents | Prompts | Files changed | Commands |
+|---|---:|---|---:|---:|---:|
+| 2026-12-15 | 2 | Claude Code, Codex | 3 | 4 | 1 |
+| 2026-12-16 | 1 | Claude Code | 1 | 2 | 1 |
+| 2026-12-17 | 1 | Codex | 1 | 2 | 0 |
+
+## Top files
+
+| # | File | Sessions | Agents |
+|--:|---|--:|---|
+| 1 | `src/api/a.ts` | 3 | Claude Code, Codex |
+| 2 | `README.md` | 2 | Claude Code |
+| 3 | `lib/x.ts` | 2 | Codex |
+| 4 | `src/util.ts` | 1 | Codex |
+
+## Sessions
+
+| Time | Agent | Title | Prompts | Files changed | Commands |
+|---|---|---|---:|---:|---:|
+| 2026-12-15 10:05–10:10 | Claude Code | 2 files edited in src/api, (top level) | 2 | 2 | 1 |
+| 2026-12-15 10:08–10:15 | Codex | 2 files edited in lib, src/api | 1 | 2 | 0 |
+| 2026-12-16 09:01–09:04 | Claude Code | 2 files edited in src/api, (top level) | 1 | 2 | 1 |
+| 2026-12-17 11:00–11:05 | Codex | 2 files edited in lib, src | 1 | 2 | 0 |
+
+Files touched = files edited in the folder plus files its shell commands changed (from git).
+Prompts are counted where the transcript records them (Claude Code, Codex, Open Interpreter); "-" where the agent's reader does not. Days are local days sessions started on.
+
+---
+
+Made with `vibe-atlas report` 0.1.0 on 2026-12-18. Paths, counts, times and titles only: no prompts, file contents or command lines; tokens and keys masked; the home folder written `~`.
+```
+
+_(Synthetic sessions, not a real project.)_ The totals per agent are the `stats` rows (sessions,
+prompts, files changed, commands, active days, average session length), with a Total row; the
+timeline is the `timeline` days (sessions, agents, prompts, files changed and commands per day);
+the top files are the `digest`'s `topFiles` (most sessions first, ties by path); the sessions
+list is every session in the period, oldest first, with its local date and time range. An empty
+folder prints `No agent sessions found for <folder> in the last 30 days.` and no tables (JSON:
+`total: 0`, `stats.agents: []`, `timeline.days: []`, `topFiles: []`, `sessions: []`).
+
+The HTML page has the same four sections as tables: title with the folder, period and agent
+filter, a summary line, Totals by agent, Timeline, Top files and Sessions. It loads nothing: CSS
+inline and allowed by SHA-256 hash in a Content-Security-Policy (`default-src 'none'`), no script
+tag and no URL, every value escaped (a file named `src/<script>alert(1).ts` is written
+`src/&lt;script&gt;alert(1).ts`), and a print stylesheet (white page, 16 mm margin, rows kept
+whole). `--html` and `--md` write a `Wrote <file> (... KB)` note and cannot be combined with
+`--json` (`--json, --html and --md each write the report; use one.`). The JSON is the combined
+object: `{ root, agent, windowDays, from, to, total, stats, timeline, topFiles, sessions, ms }`.
+
+Privacy is the same as `digest`: counts, times, titles and file paths only — never prompt text,
+file contents or a command line; tokens and keys are masked and the home folder is written `~` in
+the folder name, titles and paths.
 
 ### Compare two sessions (`compare`)
 
