@@ -291,7 +291,7 @@ describe("Janus session files on disk", () => {
 
   test("--agent janus parses; an unknown agent lists janus; findSessions with --agent janus and auto", async () => {
     expect(parseArgs(["recap", "--agent", "janus"], {}).agent).toBe("janus");
-    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/claude, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff, jcode, qoder, qodercn or droid/);
+    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/claude, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, aider, zed, continue, vscode, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff, jcode, qoder, qodercn, droid or devin/);
     expect((await findSessions([ROOT], "janus", env)).map((s) => s.id)).toEqual([FORK_ID, MAIN_ID]);
     expect((await findSessions([ROOT], "auto", env)).filter((s) => s.agent === "janus").map((s) => s.id)).toEqual([FORK_ID, MAIN_ID]);
     expect(await findSessions([ROOT], "codex", env)).toEqual([]);

@@ -390,7 +390,7 @@ describe("Factory Droid CLI paths and names, per system", () => {
 
   test("--agent droid is accepted; the unknown-agent message names it; setup --write droid parses", () => {
     expect(parseArgs(["recap", "--agent", "droid"], {})).toMatchObject({ agent: "droid" });
-    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/codebuff, jcode, qoder, qodercn or droid/);
+    expect(() => parseArgs(["recap", "--agent", "windsurf"], {})).toThrow(/codebuff, jcode, qoder, qodercn, droid or devin/);
     expect(parseArgs(["setup", "--write", "droid"], {})).toMatchObject({ setupWrite: { action: "write", agent: "droid" } });
     expect(parseArgs(["setup", "--remove", "droid"], {})).toMatchObject({ setupWrite: { action: "remove", agent: "droid" } });
   });
@@ -516,7 +516,7 @@ describe("Factory Droid CLI sessions on disk", () => {
     expect(text).toContain("Factory Droid CLI");
     expect(text).toContain("Handle empty arguments");
     const none = await unguarded(() => listSessions([path.join(tmp, "elsewhere")], { agent: "droid", limit: 20, env }));
-    expect(sessionsText(none, "elsewhere")).toContain("Codebuff, jcode, Qoder CLI, Qoder CLI CN or Factory Droid CLI session found for elsewhere");
+    expect(sessionsText(none, "elsewhere")).toContain("Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI or Devin CLI session found for elsewhere");
   });
 
   test("a file with a session_start line but no message records is still listed and read as an empty session", async () => {

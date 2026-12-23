@@ -509,6 +509,17 @@
  *   `droid mcp add` writes the user file. `${NAME}` is expanded in env values, headers values and oauth client id /
  *   secret only (not command, args or url). A stdio server starts in the folder droid runs in, so the entry has no
  *   `--root`. The binary has no `ui://`, `mcp-ui` or `ext-apps` handling, so the tools answer in text.
+ * - Devin CLI (`devin` 3000.18.2, published 2026-12-23; the `devin` command; Cognition's terminal agent, formerly
+ *   Windsurf's local agent; read from its npm package, bundled docs and binary strings, and run read-only in a
+ *   scratch HOME to see the files it writes). Its user config folder is `~/.config/devin` (`$XDG_CONFIG_HOME/devin`
+ *   when set; `%APPDATA%\devin` on Windows), and its user MCP servers are `mcpServers` in
+ *   `<config>/mcp_config.json` (docs "MCP Configuration"; the changelog: dedicated files since 3000.3). A project's
+ *   `.devin/mcp_config.json` and `.devin/mcp_config.local.json` add more and win by name; `devin mcp add` writes the
+ *   local file by default and `-s user` the user file. An entry is `{ command, args, env?, disabled? }` for stdio
+ *   (with `transport: "stdio"` as `devin mcp add` writes it) or `{ url, transport?, headers?, oauth..., disabled? }`
+ *   for a URL. `${env:VAR}`, `${file:path}` and `${VAR}` are expanded in the file, so a command or argument with
+ *   `${` is refused. A stdio server starts in the folder devin runs in, so the entry has no `--root`. The CLI reads
+ *   no `ui://` resources (its MCP client is text), so the tools answer in text with the link to the map.
  *
  * Agents Atlas reads that have no MCP client (so there is no config file to write):
  * - Aider (`aider-chat`): read in github.com/Aider-AI/aider at tag v0.86.2 (the newest release tag on
@@ -526,7 +537,7 @@ import { qodercnConfigDirName } from "./qodercn-session.ts";
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "janus", "reasonix", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "qoder", "qodercn", "droid", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "janus", "reasonix", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "qoder", "qodercn", "droid", "devin", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 /** Agents Atlas reads whose own tool has no MCP client: `setup --write` names them, writes nothing and says why. */
 export const NO_MCP_AGENTS = ["aider"] as const;
@@ -568,6 +579,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   qoder: "Qoder CLI",
   qodercn: "Qoder CLI CN",
   droid: "Factory Droid CLI",
+  devin: "Devin CLI",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
 };
@@ -581,6 +593,8 @@ export class ConfigError extends Error {}
 export interface StdioEntry {
   /** `stdio` (Claude Code, VS Code) or `local` (Copilot CLI's own word; it accepts both). */
   type?: "stdio" | "local";
+  /** Devin CLI's own word for a local server: `devin mcp add` writes `transport: "stdio"` (an entry with no transport is stdio too). */
+  transport?: "stdio";
   command: string;
   args: string[];
   /** Claude Desktop through npx only: the PATH npx needs to find Node (setup.ts, claudeDesktopServer). */
@@ -832,6 +846,15 @@ export function droidHomeFor(p: path.PlatformPath, home: string, env: Record<str
   return p.join(override ? p.resolve(override) : home, ".factory").normalize("NFC");
 }
 
+/**
+ * Devin CLI's user config folder (`~/.config/devin`; docs "MCP Configuration": `%APPDATA%\devin` on Windows):
+ * `$XDG_CONFIG_HOME/devin` when set, else the home folder joined with `.config` / `AppData\Roaming` (and `devin`).
+ */
+export function devinConfigDirFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>): string {
+  if (p === path.win32) return p.join(env.APPDATA || p.join(home, "AppData", "Roaming"), "devin").normalize("NFC");
+  return p.join(env.XDG_CONFIG_HOME || p.join(home, ".config"), "devin").normalize("NFC");
+}
+
 /** Crush's global config folder (`GlobalConfig`): `$CRUSH_GLOBAL_CONFIG`, else `crush` in `$XDG_CONFIG_HOME` or `~/.config` (Windows too). */
 export function crushConfigDirFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>): string {
   return env.CRUSH_GLOBAL_CONFIG || p.join(env.XDG_CONFIG_HOME || p.join(home, ".config"), "crush");
@@ -1032,6 +1055,9 @@ export const QODERCN_KEEP = QODER_KEEP;
 /** Factory Droid CLI's entry keys that are the user's (docs "Harness MCP" schema: transport, env, remote fields, OAuth, switches and tuning). */
 export const DROID_KEEP = ["type", "env", "disabled", "enabledTools", "disabledTools", "timeout", "connectTimeout", "url", "headers", "oauth"] as const;
 
+/** Devin CLI's entry keys that are the user's (docs "MCP Configuration": env, disabled, disabledTools, remote fields and OAuth). */
+export const DEVIN_KEEP = ["env", "disabled", "disabledTools", "url", "headers", "oauthClientId", "oauthClientSecret", "oauthResource", "oauthScopes"] as const;
+
 /** Amazon Q's entry keys that are the user's (`q mcp add` itself writes `env`, `timeout` and `disabled` on every entry). */
 export const AMAZONQ_KEEP = ["disabled", "env", "timeout"] as const;
 
@@ -1094,6 +1120,9 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
     case "droid":
       // Factory Droid CLI's user MCP file: ~/.factory/mcp.json, or $FACTORY_HOME_OVERRIDE/.factory/mcp.json when set.
       return p.join(droidHomeFor(p, home, env), "mcp.json");
+    case "devin":
+      // Devin CLI's user MCP file: ~/.config/devin/mcp_config.json ($XDG_CONFIG_HOME; %APPDATA%\devin on Windows).
+      return p.join(devinConfigDirFor(p, home, env), "mcp_config.json");
     case "opencode":
       return openCodeFile(p, options.global ? openCodeConfigDir(p, home, env) : input.project, options.exists);
     case "mimocode":
@@ -1177,6 +1206,8 @@ export function entryFor(agent: WriteAgent, input: SetupInput, global = false): 
   if (agent === "vscode") return { type: "stdio", ...projectServer(input) };
   const [command, ...args] = serverArgs(input);
   if (agent === "copilot") return { type: "local", command: command!, args, tools: ["*"] };
+  // Devin CLI: what `devin mcp add` writes for a local server: { command, args, transport: "stdio" }; no --root (starts in the folder devin runs in).
+  if (agent === "devin") return { command: command!, args, transport: "stdio" };
   // Crush: a terminal agent that starts the server in its workspace folder; it expands $, backquotes and backslashes in both.
   if (agent === "crush") return { type: "stdio", command: crushLiteral(command!), args: args.map(crushLiteral) };
   return agent === "claude-code" ? { type: "stdio", command: command!, args } : { command: command!, args };
@@ -1192,7 +1223,7 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
     trailingCommas: agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "zed" || agent === "qoder" || agent === "qodercn" || agent === "droid",
     key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : agent === "codewhale" || agent === "jcode" ? "servers" : agent === "freehand" ? "mcp_servers" : "mcpServers",
     entry: entryFor(agent, input, options.global),
-    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "mimocode" ? { keep: MIMOCODE_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : agent === "pi" ? { keep: PI_KEEP } : agent === "janus" ? { keep: JANUS_KEEP } : agent === "freehand" ? { keep: FREEHAND_KEEP } : agent === "amazon-q" ? { keep: AMAZONQ_KEEP } : agent === "jcode" ? { keep: JCODE_KEEP } : agent === "qoder" ? { keep: QODER_KEEP } : agent === "qodercn" ? { keep: QODERCN_KEEP } : agent === "droid" ? { keep: DROID_KEEP } : {}),
+    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "mimocode" ? { keep: MIMOCODE_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : agent === "pi" ? { keep: PI_KEEP } : agent === "janus" ? { keep: JANUS_KEEP } : agent === "freehand" ? { keep: FREEHAND_KEEP } : agent === "amazon-q" ? { keep: AMAZONQ_KEEP } : agent === "jcode" ? { keep: JCODE_KEEP } : agent === "qoder" ? { keep: QODER_KEEP } : agent === "qodercn" ? { keep: QODERCN_KEEP } : agent === "droid" ? { keep: DROID_KEEP } : agent === "devin" ? { keep: DEVIN_KEEP } : {}),
   };
 }
 
@@ -2546,6 +2577,12 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("Move or copy Vibe Atlas to a folder without ${ in its path, or add the entry by hand (vibe-atlas setup prints it).");
     return 1;
   }
+  // Devin CLI expands ${env:VAR}, ${file:path} and ${VAR} in its MCP config, command and arguments included.
+  if (action === "write" && agent === "devin" && [(t.entry as StdioEntry).command, ...(t.entry as StdioEntry).args].some((word) => word.includes("${"))) {
+    say("Devin CLI expands ${...} in its MCP config as a variable, and a path here has one, so the entry would start the wrong thing. Nothing changed.");
+    say("Move or copy Vibe Atlas to a folder without ${ in its path, or add the entry by hand (vibe-atlas setup prints it).");
+    return 1;
+  }
   if (action === "write" && (agent === "copilot" || rootFile) && [(t.entry as StdioEntry).command, ...(t.entry as StdioEntry).args].some((word) => word.includes("$"))) {
     say(`${label} reads $ in a server's command and arguments as an environment variable, and a path here has one, so the entry would start the wrong thing. Nothing changed.`);
     say("Move or copy Vibe Atlas to a folder without a $ in its path, or add the entry by hand (vibe-atlas setup prints it).");
@@ -2955,6 +2992,15 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("A project's (or an ancestor folder's) .factory/mcp.json entry of the same name wins there; droid mcp remove only removes user-level servers, so edit the project file to take that one out.");
     say("Factory Droid draws no MCP Apps views (the binary reads no ui:// resources), so the map does not draw in its chat: the tools answer in text, with the link to open the map in your browser.");
     say("Factory Droid users can recap too: vibe-atlas recap --agent droid reads what a Factory Droid session there touched (its JSONL transcripts under ~/.factory/sessions).");
+    return 0;
+  }
+  if (agent === "devin") {
+    say("That is Devin CLI's user MCP file (~/.config/devin/mcp_config.json; $XDG_CONFIG_HOME/devin/mcp_config.json when set, %APPDATA%\\devin\\mcp_config.json on Windows): it applies to every project,");
+    say("and Devin CLI starts a stdio server in the folder devin runs in, so it maps that folder. Start devin in your project and ask it to \"show me the atlas\";");
+    say("devin mcp list (or /mcp in a session) shows the server.");
+    say("A project's .devin/mcp_config.json or .devin/mcp_config.local.json entry of the same name wins there; devin mcp add writes the local file by default (add -s user to write this user file).");
+    say("Devin CLI draws no MCP Apps views (it reads no ui:// resources), so the map does not draw in its chat: the tools answer in text, with the link to open the map in your browser.");
+    say("Devin CLI users can recap too: vibe-atlas recap --agent devin reads what a Devin CLI session there touched (its sessions.db, or its file store under ~/.local/share/devin/cli/sessions).");
     return 0;
   }
   if (agent === "amazon-q") {
