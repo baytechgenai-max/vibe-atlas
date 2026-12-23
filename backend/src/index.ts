@@ -13,6 +13,9 @@
  *   vibe-atlas export [session-id|latest] [--folder <dir>]  a session's recap or the folder's
  *                              activity overview as Markdown, one HTML file (--html) or JSON (--json)
  *   vibe-atlas compare <A> <B> compare two sessions of a folder side by side (--folder, --json)
+ *   vibe-atlas agents [--json] which agents Vibe Atlas reads are on this machine: sessions found
+ *                              (all folders), newest session time, and whether setup --write has a
+ *                              config entry for each (counts, times and labels only)
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
@@ -37,6 +40,7 @@ import { buildStats, statsText } from "./activity-stats.ts";
 import { buildOverviewExport, buildSessionExport, exportHtmlDoc, exportMarkdownDoc, type ExportDoc } from "./export-doc.ts";
 import { buildDigest, DEFAULT_DIGEST_DAYS, digestText } from "./activity-digest.ts";
 import { compareSides, compareText, loadCompareSide } from "./session-compare.ts";
+import { agentsText, buildAgentsReport } from "./agent-list.ts";
 import { exportHtml } from "./recap-export.ts";
 import { exportMarkdown } from "./recap-markdown.ts";
 import { gitRunner, runRecap, type RecapRun } from "./recap-run.ts";
@@ -169,6 +173,13 @@ async function main(): Promise<void> {
       ...(args.limit !== undefined ? { limit: args.limit } : {}),
     });
     process.stdout.write(args.json ? `${JSON.stringify(result)}\n` : `${searchText(result)}\n`);
+    return;
+  }
+
+  // `agents` reads session folders and setup's config files only: no scan, no git, no map.
+  if (args.command === "agents") {
+    const report = await buildAgentsReport();
+    process.stdout.write(args.json ? `${JSON.stringify(report)}\n` : `${agentsText(report)}\n`);
     return;
   }
 

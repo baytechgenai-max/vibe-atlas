@@ -322,6 +322,28 @@ export async function findCursorSessions(dirs: readonly string[], env: Record<st
 }
 
 /**
+ * Every Cursor session on this machine (all project folders), newest first. Cursor's project
+ * folder names are lossy (a path with runs of other characters turned into `-`), so the folder a
+ * session ran in is not known here: `cwd` is left unset.
+ */
+export async function findAllCursorSessions(env: Record<string, string | undefined> = process.env): Promise<SessionFile[]> {
+  const projects = path.join(cursorHome(env), "projects");
+  const found = new Map<string, SessionFile>();
+  for (const name of await fs.readdir(projects).catch(() => [] as string[])) {
+    const folder = path.join(projects, name, "agent-transcripts");
+    for (const id of await fs.readdir(folder).catch(() => [] as string[])) {
+      const file = path.join(folder, id, `${id}.jsonl`);
+      const stat = await fs.stat(file).catch(() => null);
+      if (!stat?.isFile() || found.has(file)) continue;
+      const subDir = path.join(folder, id, "subagents");
+      const children = (await fs.readdir(subDir).catch(() => [] as string[])).filter((f) => f.endsWith(".jsonl")).sort().map((f) => path.join(subDir, f));
+      found.set(file, { id, file, modified: stat.mtimeMs, agent: "cursor", ...(children.length > 0 ? { children } : {}) });
+    }
+  }
+  return [...found.values()].sort((a, b) => b.modified - a.modified);
+}
+
+/**
  * Reads a Cursor session and its sub-agents' transcripts. The session ends at the transcript's
  * last write when that is later than its last turn's time (calls in a turn share its minute).
  */

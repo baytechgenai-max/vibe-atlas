@@ -3,7 +3,7 @@
  */
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "export" | "digest" | "compare" | "setup";
+  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "export" | "digest" | "compare" | "agents" | "setup";
   /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). `export`: the same, or undefined for the folder's activity overview. */
   session?: string;
   /** `compare <A> <B>`: the two sessions to compare (numbers from `sessions`, ids, id prefixes or transcript paths). */
@@ -147,6 +147,13 @@ Usage:
                                   commands only one has, the prompt count difference and whether
                                   one can continue the other (same agent and folder). Paths,
                                   counts and masked commands only; never prompt text or outputs
+  vibe-atlas agents [--json]      which agents Vibe Atlas reads are on this machine: every agent
+                                  in a fixed order, how many sessions it recorded in any folder
+                                  on this machine, the newest session's last write (or none), and
+                                  whether setup --write has a vibe-atlas config entry for it (yes
+                                  or no). Text: an aligned table with a total row; --json for
+                                  scripts. Counts, times and labels only: no titles, prompts or
+                                  file paths
   vibe-atlas recap [dir] <n|id>   recap session number n from that list (or an id prefix)
   vibe-atlas recap --export <file.html|file.md>
                                   also write the recap and its replay as one HTML file to share,
@@ -602,6 +609,9 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     options.command = command;
     options.dir = positional[1];
     if (positional.length > 2) throw new UsageError(`unexpected argument ${positional[2]}.`);
+  } else if (command === "agents") {
+    options.command = command;
+    if (positional.length > 1) throw new UsageError(`unexpected argument ${positional[1]}.`);
   } else if (command === "search") {
     options.command = command;
     const rest = positional.slice(1);
@@ -695,6 +705,6 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   // `scan` and `export` exit at once, so there is nothing to watch.
   // `recap --open` serves the map like `open`; a plain recap prints and exits.
   const serves = options.command === "open" || ((options.command === "recap" || listing) && options.openMap);
-  options.live = options.command === "scan" || options.command === "export" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
+  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
   return options;
 }

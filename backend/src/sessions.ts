@@ -7,7 +7,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { findCodexSessions, isOpenInterpreterSessionFile, loadCodexSession, readCodexHead } from "./codex-session.ts";
-import { findCursorSessions, isCursorTranscript, loadCursorSession } from "./cursor-session.ts";
+import { findAllCursorSessions, findCursorSessions, isCursorTranscript, loadCursorSession } from "./cursor-session.ts";
 import { findGeminiSessions, isGeminiSession, loadGeminiSession, newestGeminiFolders } from "./gemini-session.ts";
 import { findMiMoCodeSessions, findOpenCodeSessions, loadMiMoCodeSession, loadOpenCodeSession, newestMiMoCodeFolders, newestOpenCodeFolders } from "./opencode-session.ts";
 import { findClineSessions, isClineTaskFile, loadClineSession, newestClineFolders } from "./cline-session.ts";
@@ -146,6 +146,23 @@ export async function findSessions(dirs: readonly string[], agent: AgentChoice =
     want("devin") ? findDevinSessions(dirs, env) : [],
   ]);
   return [...claude, ...codex, ...interpreter, ...cursor, ...gemini, ...opencode, ...mimocode, ...copilot, ...cline, ...roo, ...kilo, ...aider, ...zed, ...continueSessions, ...vscode, ...goose, ...qwen, ...kimi, ...crush, ...openhands, ...codewhale, ...omp, ...forge, ...pi, ...janus, ...reasonix, ...freehand, ...deepcode, ...vibe, ...amazonq, ...codebuff, ...jcode, ...qoder, ...qodercn, ...droid, ...devin].sort((a, b) => b.modified - a.modified);
+}
+
+/** How many folders a machine-wide walk asks each reader for: all of them, in practice. */
+const ALL_FOLDERS = 1_000_000;
+
+/**
+ * Every session `agent` recorded anywhere on this machine (all folders), newest first: the
+ * machine-wide walk `search` uses (`newestSessionFolders`, with no cap) then `findSessions`.
+ * Cursor's project folders cannot be named back from their file names, so its own reader lists
+ * every transcript instead. Aider's history lives in each repository and nothing lists those
+ * repositories, so it finds none without a folder.
+ */
+export async function findAllSessions(agent: Agent, env: Record<string, string | undefined> = process.env): Promise<SessionFile[]> {
+  if (agent === "cursor") return findAllCursorSessions(env);
+  const dirs = (await newestSessionFolders(agent, env, ALL_FOLDERS)).map((f) => f.dir);
+  if (dirs.length === 0) return [];
+  return findSessions([...new Set(dirs)], agent, env);
 }
 
 /**

@@ -312,6 +312,7 @@ node <clone>/backend/dist/index.js recap . 2 --markdown     # the checklist and 
 node <clone>/backend/dist/index.js export latest --html recap.html   # one session's recap, or a folder digest, as a file to open
 node <clone>/backend/dist/index.js export --folder . --html digest.html   # the folder's activity overview
 node <clone>/backend/dist/index.js compare . 1 2            # two sessions side by side, and what differs
+node <clone>/backend/dist/index.js agents                   # which agents are on this machine, and how much each has
 ```
 
 ```text
@@ -368,6 +369,11 @@ commands changed (from git), flags worth a look, and a title.
   Markdown with `--md <file>` or plain stdout; with no session, `vibe-atlas export --folder .`
   writes the folder's activity overview (sessions, agents, files edited, hotspots). `--json`
   prints the same data. [Below](#export-a-recap-or-a-folder-digest-export).
+- **Which agents do I have on this machine?** `vibe-atlas agents` lists every agent Vibe Atlas
+  reads, in a fixed order, with how many sessions it recorded in any folder on this machine, the
+  newest session's time (or `none`) and whether `setup --write` has a `vibe-atlas` config entry
+  for it (`yes`/`no`). Counts, times and labels only: no titles, prompts or file paths.
+  [Below](#which-agents-are-on-this-machine-agents).
 - **Fast on big histories:** transcripts are streamed as bytes and only the lines that matter are
   decoded; a list skips the results of reads and commands. On this machine (load 60-100, shared):
   216 sessions (61 MB) listed in 0.2 s (20 rows) and 0.9 s (all); 11 sessions (792 MB with
@@ -671,6 +677,46 @@ Identical sessions print `No differences: ...`; outside a git repository files c
 commands are `not counted` and JSON has `byCommandsNote`. An unknown id or number fails with
 `No session matches "<id>"` or `there is no #<n>`. Privacy is the recap's: paths, counts and
 masked commands only; never prompt text, tool outputs or file contents.
+
+### Which agents are on this machine (`agents`)
+
+`agents` answers "which agents do I have on this machine, and which are set up for Vibe Atlas?":
+every agent Vibe Atlas reads, in the same order as `AGENT_LABELS`, with the sessions it recorded in
+any folder on this machine (the same per-agent lookup `sessions` and `timeline` use, walked over
+every folder the reader can name), the newest session's last write (or `none`), and whether
+`setup --write` has a `vibe-atlas` config entry for it (the config files setup's table names for
+that agent are read and checked the way setup reads them; `yes` or `no`). Aider has no MCP client,
+so setup writes nothing for it. Cursor's transcripts do not name their folder, so its sessions are
+counted directly from its project folders; Aider's history lives in each repository and nothing
+lists those repositories, so it finds none without a folder.
+
+```sh
+node <clone>/backend/dist/index.js agents
+node <clone>/backend/dist/index.js agents --json
+```
+
+```text
+Agents Vibe Atlas reads on this machine: 36 agents, 3 sessions across 2 agents, 1 with a vibe-atlas config entry.
+
+  agent             sessions            newest  config
+  Claude Code              2  2026-12-24 10:05  yes
+  Codex                    1  2026-12-23 10:05  no
+  Open Interpreter         0              none  no
+  Cursor                   0              none  no
+  ...
+  Total                    3  2026-12-24 10:05  1 yes
+
+sessions = recorded in any folder on this machine; newest = the newest session's last write (local time), or none.
+config = a vibe-atlas entry in the file(s) setup --write edits for that agent (yes or no; no paths are shown).
+```
+
+_(Synthetic sessions, not a real machine.)_ The table is aligned: `sessions` and `newest` end at
+the header's right edge, `config` starts at its left edge; the `Total` row sums the sessions,
+shows the newest session across all agents and counts the `yes` entries. JSON is
+`{ agents, total, withSessions, withConfig }`: each agent has `agent`, `label`, `sessions`,
+`newest` (Unix ms, or `null`) and `config` (boolean), in `AGENT_LABELS` order. Privacy: counts,
+times and labels only; no titles, prompts, transcript paths or config paths appear in the text or
+the JSON.
 
 ### What a recap says
 
