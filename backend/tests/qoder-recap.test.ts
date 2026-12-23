@@ -244,7 +244,7 @@ describe("Qoder CLI paths and names, per system", () => {
     });
     // VIBE_ATLAS_QODER_DIR (ours) wins, for tests and unusual installs; it is NFC-normalized too.
     expect(qoderHomeDir({ HOME: "/home/ana", VIBE_ATLAS_QODER_DIR: "/tmp/q" }, "linux")).toBe(path.resolve("/tmp/q"));
-    expect(qoderHomeDir({ HOME: "/home/ana", VIBE_ATLAS_QODER_DIR: "/tmp/e\u0301quipe" }, "linux")).toBe("/tmp/\u00e9quipe");
+    expect(qoderHomeDir({ HOME: "/home/ana", VIBE_ATLAS_QODER_DIR: "/tmp/e\u0301quipe" }, "linux")).toBe(path.resolve("/tmp/\u00e9quipe"));
   });
 
   test("the folder name: valid names kept (NFC), refused names fall back to .qoder", () => {
@@ -784,7 +784,7 @@ describe("Qoder CLI shell results: PowerShell tail footers and parallel tool res
   test("parallel tool results: each block reads its own toolUseResult (PowerShell exit code, Grep files, Edit patch)", () => {
     const grep = session.touches.find((t) => t.tool === "Grep")!;
     expect(grep.listed).toBe(true);
-    expect(grep.paths.map((p) => path.relative(ROOT3, p))).toEqual(["src/sum.ts", "tests/sum.test.ts"]);
+    expect(grep.paths.map((p) => path.relative(ROOT3, p).split(path.sep).join("/"))).toEqual(["src/sum.ts", "tests/sum.test.ts"]);
     const edit = session.touches.find((t) => t.tool === "Edit")!;
     expect([edit.added, edit.removed]).toEqual([3, 1]);
   });
