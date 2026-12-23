@@ -91,7 +91,7 @@ describe("agents: parsing and help", () => {
     expect(parseArgs(["agents"], {})).toMatchObject({ command: "agents", json: false, live: false });
     expect(parseArgs(["agents", "--json"], {})).toMatchObject({ command: "agents", json: true, live: false });
     expect(() => parseArgs(["agents", "some/dir"], {})).toThrow("unexpected argument some/dir.");
-    expect(() => parseArgs(["agents", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, export and digest.");
+    expect(() => parseArgs(["agents", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, export, digest and files.");
     expect(() => parseArgs(["agents", "--days", "7"], {})).toThrow("--days applies only to timeline, stats and digest.");
     expect(() => parseArgs(["agents", "--folder", "."], {})).toThrow("--folder applies only to search, export and compare");
     expect(() => parseArgs(["agents", "--open"], {})).toThrow("--open applies only to recap and sessions.");
