@@ -16,7 +16,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS uses the standard Intel runner (macos-15-intel): `macos-latest` is a macOS arm64
+        # image and on 2026-12-23 GitHub had no arm64 capacity, cancelling the unacquired job at
+        # 15 minutes with 0 steps.
+        os: [ubuntu-latest, macos-15-intel]
         node: [20, 24]
     steps:
       - uses: actions/checkout@v4
