@@ -13,6 +13,9 @@
  *   vibe-atlas export [session-id|latest] [--folder <dir>]  a session's recap or the folder's
  *                              activity overview as Markdown, one HTML file (--html) or JSON (--json)
  *   vibe-atlas files [dir]     the files agents edited most in the folder (--days, --agent, --limit, --json)
+ *   vibe-atlas file-history <path> [--folder <dir>]  who touched a file, and when: every session that
+ *                              edited it, read it or changed it by a command, oldest first
+ *                              (--agent, --json)
  *   vibe-atlas digest [dir]    what happened across agents in a period as text, JSON or a file (--html, --md)
  *   vibe-atlas report [dir]    one folder report: stats, timeline, top files and sessions (--html, --md, --json)
  *   vibe-atlas compare <A> <B> compare two sessions of a folder side by side (--folder, --json)
@@ -44,6 +47,7 @@ import { buildTimeline, timelineText } from "./activity-timeline.ts";
 import { searchSessions, searchText } from "./session-search.ts";
 import { buildStats, statsText } from "./activity-stats.ts";
 import { buildFiles, filesText } from "./activity-files.ts";
+import { buildFileHistory, fileHistoryText, PROMPT_SNIPPET_MAX } from "./activity-file-history.ts";
 import { buildOverviewExport, buildSessionExport, exportHtmlDoc, exportMarkdownDoc, type ExportDoc } from "./export-doc.ts";
 import { buildDigest, DEFAULT_DIGEST_DAYS, digestHtml, digestMarkdown, digestText } from "./activity-digest.ts";
 import { buildReport, DEFAULT_REPORT_DAYS, reportHtml, reportMarkdown } from "./activity-report.ts";
@@ -211,8 +215,8 @@ async function main(): Promise<void> {
     }
   }
   // `scan`, `open`, `recap`, `sessions` and `compare` take the directory itself as the workspace root.
-  // `compare` names it with `--folder` (default: the current folder).
-  const dirArg = args.command === "compare" ? args.folder : args.dir;
+  // `compare` and `file-history` name it with `--folder` (default: the current folder).
+  const dirArg = args.command === "compare" || args.command === "file-history" ? args.folder : args.dir;
   let base = args.command === "serve" ? args.root : path.resolve(dirArg ?? args.root);
   // `recap`, `sessions` or `compare` in a subfolder of where the agent was started: no session is
   // filed under the subfolder itself, so use the nearest folder above that has one, and say so.
@@ -310,6 +314,30 @@ async function main(): Promise<void> {
       now,
     });
     process.stdout.write(args.json ? `${JSON.stringify(ranking.files)}\n` : `${filesText(ranking, path.basename(store.base))}\n`);
+    return;
+  }
+
+  if (args.command === "file-history") {
+    // Who touched a file, and when: the folder's sessions read once (edited, read-only, command
+    // changes, first prompt), then matched by path suffix, basename or directory prefix.
+    const roots = [...new Set([base, store.base])];
+    const agent = args.agent ?? "auto";
+    const found = await findSessions(roots, agent);
+    const runGit = gitRunner(store.base);
+    const isRepo = (await runGit(["rev-parse", "--is-inside-work-tree"]).catch(() => "")).trim() === "true";
+    const list = await listSessions(roots, {
+      agent,
+      limit: Infinity,
+      sessions: found,
+      fileEdits: true,
+      paths: true,
+      fileReads: true,
+      prompts: true,
+      promptMax: PROMPT_SNIPPET_MAX,
+      ...(isRepo ? { git: runGit } : {}),
+    });
+    const history = buildFileHistory(store.base, list.rows, { path: args.filePath ?? "", agent, home: os.homedir() });
+    process.stdout.write(args.json ? `${JSON.stringify(history)}\n` : `${fileHistoryText(history, path.basename(store.base))}\n`);
     return;
   }
 

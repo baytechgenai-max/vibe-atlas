@@ -393,9 +393,9 @@ describe("compare: CLI", () => {
     expect(() => parseArgs(["compare", "1", "2", "3"], {})).toThrow("unexpected argument 3.");
     expect(() => parseArgs(["compare", "1", "2", "--folder"], {})).toThrow("--folder needs a directory");
     expect(() => parseArgs(["compare", "1", "2", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, digest, files and report.");
-    expect(() => parseArgs(["compare", "1", "2", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, export, digest, files and report.");
+    expect(() => parseArgs(["compare", "1", "2", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, export, digest, files, report and file-history.");
     expect(() => parseArgs(["compare", "1", "2", "--open"], {})).toThrow("--open applies only to recap and sessions.");
-    expect(() => parseArgs(["sessions", ".", "--folder", "."], {})).toThrow("--folder applies only to search, export and compare");
+    expect(() => parseArgs(["sessions", ".", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare and file-history");
     expect(HELP).toContain("vibe-atlas compare <A> <B> [--folder <dir>] [--json]");
     expect(HELP).toContain("one can continue the other (same agent and folder)");
   });

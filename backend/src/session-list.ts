@@ -377,6 +377,10 @@ export interface ListOptions {
   paths?: boolean;
   /** Add each row's edited files (`fileEdits`), with edit counts, line counts and the last edit time, for the files ranking. Off by default, so the sessions output is unchanged. */
   fileEdits?: boolean;
+  /** Add each row's files read in the folder but never edited (`readOnly`), for file history. Off by default, so the sessions output is unchanged. */
+  fileReads?: boolean;
+  /** Longest first prompt shown with `prompts` (default {@link PROMPT_MAX}). */
+  promptMax?: number;
   /** Runs git in the folder; without it, files changed by commands are not counted. */
   git?: GitRunner;
   /** Why there is no `git` (not a repository), for the note. */
@@ -420,9 +424,10 @@ export async function listSessions(roots: readonly string[], options: ListOption
     const byCommands = changes ? commandFilesFor(changes, parsed, editedPaths) : undefined;
     const counted = byCommands ? { files: byCommands.files.length, risky: byCommands.risky } : undefined;
     const row = sessionRow(i + 1, session, parsed, recap, parsed.agent === "codex" || parsed.agent === "open-interpreter" ? titles.get(session.id) : meta.title, counted);
-    if (options.prompts && meta.prompt) row.prompt = shortText(meta.prompt, PROMPT_MAX);
+    if (options.prompts && meta.prompt) row.prompt = shortText(meta.prompt, options.promptMax ?? PROMPT_MAX);
     if (options.promptCounts && parsed.prompts !== undefined) row.prompts = parsed.prompts;
     if (options.paths) row.files = [...new Set([...editedPaths, ...(byCommands?.files ?? [])])].sort();
+    if (options.fileReads) row.readOnly = recap.readOnly;
     if (options.fileEdits) {
       row.fileEdits = recap.edited.map((f) => ({
         path: f.path,

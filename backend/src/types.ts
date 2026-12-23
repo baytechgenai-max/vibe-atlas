@@ -206,6 +206,11 @@ export interface SessionRow {
    */
   fileEdits?: SessionFileEdit[];
   /**
+   * Files read in the folder but never edited there, relative to the folder, sorted. Only with
+   * `fileReads: true` (file history), so the list is unchanged.
+   */
+  readOnly?: string[];
+  /**
    * The review checklist of the session on the map (`recap --open`, a pick in the view): only on
    * the row of a session that was recapped in full, never in the list. No command lines.
    */

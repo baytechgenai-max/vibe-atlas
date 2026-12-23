@@ -221,7 +221,9 @@ files edited, hotspots), as Markdown or a script-free HTML file to open. `vibe-a
 worked on it: a word across the recorded prompts, the file paths the edits changed and the commands,
 ranked by matches and then newest, in any agent or one folder. `vibe-atlas files . --days 7` ranks
 the files agents edited most across the folder's sessions: edits, sessions that touched each and
-the path. [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
+the path. `vibe-atlas file-history src/api/a.ts` says who touched a file and when: every session
+across agents that edited it, read it or changed it by a command, oldest first, with the prompts
+that name it. [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
 
 The [web demo](https://vibe-atlas.pages.dev/) replays a scripted session with the MCP
 highlights (reading, editing, a failing test, done):
@@ -322,6 +324,7 @@ node <clone>/backend/dist/index.js compare . 1 2            # two sessions side 
 node <clone>/backend/dist/index.js agents                   # which agents are on this machine, and how much each has
 node <clone>/backend/dist/index.js doctor                   # is my setup healthy? config, entries, paths and data folder
 node <clone>/backend/dist/index.js files . --days 7         # the files agents edited most across sessions
+node <clone>/backend/dist/index.js file-history src/api/a.ts   # who touched this file, and when
 node <clone>/backend/dist/index.js digest . --html digest.html   # the period report as one page to open
 node <clone>/backend/dist/index.js report . --days 30 --html report.html   # one folder report: stats, timeline, top files, sessions
 ```
@@ -503,6 +506,54 @@ days` when filtered) and `[]` in JSON; sessions that edited no files print `No f
 prompt, a title, a command line or a file's contents; secrets are masked and a home folder is
 written `~` (as in the export). `--json` prints an array of `{ path, edits, sessions, added,
 removed, created, deleted, test, lastEdited }`, in the same order as the table.
+
+### Who touched a file, and when (`file-history`)
+
+`file-history` answers "who touched this file, and when": for a file path (or a basename, or a
+directory prefix), every session across agents recorded for the folder that touched it, oldest
+first. Each session shows its time, agent, title and id, whether the file was edited in the
+folder (with the edit count), read there but never edited (`read only`), or changed by a shell
+command (from git), and the session's recorded prompt when it names the file. `--folder <dir>`
+picks the folder (default: here), `--agent <a>` keeps one agent's sessions, and `--json` prints
+the structured object.
+
+```sh
+node <clone>/backend/dist/index.js file-history src/api/a.ts
+node <clone>/backend/dist/index.js file-history a.ts --folder . --agent codex --json
+node <clone>/backend/dist/index.js file-history src/api        # every file under the prefix
+```
+
+```text
+File history for src/api/a.ts in my project: 3 sessions, 2 agents, first touched 2026-12-15 10:02, last touched 2026-12-17 10:12.
+
+  1. 2026-12-15 10:02  Claude Code  edited (2 edits)  aaaa1111-claude-a  "2 files edited in src, docs"
+     prompt: Please update a.ts and fix the login flow
+  2. 2026-12-16 09:01  Claude Code  read only         cccc3333-claude-c  "no edits; 2 files read"
+  3. 2026-12-17 10:08  Codex        edited (1 edit)   019c0000-codex-b   "2 files edited in src/api, src"
+     prompt: refactor a.ts to use the new API
+
+Touched = edited in the folder, read there but never edited (read only), or changed by a shell command (from git).
+Prompts are each session's recorded prompt (its first, like sessions --prompts and search), shown only when it names the file; secrets masked.
+```
+
+_(Synthetic sessions, not a real project.)_ The path given matches a file's full path suffix
+(`api/a.ts`, `src/api/a.ts`), its basename (`a.ts`, case-sensitive) or a directory prefix
+(`src/api`, `src/api/`: every file under it). What a session "touched" is what a recap keeps: the
+files its edit tools changed (`edited`), the files it read in the folder but never edited
+(`read only`), and the files its shell commands changed from git (`changed by a command`; files
+changed only by commands are not counted outside a git repository). A reader keeps only a
+session's first prompt (the one `sessions --prompts` and `search` show), so that is the prompt
+checked for the file's name; it is masked, collapsed and cut to ~100 characters, and shown only
+when it mentions a matched file. A directory prefix lists the matched files per session when
+there is more than one. The summary line gives the session and agent counts and the first and
+last touched time (the earliest session start and the latest session end). A path no session
+touched prints `No session touched <path> in <folder>.` (JSON: `total: 0`, `agents: []`,
+`firstTouched: null`, `lastTouched: null`, `sessions: []`) and exits 0. Privacy: counts, times,
+titles and file paths only, plus the masked prompt snippet; secrets are masked and the home
+folder is written `~` (in the path asked for, the titles, the prompts and the file paths).
+`--json` prints `{ root, path, agent, total, agentCount, agents, firstTouched, lastTouched,
+sessions, ms }`, each session `{ id, agent, start, end, title, action, edits?, added?, removed?,
+created?, deleted?, lastEdited?, files, prompts }`, oldest first.
 
 ### Export a recap or a folder digest (`export`)
 
@@ -1521,6 +1572,7 @@ node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
 | `session_recap` | the model | What a Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI or Devin CLI session in this folder touched: edits, files its shell commands changed (from git), edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id, id prefix or number (never a file path) and `agent`; `session: "list"` lists the folder's sessions, numbered (titles, never prompts) |
 | `session_timeline` | the model | Day-by-day activity timeline of the folder's sessions across agents, oldest first: each session's time range, agent, title, prompt count, files changed, commands, and whether it overlapped another agent's session; `days` and `agent` filter it. Counts, times and folders only, never prompts or command lines |
 | `search_sessions` | the model | Finds a word across the sessions on this machine, or one folder's: each session's recorded prompt, the file paths its edits changed, and its commands (case-insensitive, every word must appear; secrets masked; never reasoning, tool outputs or file bodies). Ranked by matches, then newest; each hit carries the session id, agent, title and time, kind, matching text and snippet, and count. Takes `query` and optional `path`, `agent` and `limit` |
+| `file_history` | the model | Who touched a file, and when: every session across agents recorded for the folder that edited it, read it (read only) or changed it by a shell command (from git), oldest first, with the session's time, agent, title and id, the action and edit count, and the session's recorded prompt when it names the file (secrets masked). Takes `file` (a full path suffix, a basename, case-sensitive, or a directory prefix) and optional `path` and `agent`. Counts, times, titles and file paths only; the home folder is written `~` |
 | `session_stats` | the model | Per-agent activity totals for the folder's sessions: sessions, prompts, files changed, commands, active days, first and last activity and average session length, with a totals row and the busiest agent; `days` and `agent` filter it. Counts and times only, never prompts, command lines, paths or titles |
 | `session_digest` | the model | What happened across agents in a period (default the last 7 days), oldest first: each day's sessions (time range, agent, title, prompt count, files changed, commands) and the files touched that day, totals per agent for the period and the top files; `days` and `agent` filter it. Counts, times, titles and file paths only, never prompt text or command lines |
 | `atlas_data` | the view only | Full snapshot or current highlights, with optional rescan |

@@ -3,14 +3,16 @@
  */
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "files" | "export" | "digest" | "report" | "compare" | "agents" | "doctor" | "setup";
+  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "files" | "file-history" | "export" | "digest" | "report" | "compare" | "agents" | "doctor" | "setup";
   /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). `export`: the same, or undefined for the folder's activity overview. */
   session?: string;
   /** `compare <A> <B>`: the two sessions to compare (numbers from `sessions`, ids, id prefixes or transcript paths). */
   compare?: [string, string];
   /** `search`: the word or words to look for. */
   query?: string;
-  /** `search` / `compare --folder <dir>`: the folder whose sessions to read (default: the newest sessions of every agent on this machine for search, the current folder for compare). */
+  /** `file-history <path>`: the file path, basename or directory prefix to look up. */
+  filePath?: string;
+  /** `search` / `compare` / `file-history` `--folder <dir>`: the folder whose sessions to read (default: the newest sessions of every agent on this machine for search, the current folder for compare and file-history). */
   folder?: string;
   /** `sessions --all`: every row (a very large `--limit`). */
   all?: boolean;
@@ -128,6 +130,17 @@ Usage:
                                   first (ties: most recently edited first); --limit <n> (default
                                   20), --days N, --agent ..., --json. Paths and counts only; no
                                   prompts or command lines; the home folder written ~
+  vibe-atlas file-history <path> [--folder <dir>] [--agent <name>] [--json]
+                                  who touched a file, and when: every session across agents that
+                                  edited it in the folder, read it (read only) or changed it by
+                                  a shell command (from git), oldest first, with the session's
+                                  time, agent, title and id, and its recorded prompt when it
+                                  names the file (secrets masked). <path> matches a full path
+                                  suffix, a basename (case-sensitive) or a directory prefix
+                                  (files under it). --folder <dir> picks the folder (default:
+                                  here), --agent <name> one agent's sessions, --json the
+                                  structured data. Counts, times, titles and file paths only;
+                                  home written ~
   vibe-atlas export [session-id|latest] [--folder <dir>] [--agent <name>] [--html <file>|--md <file>] [--json]
                                   write one file you can open: with a session (latest, a number
                                   from sessions, or an id prefix) that session's recap (what was
@@ -647,6 +660,14 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     options.command = command;
     options.dir = positional[1];
     if (positional.length > 2) throw new UsageError(`unexpected argument ${positional[2]}.`);
+  } else if (command === "file-history") {
+    // `file-history <path> [--folder <dir>]`: one file path, basename or directory prefix.
+    options.command = command;
+    const rest = positional.slice(1);
+    if (rest.length === 0 || rest[0]!.trim() === "") throw new UsageError("file-history needs a file path: vibe-atlas file-history <path> [--folder <dir>] [--agent <name>] [--json].");
+    if (rest.length > 1) throw new UsageError(`unexpected argument ${rest[1]}.`);
+    options.filePath = rest[0]!;
+    options.dir = options.folder;
   } else if (command === "search") {
     options.command = command;
     const rest = positional.slice(1);
@@ -705,8 +726,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   if (options.openMap && options.command !== "recap" && !listing) {
     throw new UsageError("--open applies only to recap and sessions.");
   }
-  if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline" && options.command !== "search" && options.command !== "stats" && options.command !== "files" && options.command !== "export" && options.command !== "digest" && options.command !== "report" && !listing) {
-    throw new UsageError("--agent applies only to recap, sessions, timeline, search, stats, export, digest, files and report.");
+  if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline" && options.command !== "search" && options.command !== "stats" && options.command !== "files" && options.command !== "file-history" && options.command !== "export" && options.command !== "digest" && options.command !== "report" && !listing) {
+    throw new UsageError("--agent applies only to recap, sessions, timeline, search, stats, export, digest, files, report and file-history.");
   }
   if (options.days !== undefined && options.command !== "timeline" && options.command !== "stats" && options.command !== "files" && options.command !== "digest" && options.command !== "report") {
     throw new UsageError("--days applies only to timeline, stats, digest, files and report.");
@@ -714,8 +735,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   // The digest is a period report: seven days unless --days says otherwise; the report: thirty.
   if (options.command === "digest" && options.days === undefined) options.days = 7;
   if (options.command === "report" && options.days === undefined) options.days = 30;
-  if (options.folder !== undefined && options.command !== "search" && options.command !== "export" && options.command !== "compare") {
-    throw new UsageError("--folder applies only to search, export and compare (name the folder with --folder <dir>).");
+  if (options.folder !== undefined && options.command !== "search" && options.command !== "export" && options.command !== "compare" && options.command !== "file-history") {
+    throw new UsageError("--folder applies only to search, export, compare and file-history (name the folder with --folder <dir>).");
   }
   if ((options.prompts || options.all) && !listing) {
     throw new UsageError("--prompts and --all apply only to sessions.");
@@ -749,6 +770,6 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   // `scan` and `export` exit at once, so there is nothing to watch.
   // `recap --open` serves the map like `open`; a plain recap prints and exits.
   const serves = options.command === "open" || ((options.command === "recap" || listing) && options.openMap);
-  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || options.command === "doctor" || options.command === "files" || options.command === "report" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
+  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || options.command === "doctor" || options.command === "files" || options.command === "file-history" || options.command === "report" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
   return options;
 }

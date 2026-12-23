@@ -322,7 +322,7 @@ describe("files ranking", () => {
     expect(() => parseArgs(["files", ".", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
     expect(() => parseArgs(["files", ".", "--all"], {})).toThrow("--prompts and --all apply only to sessions.");
     expect(() => parseArgs(["sessions", "--days", "2"], {})).toThrow("--days applies only to timeline, stats, digest, files and report.");
-    expect(() => parseArgs(["scan", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, export, digest, files and report.");
+    expect(() => parseArgs(["scan", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, export, digest, files, report and file-history.");
     expect(() => parseArgs(["open", "x", "--limit", "3"], {})).toThrow("--limit applies only to sessions, search and files.");
   });
 });

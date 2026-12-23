@@ -434,11 +434,11 @@ describe("activity report: CLI", () => {
     expect(() => parseArgs(["report", "--open"], {})).toThrow("--open applies only to recap and sessions.");
     expect(() => parseArgs(["report", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
     expect(() => parseArgs(["report", "--limit", "5"], {})).toThrow("--limit applies only to sessions, search and files.");
-    expect(() => parseArgs(["report", "--folder", "."], {})).toThrow("--folder applies only to search, export and compare (name the folder with --folder <dir>).");
+    expect(() => parseArgs(["report", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare and file-history (name the folder with --folder <dir>).");
     expect(() => parseArgs(["report", "a", "b"], {})).toThrow("unexpected argument b.");
     expect(() => parseArgs(["scan", "--html", "x.html"], {})).toThrow("--html and --md apply only to export, digest and report.");
     expect(() => parseArgs(["agents", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, digest, files and report.");
-    expect(() => parseArgs(["agents", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, export, digest, files and report.");
+    expect(() => parseArgs(["agents", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, export, digest, files, report and file-history.");
     const jsonOnly = parseArgs(["report", "--json"], {});
     expect(jsonOnly).toMatchObject({ command: "report", json: true, days: 30 });
     expect(jsonOnly.htmlFile).toBeUndefined();

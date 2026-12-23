@@ -10,6 +10,7 @@ import { AGENT_LABELS, findSessions, loadSession } from "./sessions.ts";
 import { listSessions, sessionsText } from "./session-list.ts";
 import { buildTimeline, timelineText } from "./activity-timeline.ts";
 import { DEFAULT_SEARCH_LIMIT, searchSessions, searchText } from "./session-search.ts";
+import { buildFileHistory, fileHistoryText, PROMPT_SNIPPET_MAX } from "./activity-file-history.ts";
 import { buildStats, statsText } from "./activity-stats.ts";
 import { buildDigest, DEFAULT_DIGEST_DAYS, digestText } from "./activity-digest.ts";
 import { gitRunner } from "./recap-run.ts";
@@ -73,7 +74,7 @@ function notModified(fields: { root: string; rev: string } & Record<string, unkn
  * Creates the Vibe Atlas MCP server.
  *
  * Model-facing tools: `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap`,
- * `session_timeline`, `search_sessions`, `session_stats`, `session_digest`.
+ * `session_timeline`, `search_sessions`, `file_history`, `session_stats`, `session_digest`.
  * App-only tools (called by the UI, hidden from the model): `atlas_data`, `file_preview`; left out
  * with `noAppTools` (`--no-app-tools`).
  */
@@ -374,6 +375,57 @@ export function createServer(deps: ServerDeps): McpServer {
         const folder = path !== undefined ? await store.resolveDir(path) : undefined;
         const result = await searchSessions({ query, agent: agent ?? "auto", ...(folder !== undefined ? { folder } : {}), limit: limit ?? DEFAULT_SEARCH_LIMIT });
         return { content: [{ type: "text", text: searchText(result) }], structuredContent: { ...result } };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "file_history",
+    {
+      title: "File history across agents",
+      description:
+        "Who touched a file, and when: every Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI and Devin CLI session recorded for this folder that edited the file, read it (read only) or changed it by a shell command (from git), oldest first: " +
+        "the session's time, agent, title and id, whether it was edited or only read, and the session's recorded prompt when it names the file (secrets masked). " +
+        "file matches a full path suffix, a basename (case-sensitive) or a directory prefix (files under it). " +
+        "Text-only; counts, times, titles and file paths only; the home folder is written ~. Use it to see who worked on a file.",
+      inputSchema: z.object({
+        file: z
+          .string()
+          .min(1)
+          .max(MAX_PATH)
+          .refine((f) => f.trim() !== "", "the file needs a path")
+          .describe("File path to look up: a full path suffix, a basename (case-sensitive), or a directory prefix to match the files under it."),
+        path: z.string().max(MAX_PATH).optional().describe(PATH_DESCRIPTION),
+        agent: z
+          .enum(["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "aider", "zed", "continue", "vscode", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "janus", "reasonix", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "qoder", "qodercn", "droid", "devin"])
+          .optional()
+          .describe("Only this agent's sessions. Default: every agent's."),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ file, path, agent }): Promise<CallToolResult> => {
+      try {
+        const root = await store.resolveDir(path);
+        const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
+        const chosen = agent ?? "auto";
+        const found = await findSessions(roots, chosen);
+        const runGit = gitRunner(root);
+        const isRepo = (await runGit(["rev-parse", "--is-inside-work-tree"]).catch(() => "")).trim() === "true";
+        const list = await listSessions(roots, {
+          agent: chosen,
+          limit: Infinity,
+          sessions: found,
+          fileEdits: true,
+          paths: true,
+          fileReads: true,
+          prompts: true,
+          promptMax: PROMPT_SNIPPET_MAX,
+          ...(isRepo ? { git: runGit } : {}),
+        });
+        const history = buildFileHistory(root, list.rows, { path: file, agent: chosen });
+        return { content: [{ type: "text", text: fileHistoryText(history) }], structuredContent: { ...history } };
       } catch (error) {
         return failure(error);
       }
