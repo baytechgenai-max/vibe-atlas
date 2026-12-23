@@ -2536,7 +2536,8 @@ describe("setup --write: in a temporary HOME", () => {
   test("devin: mcpServers in ~/.config/devin/mcp_config.json (XDG_CONFIG_HOME moves it); user keys kept; ${ in command refused", async () => {
     output = "";
     expect(await run("devin")).toBe(0);
-    const file = path.join(home, "xdg-config", "devin", "mcp_config.json");
+    // On Windows Devin's user config folder is %APPDATA%\devin (docs); elsewhere $XDG_CONFIG_HOME/devin.
+    const file = path.join(process.platform === "win32" ? desktopEnv().APPDATA : desktopEnv().XDG_CONFIG_HOME, "devin", "mcp_config.json");
     expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ mcpServers: { "vibe-atlas": { ...SERVER, transport: "stdio" } } });
     expect(output).toContain("--- /dev/null\n+++ " + file);
     expect(output).toContain("Devin CLI's user MCP file");
@@ -2550,24 +2551,24 @@ describe("setup --write: in a temporary HOME", () => {
     const custom = path.join(home, "devin-keep", "devin", "mcp_config.json");
     fs.mkdirSync(path.dirname(custom), { recursive: true });
     fs.writeFileSync(custom, JSON.stringify({ mcpServers: { "vibe-atlas": { command: "node", args: ["/old/index.js"], transport: "stdio", env: { X: "1" }, disabled: false, disabledTools: ["delete_repo"] }, github: { command: "gh-mcp" } } }) + "\n");
-    expect(await run("devin", { env: { ...desktopEnv(), XDG_CONFIG_HOME: path.join(home, "devin-keep") } })).toBe(0);
+    expect(await run("devin", { env: { ...desktopEnv(), APPDATA: path.join(home, "devin-keep"), XDG_CONFIG_HOME: path.join(home, "devin-keep") } })).toBe(0);
     const parsed = JSON.parse(fs.readFileSync(custom, "utf8"));
     expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp" });
     expect(parsed.mcpServers["vibe-atlas"]).toEqual({ ...SERVER, transport: "stdio", env: { X: "1" }, disabled: false, disabledTools: ["delete_repo"] });
     expect(DEVIN_KEEP).toContain("disabledTools");
     expect(DEVIN_KEEP).toContain("oauthScopes");
     output = "";
-    expect(await run("devin", { env: { ...desktopEnv(), XDG_CONFIG_HOME: path.join(home, "devin-keep") } })).toBe(0);
+    expect(await run("devin", { env: { ...desktopEnv(), APPDATA: path.join(home, "devin-keep"), XDG_CONFIG_HOME: path.join(home, "devin-keep") } })).toBe(0);
     expect(output).toContain("nothing to change");
     output = "";
-    expect(await run("devin", { env: { ...desktopEnv(), XDG_CONFIG_HOME: path.join(home, "devin-keep") }, action: "remove" })).toBe(0);
+    expect(await run("devin", { env: { ...desktopEnv(), APPDATA: path.join(home, "devin-keep"), XDG_CONFIG_HOME: path.join(home, "devin-keep") }, action: "remove" })).toBe(0);
     const removed = JSON.parse(fs.readFileSync(custom, "utf8"));
     expect(removed.mcpServers["vibe-atlas"]).toBeUndefined();
     expect(removed.mcpServers.github).toEqual({ command: "gh-mcp" });
     // ${...} is expanded in the config, command and arguments included: a path with ${ is refused, nothing written.
     const dollar = { ...input(), script: "/home/ana/${HOME}/vibe-atlas/backend/dist/index.js" };
     const before = fs.existsSync(path.join(home, "devin-dollar", "mcp_config.json"));
-    expect(await run("devin", { env: { ...desktopEnv(), XDG_CONFIG_HOME: path.join(home, "devin-dollar") }, input: dollar })).toBe(1);
+    expect(await run("devin", { env: { ...desktopEnv(), APPDATA: path.join(home, "devin-dollar"), XDG_CONFIG_HOME: path.join(home, "devin-dollar") }, input: dollar })).toBe(1);
     expect(output).toContain("expands ${...}");
     expect(before).toBe(false);
     expect(fs.existsSync(path.join(home, "devin-dollar", "devin", "mcp_config.json"))).toBe(false);

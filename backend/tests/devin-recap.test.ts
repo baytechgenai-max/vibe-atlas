@@ -293,7 +293,9 @@ describe("Devin CLI sessions on disk: the file store (DEVIN_SESSION_STORE=files)
     expect(await unguarded(() => isDevinSession(path.join(moved, "cli", "sessions", OLDER_ID, "log.jsonl"), { DEVIN_SESSIONS_DIR: moved }))).toBe(true);
     const xdg = path.join(tmp, "xdg-data");
     writeFileStore(path.join(xdg, "devin"), olderStory(repo));
-    expect(await unguarded(() => findDevinSessions([repo], { XDG_DATA_HOME: xdg }))).toMatchObject([{ id: OLDER_ID, agent: "devin" }]);
+    // Windows keeps Devin's data under %APPDATA%\devin (docs), everywhere else $XDG_DATA_HOME/devin.
+    const xdgEnv = process.platform === "win32" ? { APPDATA: xdg } : { XDG_DATA_HOME: xdg };
+    expect(await unguarded(() => findDevinSessions([repo], xdgEnv))).toMatchObject([{ id: OLDER_ID, agent: "devin" }]);
   });
 });
 
