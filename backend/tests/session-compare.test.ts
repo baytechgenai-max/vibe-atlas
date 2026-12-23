@@ -251,7 +251,7 @@ describe("compare: building a side from a transcript", () => {
       id: sid,
       agent: "claude-code",
       title: "Add the parser",
-      folder: cwd,
+      folder: path.resolve(cwd),
       prompts: 1,
       commands: 6,
       edited: ["src/a.ts"],
