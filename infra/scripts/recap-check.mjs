@@ -220,6 +220,13 @@
  *      a metadata-first (resumed/forked) transcript whose PowerShell failure has long output and parallel tool
  *      results; the older session by id prefix; the session file given by path to --session; --export labels it as
  *      a Qoder CLI CN session.
+ *  52. Devin CLI in a scratch `VIBE_ATLAS_DEVIN_DIR` (`cli/sessions/<id>/meta.json` + `log.jsonl` for the file store,
+ *      `cli/sessions.db` for the default SQLite store, as `devin` 3000.18.2 writes them, hand-written): sessions,
+ *      recap and --agent devin from both stores; tool calls, edit/write/apply_patch/notebook_edit line counts, a
+ *      failed edit changed nothing, test runs fail then pass and a build fails from exec results, a background run
+ *      and a call with no result unknown, a subagent's chain and a compaction copy not counted twice; the older
+ *      session by id prefix; the log and the database given by path to --session; --export labels it as a Devin CLI
+ *      session.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -244,6 +251,7 @@ import { MAIN_ID as OPENHANDS_MAIN, mainStory as openhandsStory, OLD_ID as OPENH
 import { mainStory as oiStory, MAIN_ID as OI_MAIN, OLD_ID as OI_OLD, oldStory as oiOldStory, SUB_ID as OI_SUB, subStory as oiSubStory, writeIndex as writeOiIndex, writeSession as writeOiSession } from "../../backend/tests/support/open-interpreter-fixture.mjs";
 import { MAIN_ID as MIMOCODE_MAIN, mainStory as mimocodeStory, OLD_ID as MIMOCODE_OLD, oldStory as mimocodeOldStory, writeMiMoDb } from "../../backend/tests/support/mimocode-fixture.mjs";
 import { MAIN_ID as JCODE_MAIN, mainStory as jcodeStory, OLD_ID as JCODE_OLD, oldStory as jcodeOldStory, otherStory as jcodeOtherStory, writeJcodeSession } from "../../backend/tests/support/jcode-fixture.mjs";
+import { HIDDEN_ID as DEVIN_HIDDEN, MAIN_ID as DEVIN_MAIN, OLDER_ID as DEVIN_OLDER, mainStory as devinStory, olderStory as devinOldStory, hiddenStory as devinHiddenStory, writeDevinDb, writeFileStore as writeDevinFileStore } from "../../backend/tests/support/devin-fixture.mjs";
 import { AGENT_ID as CODEWHALE_AGENT, hiddenSessions as codewhaleHidden, mainStory as codewhaleStory, MAIN_ID as CODEWHALE_MAIN, OLD_ID as CODEWHALE_OLD, oldReceipts as codewhaleReceipts, oldStory as codewhaleOldStory, subagentTranscript as codewhaleSubagent, writeCodewhaleSession } from "../../backend/tests/support/codewhale-fixture.mjs";
 import { MAIN_ID as OMP_MAIN, mainStory as ompStory, OLD_ID as OMP_OLD, oldStory as ompOldStory, SUB_ID as OMP_SUB, subStory as ompSubStory, writeOmpSession } from "../../backend/tests/support/omp-fixture.mjs";
 import { AGENT_ID as FORGE_AGENT, mainStory as forgeStory, MAIN_ID as FORGE_MAIN, OLD_ID as FORGE_OLD, oldStory as forgeOldStory, subagentStory as forgeSubStory, T0 as FORGE_T0, writeForgeDb } from "../../backend/tests/support/forge-fixture.mjs";
@@ -337,7 +345,7 @@ fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_pa
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
 const amazonqData = path.join(scratch, "amazonq-data");
-const env = { ...process.env, VIBE_ATLAS_CODEBUFF_DIR: path.join(scratch, "codebuff"), VIBE_ATLAS_AMAZONQ_DIR: amazonqData, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_MIMOCODE_DIR: path.join(scratch, "mimocode"), VIBE_ATLAS_JCODE_DIR: path.join(scratch, "jcode"), JCODE_HOME: "", MIMOCODE_DB: "", MIMOCODE_HOME: "", VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_JANUS_DIR: path.join(scratch, "janus"), JANUS_HOME: "", JANUS_CODING_AGENT_DIR: "", JANUS_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_REASONIX_DIR: path.join(scratch, "reasonix"), REASONIX_HOME: "", REASONIX_STATE_HOME: "", VIBE_ATLAS_QODER_DIR: path.join(scratch, "qoder"), QODER_CONFIG_DIR: "", QODER_CLI_HOME: "", QODER_CONFIG_DIR_NAME: "", VIBE_ATLAS_QODERCN_DIR: path.join(scratch, "qodercn"), QODERCN_CONFIG_DIR: "", QODERCN_CLI_HOME: "", QODERCN_CONFIG_DIR_NAME: "", VIBE_ATLAS_DROID_DIR: path.join(scratch, "droid"), FACTORY_HOME_OVERRIDE: "", FACTORY_SESSIONS_HOME: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, VIBE_ATLAS_CODEBUFF_DIR: path.join(scratch, "codebuff"), VIBE_ATLAS_AMAZONQ_DIR: amazonqData, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_MIMOCODE_DIR: path.join(scratch, "mimocode"), VIBE_ATLAS_JCODE_DIR: path.join(scratch, "jcode"), JCODE_HOME: "", MIMOCODE_DB: "", MIMOCODE_HOME: "", VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_JANUS_DIR: path.join(scratch, "janus"), JANUS_HOME: "", JANUS_CODING_AGENT_DIR: "", JANUS_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_REASONIX_DIR: path.join(scratch, "reasonix"), REASONIX_HOME: "", REASONIX_STATE_HOME: "", VIBE_ATLAS_QODER_DIR: path.join(scratch, "qoder"), QODER_CONFIG_DIR: "", QODER_CLI_HOME: "", QODER_CONFIG_DIR_NAME: "", VIBE_ATLAS_QODERCN_DIR: path.join(scratch, "qodercn"), QODERCN_CONFIG_DIR: "", QODERCN_CLI_HOME: "", QODERCN_CONFIG_DIR_NAME: "", VIBE_ATLAS_DROID_DIR: path.join(scratch, "droid"), FACTORY_HOME_OVERRIDE: "", FACTORY_SESSIONS_HOME: "", VIBE_ATLAS_DEVIN_DIR: path.join(scratch, "devin"), DEVIN_SESSIONS_DIR: "", XDG_DATA_HOME: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -2336,6 +2344,63 @@ try {
     const qnExport = run("recap", qnRepo, "--agent", "qodercn", "--export", qnHtml);
     const qnExported = fs.existsSync(qnHtml) ? fs.readFileSync(qnHtml, "utf8") : "";
     check("qodercn: --export labels the file as a Qoder CLI CN session and does not carry the folder's path", qnExport.status === 0 && qnExported.includes("Qoder CLI CN session") && !qnExported.includes(qnRepo), qnExport.stderr || qnExport.stdout.slice(0, 300));
+  }
+
+  // --- 52. Devin CLI (2026-12-23) -------------------------------------------------------------------------
+  {
+    const vRepo = newRepo(path.join("devin-work", "app"));
+    const vData = path.join(scratch, "devin");
+    const vMainDir = writeDevinFileStore(vData, devinStory(vRepo), { torn: true });
+    writeDevinFileStore(vData, devinOldStory(vRepo));
+    const vOldLog = path.join(vData, "cli", "sessions", DEVIN_OLDER, "log.jsonl");
+    const vOldTime = new Date(Date.now() - 2 * 86_400_000);
+    fs.utimesSync(vOldLog, vOldTime, vOldTime);
+    const vRun = (data, ...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env: { ...env, VIBE_ATLAS_DEVIN_DIR: data } });
+
+    const vList = vRun(vData, "sessions", vRepo, "--agent", "devin");
+    check(
+      "devin: sessions lists the folder's two Devin CLI sessions from the file store, titles and count",
+      vList.status === 0 && (vList.stdout.match(/Devin CLI/g) ?? []).length >= 2 && vList.stdout.includes("Handle empty arguments") && vList.stdout.includes("Older Devin topic") && vList.stdout.includes("2, newest first"),
+      vList.stdout || vList.stderr,
+    );
+    const vJson = JSON.parse(vRun(vData, "recap", vRepo, "--agent", "devin", "--session", DEVIN_MAIN.slice(0, 8), "--json").stdout || "{}");
+    check(
+      "devin: recap reads the file store's log and meta; tests fail then pass, a build fails, a lint run with no result is unknown; edits, creates, apply_patch and notebook_edit count; a failed edit changed nothing",
+      vJson.source === "devin" && vJson.session === DEVIN_MAIN && vJson.checks?.map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass,build:fail,lint:unknown" && vJson.toolCalls === 19 && vJson.edited?.length === 4 && vJson.outside?.length === 1 && vJson.edited?.filter((f) => f.created === true).length === 2,
+      { source: vJson.source, session: vJson.session, toolCalls: vJson.toolCalls, edited: vJson.edited?.length, outside: vJson.outside?.length, created: vJson.edited?.filter((f) => f.created === true).length, checks: vJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const vText = vRun(vData, "recap", vRepo, "--agent", "devin", "--session", DEVIN_MAIN.slice(0, 8));
+    check(
+      "devin: the text recap names the Devin CLI session, flags the force push and the skipped test, and says the failed edit changed nothing",
+      vText.status === 0 && vText.stdout.includes(`Devin CLI session ${DEVIN_MAIN.slice(0, 8)}`) && vText.stdout.includes("git push --force origin fix  (force push)") && vText.stdout.includes("1 edit failed and changed nothing.") && vText.stdout.includes("1 skip added") && vText.stdout.includes("Edited 4 files in 4 areas"),
+      vText.stdout.split("\n").slice(0, 12).join("\n") || vText.stderr,
+    );
+    const vOlderJson = JSON.parse(vRun(vData, "recap", vRepo, "--agent", "devin", "--session", DEVIN_OLDER.slice(0, 8), "--json").stdout || "{}");
+    check("devin: the older session is read by id prefix", vOlderJson.source === "devin" && vOlderJson.session === DEVIN_OLDER && vOlderJson.toolCalls === 1 && vOlderJson.edited?.length === 0, { session: vOlderJson.session, toolCalls: vOlderJson.toolCalls });
+    const vPath = JSON.parse(vRun(vData, "recap", vRepo, "--session", path.join(vMainDir, "log.jsonl"), "--json").stdout || "{}");
+    check("devin: --session <log.jsonl> is read as Devin CLI's", vPath.source === "devin" && vPath.session === DEVIN_MAIN && vPath.toolCalls === 19, { source: vPath.source, session: vPath.session, toolCalls: vPath.toolCalls });
+
+    // The default store: sessions.db with message_nodes, subagent_heads and a hidden summarizer session.
+    const vDbData = path.join(scratch, "devin-db");
+    const vDb = await writeDevinDb(vDbData, [devinStory(vRepo), devinOldStory(vRepo)], [devinHiddenStory(vRepo)]);
+    const vDbList = vRun(vDbData, "sessions", vRepo, "--agent", "devin");
+    check(
+      "devin: sessions reads the SQLite store (sessions.db), skips the hidden session",
+      vDbList.status === 0 && (vDbList.stdout.match(/Devin CLI/g) ?? []).length >= 2 && vDbList.stdout.includes("Handle empty arguments") && vDbList.stdout.includes("Older Devin topic") && vDbList.stdout.includes("2, newest first") && !vDbList.stdout.includes(DEVIN_HIDDEN),
+      vDbList.stdout || vDbList.stderr,
+    );
+    const vDbJson = JSON.parse(vRun(vDbData, "recap", vRepo, "--agent", "devin", "--session", DEVIN_MAIN.slice(0, 8), "--json").stdout || "{}");
+    check(
+      "devin: recap reads message_nodes; the subagent's chain is excluded; checks and edits match the file store",
+      vDbJson.source === "devin" && vDbJson.session === DEVIN_MAIN && vDbJson.toolCalls === 19 && vDbJson.edited?.length === 4 && vDbJson.outside?.length === 1 && vDbJson.checks?.map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass,build:fail,lint:unknown",
+      { source: vDbJson.source, session: vDbJson.session, toolCalls: vDbJson.toolCalls, edited: vDbJson.edited?.length, checks: vDbJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const vDbPath = JSON.parse(vRun(vDbData, "recap", vRepo, "--session", vDb, "--json").stdout || "{}");
+    check("devin: --session <sessions.db> is read as Devin CLI's, the newest session", vDbPath.source === "devin" && vDbPath.session === DEVIN_MAIN && vDbPath.toolCalls === 19, { source: vDbPath.source, session: vDbPath.session, toolCalls: vDbPath.toolCalls });
+    const vHtml = path.join(scratch, "devin-recap.html");
+    const vExport = vRun(vData, "recap", vRepo, "--agent", "devin", "--export", vHtml);
+    const vExported = fs.existsSync(vHtml) ? fs.readFileSync(vHtml, "utf8") : "";
+    check("devin: --export labels the file as a Devin CLI session and does not carry the folder's path", vExport.status === 0 && vExported.includes("Devin CLI session") && !vExported.includes(vRepo), vExport.stderr || vExport.stdout.slice(0, 300));
   }
 
 } catch (error) {

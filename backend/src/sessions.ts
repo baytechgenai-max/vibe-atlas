@@ -58,6 +58,8 @@ export async function agentOfFile(file: string, env: Record<string, string | und
   if (await isZedThreadsDb(file)) return "zed";
   if (await isContinueSession(file)) return "continue";
   if (await isVsCodeChatFile(file)) return "vscode";
+  // Devin CLI: its sessions.db (SQLite: sessions + message_nodes; checked before Goose, which claims any sessions.db) or a file-store session's log.jsonl / meta.json.
+  if (await isDevinSession(file, env)) return "devin";
   if (await isGooseSessionFile(file)) return "goose";
   // Crush's per-project database, `crush.db` (SQLite).
   if (await isCrushDatabase(file)) return "crush";
@@ -96,8 +98,6 @@ export async function agentOfFile(file: string, env: Record<string, string | und
   if (await isQodercnSession(file, env)) return "qodercn";
   // Factory Droid CLI: a JSONL transcript under ~/.factory/sessions whose first line is its session_start summary.
   if (await isDroidSession(file, env)) return "droid";
-  // Devin CLI: its sessions.db (SQLite: sessions + message_nodes) or a file-store session's log.jsonl / meta.json.
-  if (await isDevinSession(file, env)) return "devin";
   // Before Gemini CLI: Qwen Code's older files are Gemini's format with `qwen` messages, and its newer logs share Claude Code's `uuid`.
   if (await isQwenSession(file)) return "qwen";
   if (await isGeminiSession(file)) return "gemini";

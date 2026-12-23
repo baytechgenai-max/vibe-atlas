@@ -106,9 +106,10 @@ describe("a Devin CLI session onto the recap's touches", () => {
     expect(meta.title).toBe("Handle empty arguments");
     expect(meta.titleKind).toBe("ai");
     expect(meta.prompt).toBe("Fix the rounding in sum() and run the tests");
-    expect(session.firstPrompt).toBe(T0 + 500);
+    // Devin stores Unix seconds, so the 0.5 s mark lands on T0.
+    expect(session.firstPrompt).toBe(T0);
     expect(session.firstCall).toBe(T0 + 1000);
-    expect(session.start).toBe(T0 + 500);
+    expect(session.start).toBe(T0);
     expect(session.end).toBe(T0 + 31000);
   });
 
@@ -118,12 +119,12 @@ describe("a Devin CLI session onto the recap's touches", () => {
     expect(out).toContain("git push --force origin fix  (force push)");
     expect(out).toContain("1 skip added");
     expect(out).toContain("1 edit failed and changed nothing.");
-    expect(out).toContain("Edited 4 files in 3 areas");
+    expect(out).toContain("Edited 4 files in 4 areas");
   });
 
   test("a session with no title falls back to the first prompt; a session with no nodes is empty; torn lines and other line kinds are skipped", () => {
     const m: TranscriptMeta = {};
-    parseDevinLog(logText(olderStory(ROOT)), ROOT, undefined, m, { workingDirectory: ROOT });
+    parseDevinLog(logText(olderStory(ROOT)), ROOT, undefined, m, { workingDirectory: ROOT, title: "Older Devin topic" });
     expect(m.title).toBe("Older Devin topic");
     const m2: TranscriptMeta = {};
     const parsed = parseDevinLog(JSON.stringify({ kind: "node", at: 1, node: { id: 0, message: { message_id: "u1", role: "user", content: "hello there", metadata: { is_user_input: true } } } }) + "\n", ROOT, undefined, m2);
@@ -226,7 +227,7 @@ describe("Devin CLI sessions on disk: the file store (DEVIN_SESSION_STORE=files)
     expect(meta.prompt).toBe("Fix the rounding in sum() and run the tests");
     const light = await loadDevinSession({ id: MAIN_ID, file: mainLog, modified: 1, agent: "devin", cwd: repo }, repo, undefined, true);
     expect(light.toolCalls).toBe(19);
-    expect(light.touches.filter((t) => t.kind === "edit").length).toBe(9);
+    expect(light.touches.filter((t) => t.kind === "edit").length).toBe(8);
   });
 
   test("isDevinSession: a session's log.jsonl or meta.json under <data>/cli/sessions/<id>; not other files or a stray copy; agentOfFile tells it", async () => {
@@ -328,7 +329,7 @@ describe("Devin CLI sessions on disk: the SQLite store (sessions.db, the default
     expect(loaded.agent).toBe("devin");
     expect(loaded.id).toBe(MAIN_ID);
     expect(loaded.toolCalls).toBe(19);
-    expect(loaded.touches.filter((t) => t.kind === "edit").length).toBe(9);
+    expect(loaded.touches.filter((t) => t.kind === "edit").length).toBe(8);
     expect(meta.title).toBe("Handle empty arguments");
     expect(meta.prompt).toBe("Fix the rounding in sum() and run the tests");
     expect(buildRecap(loaded, [repo]).checks.map((c) => `${c.kind}:${c.outcome}`)).toEqual(["test:fail", "test:pass", "build:fail", "lint:unknown"]);

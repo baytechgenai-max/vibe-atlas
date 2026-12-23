@@ -298,16 +298,33 @@ export class DevinSession {
   private excludedNodes(): Set<number> {
     const excluded = new Set<number>();
     if (this.subagentHeads.length === 0) return excluded;
-    const byId = new Map(this.nodes.map((n) => [n.id, n]));
+    // A subagent's chain hangs below its head (the head's parent is nothing, or the node that started it): take the
+    // head and everything below it, never the head's ancestors.
+    const children = new Map<number, number[]>();
+    for (const n of this.nodes) {
+      if (n.parent === undefined) continue;
+      const list = children.get(n.parent);
+      if (list) list.push(n.id);
+      else children.set(n.parent, [n.id]);
+    }
     const stack = [...this.subagentHeads];
     while (stack.length > 0) {
       const id = stack.pop()!;
       if (excluded.has(id)) continue;
-      const node = byId.get(id);
-      if (!node) continue;
       excluded.add(id);
-      if (node.parent !== undefined) stack.push(node.parent);
-      for (const p of node.prior) stack.push(p);
+      for (const c of children.get(id) ?? []) stack.push(c);
+    }
+    // A compaction copy whose prior nodes are all a subagent's is part of that chain too.
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const n of this.nodes) {
+        if (excluded.has(n.id) || n.prior.length === 0) continue;
+        if (n.prior.every((p) => excluded.has(p))) {
+          excluded.add(n.id);
+          changed = true;
+        }
+      }
     }
     return excluded;
   }
@@ -494,7 +511,7 @@ const homeOf = (env: Env, platform: NodeJS.Platform): string => (platform === "w
  * on macOS and Linux.
  */
 export function devinDataDir(env: Env = process.env, platform: NodeJS.Platform = process.platform, home = homeOf(env, platform)): string {
-  const ours = env.VIBE_ATLAS_DEVIN_DIR || process.env.VIBE_ATLAS_DEVIN_DIR;
+  const ours = env.VIBE_ATLAS_DEVIN_DIR;
   if (ours) return path.resolve(ours);
   const p = platformPath(platform);
   const sessions = env.DEVIN_SESSIONS_DIR;
@@ -505,17 +522,17 @@ export function devinDataDir(env: Env = process.env, platform: NodeJS.Platform =
 
 /** Devin CLI's own folder under `<data>`: `<data>/cli` (the database and the file store's sessions live here). */
 export function devinCliDir(env: Env = process.env, platform: NodeJS.Platform = process.platform, home = homeOf(env, platform)): string {
-  return path.join(devinDataDir(env, platform, home), "cli").normalize("NFC");
+  return platformPath(platform).join(devinDataDir(env, platform, home), "cli").normalize("NFC");
 }
 
 /** The default SQLite store: `<data>/cli/sessions.db`. */
 export function devinDbFile(env: Env = process.env, platform: NodeJS.Platform = process.platform, home = homeOf(env, platform)): string {
-  return path.join(devinCliDir(env, platform, home), "sessions.db");
+  return platformPath(platform).join(devinCliDir(env, platform, home), "sessions.db");
 }
 
 /** The file store's sessions folder (`DEVIN_SESSION_STORE=files`): `<data>/cli/sessions`. */
 export function devinSessionsDir(env: Env = process.env, platform: NodeJS.Platform = process.platform, home = homeOf(env, platform)): string {
-  return path.join(devinCliDir(env, platform, home), "sessions");
+  return platformPath(platform).join(devinCliDir(env, platform, home), "sessions");
 }
 
 const warned = new Set<string>();
