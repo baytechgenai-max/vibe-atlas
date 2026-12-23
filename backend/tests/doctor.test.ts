@@ -232,8 +232,9 @@ describe("doctor: broken entries and formats", () => {
     const f = fresh("paths");
     // Claude Code points at a script that is gone.
     write(path.join(f.home, ".claude.json"), JSON.stringify({ mcpServers: { "vibe-atlas": { type: "stdio", command: "node", args: [SCRIPT_MISSING, "--stdio"] } } }));
-    // Codex's TOML points at a missing absolute node binary.
-    write(path.join(f.home, ".codex", "config.toml"), `[mcp_servers.vibe-atlas]\ncommand = "${path.join(tmp, "no-node")}"\nargs = ["${SCRIPT}"]\n`);
+    // Codex's TOML points at a missing absolute node binary (Windows paths need escaped backslashes in TOML).
+    const toml = (p: string) => p.replace(/\\/g, "\\\\");
+    write(path.join(f.home, ".codex", "config.toml"), `[mcp_servers.vibe-atlas]\ncommand = "${toml(path.join(tmp, "no-node"))}"\nargs = ["${toml(SCRIPT)}"]\n`);
     // Kimi CLI starts through npx: fine even though nothing local is named.
     write(path.join(f.home, ".kimi", "mcp.json"), JSON.stringify({ mcpServers: { "vibe-atlas": { command: "npx", args: ["-y", "github:baytechgenai-max/vibe-atlas#main", "--stdio", "--live"] } } }));
     // Qwen Code uses a bare command name: fine.
@@ -280,7 +281,9 @@ describe("doctor: broken entries and formats", () => {
     // Reasonix's file lives under AppData/Roaming on Windows, so write the file setup itself would use.
     const reasonixFile = setupConfigChoices("reasonix", setupInput(SCRIPT, f2.project, f2.env), { home: f2.home, env: f2.env })[0]!.target.file;
     write(reasonixFile, '[[plugins]]\nname = "other"\ncommand = "x"\n');
-    write(path.join(f2.home, ".config", "goose", "config.yaml"), "extensions:\n  vibe-atlas: {type: stdio, cmd: node}\n");
+    // Goose's config is under AppData/Roaming/Block/goose/config on Windows, so write the file setup itself would use.
+    const gooseFile = setupConfigChoices("goose", setupInput(SCRIPT, f2.project, f2.env), { home: f2.home, env: f2.env })[0]!.target.file;
+    write(gooseFile, "extensions:\n  vibe-atlas: {type: stdio, cmd: node}\n");
     write(path.join(f2.project, ".continue", "mcpServers", "vibe-atlas.yaml"), "name: Something Else\n");
     write(path.join(f2.home, ".openinterpreter", "config.toml"), 'model = "gpt"\n');
     row = reportFor(f2);
