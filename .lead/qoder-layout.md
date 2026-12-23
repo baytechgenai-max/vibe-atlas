@@ -51,8 +51,12 @@ section "配置目录环境变量" (the two tables of environment variables):
   path with every character that is not an ASCII letter or digit turned into `-` (no lower-casing).
   Over 200 characters it is the first 200 of that, `-`, and `Math.abs(h).toString(36)` where
   `h = 33 * h ^ code` starts at 5381 (JavaScript int32 arithmetic; `h = (33*h) ^ charCode`).
+  The CLI's working folder is `realpathSync(...).normalize("NFC")` (`dS` / `tJ`), so the slug is taken
+  from the NFC spelling (a decomposed accent is one `-`); `uAo` compares session paths NFC too.
 - **Transcript**: `<config>/projects/<slug>/<session-id>.jsonl`, one record per line; `<session-id>` is
-  a UUID (its file name). The CLI lists a project's `.jsonl` files by mtime, newest first.
+  a UUID (its file name). The CLI lists a project's `.jsonl` files by mtime, newest first, taking only
+  names matching `CEe` = `/^[A-Za-z0-9][A-Za-z0-9._-]*$/` without `..`. Its reader skips malformed lines,
+  invalid shapes and record kinds it does not know (not fatal to the session).
 - **Sub-agents**: `<config>/projects/<slug>/<session-id>/subagents/agent-<id>.jsonl` (with
   `agent-<id>.meta.json`), the records carrying `isSidechain: true` and `agentId`.
 - **State**: `<session-id>/state.json` is compression state (`compression-v2`), not the transcript.
@@ -66,12 +70,16 @@ Claude Code's JSONL, record for record (the bundle's writer and reader are Claud
   (`"external"`), `isSidechain`, `type`, and optionally `gitBranch`, `agentId`, `requestId`.
 - `type: "user"`: `message: { role: "user", content }` — a string prompt, content blocks, or a
   `tool_result` block `{ type: "tool_result", tool_use_id, content, is_error? }`; `toolUseResult`
-  beside `message`; `isMeta`, `isCompactSummary`, `isVisibleInTranscriptOnly`, `isVirtual` flags.
+  beside `message` (an object for one result; an array in block order when the entry holds several
+  `tool_result` blocks — parallel tool calls; `D6` reads the block's own); `isMeta`, `isCompactSummary`,
+  `isVisibleInTranscriptOnly`, `isVirtual` flags.
 - `type: "assistant"`: `message: { id, type: "message", role: "assistant", model, stop_reason,
   content: [{ type: "text", text } | { type: "tool_use", id, name, input }] }`.
 - Metadata records: `custom-title` (`customTitle`), `ai-title` (`aiTitle`), `summary` (`leafUuid`,
   `summary`), `last-prompt`, `tag`, `workspace-directories`, `mode`, `content-replacement`,
-  `file-history-snapshot`, `token-stats`, `active-leaf`, `relocated`, `worktree-state`.
+  `file-history-snapshot`, `token-stats`, `active-leaf`, `relocated`, `worktree-state`. A resumed,
+  forked or relocated transcript opens with its cached metadata records (no `uuid`): `last-prompt`,
+  `custom-title`, `ai-title`, `tag`, `workspace-directories`, `runtime-config`, `active-leaf`.
 - `toolUseResult` of an edit is Claude Code's: `{ type: "create" | "update", filePath, content,
   originalFile, structuredPatch: [{ lines }] }` for Write/Edit; `{ filenames }` for Grep/Glob.
 
@@ -80,8 +88,10 @@ Claude Code's JSONL, record for record (the bundle's writer and reader are Claud
 From the bundle's tool-name constants: `Read` (`file_path`), `Write` (`file_path`, `content`),
 `Edit` (`file_path`, `old_string`, `new_string`, `replace_all`), `NotebookEdit`, `Glob`
 (`pattern`, `path`), `Grep` (`pattern`, `path`), `Bash` (`command`, `run_in_background`), `PowerShell`
-(the shell tool on Windows; same `{ command }` input; its result text ends in `Exit code N` when it
-failed, and its `toolUseResult` carries `exitCode`, `stdout`, `stderr`, `interrupted`, `timedOut?`),
+(the shell tool on Windows; same `{ command }` input; its result text is `stdout:\n…`, `stderr:\n…`,
+then `Exit code N` (and `Signal: X` when signalled) at the END, then `[Command was interrupted]` /
+`Full output (…) saved to: …` when present; its `toolUseResult` carries `exitCode`, `stdout`, `stderr`,
+`interrupted`, `timedOut?`),
 `WebFetch`, `WebSearch`, `ImageSearch`, `ImageGen`, `ImageUnderstand`, `VideoGen`, `VideoGenRetrieve`,
 `TodoWrite`, `Skill`, `AskUserQuestion`, `AskUserQuestionAsync`, `ExitPlanMode`, `EnterPlanMode`,
 `Agent` / `Task`, `SendMessage`, `EnterWorktree`, `ExitWorktree`, `CompleteTask`, `Monitor`,
