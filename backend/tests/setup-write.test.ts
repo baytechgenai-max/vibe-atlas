@@ -364,9 +364,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(qodercnHomeFor(path.posix, "/home/ana", { QODERCN_CLI_HOME: "/opt/qcn", QODERCN_CONFIG_DIR_NAME: "cfg" })).toBe("/opt/qcn/cfg");
     // Factory Droid CLI: ~/.factory/mcp.json; FACTORY_HOME_OVERRIDE moves the home folder.
     expect(configFile("droid", posix, { home: "/home/ana", env: {} })).toBe("/home/ana/.factory/mcp.json");
-    expect(configFile("droid", posix, { home: "/home/ana", env: { FACTORY_HOME_OVERRIDE: "/srv/droid" } })).toBe("/srv/droid/mcp.json");
+    expect(configFile("droid", posix, { home: "/home/ana", env: { FACTORY_HOME_OVERRIDE: "/srv/droid" } })).toBe("/srv/droid/.factory/mcp.json");
     expect(configFile("droid", posix, { home: "/home/ana", env: { FACTORY_HOME_OVERRIDE: "" } })).toBe("/home/ana/.factory/mcp.json");
-    expect(configFile("droid", posix, { home: "/home/ana", env: { FACTORY_HOME_OVERRIDE: "/srv/e\u0301quipe" } })).toBe("/srv/\u00e9quipe/mcp.json");
+    expect(configFile("droid", posix, { home: "/home/ana", env: { FACTORY_HOME_OVERRIDE: "/srv/e\u0301quipe" } })).toBe("/srv/\u00e9quipe/.factory/mcp.json");
     // Codebuff: the user's own ~/.agents/mcp.json (never behind the trust gate); FREEBUFF_CONFIG_DIR does not move it.
     expect(configFile("codebuff", posix, { home: "/home/ana", env: {} })).toBe("/home/ana/.agents/mcp.json");
     expect(configFile("codebuff", posix, { home: "/home/ana", env: { FREEBUFF_CONFIG_DIR: "/srv/manicode" } })).toBe("/home/ana/.agents/mcp.json");
@@ -454,7 +454,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("qodercn", win, { home: "C:\\Users\\Ana Li", env: { QODERCN_CLI_HOME: "D:\\qcn", QODERCN_CONFIG_DIR_NAME: "cfg" } })).toBe("D:\\qcn\\cfg\\settings.json");
     // Factory Droid CLI on Windows: %USERPROFILE%\.factory\mcp.json, moved by FACTORY_HOME_OVERRIDE.
     expect(configFile("droid", win, home)).toBe("C:\\Users\\Ana Li\\.factory\\mcp.json");
-    expect(configFile("droid", win, { home: "C:\\Users\\Ana Li", env: { FACTORY_HOME_OVERRIDE: "D:\\droid" } })).toBe("D:\\droid\\mcp.json");
+    expect(configFile("droid", win, { home: "C:\\Users\\Ana Li", env: { FACTORY_HOME_OVERRIDE: "D:\\droid" } })).toBe("D:\\droid\\.factory\\mcp.json");
+    // Windows reads environment names case-insensitively.
+    expect(configFile("droid", win, { home: "C:\\Users\\Ana Li", env: { Factory_Home_Override: "D:\\droid" } })).toBe("D:\\droid\\.factory\\mcp.json");
     expect(configFile("codewhale", win, { home: "C:\\Users\\Ana Li", env: { CODEWHALE_HOME: "D:\\cw" } })).toBe("D:\\cw\\mcp.json");
     expect(configFile("codewhale", win, { home: "C:\\Users\\Ana Li", env: { CODEWHALE_MCP_CONFIG: "~\\m.json" } })).toBe("C:\\Users\\Ana Li\\m.json");
     expect(configFile("omp", posix, options)).toBe("/home/ana/.omp/agent/mcp.json");
@@ -2520,15 +2522,16 @@ describe("setup --write: in a temporary HOME", () => {
     output = "";
     expect(await run("droid")).toBe(0);
     expect(output).toContain("nothing to change");
-    // FACTORY_HOME_OVERRIDE is the Factory home (resolved); an empty value falls back to ~/.factory.
+    // FACTORY_HOME_OVERRIDE replaces the user home the .factory folder hangs under (resolved); an empty value
+    // falls back to ~/.factory.
     const moved = path.join(home, "droid-home");
     expect(await run("droid", { env: { ...desktopEnv(), FACTORY_HOME_OVERRIDE: moved } })).toBe(0);
-    expect(JSON.parse(fs.readFileSync(path.join(moved, "mcp.json"), "utf8")).mcpServers["vibe-atlas"]).toEqual(SERVER);
+    expect(JSON.parse(fs.readFileSync(path.join(moved, ".factory", "mcp.json"), "utf8")).mcpServers["vibe-atlas"]).toEqual(SERVER);
     // The user's keys on the entry are kept (docs "Harness MCP" schema), JSONC comments and trailing commas stay.
-    const custom = path.join(home, "droid-keep", "mcp.json");
+    const custom = path.join(home, "droid-keep", ".factory", "mcp.json");
     fs.mkdirSync(path.dirname(custom), { recursive: true });
     fs.writeFileSync(custom, `{\n  // my Factory Droid servers\n  "mcpServers": {\n    "vibe-atlas": { "type": "stdio", "command": "node", "args": ["/old/index.js"], "env": { "X": "1" }, "disabled": false, "enabledTools": ["show_map"], "timeout": 30, "connectTimeout": 5000, },\n    "github": { "command": "gh-mcp" },\n  },\n}\n`);
-    expect(await run("droid", { env: { ...desktopEnv(), FACTORY_HOME_OVERRIDE: path.dirname(custom) } })).toBe(0);
+    expect(await run("droid", { env: { ...desktopEnv(), FACTORY_HOME_OVERRIDE: path.dirname(path.dirname(custom)) } })).toBe(0);
     const after = fs.readFileSync(custom, "utf8");
     expect(after).toContain("// my Factory Droid servers");
     const parsed = JSON.parse(blankTrailingCommas(blankJsonComments(after)));
@@ -2536,10 +2539,10 @@ describe("setup --write: in a temporary HOME", () => {
     expect(parsed.mcpServers["vibe-atlas"]).toEqual({ type: "stdio", ...SERVER, env: { X: "1" }, disabled: false, enabledTools: ["show_map"], timeout: 30, connectTimeout: 5000 });
     expect(DROID_KEEP).toContain("connectTimeout");
     output = "";
-    expect(await run("droid", { env: { ...desktopEnv(), FACTORY_HOME_OVERRIDE: path.dirname(custom) } })).toBe(0);
+    expect(await run("droid", { env: { ...desktopEnv(), FACTORY_HOME_OVERRIDE: path.dirname(path.dirname(custom)) } })).toBe(0);
     expect(output).toContain("nothing to change");
     output = "";
-    expect(await run("droid", { env: { ...desktopEnv(), FACTORY_HOME_OVERRIDE: path.dirname(custom) }, action: "remove" })).toBe(0);
+    expect(await run("droid", { env: { ...desktopEnv(), FACTORY_HOME_OVERRIDE: path.dirname(path.dirname(custom)) }, action: "remove" })).toBe(0);
     const removed = fs.readFileSync(custom, "utf8");
     expect(removed).not.toContain("vibe-atlas");
     expect(removed).toContain("// my Factory Droid servers");
@@ -2547,7 +2550,7 @@ describe("setup --write: in a temporary HOME", () => {
     // ${NAME} is expanded in env values, headers and OAuth client fields only, not in command or args: a path with ${ is written as is.
     const dollar = { ...input(), script: "/home/ana/${HOME}/vibe-atlas/backend/dist/index.js" };
     expect(await run("droid", { env: { ...desktopEnv(), FACTORY_HOME_OVERRIDE: path.join(home, "droid-dollar") }, input: dollar })).toBe(0);
-    expect(JSON.parse(fs.readFileSync(path.join(home, "droid-dollar", "mcp.json"), "utf8")).mcpServers["vibe-atlas"].args).toContain("/home/ana/${HOME}/vibe-atlas/backend/dist/index.js");
+    expect(JSON.parse(fs.readFileSync(path.join(home, "droid-dollar", ".factory", "mcp.json"), "utf8")).mcpServers["vibe-atlas"].args).toContain("/home/ana/${HOME}/vibe-atlas/backend/dist/index.js");
   });
 
   test("jcode: servers in ~/.jcode/mcp.json (JCODE_HOME moves it); user keys kept; an mcpServers file is edited there; ${ refused", async () => {

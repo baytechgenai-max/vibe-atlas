@@ -499,8 +499,9 @@
  *   directly. MCP Apps: 1.2.3 reads no `ui://` resource, so the tools answer in text.
  * - Factory Droid CLI (`@factory/cli` 1.40.0, published 2026-12-23; the `droid` command; read from its npm package
  *   and binary strings, the `@factory/droid-sdk` 0.12.0 types and docs.factory.com; not installed or run here).
- *   Its home is `~/.factory` (`%USERPROFILE%\.factory` on Windows); `$FACTORY_HOME_OVERRIDE` when non-empty moves it
- *   (the binary's environment list and sandbox message). The user's MCP servers are `mcpServers` in
+ *   Its home is `~/.factory` (`%USERPROFILE%\.factory` on Windows); `$FACTORY_HOME_OVERRIDE` when non-empty replaces the
+ *   user home it hangs under (`<override>/.factory`: the SDK's `droidStore` joins `.factory` under
+ *   `FACTORY_HOME_OVERRIDE || HOME`). The user's MCP servers are `mcpServers` in
  *   `<home>/mcp.json` (docs "Harness MCP": user, folder `.factory/mcp.json` in an ancestor, and project
  *   `.factory/mcp.json` in the project root), parsed with `jsonc-parser` (comments and trailing commas allowed;
  *   `parseJsoncText` in the binary), an entry `{ type?: "stdio" | "http" | "sse", command, args, env?, url?, headers?,
@@ -822,11 +823,13 @@ export function qodercnHomeFor(p: path.PlatformPath, home: string, env: Record<s
 
 /**
  * Factory Droid CLI's home (`~/.factory`, `%USERPROFILE%\.factory` on Windows; docs, Droid CLI settings):
- * `$FACTORY_HOME_OVERRIDE` when non-empty (resolved), else the home folder joined with `.factory`.
+ * `$FACTORY_HOME_OVERRIDE` when non-empty replaces the user home it hangs under (`<override>/.factory`; the SDK's
+ * `droidStore` reads `FACTORY_HOME_OVERRIDE || HOME` and joins `.factory` under it), else the home folder joined with
+ * `.factory`. Windows environment names are case-insensitive (the SDK's `variable`).
  */
 export function droidHomeFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>): string {
-  if (env.FACTORY_HOME_OVERRIDE) return p.resolve(env.FACTORY_HOME_OVERRIDE).normalize("NFC");
-  return p.join(home, ".factory").normalize("NFC");
+  const override = p.sep === "\\" ? Object.keys(env).filter((k) => k.toUpperCase() === "FACTORY_HOME_OVERRIDE").sort().map((k) => env[k])[0] : env.FACTORY_HOME_OVERRIDE;
+  return p.join(override ? p.resolve(override) : home, ".factory").normalize("NFC");
 }
 
 /** Crush's global config folder (`GlobalConfig`): `$CRUSH_GLOBAL_CONFIG`, else `crush` in `$XDG_CONFIG_HOME` or `~/.config` (Windows too). */
@@ -2946,7 +2949,7 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     return 0;
   }
   if (agent === "droid") {
-    say("That is Factory Droid CLI's user MCP file (~/.factory/mcp.json, or $FACTORY_HOME_OVERRIDE/mcp.json when set): it applies to every project,");
+    say("That is Factory Droid CLI's user MCP file (~/.factory/mcp.json, or $FACTORY_HOME_OVERRIDE/.factory/mcp.json when set): it applies to every project,");
     say("and Factory Droid starts a stdio server in the folder droid runs in, so it maps that folder. Start droid in your project and ask it to \"show me the atlas\";");
     say("droid mcp list (or /mcp in a session) shows the server.");
     say("A project's (or an ancestor folder's) .factory/mcp.json entry of the same name wins there; droid mcp remove only removes user-level servers, so edit the project file to take that one out.");

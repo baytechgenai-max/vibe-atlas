@@ -14,9 +14,10 @@
  *     <home>/sessions/<uuid>.jsonl                        the older flat layout, still read
  *
  * `<home>` is `~/.factory` (`%USERPROFILE%\.factory` on Windows: docs, Droid CLI settings). `$FACTORY_HOME_OVERRIDE`
- * when non-empty moves the Factory home (the binary's environment list names it; its message says "Move the Factory
- * home (FACTORY_HOME_OVERRIDE)"). `$FACTORY_SESSIONS_HOME` when non-empty is the sessions folder itself. Dev builds
- * use `.factory-dev` (the binary's `factoryDirName`); this reads `.factory` only.
+ * when non-empty replaces the user home it hangs under (`<override>/.factory`): the SDK's `droidStore` reads
+ * `FACTORY_HOME_OVERRIDE || HOME` and joins `.factory/sdk-droid` under it. `$FACTORY_SESSIONS_HOME` when non-empty is
+ * the sessions folder itself. Dev builds use `.factory-dev` (the binary's `factoryDirName`); this reads `.factory`
+ * only.
  *
  * The project folder under `sessions/` is a sanitised directory name for the session's working folder
  * (`sanitizePathToDirectoryName` / `sessionProjectKey` in the binary), and a session that moved between layouts is
@@ -465,24 +466,35 @@ export function parseDroidTranscript(text: string, fallbackCwd: string, into?: P
 const platformPath = (platform: NodeJS.Platform): typeof path.posix => (platform === "win32" ? path.win32 : path.posix);
 const homeOf = (env: Env, platform: NodeJS.Platform): string => (platform === "win32" ? env.USERPROFILE || env.HOME : env.HOME || env.USERPROFILE) || os.homedir();
 
+/** An environment variable as the platform reads it: Windows names are case-insensitive (the SDK's `variable`). */
+function envVar(env: Env, key: string, platform: NodeJS.Platform): string | undefined {
+  if (platform !== "win32") return env[key];
+  const spelling = Object.keys(env)
+    .filter((name) => name.toUpperCase() === key)
+    .sort()[0];
+  return spelling === undefined ? undefined : env[spelling];
+}
+
 /**
- * Factory Droid's home folder: `$VIBE_ATLAS_DROID_DIR` (ours, for tests and unusual installs; also taken from this
- * process's environment when `env` does not name it), else `$FACTORY_HOME_OVERRIDE` when non-empty (resolved),
- * else `<home>/.factory` (`%USERPROFILE%\.factory` on Windows).
+ * Factory Droid's home folder (`~/.factory`, `%USERPROFILE%\.factory`): `$VIBE_ATLAS_DROID_DIR` (ours, for tests and
+ * unusual installs; also taken from this process's environment when `env` does not name it), else `<home>/.factory`
+ * where `<home>` is `$FACTORY_HOME_OVERRIDE` when non-empty (resolved), else the user's home. The override is the
+ * user-home replacement, not `.factory` itself: the SDK's `droidStore` reads `FACTORY_HOME_OVERRIDE || HOME` and
+ * joins `.factory` under it (`<home>/.factory/sdk-droid/<platform>`), and its example sets the override to a
+ * disposable HOME, with the CLI writing `<home>/.factory-dev/settings.json` there.
  */
 export function droidHomeDir(env: Env = process.env, platform: NodeJS.Platform = process.platform, home = homeOf(env, platform)): string {
   const ours = env.VIBE_ATLAS_DROID_DIR || process.env.VIBE_ATLAS_DROID_DIR;
   if (ours) return path.resolve(ours);
   const p = platformPath(platform);
-  const override = env.FACTORY_HOME_OVERRIDE;
-  if (override) return p.resolve(override).normalize("NFC");
-  return p.join(home, ".factory").normalize("NFC");
+  const override = envVar(env, "FACTORY_HOME_OVERRIDE", platform);
+  return p.join(override ? p.resolve(override) : home, ".factory").normalize("NFC");
 }
 
 /** The folder Factory Droid keeps transcripts in: `$FACTORY_SESSIONS_HOME` when non-empty (resolved), else `<home>/sessions`. */
 export function droidSessionsDir(env: Env = process.env, platform: NodeJS.Platform = process.platform, home = homeOf(env, platform)): string {
   const p = platformPath(platform);
-  const sessions = env.FACTORY_SESSIONS_HOME;
+  const sessions = envVar(env, "FACTORY_SESSIONS_HOME", platform);
   if (sessions) return p.resolve(sessions).normalize("NFC");
   return p.join(droidHomeDir(env, platform, home), "sessions").normalize("NFC");
 }

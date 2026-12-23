@@ -368,14 +368,19 @@ describe("Factory Droid CLI paths and names, per system", () => {
       expect(droidHomeDir({ HOME: "/home/ana" }, "linux")).toBe(P.join("/home/ana", ".factory"));
       expect(droidHomeDir({ HOME: "/home/ana" }, "darwin")).toBe("/home/ana/.factory");
       expect(droidHomeDir({ USERPROFILE: "C:\\Users\\Ana" }, "win32")).toBe("C:\\Users\\Ana\\.factory");
-      expect(droidHomeDir({ HOME: "/home/ana", FACTORY_HOME_OVERRIDE: "/srv/droid" }, "linux")).toBe("/srv/droid");
+      // FACTORY_HOME_OVERRIDE replaces the user home the .factory folder hangs under (the SDK's droidStore joins
+      // .factory under FACTORY_HOME_OVERRIDE || HOME), so the home is <override>/.factory.
+      expect(droidHomeDir({ HOME: "/home/ana", FACTORY_HOME_OVERRIDE: "/srv/droid" }, "linux")).toBe("/srv/droid/.factory");
       expect(droidHomeDir({ HOME: "/home/ana", FACTORY_HOME_OVERRIDE: "" }, "linux")).toBe("/home/ana/.factory");
       // Resolved and NFC-normalized, as the override is a path like any other.
-      expect(droidHomeDir({ HOME: "/home/ana", FACTORY_HOME_OVERRIDE: "/srv/e\u0301quipe" }, "linux")).toBe("/srv/\u00e9quipe");
-      expect(droidHomeDir({ HOME: "/home/ana", FACTORY_HOME_OVERRIDE: "rel/droid" }, "linux")).toBe(P.resolve("rel/droid"));
+      expect(droidHomeDir({ HOME: "/home/ana", FACTORY_HOME_OVERRIDE: "/srv/e\u0301quipe" }, "linux")).toBe("/srv/\u00e9quipe/.factory");
+      expect(droidHomeDir({ HOME: "/home/ana", FACTORY_HOME_OVERRIDE: "rel/droid" }, "linux")).toBe(P.join(P.resolve("rel/droid"), ".factory"));
+      // Windows reads environment names case-insensitively (the SDK's `variable`).
+      expect(droidHomeDir({ USERPROFILE: "C:\\Users\\Ana", Factory_Home_Override: "D:\\droid" }, "win32")).toBe("D:\\droid\\.factory");
+      expect(droidSessionsDir({ USERPROFILE: "C:\\Users\\Ana", factory_sessions_home: "D:\\s" }, "win32")).toBe("D:\\s");
       expect(droidSessionsDir({ HOME: "/home/ana" }, "linux")).toBe("/home/ana/.factory/sessions");
       expect(droidSessionsDir({ USERPROFILE: "C:\\Users\\Ana" }, "win32")).toBe("C:\\Users\\Ana\\.factory\\sessions");
-      expect(droidSessionsDir({ HOME: "/home/ana", FACTORY_HOME_OVERRIDE: "/srv/droid" }, "linux")).toBe("/srv/droid/sessions");
+      expect(droidSessionsDir({ HOME: "/home/ana", FACTORY_HOME_OVERRIDE: "/srv/droid" }, "linux")).toBe("/srv/droid/.factory/sessions");
       expect(droidSessionsDir({ HOME: "/home/ana", FACTORY_SESSIONS_HOME: "/var/droid-sessions" }, "linux")).toBe("/var/droid-sessions");
       expect(droidSessionsDir({ HOME: "/home/ana", FACTORY_SESSIONS_HOME: "" }, "linux")).toBe("/home/ana/.factory/sessions");
       // Our own override wins over both.
