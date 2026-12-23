@@ -200,8 +200,9 @@
  *  49. Qoder CLI in a scratch `VIBE_ATLAS_QODER_DIR` (`projects/<slug>/<session-id>.jsonl`, Claude Code's JSONL as
  *      @qoder-ai/qodercli 1.2.3 writes it, hand-written): sessions, recap and --agent qoder; edit/write line counts from
  *      `toolUseResult.structuredPatch` (a new file marked new), a failed edit changed nothing, test runs fail then pass
- *      from Bash and PowerShell results, a skip added, a force push and the CI file flagged; the older session by id
- *      prefix; the session file given by path to --session; --export labels it as a Qoder CLI session.
+ *      from Bash and PowerShell results, a skip added, a force push and the CI file flagged; a metadata-first
+ *      (resumed/forked) transcript whose PowerShell failure has long output and parallel tool results; the older
+ *      session by id prefix; the session file given by path to --session; --export labels it as a Qoder CLI session.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -2029,9 +2030,33 @@ try {
     fs.writeFileSync(qOlderFile, qOlderRecords.map((r) => JSON.stringify(r)).join("\n") + "\n");
     const qOldTime = new Date(Date.now() - 2 * 86_400_000);
     fs.utimesSync(qOlderFile, qOldTime, qOldTime);
+    // A resumed/forked transcript opens with cached metadata records (no uuid): listed and read. Its PowerShell
+    // failure's exit code sits at the END of a long output, and parallel results carry `toolUseResult` as an array.
+    const qMeta = "2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d";
+    const qLong = Array.from({ length: 80 }, (_, i) => `compiling module ${i} ................ ok`).join("\n");
+    const qMetaRecords = [
+      { type: "last-prompt", sessionId: qMeta, lastPrompt: "Build the app" },
+      { type: "custom-title", sessionId: qMeta, customTitle: "Resumed after relocate" },
+      { type: "relocated", sessionId: qMeta, relocatedCwd: qRepo },
+      { type: "active-leaf", sessionId: qMeta, leafUuid: "x", explicit: false, timestamp: qAt(0) },
+      { type: "user", uuid: "x1", parentUuid: null, isSidechain: false, sessionId: qMeta, cwd: qRepo, timestamp: qAt(1), message: { role: "user", content: "Build the app" } },
+      { type: "assistant", uuid: "x2", parentUuid: "x1", isSidechain: false, sessionId: qMeta, cwd: qRepo, timestamp: qAt(2), message: { id: "mx2", type: "message", role: "assistant", model: "qoder-pro", stop_reason: "tool_use", content: [qUse("pc1", "PowerShell", { command: "npm run build" }), qUse("gc1", "Grep", { pattern: "sum", path: "src" })] } },
+      {
+        type: "user",
+        uuid: "x3",
+        parentUuid: "x2",
+        isSidechain: false,
+        sessionId: qMeta,
+        cwd: qRepo,
+        timestamp: qAt(3),
+        message: { role: "user", content: [{ type: "tool_result", tool_use_id: "pc1", is_error: true, content: `stdout:\n${qLong}\nstderr:\n(empty)\nExit code 2` }, { type: "tool_result", tool_use_id: "gc1", content: "src/sum.ts:1:function sum" }] },
+        toolUseResult: [{ stdout: qLong, stderr: "", exitCode: 2, interrupted: false, isError: true }, { filenames: ["src/sum.ts"] }],
+      },
+    ];
+    fs.writeFileSync(path.join(qFolder, `${qMeta}.jsonl`), qMetaRecords.map((r) => JSON.stringify(r)).join("\n") + "\n");
 
     const qList = run("sessions", qRepo, "--agent", "qoder");
-    check("qoder: sessions lists the folder's two Qoder CLI sessions, custom title then summary title", qList.status === 0 && (qList.stdout.match(/Qoder CLI/g) ?? []).length >= 2 && qList.stdout.includes("Handle empty arguments") && qList.stdout.includes("Older Qoder topic") && qList.stdout.includes("2, newest first"), qList.stdout || qList.stderr);
+    check("qoder: sessions lists the folder's three Qoder CLI sessions, custom, metadata-first and summary titles", qList.status === 0 && (qList.stdout.match(/Qoder CLI/g) ?? []).length >= 3 && qList.stdout.includes("Handle empty arguments") && qList.stdout.includes("Older Qoder topic") && qList.stdout.includes("Resumed after relocate") && qList.stdout.includes("3, newest first"), qList.stdout || qList.stderr);
     const qJson = JSON.parse(run("recap", qRepo, "--agent", "qoder", "--session", qSid.slice(0, 8), "--json").stdout || "{}");
     check(
       "qoder: recap reads the transcript and its sub-agent; tests fail then pass from Bash and PowerShell; edits, a new write and an outside edit count; a failed edit changed nothing",
@@ -2048,6 +2073,12 @@ try {
     check("qoder: the older session is read by id prefix", qOlderJson.source === "qoder" && qOlderJson.session === qOlder && qOlderJson.toolCalls === 1 && qOlderJson.edited?.length === 0, { session: qOlderJson.session, toolCalls: qOlderJson.toolCalls });
     const qPath = JSON.parse(run("recap", qRepo, "--session", path.join(qFolder, `${qSid}.jsonl`), "--json").stdout || "{}");
     check("qoder: --session <file.jsonl> is read as Qoder CLI's, not Claude Code's", qPath.source === "qoder" && qPath.session === qSid && qPath.toolCalls === 13, { source: qPath.source, session: qPath.session, toolCalls: qPath.toolCalls });
+    const qMetaJson = JSON.parse(run("recap", qRepo, "--agent", "qoder", "--session", qMeta.slice(0, 8), "--json").stdout || "{}");
+    check(
+      "qoder: a metadata-first transcript is a session; a PowerShell failure's exit code is read at the end of long output, and parallel results use the toolUseResult array",
+      qMetaJson.source === "qoder" && qMetaJson.session === qMeta && qMetaJson.checks?.map((c) => `${c.kind}:${c.outcome}:${c.why}`).join(",") === "build:fail:exit code 2" && qMetaJson.reads?.files === 1 && qMetaJson.edited?.length === 0,
+      { source: qMetaJson.source, session: qMetaJson.session, checks: qMetaJson.checks?.map((c) => `${c.kind}:${c.outcome}:${c.why}`), reads: qMetaJson.reads?.files },
+    );
     const qHtml = path.join(scratch, "qoder-recap.html");
     const qExport = run("recap", qRepo, "--agent", "qoder", "--export", qHtml);
     const qExported = fs.existsSync(qHtml) ? fs.readFileSync(qHtml, "utf8") : "";
