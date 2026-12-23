@@ -79,13 +79,16 @@ export function showHome(file: string, home: string): string {
   } catch {
     // a missing path (or one not made yet): compare it as written
   }
+  // Shown with forward slashes on every platform (Windows path.join gives backslashes), so the
+  // table and the fix lines read the same in a bug report from any OS.
+  const shown = (p: string) => p.split(path.sep).join("/");
   for (const h of homes) {
     for (const f of files) {
       if (f === h) return "~";
-      if (f.startsWith(h + path.sep)) return `~${f.slice(h.length)}`;
+      if (f.startsWith(h + path.sep)) return `~${shown(f.slice(h.length))}`;
     }
   }
-  return file;
+  return shown(file);
 }
 
 function looksLikePath(value: string): boolean {
