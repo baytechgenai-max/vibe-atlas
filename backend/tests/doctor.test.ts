@@ -214,6 +214,8 @@ describe("doctor: broken entries and formats", () => {
   const SCRIPT = path.join(tmp, "fake-dist2", "index.js");
   write(SCRIPT, "#!/usr/bin/env node\n");
   const SCRIPT_MISSING = path.join(tmp, "gone", "index.js");
+  // doctor shows paths with forward slashes on every platform
+  const shown = (p: string) => p.split(path.sep).join("/");
 
   function fresh(name: string): { home: string; project: string; env: Record<string, string> } {
     const home = path.join(tmp, name);
@@ -245,7 +247,7 @@ describe("doctor: broken entries and formats", () => {
     // jcode's mcpServers alias is read where the file uses it.
     write(path.join(f.home, ".deepcode", "settings.json"), JSON.stringify({ mcpServers: { "vibe-atlas": { command: "node", args: [SCRIPT, "--stdio"] } } }));
     const row = reportFor(f);
-    expect(row("claude-code")).toMatchObject({ state: "broken-entry", detail: `path ${SCRIPT_MISSING} does not exist`, fix: "vibe-atlas setup --write claude-code --yes" });
+    expect(row("claude-code")).toMatchObject({ state: "broken-entry", detail: `path ${shown(SCRIPT_MISSING)} does not exist`, fix: "vibe-atlas setup --write claude-code --yes" });
     expect(row("codex").state).toBe("broken-entry");
     expect(row("codex").detail).toContain("command");
     expect(row("codex").detail).toContain("does not exist");
@@ -253,7 +255,7 @@ describe("doctor: broken entries and formats", () => {
     expect(row("qwen")).toMatchObject({ state: "ok", detail: null, fix: null });
     expect(row("crush")).toMatchObject({ state: "ok", detail: null, fix: null });
     expect(row("opencode").state).toBe("broken-entry");
-    expect(row("opencode").detail).toContain(SCRIPT_MISSING);
+    expect(row("opencode").detail).toContain(shown(SCRIPT_MISSING));
     expect(row("jcode").state).toBe("broken-entry");
     expect(row("jcode").detail).toMatch(/no command/);
     expect(row("deepcode")).toMatchObject({ state: "ok", detail: null, fix: null });
@@ -275,7 +277,9 @@ describe("doctor: broken entries and formats", () => {
     const f2 = fresh("malformed");
     write(path.join(f2.home, ".codex", "config.toml"), "[mcp_servers.vibe-atlas\ncommand = 1\n");
     write(path.join(f2.home, ".vibe", "config.toml"), '[[mcp_servers]]\nname = "vibe-atlas"\ntransport = "stdio"\ncommand = 12\nargs = []\n');
-    write(path.join(f2.home, ".reasonix", "config.toml"), '[[plugins]]\nname = "other"\ncommand = "x"\n');
+    // Reasonix's file lives under AppData/Roaming on Windows, so write the file setup itself would use.
+    const reasonixFile = setupConfigChoices("reasonix", setupInput(SCRIPT, f2.project, f2.env), { home: f2.home, env: f2.env })[0]!.target.file;
+    write(reasonixFile, '[[plugins]]\nname = "other"\ncommand = "x"\n');
     write(path.join(f2.home, ".config", "goose", "config.yaml"), "extensions:\n  vibe-atlas: {type: stdio, cmd: node}\n");
     write(path.join(f2.project, ".continue", "mcpServers", "vibe-atlas.yaml"), "name: Something Else\n");
     write(path.join(f2.home, ".openinterpreter", "config.toml"), 'model = "gpt"\n');
@@ -283,7 +287,8 @@ describe("doctor: broken entries and formats", () => {
     expect(row("codex").state).toBe("broken-entry");
     expect(row("codex").detail).toMatch(/not valid TOML/);
     expect(row("vibe").state).toBe("broken-entry");
-    expect(row("reasonix")).toMatchObject({ state: "entry-missing", config: "~/.reasonix/config.toml" });
+    expect(row("reasonix").state).toBe("entry-missing");
+    expect(row("reasonix").config).toMatch(/^~.*reasonix\/config\.toml$/);
     expect(row("goose").state).toBe("broken-entry");
     expect(row("continue").state).toBe("broken-entry");
     expect(row("open-interpreter").state).toBe("entry-missing");
