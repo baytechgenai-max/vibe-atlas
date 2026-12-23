@@ -135,7 +135,7 @@ try {
       check(init.serverInfo?.name === "vibe-atlas" && init.serverInfo?.version === server.version, "initialize: server name and version", init.serverInfo);
       const { tools } = await client.request("tools/list");
       const names = tools.map((t) => t.name).sort();
-      check(JSON.stringify(names) === JSON.stringify(["atlas_data", "file_preview", "get_hotspots", "highlight_files", "search_sessions", "session_recap", "session_timeline", "show_atlas"]), "tools/list: eight tools", names);
+      check(JSON.stringify(names) === JSON.stringify(["atlas_data", "file_preview", "get_hotspots", "highlight_files", "search_sessions", "session_recap", "session_stats", "session_timeline", "show_atlas"]), "tools/list: nine tools", names);
       const appOnly = tools.filter((t) => t._meta?.ui?.visibility?.includes("app") && !t._meta.ui.visibility.includes("model")).map((t) => t.name).sort();
       check(JSON.stringify(appOnly) === JSON.stringify(["atlas_data", "file_preview"]), "tools/list: the view-only tools are hidden from the model", appOnly);
       const uri = tools.find((t) => t.name === "show_atlas")?._meta?.ui?.resourceUri;
@@ -224,7 +224,7 @@ export default Schema;\n`,
       const { tools } = await client.request("tools/list");
       // The plugin passes --no-app-tools: core dsh offers every listed tool to the model, so the view's two are left out.
       const names = tools.map((t) => t.name);
-      check(init.serverInfo?.version === server.version && tools.length === 6 && !names.includes("atlas_data"), `plugin: "${spec.command} ${spec.args.join(" ")}" starts the packed server offline, without the view's own tools`, { version: init.serverInfo?.version, tools: names });
+      check(init.serverInfo?.version === server.version && tools.length === 7 && !names.includes("atlas_data"), `plugin: "${spec.command} ${spec.args.join(" ")}" starts the packed server offline, without the view's own tools`, { version: init.serverInfo?.version, tools: names });
     } catch (error) {
       check(false, "plugin: the registered command starts the server", `${error.message}; ${stderr.trim().split("\n").slice(-2).join(" | ")}`);
     } finally {

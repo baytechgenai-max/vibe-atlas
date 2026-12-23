@@ -30,6 +30,7 @@ import { replayLine } from "./session-timeline.ts";
 import { codexTitles, listSessions, sessionRow, sessionsText, type SessionList, type SessionRow } from "./session-list.ts";
 import { buildTimeline, timelineText } from "./activity-timeline.ts";
 import { searchSessions, searchText } from "./session-search.ts";
+import { buildStats, statsText } from "./activity-stats.ts";
 import { exportHtml } from "./recap-export.ts";
 import { exportMarkdown } from "./recap-markdown.ts";
 import { gitRunner, runRecap, type RecapRun } from "./recap-run.ts";
@@ -219,6 +220,29 @@ async function main(): Promise<void> {
     });
     const timeline = buildTimeline(store.base, list.rows, { agent, ...(args.days !== undefined ? { days: args.days } : {}), now });
     process.stdout.write(args.json ? `${JSON.stringify(timeline)}\n` : `${timelineText(timeline, path.basename(store.base))}\n`);
+    return;
+  }
+
+  if (args.command === "stats") {
+    // Per-agent totals: the same sessions as `timeline`, summed per agent.
+    const roots = [...new Set([base, store.base])];
+    const agent = args.agent ?? "auto";
+    const now = Date.now();
+    const cutoff = args.days !== undefined ? now - args.days * 86_400_000 : undefined;
+    const found = await findSessions(roots, agent);
+    // Sessions whose last write is before the window cannot have been running inside it.
+    const sessions = cutoff === undefined ? found : found.filter((s) => s.modified >= cutoff);
+    const runGit = gitRunner(store.base);
+    const isRepo = (await runGit(["rev-parse", "--is-inside-work-tree"]).catch(() => "")).trim() === "true";
+    const list = await listSessions(roots, {
+      agent,
+      limit: Infinity,
+      sessions,
+      promptCounts: true,
+      ...(isRepo ? { git: runGit } : { noGitReason: "this folder is not a git repository, and only git can show them." }),
+    });
+    const stats = buildStats(store.base, list.rows, { agent, ...(args.days !== undefined ? { days: args.days } : {}), now });
+    process.stdout.write(args.json ? `${JSON.stringify(stats)}\n` : `${statsText(stats, path.basename(store.base))}\n`);
     return;
   }
 

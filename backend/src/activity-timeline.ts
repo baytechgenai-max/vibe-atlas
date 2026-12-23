@@ -90,7 +90,7 @@ function localClock(ms: number): string {
 }
 
 /** A session's interval: start falls back to `modified`, end never precedes start. */
-function intervalOf(row: SessionRow): { start: number; end: number } {
+export function intervalOf(row: SessionRow): { start: number; end: number } {
   const start = row.start ?? row.modified;
   const end = Math.max(row.end ?? start, start);
   return { start, end };

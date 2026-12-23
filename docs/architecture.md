@@ -17,7 +17,7 @@ AtlasSnapshot           files as tuples: [path, lines, bytes, language, churn, l
    │  revision.ts       revisions for change detection: files hash + highlight counter
    │  (revision-format.ts, scan-notes.ts: pure, shared with the view)
    ▼
-server.ts               MCP tools: show_atlas, highlight_files, get_hotspots, session_recap, session_timeline, search_sessions (model)
+server.ts               MCP tools: show_atlas, highlight_files, get_hotspots, session_recap, session_timeline, search_sessions, session_stats (model)
    │                    atlas_data, file_preview (view only) + ui:// resource
    ├──────────► MCP Apps host renders the ui:// resource (tested: our infra/host-check only)
    ├──────────► dsh plugin (code/dsh-plugin) registers the same server in DeepSeek Harness
