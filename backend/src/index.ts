@@ -18,6 +18,7 @@
  *                              (--agent, --json)
  *   vibe-atlas digest [dir]    what happened across agents in a period as text, JSON or a file (--html, --md)
  *   vibe-atlas report [dir]    one folder report: stats, timeline, top files and sessions (--html, --md, --json)
+ *   vibe-atlas overlaps [dir]  files two or more agents worked on in the same period (--days, --min-agents, --json)
  *   vibe-atlas compare <A> <B> compare two sessions of a folder side by side (--folder, --json)
  *   vibe-atlas agents [--json] which agents Vibe Atlas reads are on this machine: sessions found
  *                              (all folders), newest session time, and whether setup --write has a
@@ -51,6 +52,7 @@ import { buildFileHistory, fileHistoryText, PROMPT_SNIPPET_MAX } from "./activit
 import { buildOverviewExport, buildSessionExport, exportHtmlDoc, exportMarkdownDoc, type ExportDoc } from "./export-doc.ts";
 import { buildDigest, DEFAULT_DIGEST_DAYS, digestHtml, digestMarkdown, digestText } from "./activity-digest.ts";
 import { buildReport, DEFAULT_REPORT_DAYS, reportHtml, reportMarkdown } from "./activity-report.ts";
+import { buildOverlaps, DEFAULT_OVERLAPS_DAYS, DEFAULT_MIN_AGENTS, overlapsText } from "./activity-overlaps.ts";
 import { compareSides, compareText, loadCompareSide } from "./session-compare.ts";
 import { agentsText, buildAgentsReport } from "./agent-list.ts";
 import { buildDoctorReport, doctorText, showHome } from "./doctor.ts";
@@ -484,6 +486,31 @@ async function main(): Promise<void> {
       return;
     }
     process.stdout.write(args.json ? `${JSON.stringify(report)}\n` : reportMarkdown(report, folder, { version: VERSION }));
+    return;
+  }
+
+  if (args.command === "overlaps") {
+    // Files two or more agents touched in the period: the folder's sessions read once with their
+    // touched paths (edited plus command-changed, from git), then grouped per file and agent.
+    const roots = [...new Set([base, store.base])];
+    const days = args.days ?? DEFAULT_OVERLAPS_DAYS;
+    const minAgents = args.minAgents ?? DEFAULT_MIN_AGENTS;
+    const now = Date.now();
+    const cutoff = now - days * 86_400_000;
+    const found = await findSessions(roots, "auto");
+    // Sessions whose last write is before the window cannot have been running inside it.
+    const sessions = found.filter((s) => s.modified >= cutoff);
+    const runGit = gitRunner(store.base);
+    const isRepo = (await runGit(["rev-parse", "--is-inside-work-tree"]).catch(() => "")).trim() === "true";
+    const list = await listSessions(roots, {
+      agent: "auto",
+      limit: Infinity,
+      sessions,
+      paths: true,
+      ...(isRepo ? { git: runGit } : { noGitReason: "this folder is not a git repository, and only git can show them." }),
+    });
+    const result = buildOverlaps(store.base, list.rows, { days, minAgents, now });
+    process.stdout.write(args.json ? `${JSON.stringify(result)}\n` : `${overlapsText(result, path.basename(store.base))}\n`);
     return;
   }
 

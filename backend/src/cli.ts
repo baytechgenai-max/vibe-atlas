@@ -3,7 +3,7 @@
  */
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "files" | "file-history" | "export" | "digest" | "report" | "compare" | "agents" | "doctor" | "setup";
+  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "files" | "file-history" | "overlaps" | "export" | "digest" | "report" | "compare" | "agents" | "doctor" | "setup";
   /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). `export`: the same, or undefined for the folder's activity overview. */
   session?: string;
   /** `compare <A> <B>`: the two sessions to compare (numbers from `sessions`, ids, id prefixes or transcript paths). */
@@ -28,8 +28,10 @@ export interface CliOptions {
   prompts?: boolean;
   /** `sessions --limit <n>` / `--all` (Infinity): how many rows; `search` / `files`: how many results (files). */
   limit?: number;
-  /** `timeline` / `stats` / `files` / `digest` / `report` `--days <n>`: only sessions that were running in the last N days (default for `digest`: 7; for `report`: 30). */
+  /** `timeline` / `stats` / `files` / `digest` / `report` / `overlaps` `--days <n>`: only sessions that were running in the last N days (default for `digest`: 7; for `report` and `overlaps`: 30). */
   days?: number;
+  /** `overlaps --min-agents <n>`: only files touched by at least N different agents (2-10, default 2). */
+  minAgents?: number;
   /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's, Gemini CLI's, OpenCode's, MiMo Code's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's, Aider's, Zed's, Continue's, VS Code Copilot Chat's, Goose's, Qwen Code's, Kimi CLI's, Crush's, OpenHands's and Codewhale's, oh-my-pi's, Forge's, pi's, Janus's and FreeHand's). */
   agent?: "claude-code" | "codex" | "open-interpreter" | "cursor" | "gemini" | "opencode" | "mimocode" | "copilot" | "cline" | "roo" | "kilo" | "aider" | "zed" | "continue" | "vscode" | "goose" | "qwen" | "kimi" | "crush" | "openhands" | "codewhale" | "omp" | "forge" | "pi" | "janus" | "reasonix" | "freehand" | "deepcode" | "vibe" | "amazon-q" | "codebuff" | "jcode" | "qoder" | "qodercn" | "droid" | "devin";
   /** `setup --write <agent>` / `--remove <agent>`: change that agent's config (`setup-write.ts`). */
@@ -171,6 +173,16 @@ Usage:
                                   and --json). Counts, times, titles and file paths only: no
                                   prompts, file contents or command lines; secrets masked; the
                                   home folder written ~
+  vibe-atlas overlaps [dir]       files two or more agents worked on in the same period (default
+                                  the last 30 days): for each file touched by at least 2 different
+                                  agents (--min-agents 2-10), the agents, each agent's session
+                                  count and first/last touch time, and whether two agents'
+                                  sessions that touched it overlapped in time or touched within
+                                  the same hour (a hint they may have collided). Ranked by number
+                                  of agents, then total sessions that touched it (--days N,
+                                  --min-agents N, --json). Paths, agent names, counts and times
+                                  only: no prompts, titles, file contents or command lines;
+                                  secrets masked; the home folder written ~
   vibe-atlas compare <A> <B> [--folder <dir>] [--json]
                                   compare two sessions of a folder side by side (numbers from
                                   'vibe-atlas sessions', ids or id prefixes): agent, title, time
@@ -494,6 +506,13 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         options.days = parsed;
         break;
       }
+      case "--min-agents": {
+        const value = argv[++i];
+        const parsed = Number(value);
+        if (!value || !Number.isInteger(parsed) || parsed < 2 || parsed > 10) throw new UsageError("--min-agents needs a whole number from 2 to 10.");
+        options.minAgents = parsed;
+        break;
+      }
       case "--markdown": options.markdown = true; break;
       case "--folder": {
         const value = argv[++i];
@@ -648,7 +667,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       options.session = rest[0];
     }
     options.dir = options.folder;
-  } else if (command === "scan" || command === "open" || command === "sessions" || command === "timeline" || command === "stats" || command === "files" || command === "digest" || command === "report" || command === "setup") {
+  } else if (command === "scan" || command === "open" || command === "sessions" || command === "timeline" || command === "stats" || command === "files" || command === "digest" || command === "report" || command === "overlaps" || command === "setup") {
     options.command = command;
     options.dir = positional[1];
     if (positional.length > 2) throw new UsageError(`unexpected argument ${positional[2]}.`);
@@ -729,12 +748,16 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline" && options.command !== "search" && options.command !== "stats" && options.command !== "files" && options.command !== "file-history" && options.command !== "export" && options.command !== "digest" && options.command !== "report" && !listing) {
     throw new UsageError("--agent applies only to recap, sessions, timeline, search, stats, export, digest, files, report and file-history.");
   }
-  if (options.days !== undefined && options.command !== "timeline" && options.command !== "stats" && options.command !== "files" && options.command !== "digest" && options.command !== "report") {
-    throw new UsageError("--days applies only to timeline, stats, digest, files and report.");
+  if (options.days !== undefined && options.command !== "timeline" && options.command !== "stats" && options.command !== "files" && options.command !== "digest" && options.command !== "report" && options.command !== "overlaps") {
+    throw new UsageError("--days applies only to timeline, stats, digest, files, report and overlaps.");
+  }
+  if (options.minAgents !== undefined && options.command !== "overlaps") {
+    throw new UsageError("--min-agents applies only to overlaps.");
   }
   // The digest is a period report: seven days unless --days says otherwise; the report: thirty.
   if (options.command === "digest" && options.days === undefined) options.days = 7;
   if (options.command === "report" && options.days === undefined) options.days = 30;
+  if (options.command === "overlaps" && options.days === undefined) options.days = 30;
   if (options.folder !== undefined && options.command !== "search" && options.command !== "export" && options.command !== "compare" && options.command !== "file-history") {
     throw new UsageError("--folder applies only to search, export, compare and file-history (name the folder with --folder <dir>).");
   }
@@ -770,6 +793,6 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   // `scan` and `export` exit at once, so there is nothing to watch.
   // `recap --open` serves the map like `open`; a plain recap prints and exits.
   const serves = options.command === "open" || ((options.command === "recap" || listing) && options.openMap);
-  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || options.command === "doctor" || options.command === "files" || options.command === "file-history" || options.command === "report" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
+  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || options.command === "doctor" || options.command === "files" || options.command === "file-history" || options.command === "report" || options.command === "overlaps" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
   return options;
 }

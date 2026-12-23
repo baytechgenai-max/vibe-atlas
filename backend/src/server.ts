@@ -13,6 +13,7 @@ import { DEFAULT_SEARCH_LIMIT, searchSessions, searchText } from "./session-sear
 import { buildFileHistory, fileHistoryText, PROMPT_SNIPPET_MAX } from "./activity-file-history.ts";
 import { buildStats, statsText } from "./activity-stats.ts";
 import { buildDigest, DEFAULT_DIGEST_DAYS, digestText } from "./activity-digest.ts";
+import { buildOverlaps, DEFAULT_MIN_AGENTS, DEFAULT_OVERLAPS_DAYS, overlapsText } from "./activity-overlaps.ts";
 import { gitRunner } from "./recap-run.ts";
 import { reviewOf } from "./session-review.ts";
 import { FLAG_DIRTY } from "./types.ts";
@@ -503,6 +504,48 @@ export function createServer(deps: ServerDeps): McpServer {
         const list = await listSessions(roots, { agent: chosen, limit: Infinity, sessions, promptCounts: true, paths: true, ...(isRepo ? { git: runGit } : {}) });
         const digest = buildDigest(root, list.rows, { agent: chosen, days: windowDays, now });
         return { content: [{ type: "text", text: digestText(digest) }] };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "agent_overlaps",
+    {
+      title: "Files shared by two or more agents",
+      description:
+        "Files two or more agents worked on in the same period (default the last 30 days) across the Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI and Devin CLI sessions recorded for this folder: " +
+        "every file touched by at least `min_agents` different agents (default 2), ranked by number of agents then total sessions that touched it. For each file: the agents, each agent's session count and first/last touch time, the file's first and last touch, and `overlapping` — true when two agents' sessions that touched the file ran at the same time or touched within the same hour, a hint the two agents may have collided. " +
+        "Text-only; file paths, agent names, counts and times only, never prompts, titles, command lines or file contents. Use it to spot files where parallel agents may have stepped on each other.",
+      inputSchema: z.object({
+        path: z.string().max(MAX_PATH).optional().describe(PATH_DESCRIPTION),
+        days: z.number().int().min(1).max(36500).optional().describe(`How many days back the period covers (default ${DEFAULT_OVERLAPS_DAYS}).`),
+        min_agents: z
+          .number()
+          .int()
+          .min(2)
+          .max(10)
+          .optional()
+          .describe(`Only files touched by at least this many different agents (2-10, default ${DEFAULT_MIN_AGENTS}).`),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ path, days, min_agents }): Promise<CallToolResult> => {
+      try {
+        const root = await store.resolveDir(path);
+        const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
+        const windowDays = days ?? DEFAULT_OVERLAPS_DAYS;
+        const minAgents = min_agents ?? DEFAULT_MIN_AGENTS;
+        const now = Date.now();
+        const cutoff = now - windowDays * 86_400_000;
+        const found = await findSessions(roots, "auto");
+        const sessions = found.filter((s) => s.modified >= cutoff);
+        const runGit = gitRunner(root);
+        const isRepo = (await runGit(["rev-parse", "--is-inside-work-tree"]).catch(() => "")).trim() === "true";
+        const list = await listSessions(roots, { agent: "auto", limit: Infinity, sessions, paths: true, ...(isRepo ? { git: runGit } : {}) });
+        const overlaps = buildOverlaps(root, list.rows, { days: windowDays, minAgents, now });
+        return { content: [{ type: "text", text: overlapsText(overlaps) }] };
       } catch (error) {
         return failure(error);
       }

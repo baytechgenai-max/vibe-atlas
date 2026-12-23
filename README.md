@@ -223,7 +223,9 @@ ranked by matches and then newest, in any agent or one folder. `vibe-atlas files
 the files agents edited most across the folder's sessions: edits, sessions that touched each and
 the path. `vibe-atlas file-history src/api/a.ts` says who touched a file and when: every session
 across agents that edited it, read it or changed it by a command, oldest first, with the prompts
-that name it. [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
+that name it. `vibe-atlas overlaps .` lists the files two or more agents worked on in the same
+period, flagging those where their sessions overlapped or touched within the same hour.
+[More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
 
 The [web demo](https://vibe-atlas.pages.dev/) replays a scripted session with the MCP
 highlights (reading, editing, a failing test, done):
@@ -327,6 +329,7 @@ node <clone>/backend/dist/index.js files . --days 7         # the files agents e
 node <clone>/backend/dist/index.js file-history src/api/a.ts   # who touched this file, and when
 node <clone>/backend/dist/index.js digest . --html digest.html   # the period report as one page to open
 node <clone>/backend/dist/index.js report . --days 30 --html report.html   # one folder report: stats, timeline, top files, sessions
+node <clone>/backend/dist/index.js overlaps . --days 30      # files two or more agents worked on in the same period
 ```
 
 ```text
@@ -799,6 +802,61 @@ object: `{ root, agent, windowDays, from, to, total, stats, timeline, topFiles, 
 Privacy is the same as `digest`: counts, times, titles and file paths only — never prompt text,
 file contents or a command line; tokens and keys are masked and the home folder is written `~` in
 the folder name, titles and paths.
+
+### Files two or more agents worked on (`overlaps`)
+
+`overlaps` answers "where did parallel agents step on each other's files?" Over the last N days
+(30 by default) it finds every file touched by at least `--min-agents` different agents (2 by
+default, 2-10) and ranks them by how many agents touched the file, then by how many sessions
+touched it (ties: path). For each file it shows the agents, each agent's session count and
+first/last touch time, the file's own first and last touch, and an `overlapping` flag: true when
+two different agents' sessions that touched the file ran at the same time, or touched within the
+same hour of each other — a hint that the two agents may have collided on it. `--days N` sets
+the window the same way as `digest` and `report`; `--json` prints the whole object for scripts.
+It reuses the existing session scan: the files are the paths `listSessions` already builds for
+the digest (files edited in the folder plus files its shell commands changed, from git).
+
+```sh
+node <clone>/backend/dist/index.js overlaps . --days 30
+node <clone>/backend/dist/index.js overlaps . --days 7 --min-agents 3
+node <clone>/backend/dist/index.js overlaps . --json
+```
+
+```text
+Files touched by 2+ agents in my project in the last 30 days.
+
+2 files touched by 2+ agents, 1 overlapping.
+
+  #  agents  touches  overlap  first             last              path
+  1       2        3  yes      2026-12-15 10:05  2026-12-16 09:04  src/api/a.ts
+  2       2        2  no       2026-12-15 10:05  2026-12-17 11:05  README.md
+
+Agents per file:
+  src/api/a.ts  [overlap]
+    Claude Code: 2 sessions, 2026-12-15 10:05 – 2026-12-16 09:04
+    Codex: 1 session, 2026-12-15 10:08 – 2026-12-15 10:15
+  README.md
+    Claude Code: 1 session, 2026-12-15 10:05 – 2026-12-15 10:10
+    Codex: 1 session, 2026-12-17 11:00 – 2026-12-17 11:05
+
+Files touched = files edited in the folder plus files its shell commands changed (from git).
+Overlapping = two agents' sessions that touched the file ran at the same time or within the same hour.
+Ranked by number of agents, then sessions that touched the file. Paths and counts only.
+```
+
+_(Synthetic sessions, not a real project.)_ Touch times are local (`YYYY-MM-DD HH:MM`): an
+agent's first touch is the start of its earliest session that touched the file, and its last
+touch is the end of the latest one; the file's first and last touch are the earliest start and
+latest end across all agents. "Within the same hour" means a gap of at most one hour between
+two sessions' intervals (an interval that intersects already overlaps). A file touched by the
+same agent in several sessions counts those sessions, not extra agents. With no such file the
+command prints `no file was touched by 2+ agents in the last N days` (the threshold and window
+in place; no trailing period). `--json` prints `{ root, windowDays, minAgents, from, to, total,
+files, fileCount, overlappingCount, ms }` where each file is `{ path, agents, agentCount,
+touches, firstTouch, lastTouch, overlapping }` and each agent entry is `{ agent, sessions,
+firstTouch, lastTouch }`; times are Unix ms and `total` is the sessions in the period. Privacy
+is the same as `digest`: file paths, agent names, counts and times only — never prompts, titles,
+file contents or command lines; secrets are masked and the home folder is written `~`.
 
 ### Compare two sessions (`compare`)
 
@@ -1388,7 +1446,7 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
 Any agent that speaks [MCP](https://modelcontextprotocol.io) can use the map directly: it opens
 the map (`show_atlas`), marks files as reading, editing, planned, done or issue with a one-line note
 (`highlight_files`), asks where the risky code is (`get_hotspots`), reviews what a Claude Code session
-touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI or Devin CLI), sees when agents worked across the folder's sessions (`session_timeline`, the same report as `vibe-atlas timeline`), finds a word across sessions (`search_sessions`: prompts, edited file paths and commands, secrets masked), sums them per agent (`session_stats`, the same report as `vibe-atlas stats`), and gives a period report with the files touched each day (`session_digest`, the same report as `vibe-atlas digest`). The model gets a summary of
+touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI or Devin CLI), sees when agents worked across the folder's sessions (`session_timeline`, the same report as `vibe-atlas timeline`), finds a word across sessions (`search_sessions`: prompts, edited file paths and commands, secrets masked), sums them per agent (`session_stats`, the same report as `vibe-atlas stats`), gives a period report with the files touched each day (`session_digest`, the same report as `vibe-atlas digest`), and lists the files two or more agents worked on in the same period, flagging where their sessions overlapped (`agent_overlaps`, the same report as `vibe-atlas overlaps`). The model gets a summary of
 a few hundred tokens once, and a line or two per highlight call; the full map goes to the view out
 of band, so a 5,000-file repository costs about the same context as a 50-file one (about 300 to
 400 tokens either way).
@@ -1500,7 +1558,7 @@ install it from a clone as described in [`code/dsh-plugin/README.md`](code/dsh-p
 dsh plugin --profile web add dsh-vibe-atlas
 ```
 
-This registers the server, so the agent gets `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap`, `session_timeline`, `search_sessions`, `session_stats` and `session_digest`.
+This registers the server, so the agent gets `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap`, `session_timeline`, `search_sessions`, `session_stats`, `session_digest` and `agent_overlaps`.
 Core `dsh` shows tool cards, not MCP App views, so the map opens from the browser link in the tool
 result. To render it inline in the `dsh web` chat, use the community `dsh-mcp-apps` host plugin
 instead and set `allowAppToolCalls: allow` for the server, which lets the view make its own
@@ -1575,6 +1633,7 @@ node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
 | `file_history` | the model | Who touched a file, and when: every session across agents recorded for the folder that edited it, read it (read only) or changed it by a shell command (from git), oldest first, with the session's time, agent, title and id, the action and edit count, and the session's recorded prompt when it names the file (secrets masked). Takes `file` (a full path suffix, a basename, case-sensitive, or a directory prefix) and optional `path` and `agent`. Counts, times, titles and file paths only; the home folder is written `~` |
 | `session_stats` | the model | Per-agent activity totals for the folder's sessions: sessions, prompts, files changed, commands, active days, first and last activity and average session length, with a totals row and the busiest agent; `days` and `agent` filter it. Counts and times only, never prompts, command lines, paths or titles |
 | `session_digest` | the model | What happened across agents in a period (default the last 7 days), oldest first: each day's sessions (time range, agent, title, prompt count, files changed, commands) and the files touched that day, totals per agent for the period and the top files; `days` and `agent` filter it. Counts, times, titles and file paths only, never prompt text or command lines |
+| `agent_overlaps` | the model | Files two or more agents worked on in the same period (default the last 30 days), ranked by number of agents then sessions that touched each: per file the agents, their session counts and first/last touch times, and `overlapping` (two agents' sessions that touched the file ran at the same time or within the same hour). `days` and `min_agents` (2-10) filter it. File paths, agent names, counts and times only, never prompts, titles, command lines or file contents |
 | `atlas_data` | the view only | Full snapshot or current highlights, with optional rescan |
 | `file_preview` | the view only | First lines of a file for the detail panel |
 
