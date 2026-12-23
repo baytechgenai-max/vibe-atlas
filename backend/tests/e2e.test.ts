@@ -407,7 +407,7 @@ describe("MCP over HTTP with an allowed origin (token generated)", () => {
     const client = new Client({ name: "vibe-atlas-e2e-http-token", version: "0.0.0" });
     await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
     try {
-      expect((await client.listTools()).tools.length).toBe(11);
+      expect((await client.listTools()).tools.length).toBe(12);
       const result = (await client.callTool({ name: "file_preview", arguments: { file: "README.md" } })) as ToolResult;
       expect(result.isError).toBeFalsy();
     } finally {
