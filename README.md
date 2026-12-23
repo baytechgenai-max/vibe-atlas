@@ -322,6 +322,7 @@ node <clone>/backend/dist/index.js compare . 1 2            # two sessions side 
 node <clone>/backend/dist/index.js agents                   # which agents are on this machine, and how much each has
 node <clone>/backend/dist/index.js doctor                   # is my setup healthy? config, entries, paths and data folder
 node <clone>/backend/dist/index.js files . --days 7         # the files agents edited most across sessions
+node <clone>/backend/dist/index.js digest . --html digest.html   # the period report as one page to open
 ```
 
 ```text
@@ -589,10 +590,15 @@ busiestAgent }, sessions, files, hotspots, codebase }`.
 last N days (7 by default), oldest first. Each day lists its sessions (time range, agent, title,
 prompt count, files changed and commands) and the files touched that day; then come the totals per
 agent for the period and the top files (most sessions first). `--days N` and `--agent <a>` filter
-it the same way as `timeline` and `stats`, and `--json` prints the same data for scripts.
+it the same way as `timeline` and `stats`. `--html <file>` writes the same digest as one
+self-contained HTML page you can open (inline CSS, no scripts, no external requests, every value
+escaped, print-friendly), `--md <file>` writes it as Markdown, and `--json` prints the same data
+for scripts; give one of the three.
 
 ```sh
 node <clone>/backend/dist/index.js digest . --days 7
+node <clone>/backend/dist/index.js digest . --days 7 --html digest.html   # one page to open or print
+node <clone>/backend/dist/index.js digest . --days 7 --md digest.md       # the same as Markdown
 node <clone>/backend/dist/index.js digest . --agent claude-code --json
 ```
 
@@ -635,8 +641,23 @@ per-agent totals and the totals are the same `stats` rows, so they sum: `totals`
 agent rows, and the sessions, files changed, commands and prompts across the days equal `totals`.
 `windowDays` is 7 unless `--days` is given; `from` and `to` are the window's Unix ms bounds. An
 empty folder prints `No agent sessions found for <folder> in the last 7 days.` (JSON: `total: 0`,
-`days: []`, `agents: []`, `topFiles: []`). Privacy: counts, times, titles and file paths only —
-never prompt text or a command line.
+`days: []`, `agents: []`, `topFiles: []`).
+
+The HTML page (`--html <file>`) has a title with the folder and period (and the agent filter when
+given), a summary line, a section per day with its sessions table (time, agent, prompt count,
+files changed, commands, title) and the files touched that day, the per-agent totals table with
+its Total row, and the top files table. It loads nothing: CSS inline and allowed by SHA-256 hash
+in a Content-Security-Policy (`default-src 'none'`), no script tag and no URL, every value
+escaped (a file named `src/<script>alert(1).ts` is written `src/&lt;script&gt;alert(1).ts`), and
+a print stylesheet (white page, 16 mm margin, rows kept whole). The Markdown (`--md <file>`) has
+the same sections as tables. Both render the data `buildDigest` already built (no extra queries)
+and write a `Wrote <file> (... KB)` note. `--html` and `--md` cannot be combined with `--json`
+(`--json, --html and --md each write the digest; use one.`).
+
+Privacy is the same: counts, times, titles and file paths only — never prompt text, file
+contents or a command line; tokens and keys are masked and the home folder is written `~` in
+titles and paths.
+
 ### Compare two sessions (`compare`)
 
 `compare` puts two sessions of a folder side by side: agent, title, time range, prompt count,

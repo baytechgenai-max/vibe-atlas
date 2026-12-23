@@ -16,9 +16,9 @@ export interface CliOptions {
   all?: boolean;
   /** `recap --export <file>`: also write the recap as one self-contained HTML file (`.md`: GitHub Markdown). */
   exportFile?: string;
-  /** `export --html <file>`: write the document as one self-contained HTML file (inline CSS, no scripts, loads nothing). */
+  /** `export --html <file>` / `digest --html <file>`: write the document as one self-contained HTML file (inline CSS, no scripts, loads nothing). */
   htmlFile?: string;
-  /** `export --md <file>`: write the document as Markdown (the default: Markdown to stdout). */
+  /** `export --md <file>` / `digest --md <file>`: write the document as Markdown (for export, Markdown to stdout is the default). */
   mdFile?: string;
   /** `recap --markdown`: print the review as GitHub Markdown (for a pull request) instead of the text recap. */
   markdown?: boolean;
@@ -143,7 +143,10 @@ Usage:
                                   days), oldest first: each day's sessions (time range, agent,
                                   title, prompt count, files changed, commands) and the files
                                   touched that day, totals per agent for the period and the top
-                                  files (--days N, --agent ..., --json)
+                                  files (--days N, --agent ..., --json, --html <file>, --md <file>).
+                                  --html writes one self-contained HTML file (inline CSS, no
+                                  scripts, loads nothing, print-friendly); --md writes Markdown;
+                                  --json prints the same data (one of the three)
   vibe-atlas compare <A> <B> [--folder <dir>] [--json]
                                   compare two sessions of a folder side by side (numbers from
                                   'vibe-atlas sessions', ids or id prefixes): agent, title, time
@@ -454,7 +457,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--html":
       case "--md": {
         const value = argv[++i];
-        if (!value || value.startsWith("--")) throw new UsageError(`${arg} needs a file name, such as export.${arg === "--html" ? "html" : "md"}.`);
+        const example = argv[0] === "digest" ? "digest" : "export";
+        if (!value || value.startsWith("--")) throw new UsageError(`${arg} needs a file name, such as ${example}.${arg === "--html" ? "html" : "md"}.`);
         if (arg === "--html") options.htmlFile = value;
         else options.mdFile = value;
         break;
@@ -672,10 +676,15 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   } else if ((options.session !== undefined || options.git || options.exportFile !== undefined || options.markdown) && options.command !== "recap") {
     throw new UsageError("--session, --git, --since, --base, --head, --export and --markdown apply only to recap.");
   }
-  if ((options.htmlFile !== undefined || options.mdFile !== undefined) && options.command !== "export") {
-    throw new UsageError("--html and --md apply only to export.");
+  if ((options.htmlFile !== undefined || options.mdFile !== undefined) && options.command !== "export" && options.command !== "digest") {
+    throw new UsageError("--html and --md apply only to export and digest.");
   }
   if (options.htmlFile !== undefined && options.mdFile !== undefined) throw new UsageError("give one of --html and --md, once.");
+  // `export --json` still prints the document after writing the file; the digest's file is the
+  // whole output, so --json cannot come along.
+  if (options.command === "digest" && options.json && (options.htmlFile !== undefined || options.mdFile !== undefined)) {
+    throw new UsageError("--json, --html and --md each write the digest; use one.");
+  }
   if (options.head !== undefined && options.base === undefined) throw new UsageError("--head needs --base: the pull request's commits are base..head.");
   if (options.base !== undefined && options.since !== undefined) throw new UsageError("--base reads a range of commits and --since a time window; use one.");
   if (options.markdown && options.json) throw new UsageError("--markdown and --json each print the whole recap; use one.");

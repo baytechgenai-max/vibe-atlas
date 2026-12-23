@@ -13,6 +13,7 @@
  *   vibe-atlas export [session-id|latest] [--folder <dir>]  a session's recap or the folder's
  *                              activity overview as Markdown, one HTML file (--html) or JSON (--json)
  *   vibe-atlas files [dir]     the files agents edited most in the folder (--days, --agent, --limit, --json)
+ *   vibe-atlas digest [dir]    what happened across agents in a period as text, JSON or a file (--html, --md)
  *   vibe-atlas compare <A> <B> compare two sessions of a folder side by side (--folder, --json)
  *   vibe-atlas agents [--json] which agents Vibe Atlas reads are on this machine: sessions found
  *                              (all folders), newest session time, and whether setup --write has a
@@ -43,7 +44,7 @@ import { searchSessions, searchText } from "./session-search.ts";
 import { buildStats, statsText } from "./activity-stats.ts";
 import { buildFiles, filesText } from "./activity-files.ts";
 import { buildOverviewExport, buildSessionExport, exportHtmlDoc, exportMarkdownDoc, type ExportDoc } from "./export-doc.ts";
-import { buildDigest, DEFAULT_DIGEST_DAYS, digestText } from "./activity-digest.ts";
+import { buildDigest, DEFAULT_DIGEST_DAYS, digestHtml, digestMarkdown, digestText } from "./activity-digest.ts";
 import { compareSides, compareText, loadCompareSide } from "./session-compare.ts";
 import { agentsText, buildAgentsReport } from "./agent-list.ts";
 import { buildDoctorReport, doctorText, showHome } from "./doctor.ts";
@@ -401,6 +402,19 @@ async function main(): Promise<void> {
       ...(isRepo ? { git: runGit } : { noGitReason: "this folder is not a git repository, and only git can show them." }),
     });
     const digest = buildDigest(store.base, list.rows, { agent, days, now });
+    const folder = path.basename(store.base) || store.base;
+    if (args.htmlFile !== undefined || args.mdFile !== undefined) {
+      // The same digest as one file the owner can open: a self-contained HTML page, or Markdown.
+      const target = path.resolve((args.htmlFile ?? args.mdFile)!);
+      const html = args.htmlFile !== undefined;
+      const body = html ? digestHtml(digest, folder, { version: VERSION }) : digestMarkdown(digest, folder, { version: VERSION });
+      await fs.writeFile(target, body);
+      const kind = html ? "one self-contained HTML file (inline CSS, no scripts, loads nothing)" : "Markdown";
+      process.stdout.write(
+        `Wrote ${target} (${Math.max(1, Math.round(body.length / 1024))} KB): the activity digest as ${kind}. Paths, counts, times and titles only; no prompts, file contents or command lines; tokens and keys masked.\n`,
+      );
+      return;
+    }
     process.stdout.write(args.json ? `${JSON.stringify(digest)}\n` : `${digestText(digest, path.basename(store.base))}\n`);
     return;
   }

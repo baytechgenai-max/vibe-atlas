@@ -1,10 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildDigest, digestText } from "../src/activity-digest.ts";
-import { parseArgs, UsageError } from "../src/cli.ts";
+import { buildDigest, digestHtml, digestMarkdown, digestText } from "../src/activity-digest.ts";
+import { HELP, parseArgs, UsageError } from "../src/cli.ts";
 import { listSessions } from "../src/session-list.ts";
 import type { SessionRow } from "../src/types.ts";
 
@@ -530,5 +530,279 @@ describe("activity digest", () => {
     expect(text).toContain("- src/api/a.ts: 2 sessions (Claude Code)");
     expect(text).not.toContain("secret");
     expect(text).not.toContain("npm test");
+  }, 30000);
+});
+
+// A synthetic digest for the file renderers: two agents over two days, one file name and one
+// title carrying <script>, counts known.
+const SYNTH_ROOT = "/Users/me/repo";
+const SYNTH_NOW = new Date(2026, 11, 18, 0, 0).getTime();
+function synthRows(): SessionRow[] {
+  const base = { index: 1, modified: 1000, toolCalls: 1, subagents: 0, edited: 0, created: 0, outside: 0, added: 0, removed: 0, flags: 0, commands: 0, areas: [], title: "t", titleFrom: "edits" as const };
+  return [
+    {
+      ...base,
+      index: 1,
+      id: "synth-claude",
+      agent: "claude-code",
+      start: new Date(2026, 11, 15, 10, 5).getTime(),
+      end: new Date(2026, 11, 15, 10, 10).getTime(),
+      title: "Edited <script>alert(1)</script> and friends",
+      prompts: 2,
+      edited: 2,
+      commands: 1,
+      files: ["README.md", "src/<script>alert(1).ts"],
+    },
+    {
+      ...base,
+      index: 2,
+      id: "synth-codex",
+      agent: "codex",
+      start: new Date(2026, 11, 15, 10, 8).getTime(),
+      end: new Date(2026, 11, 15, 10, 15).getTime(),
+      title: "Codex <b>title</b>",
+      prompts: 1,
+      edited: 1,
+      files: ["src/<script>alert(1).ts"],
+    },
+    {
+      ...base,
+      index: 3,
+      id: "synth-claude-2",
+      agent: "claude-code",
+      start: new Date(2026, 11, 16, 9, 0).getTime(),
+      end: new Date(2026, 11, 16, 9, 4).getTime(),
+      title: "Edited README",
+      prompts: 0,
+      edited: 1,
+      files: ["README.md"],
+    },
+  ];
+}
+
+describe("digest as a file: HTML and Markdown", () => {
+  const D1 = new Date(2026, 11, 15, 12).toISOString().slice(0, 10);
+  const D2 = new Date(2026, 11, 16, 12).toISOString().slice(0, 10);
+
+  test("HTML: title with folder and period, day headings and counts, totals and top files tables", () => {
+    const d = buildDigest(SYNTH_ROOT, synthRows(), { now: SYNTH_NOW });
+    const html = digestHtml(d, "repo", { version: "9.9.9", home: "/Users/me" });
+    expect(html.startsWith("<!doctype html>")).toBe(true);
+    expect(html).toContain("<title>Activity digest in repo in the last 7 days</title>");
+    expect(html).toContain("<h1>Activity digest in repo in the last 7 days</h1>");
+    expect(html).toContain("3 sessions over 2 days by 2 agents · 3 prompts · 4 files changed · 1 command.");
+    // Day headings and their session counts, oldest first.
+    expect(html).toContain(`<h2 id="h-day-0">${D1} (2 sessions)</h2>`);
+    expect(html).toContain(`<h2 id="h-day-1">${D2} (1 session)</h2>`);
+    expect(html.indexOf(D1)).toBeLessThan(html.indexOf(D2));
+    expect(html).toContain("10:05–10:10");
+    expect(html).toContain("Claude Code");
+    expect(html).toContain("Codex");
+    // Files touched that day.
+    expect(html).toContain("Files touched:");
+    expect(html).toContain("<code>README.md</code>");
+    // Per-agent totals table with a Total row.
+    expect(html).toContain('<h2 id="h-agents">Totals by agent</h2>');
+    expect(html).toMatch(/<tr><td>Claude Code<\/td><td class="num">2<\/td><td class="num">2<\/td><td class="num">3<\/td><td class="num">1<\/td><td class="num">2<\/td><\/tr>/);
+    expect(html).toMatch(/<tr><td>Codex<\/td><td class="num">1<\/td><td class="num">1<\/td><td class="num">1<\/td><td class="num">0<\/td><td class="num">1<\/td><\/tr>/);
+    expect(html).toContain('<tr><td><b>Total</b></td><td class="num"><b>3</b></td><td class="num"><b>3</b></td><td class="num"><b>4</b></td><td class="num"><b>1</b></td><td class="num"><b>2</b></td></tr>');
+    // Top files table: most sessions first, ties by path; the agents that touched each.
+    expect(html).toContain('<h2 id="h-top-files">Top files</h2>');
+    expect(html).toContain('<td class="path">README.md</td><td class="num">2</td><td>Claude Code</td>');
+    expect(html).toContain('<td class="path">src/&lt;script&gt;alert(1).ts</td><td class="num">2</td><td>Claude Code, Codex</td>');
+    // Footer names the tool and version.
+    expect(html).toContain("Made with <code>vibe-atlas digest</code> 9.9.9 on 2026-12-18.");
+  });
+
+  test("HTML: escapes <script> and other markup in file names and titles, and loads nothing", () => {
+    const d = buildDigest(SYNTH_ROOT, synthRows(), { now: SYNTH_NOW });
+    const html = digestHtml(d, "repo", { version: "1.0.0", home: "/Users/me" });
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("</script");
+    expect(html).not.toContain("<b>title</b>");
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).toContain("src/&lt;script&gt;alert(1).ts");
+    expect(html).toContain("Codex &lt;b&gt;title&lt;/b&gt;");
+    // No external URLs, links, images, imports or script: the page loads nothing.
+    expect(html).not.toMatch(/https?:\/\//i);
+    expect(html).not.toContain("<link");
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("src=");
+    expect(html).not.toContain("url(");
+    expect(html).not.toContain("@import");
+    expect(html).toContain("default-src 'none'; style-src 'sha256-");
+    expect(html).toContain("base-uri 'none'");
+    expect(html).toContain('<meta name="referrer" content="no-referrer">');
+    // Print-friendly: a print stylesheet with page margins and rows kept whole.
+    expect(html).toContain("@media print");
+    expect(html).toContain("@page{margin:16mm}");
+    expect(html).toContain("break-inside:avoid");
+  });
+
+  test("Markdown: title, day sections, totals and top files tables; no prompts or commands", () => {
+    const d = buildDigest(SYNTH_ROOT, synthRows(), { now: SYNTH_NOW });
+    const md = digestMarkdown(d, "repo", { version: "9.9.9", home: "/Users/me" });
+    expect(md.endsWith("\n")).toBe(true);
+    expect(md.startsWith("# Activity digest in repo in the last 7 days\n")).toBe(true);
+    expect(md).toContain("3 sessions over 2 days by 2 agents · 3 prompts · 4 files changed · 1 command.");
+    expect(md).toContain(`## ${D1} (2 sessions)`);
+    expect(md).toContain(`## ${D2} (1 session)`);
+    expect(md).toContain("| Time | Agent | Prompts | Files changed | Commands | Title |");
+    expect(md).toContain("| 10:05–10:10 | Claude Code | 2 | 2 | 1 | Edited \\<script\\>alert(1)\\</script\\> and friends |");
+    expect(md).toContain("Files touched: `README.md`, `src/<script>alert(1).ts`");
+    expect(md).toContain("## Totals by agent");
+    expect(md).toContain("| Claude Code | 2 | 2 | 3 | 1 | 2 |");
+    expect(md).toContain("| Codex | 1 | 1 | 1 | 0 | 1 |");
+    expect(md).toContain("| **Total** | **3** | **3** | **4** | **1** | **2** |");
+    expect(md).toContain("## Top files");
+    expect(md).toContain("| 1 | `README.md` | 2 | Claude Code |");
+    expect(md).toContain("| 2 | `src/<script>alert(1).ts` | 2 | Claude Code, Codex |");
+    expect(md).toContain("Made with `vibe-atlas digest` 9.9.9 on 2026-12-18.");
+    expect(md).not.toContain("secret");
+  });
+
+  test("home folder is written ~ in titles and paths, and secrets are masked", () => {
+    const base = { index: 1, modified: 1000, toolCalls: 1, subagents: 0, edited: 1, created: 0, outside: 0, added: 0, removed: 0, flags: 0, commands: 0, areas: [], titleFrom: "edits" as const };
+    const row: SessionRow = {
+      ...base,
+      id: "home",
+      agent: "claude-code",
+      start: new Date(2026, 11, 15, 10, 0).getTime(),
+      end: new Date(2026, 11, 15, 10, 5).getTime(),
+      title: "Edited /Users/me/secret-project/src/a.ts with token ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+      prompts: 1,
+      files: ["/Users/me/secret-project/src/a.ts"],
+    };
+    const d = buildDigest("/Users/me/secret-project", [row], { now: SYNTH_NOW });
+    for (const out of [digestHtml(d, "secret-project", { home: "/Users/me" }), digestMarkdown(d, "secret-project", { home: "/Users/me" })]) {
+      expect(out).not.toContain("/Users/me");
+      expect(out).toContain("~/secret-project/src/a.ts");
+      expect(out).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123456789");
+      expect(out).toMatch(/token (\\\*\\\*\\\*|\*\*\*)/);
+    }
+  });
+
+  test("empty digest: the folder/filter message in HTML and Markdown, no tables", () => {
+    const now = new Date(2026, 11, 18, 0, 0).getTime();
+    const empty = buildDigest(REPO, [], { agent: "codex", days: 2, now });
+    const html = digestHtml(empty, "repo", { home: "/Users/me" });
+    expect(html).toContain("<title>Activity digest in repo for Codex in the last 2 days</title>");
+    expect(html).toContain('<p class="empty">No agent sessions found for repo for Codex in the last 2 days.</p>');
+    expect(html).not.toContain("<table>");
+    const md = digestMarkdown(empty, "repo", { home: "/Users/me" });
+    expect(md.startsWith("# Activity digest in repo for Codex in the last 2 days\n")).toBe(true);
+    expect(md).toContain("No agent sessions found for repo for Codex in the last 2 days.");
+    expect(md).not.toContain("| Time |");
+    expect(md).toContain("Made with `vibe-atlas digest`");
+  });
+
+  test("CLI flags: digest --html / --md, and conflicts", () => {
+    expect(parseArgs(["digest", "some/dir", "--days", "3", "--agent", "codex", "--html", "digest.html"], {})).toMatchObject({
+      command: "digest", dir: "some/dir", days: 3, agent: "codex", htmlFile: "digest.html", live: false,
+    });
+    expect(parseArgs(["digest", "--md", "digest.md"], {})).toMatchObject({ command: "digest", mdFile: "digest.md", days: 7, live: false });
+    expect(() => parseArgs(["digest", "--html", "a.html", "--md", "a.md"], {})).toThrow("give one of --html and --md, once.");
+    expect(() => parseArgs(["digest", "--html", "a.html", "--json"], {})).toThrow(UsageError);
+    expect(() => parseArgs(["digest", "--html", "a.html", "--json"], {})).toThrow("--json, --html and --md each write the digest; use one.");
+    expect(() => parseArgs(["digest", "--md", "a.md", "--json"], {})).toThrow("--json, --html and --md each write the digest; use one.");
+    expect(() => parseArgs(["digest", "--html"], {})).toThrow("--html needs a file name, such as digest.html.");
+    expect(() => parseArgs(["digest", "--md"], {})).toThrow("--md needs a file name, such as digest.md.");
+    const jsonOnly = parseArgs(["digest", "--json"], {});
+    expect(jsonOnly).toMatchObject({ command: "digest", json: true });
+    expect(jsonOnly.htmlFile).toBeUndefined();
+    expect(jsonOnly.mdFile).toBeUndefined();
+    expect(HELP).toContain("--html <file>, --md <file>");
+  });
+
+  test("CLI: --html writes a self-contained page and --md writes Markdown from the same digest; --json still works", () => {
+    const cli = path.join(import.meta.dir, "..", "src", "index.ts");
+    const outHtml = path.join(tmp, "digest-out.html");
+    const outMd = path.join(tmp, "digest-out.md");
+    const note = execFileSync(process.execPath, [cli, "digest", REPO, "--days", "30", "--html", outHtml], { env: ENV, encoding: "utf8" });
+    expect(note).toContain(`Wrote ${outHtml}`);
+    expect(note).toContain("one self-contained HTML file");
+    expect(note).toContain("no prompts, file contents or command lines");
+    const html = fs.readFileSync(outHtml, "utf8");
+    expect(html).toContain("<title>Activity digest in repo in the last 30 days</title>");
+    expect(html).toContain("4 sessions over 3 days by 2 agents");
+    expect(html).toContain("(2 sessions)");
+    expect(html).toContain('<h2 id="h-agents">Totals by agent</h2>');
+    expect(html).toContain('<h2 id="h-top-files">Top files</h2>');
+    expect(html).toContain("src/api/a.ts");
+    expect(html).not.toContain("<script");
+    expect(html).not.toMatch(/https?:\/\//i);
+    expect(html).not.toContain("secret");
+    expect(html).not.toContain("npm test");
+    expect(html).not.toContain(REPO);
+
+    const noteMd = execFileSync(process.execPath, [cli, "digest", REPO, "--days", "30", "--agent", "codex", "--md", outMd], { env: ENV, encoding: "utf8" });
+    expect(noteMd).toContain(`Wrote ${outMd}`);
+    expect(noteMd).toContain("as Markdown");
+    const md = fs.readFileSync(outMd, "utf8");
+    expect(md).toContain("# Activity digest in repo for Codex in the last 30 days");
+    expect(md).toContain("## Totals by agent");
+    expect(md).toContain("| Codex | 2 | 2 | 4 | 0 | 2 |");
+    expect(md).toContain("## Top files");
+    expect(md).not.toContain("secret");
+    expect(md).not.toContain("npm test");
+
+    // --json keeps printing the digest; it cannot be combined with --html or --md.
+    const json = JSON.parse(execFileSync(process.execPath, [cli, "digest", REPO, "--days", "30", "--json"], { env: ENV, encoding: "utf8" }));
+    expect(json).toMatchObject({ total: 4, windowDays: 30 });
+    const bad = spawnSync(process.execPath, [cli, "digest", REPO, "--days", "30", "--html", path.join(tmp, "bad.html"), "--json"], { env: ENV, encoding: "utf8" });
+    expect(bad.status).not.toBe(0);
+    expect(bad.stderr).toContain("--json, --html and --md each write the digest; use one.");
+    expect(fs.existsSync(path.join(tmp, "bad.html"))).toBe(false);
+  }, 30000);
+
+  test("CLI: a file name with <script> is escaped in the written HTML and Markdown", () => {
+    const cli = path.join(import.meta.dir, "..", "src", "index.ts");
+    const repo = path.join(tmp, "xss-repo");
+    const config = path.join(tmp, "xss-claude");
+    const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(EMPTY, "codex") };
+    fs.mkdirSync(repo, { recursive: true });
+    const started = new Date(Date.now() - 2 * 60_000);
+    const ended = new Date(started.getTime() + 60_000);
+    const sid = "ffff6666-xss";
+    writeClaude(
+      sid,
+      [
+        JSON.stringify({ type: "user", cwd: repo, sessionId: sid, timestamp: started.toISOString(), message: { role: "user", content: "top secret prompt" } }),
+        ...callIn(repo, sid, "Edit", { file_path: path.join(repo, "src/<script>alert(1).ts") }, new Date(started.getTime() + 30_000).toISOString(), patch(1, 0)),
+        ...callIn(repo, sid, "Bash", { command: "npm test --secret" }, new Date(started.getTime() + 40_000).toISOString(), {}),
+      ],
+      ended,
+      config,
+      repo,
+    );
+    const outHtml = path.join(tmp, "xss.html");
+    execFileSync(process.execPath, [cli, "digest", repo, "--html", outHtml], { env, encoding: "utf8" });
+    const html = fs.readFileSync(outHtml, "utf8");
+    expect(html).toContain("Activity digest in xss-repo in the last 7 days");
+    expect(html).toContain("(1 session)");
+    expect(html).toContain("src/&lt;script&gt;alert(1).ts");
+    expect(html).not.toContain("<script");
+    expect(html).not.toMatch(/https?:\/\//i);
+    expect(html).not.toContain("secret");
+    expect(html).not.toContain("top secret prompt");
+
+    const outMd = path.join(tmp, "xss.md");
+    execFileSync(process.execPath, [cli, "digest", repo, "--md", outMd], { env, encoding: "utf8" });
+    const md = fs.readFileSync(outMd, "utf8");
+    expect(md).toContain("# Activity digest in xss-repo in the last 7 days");
+    expect(md).toContain("src/<script>alert(1).ts");
+    expect(md).not.toContain("secret");
+    expect(md).not.toContain("top secret prompt");
+  }, 30000);
+
+  test("CLI: empty folder writes the message to --html and --md files", () => {
+    const cli = path.join(import.meta.dir, "..", "src", "index.ts");
+    const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(EMPTY, "claude"), CODEX_HOME: path.join(EMPTY, "codex") };
+    const outHtml = path.join(tmp, "empty.html");
+    const outMd = path.join(tmp, "empty.md");
+    execFileSync(process.execPath, [cli, "digest", EMPTY, "--html", outHtml], { env, encoding: "utf8" });
+    execFileSync(process.execPath, [cli, "digest", EMPTY, "--md", outMd], { env, encoding: "utf8" });
+    expect(fs.readFileSync(outHtml, "utf8")).toContain("No agent sessions found for empty in the last 7 days.");
+    expect(fs.readFileSync(outMd, "utf8")).toContain("No agent sessions found for empty in the last 7 days.");
   }, 30000);
 });
