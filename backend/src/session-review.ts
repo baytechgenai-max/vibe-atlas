@@ -249,7 +249,7 @@ export function reviewOf(recap: Recap): Review {
 }
 
 /** The headline count: "3 to look at, 4 fine, 1 unknown". */
-export function reviewCounts(review: Review): string {
+export function reviewCounts(review: Pick<Review, "look" | "ok" | "unknown">): string {
   return [
     review.look > 0 ? `${review.look} to look at` : "nothing to look at",
     review.ok > 0 ? `${review.ok} fine` : "",

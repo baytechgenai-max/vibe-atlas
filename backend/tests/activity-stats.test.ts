@@ -253,7 +253,7 @@ describe("activity stats", () => {
     expect(() => parseArgs(["stats", "--days", "x"], {})).toThrow("--days needs a whole number of days (1 or more).");
     expect(() => parseArgs(["stats", "--agent", "nope"], {})).toThrow(UsageError);
     expect(() => parseArgs(["sessions", "--days", "2"], {})).toThrow("--days applies only to timeline and stats.");
-    expect(() => parseArgs(["scan", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search and stats.");
+    expect(() => parseArgs(["scan", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats and export.");
     expect(() => parseArgs(["stats", "--open"], {})).toThrow("--open applies only to recap and sessions.");
     expect(() => parseArgs(["stats", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
   });

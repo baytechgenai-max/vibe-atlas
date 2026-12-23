@@ -81,11 +81,31 @@ const CONCURRENCY = 3;
 export const TITLE_MAX = 60;
 export const PROMPT_MAX = 80;
 
+/** A file the folder's sessions edited, summed across them (for the folder's activity overview). */
+export interface SessionFileUsage {
+  /** Relative to the folder. */
+  path: string;
+  /** Sessions that edited it. */
+  sessions: number;
+  /** Edit tool calls that touched it, summed. */
+  edits: number;
+  added: number;
+  removed: number;
+  /** New in some session. */
+  created: boolean;
+  /** Deleted by an edit in some session. */
+  deleted: boolean;
+  test: boolean;
+  risk?: string;
+}
+
 export interface SessionList {
   root: string;
   /** Sessions recorded for the folder in all. */
   total: number;
   rows: SessionRow[];
+  /** Per-file totals of the rows' edited files, most lines changed first: only with `files: true`. */
+  files?: SessionFileUsage[];
   /** Why files changed by commands are not counted, when they are not. */
   byCommandsNote?: string;
   /** Milliseconds the list took to build. */
@@ -336,6 +356,8 @@ export interface ListOptions {
   prompts?: boolean;
   /** Add each row's prompt count (`prompts`), where its reader counts prompts (the timeline). Off by default, so the sessions output is unchanged. */
   promptCounts?: boolean;
+  /** Add per-file totals of the rows' edited files (`files`), for the folder's activity overview. Off by default. */
+  files?: boolean;
   /** Runs git in the folder; without it, files changed by commands are not counted. */
   git?: GitRunner;
   /** Why there is no `git` (not a repository), for the note. */
@@ -381,7 +403,34 @@ export async function listSessions(roots: readonly string[], options: ListOption
     if (options.promptCounts && parsed.prompts !== undefined) row.prompts = parsed.prompts;
     return row;
   });
-  return { root, total: sessions.length, rows, ...(byCommandsNote ? { byCommandsNote } : {}), ms: Math.round(performance.now() - t0) };
+  let files: SessionFileUsage[] | undefined;
+  if (options.files) {
+    // One row per file the rows edited, summed across sessions (a path is relative to the folder).
+    const byPath = new Map<string, SessionFileUsage>();
+    for (const { recap } of loaded) {
+      const seen = new Set<string>();
+      for (const f of recap.edited) {
+        let usage = byPath.get(f.path);
+        if (!usage) {
+          usage = { path: f.path, sessions: 0, edits: 0, added: 0, removed: 0, created: false, deleted: false, test: false };
+          byPath.set(f.path, usage);
+        }
+        if (!seen.has(f.path)) {
+          usage.sessions++;
+          seen.add(f.path);
+        }
+        usage.edits += f.edits;
+        usage.added += f.added;
+        usage.removed += f.removed;
+        usage.created ||= f.created;
+        usage.deleted ||= f.deleted === true;
+        usage.test ||= f.test === true;
+        if (f.risk && !usage.risk) usage.risk = f.risk;
+      }
+    }
+    files = [...byPath.values()].sort((a, b) => b.added + b.removed - (a.added + a.removed) || b.edits - a.edits || a.path.localeCompare(b.path));
+  }
+  return { root, total: sessions.length, rows, ...(files ? { files } : {}), ...(byCommandsNote ? { byCommandsNote } : {}), ms: Math.round(performance.now() - t0) };
 }
 
 /**

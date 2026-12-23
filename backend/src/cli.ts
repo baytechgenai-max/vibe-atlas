@@ -3,8 +3,8 @@
  */
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "setup";
-  /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). */
+  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "export" | "setup";
+  /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). `export`: the same, or undefined for the folder's activity overview. */
   session?: string;
   /** `search`: the word or words to look for. */
   query?: string;
@@ -14,6 +14,10 @@ export interface CliOptions {
   all?: boolean;
   /** `recap --export <file>`: also write the recap as one self-contained HTML file (`.md`: GitHub Markdown). */
   exportFile?: string;
+  /** `export --html <file>`: write the document as one self-contained HTML file (inline CSS, no scripts, loads nothing). */
+  htmlFile?: string;
+  /** `export --md <file>`: write the document as Markdown (the default: Markdown to stdout). */
+  mdFile?: string;
   /** `recap --markdown`: print the review as GitHub Markdown (for a pull request) instead of the text recap. */
   markdown?: boolean;
   /** `sessions --prompts`: show each session's first prompt (masked, shortened). Off by default. */
@@ -117,6 +121,17 @@ Usage:
                                   changed, commands, active days, first and last activity and
                                   average session length, with a totals line and the busiest agent
                                   (--days N, --agent ..., --json)
+  vibe-atlas export [session-id|latest] [--folder <dir>] [--agent <name>] [--html <file>|--md <file>] [--json]
+                                  write one file you can open: with a session (latest, a number
+                                  from sessions, or an id prefix) that session's recap (what was
+                                  touched, edits, files its commands changed, files worth a look,
+                                  risky commands with secrets masked); with no session the folder's
+                                  activity overview (sessions, agents, files, hotspots). Markdown
+                                  to stdout by default, --md <file> for Markdown, --html <file> for
+                                  one self-contained HTML file (inline CSS, no scripts, loads
+                                  nothing, print-friendly), --json for the same data as JSON.
+                                  Paths, counts, flags and times only: no prompts, titles, file
+                                  contents or command lines; secrets masked; the home folder written ~
   vibe-atlas recap [dir] <n|id>   recap session number n from that list (or an id prefix)
   vibe-atlas recap --export <file.html|file.md>
                                   also write the recap and its replay as one HTML file to share,
@@ -399,6 +414,14 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         options.exportFile = value;
         break;
       }
+      case "--html":
+      case "--md": {
+        const value = argv[++i];
+        if (!value || value.startsWith("--")) throw new UsageError(`${arg} needs a file name, such as export.${arg === "--html" ? "html" : "md"}.`);
+        if (arg === "--html") options.htmlFile = value;
+        else options.mdFile = value;
+        break;
+      }
       case "--days": {
         const value = argv[++i];
         const parsed = Number(value);
@@ -549,6 +572,17 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       options.session = picked;
     }
     options.dir = rest.length === 2 || picked === undefined ? rest[0] : undefined;
+  } else if (command === "export") {
+    // `export [session-id|latest] [--folder <dir>]`: the folder comes from --folder (default: here);
+    // with no session, the folder's activity overview.
+    options.command = command;
+    const rest = positional.slice(1);
+    if (rest.length > 1) throw new UsageError(`unexpected argument ${rest[1]}.`);
+    if (rest[0] !== undefined) {
+      if (options.session !== undefined) throw new UsageError("give the session once: as an argument or with --session.");
+      options.session = rest[0];
+    }
+    options.dir = options.folder;
   } else if (command === "scan" || command === "open" || command === "sessions" || command === "timeline" || command === "stats" || command === "setup") {
     options.command = command;
     options.dir = positional[1];
@@ -578,22 +612,33 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   if (options.global && options.setupWrite?.agent !== "cursor" && options.setupWrite?.agent !== "opencode" && options.setupWrite?.agent !== "mimocode" && options.setupWrite?.agent !== "roo" && options.setupWrite?.agent !== "kilo" && options.setupWrite?.agent !== "zed" && options.setupWrite?.agent !== "continue" && options.setupWrite?.agent !== "vscode") {
     throw new UsageError("--global is for cursor (~/.cursor/mcp.json), opencode (~/.config/opencode/opencode.json), mimocode (~/.config/mimocode/mimocode.json), roo (mcp_settings.json in the editor's Roo storage), kilo (~/.config/kilo/kilo.json), zed (Zed's settings.json), continue (~/.continue/mcpServers/vibe-atlas.yaml) and vscode (prints code --add-mcp); the other agents have one config file each.");
   }
-  if ((options.session !== undefined || options.git || options.exportFile !== undefined || options.markdown) && options.command !== "recap") {
+  if (options.command === "export") {
+    // `export` writes its own file (--html or --md); recap's flags are recap's.
+    if (options.git || options.exportFile !== undefined || options.markdown) {
+      throw new UsageError("--git, --since, --base, --head, --export and --markdown apply only to recap.");
+    }
+  } else if ((options.session !== undefined || options.git || options.exportFile !== undefined || options.markdown) && options.command !== "recap") {
     throw new UsageError("--session, --git, --since, --base, --head, --export and --markdown apply only to recap.");
   }
+  if ((options.htmlFile !== undefined || options.mdFile !== undefined) && options.command !== "export") {
+    throw new UsageError("--html and --md apply only to export.");
+  }
+  if (options.htmlFile !== undefined && options.mdFile !== undefined) throw new UsageError("give one of --html and --md, once.");
   if (options.head !== undefined && options.base === undefined) throw new UsageError("--head needs --base: the pull request's commits are base..head.");
   if (options.base !== undefined && options.since !== undefined) throw new UsageError("--base reads a range of commits and --since a time window; use one.");
   if (options.markdown && options.json) throw new UsageError("--markdown and --json each print the whole recap; use one.");
   if (options.openMap && options.command !== "recap" && !listing) {
     throw new UsageError("--open applies only to recap and sessions.");
   }
-  if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline" && options.command !== "search" && options.command !== "stats" && !listing) {
-    throw new UsageError("--agent applies only to recap, sessions, timeline, search and stats.");
+  if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline" && options.command !== "search" && options.command !== "stats" && options.command !== "export" && !listing) {
+    throw new UsageError("--agent applies only to recap, sessions, timeline, search, stats and export.");
   }
   if (options.days !== undefined && options.command !== "timeline" && options.command !== "stats") {
     throw new UsageError("--days applies only to timeline and stats.");
   }
-  if (options.folder !== undefined && options.command !== "search") throw new UsageError("--folder applies only to search (name the folder to search as --folder <dir>).");
+  if (options.folder !== undefined && options.command !== "search" && options.command !== "export") {
+    throw new UsageError("--folder applies only to search and export (name the folder with --folder <dir>).");
+  }
   if ((options.prompts || options.all) && !listing) {
     throw new UsageError("--prompts and --all apply only to sessions.");
   }
@@ -623,9 +668,9 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   }
 
   // `open` is the browser view a person starts to watch an agent work: live by default.
-  // `scan` exits at once, so there is nothing to watch.
+  // `scan` and `export` exit at once, so there is nothing to watch.
   // `recap --open` serves the map like `open`; a plain recap prints and exits.
   const serves = options.command === "open" || ((options.command === "recap" || listing) && options.openMap);
-  options.live = options.command === "scan" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
+  options.live = options.command === "scan" || options.command === "export" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
   return options;
 }

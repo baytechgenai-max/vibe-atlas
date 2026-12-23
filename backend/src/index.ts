@@ -10,6 +10,8 @@
  *                              --export: one HTML file to share)
  *   vibe-atlas sessions [dir]  the folder's agent sessions, newest first (--open: browse them on the map)
  *   vibe-atlas search <query>  find a word across the sessions on this machine (--folder: one folder's)
+ *   vibe-atlas export [session-id|latest] [--folder <dir>]  a session's recap or the folder's
+ *                              activity overview as Markdown, one HTML file (--html) or JSON (--json)
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
@@ -19,7 +21,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { HELP, parseArgs, UsageError } from "./cli.ts";
 import { openHints, startCompanion, type Companion, type LiveModeName, type SessionsApi } from "./companion.ts";
-import { summarize, summaryText } from "./insights.ts";
+import { rankHotspots, summarize, summaryText } from "./insights.ts";
 import { liveOff, startLiveWatch, type LiveWatch } from "./live-watch.ts";
 import { installHttpAccess, resolveToken } from "./http-access.ts";
 import { VERSION } from "./version.ts";
@@ -31,6 +33,7 @@ import { codexTitles, listSessions, sessionRow, sessionsText, type SessionList, 
 import { buildTimeline, timelineText } from "./activity-timeline.ts";
 import { searchSessions, searchText } from "./session-search.ts";
 import { buildStats, statsText } from "./activity-stats.ts";
+import { buildOverviewExport, buildSessionExport, exportHtmlDoc, exportMarkdownDoc, type ExportDoc } from "./export-doc.ts";
 import { exportHtml } from "./recap-export.ts";
 import { exportMarkdown } from "./recap-markdown.ts";
 import { gitRunner, runRecap, type RecapRun } from "./recap-run.ts";
@@ -243,6 +246,77 @@ async function main(): Promise<void> {
     });
     const stats = buildStats(store.base, list.rows, { agent, ...(args.days !== undefined ? { days: args.days } : {}), now });
     process.stdout.write(args.json ? `${JSON.stringify(stats)}\n` : `${statsText(stats, path.basename(store.base))}\n`);
+    return;
+  }
+
+  if (args.command === "export") {
+    // One file the owner can open: a session's recap (the same content session_recap returns), or
+    // with no session the folder's activity overview (stats, sessions, files, hotspots).
+    const roots = [...new Set([base, store.base])];
+    const agent = args.agent ?? "auto";
+    const home = os.homedir();
+    const now = Date.now();
+    let doc: ExportDoc;
+    let what: string;
+    if (args.session !== undefined) {
+      if (args.session === "." || args.session === ".." || args.session.includes(path.sep)) {
+        if ((await fs.stat(path.resolve(args.session)).catch(() => null))?.isDirectory()) {
+          throw new Error(`${args.session} is a folder: export takes a session (latest, a number or an id prefix); give the folder with --folder <dir>.`);
+        }
+      }
+      const found = await findSessions(roots, agent);
+      let picked: SessionFile;
+      try {
+        picked = await pickSession(found, args.session, base, "vibe-atlas recap --git --since 2h", AGENT_LABELS[agent]);
+      } catch (error) {
+        // No session here or above: point at the folders that have the newest ones.
+        if (found.length === 0 && error instanceof Error) error.message += await elsewhereHint(agent);
+        throw error;
+      }
+      const run = await runRecap(store, roots, { session: picked }, false);
+      doc = buildSessionExport(run.recap, { home, now });
+      what = "the session's recap";
+    } else {
+      const runGit = gitRunner(store.base);
+      const isRepo = (await runGit(["rev-parse", "--is-inside-work-tree"]).catch(() => "")).trim() === "true";
+      const found = await findSessions(roots, agent);
+      const list = await listSessions(roots, {
+        agent,
+        limit: Infinity,
+        sessions: found,
+        promptCounts: true,
+        files: true,
+        ...(isRepo ? { git: runGit } : { noGitReason: "this folder is not a git repository, and only git can show them." }),
+      });
+      const stats = buildStats(store.base, list.rows, { agent, now });
+      const snapshot = await store.snapshot(store.base, true);
+      doc = buildOverviewExport({
+        root: store.base,
+        rows: list.rows,
+        stats,
+        files: list.files ?? [],
+        hotspots: rankHotspots(snapshot, 10),
+        snapshot,
+        agent,
+        home,
+        now,
+      });
+      what = "the folder's activity overview";
+    }
+    const file = args.htmlFile ?? args.mdFile;
+    if (file !== undefined) {
+      const target = path.resolve(file);
+      const html = args.htmlFile !== undefined;
+      const body = html ? exportHtmlDoc(doc, { version: VERSION }) : exportMarkdownDoc(doc, { version: VERSION });
+      await fs.writeFile(target, body);
+      const kind = html ? "one self-contained HTML file (inline CSS, no scripts, loads nothing)" : "Markdown";
+      // With --json, stdout stays one document: the note goes to stderr.
+      (args.json ? process.stderr : process.stdout).write(
+        `Wrote ${target} (${Math.max(1, Math.round(body.length / 1024))} KB): ${what} as ${kind}. Paths, counts, flags and times only; no prompts, titles, file contents or command lines; secrets masked.\n`,
+      );
+    }
+    if (args.json) process.stdout.write(`${JSON.stringify(doc)}\n`);
+    else if (file === undefined) process.stdout.write(`${exportMarkdownDoc(doc, { version: VERSION })}\n`);
     return;
   }
 

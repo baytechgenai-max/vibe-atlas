@@ -210,7 +210,9 @@ is no score. `recap --markdown` prints it for a pull request, and the
 Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI and Devin CLI sessions recorded for a folder (when, how long, what they edited, what their shell
 commands changed, what deserves a look; the agent's titles, not your prompts), `recap 3 --open` replays one
 on the map, and `recap 3 --export recap.html` turns it into one self-contained page to share:
-paths, counts, flags and times, secrets masked. `vibe-atlas search auth` finds the session where you
+paths, counts, flags and times, secrets masked. `vibe-atlas export latest --html recap.html`
+writes one session's recap, or with no session the folder's activity overview (agents, sessions,
+files edited, hotspots), as Markdown or a script-free HTML file to open. `vibe-atlas search auth` finds the session where you
 worked on it: a word across the recorded prompts, the file paths the edits changed and the commands,
 ranked by matches and then newest, in any agent or one folder. [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
 
@@ -307,6 +309,8 @@ node <clone>/backend/dist/index.js recap . 2                # what session #2 to
 node <clone>/backend/dist/index.js recap . 2 --open         # on the map, with a replay timeline and the session list
 node <clone>/backend/dist/index.js recap . 2 --export recap.html   # one self-contained file to share
 node <clone>/backend/dist/index.js recap . 2 --markdown     # the checklist and files as Markdown, for a pull request
+node <clone>/backend/dist/index.js export latest --html recap.html   # one session's recap, or a folder digest, as a file to open
+node <clone>/backend/dist/index.js export --folder . --html digest.html   # the folder's activity overview
 ```
 
 ```text
@@ -358,6 +362,11 @@ commands changed (from git), flags worth a look, and a title.
   masked. The file loads nothing: CSS and script inline, a Content-Security-Policy that allows
   only those (by hash) and no connection, so it opens the same from disk, a chat or an artifact
   store. Without JavaScript it is still the whole recap.
+- **A file to open:** `vibe-atlas export latest --html recap.html` writes one session's recap as
+  a single self-contained HTML file (inline CSS, no scripts, loads nothing, print-friendly), or
+  Markdown with `--md <file>` or plain stdout; with no session, `vibe-atlas export --folder .`
+  writes the folder's activity overview (sessions, agents, files edited, hotspots). `--json`
+  prints the same data. [Below](#export-a-recap-or-a-folder-digest-export).
 - **Fast on big histories:** transcripts are streamed as bytes and only the lines that matter are
   decoded; a list skips the results of reads and commands. On this machine (load 60-100, shared):
   216 sessions (61 MB) listed in 0.2 s (20 rows) and 0.9 s (all); 11 sessions (792 MB with
@@ -433,6 +442,88 @@ prompts are `null` when none of the agents shown count them. An empty folder pri
 `No agent sessions found for <folder>.` (JSON: `total: 0`, `agents: []`, `busiestAgent: null`).
 It carries the same privacy as `sessions` and `timeline`: counts and times only, never a prompt,
 a command line, a file path or a title.
+
+### Export a recap or a folder digest (`export`)
+
+`export` writes one file you can open: with a session (`latest`, a number from `sessions`, or an
+id prefix) that session's recap, the same content `recap` and `session_recap` give; with no
+session, the folder's activity overview. `--folder <dir>` picks the folder (default: here),
+`--agent <name>` keeps one agent's sessions, and `--json` prints the same data for scripts.
+Without a file flag it prints Markdown to stdout; `--md <file>` writes Markdown and `--html
+<file>` one self-contained HTML page (inline CSS, no scripts, no external request, every value
+escaped, a print stylesheet).
+
+```sh
+node <clone>/backend/dist/index.js export latest --folder . --html recap.html   # one session's recap
+node <clone>/backend/dist/index.js export abcd1234 --folder . --md recap.md    # the same as Markdown
+node <clone>/backend/dist/index.js export --folder . --html digest.html        # the folder's activity overview
+node <clone>/backend/dist/index.js export --folder . --agent codex --json      # the overview as JSON
+```
+
+A session export, Markdown (`export latest --folder .`):
+
+```text
+# Claude Code session aaaa1111 in my-repo
+
+**2026-12-19 09:01 UTC → 09:06 UTC (5 min)** · 7 tool calls · 2 shell commands.
+
+Edited **3** files (+5 −1) · 2 new · outside the folder **1** · worth a look **4**.
+
+Read 1 file (src 1), 0 searches, 2 shell commands.
+
+## Worth a look (4)
+
+- `../outside.txt` (outside this folder)
+- `config/.env` (environment / secrets file)
+- 1 command: pipes a download into a shell
+- 1 command: force push
+
+## Before you trust it (5 to look at)
+
+| | Check | Answer |
+|---|---|---|
+| **Look** | Tests passed after the last code edit | No test command ran in the session, and 2 code files changed. |
+| **Look** | No risky commands | pipes a download into a shell (1); force push (1). |
+
+## Edited files (3)
+
+| File | Added | Removed | Notes |
+|---|--:|--:|---|
+| `src/app.ts` | 2 | 1 |  |
+| `config/.env` | 2 | 0 | new; environment / secrets file |
+| `src/<script>alert(1).ts` | 1 | 0 | new |
+```
+
+_(Synthetic sessions, not a real project.)_ What the session touched: the edits with line counts
+and notes (new, deleted, test, flags), the files its shell commands changed (from git), edits
+outside the folder, what is worth a look and the risky commands, the "Before you trust it"
+checklist, the areas and the read counts. The folder digest (no session) has the agents table
+from `stats` (sessions, prompts, files changed, commands, active days, first and last activity,
+average session length, a totals row and the busiest agent), the sessions (when, how long, which
+agent, counts and folders), the files edited across the sessions (sessions, edits, lines, notes)
+and the hotspots (`rankHotspots` from the scan: lines, churn, language). An empty folder (no
+sessions with the filter) prints `No agent sessions found for <folder>.` and any hotspots; JSON
+has `empty: true`, zero totals, `agents: []`, `sessions: []`, `files: []`.
+
+The HTML is one file that loads nothing: CSS inline, allowed by hash in a
+Content-Security-Policy (`default-src 'none'`), no script tag at all, every string escaped (a
+file named `src/<script>alert(1).ts` is written `src/&lt;script&gt;alert(1).ts`), and a print
+stylesheet (white page, 16 mm margin, rows kept whole).
+
+Privacy is the recap exports': paths inside the folder relative, a home folder `~`, anywhere
+else relative to the folder; counts, flags, reasons and times. Never a prompt, a title the agent
+gave the session, a line of a file, a tool output, a command line or a search pattern; secrets
+masked and the home folder written `~` in every string, JSON included. A risky command is named
+by what it does ("1 command: force push"), never by its command line.
+
+`--json` prints the structured form: for a session `{ kind: "session", version, generatedAt,
+folder, title, source, agentName, session: { id, start, end, durationMs, toolCalls, subagents,
+commands, failedCommands, failedEdits }, edited, byCommands, outside, touched: { areas, reads,
+added, removed }, worthALook, review, notes }`, each file row `{ path, added, removed, edits,
+created, deleted, test, risk?, committedOrUndone?, committed?, byRule? }`, each flag `{ kind:
+"file" | "command", path, reason, count? }` (`path: null` for a command); for the folder `{ kind:
+"overview", version, generatedAt, folder, agent, empty, stats: { total, agents, totals,
+busiestAgent }, sessions, files, hotspots, codebase }`.
 
 ### What a recap says
 
