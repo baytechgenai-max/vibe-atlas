@@ -250,6 +250,8 @@ export function normalizeOutput(text, work) {
     if (escaped !== p) out = out.split(escaped).join(tag);
   }
   out = out.replace(/"ms":\d+/g, '"ms":0');
+  // The export footer carries the day it was made; pin it so the golden does not age.
+  out = out.replace(/(recap --export<\/code> on )\d{4}-\d{2}-\d{2}/g, "$1<DATE>");
   return out;
 }
 
