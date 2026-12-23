@@ -1,6 +1,6 @@
 /**
  * `vibe-atlas setup [dir]`: the exact lines that add this Vibe Atlas to Claude Code, Codex, Cursor,
- * Gemini CLI, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Open Interpreter, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Factory Droid CLI, OpenCode, MiMo Code, GitHub Copilot CLI, Cline, Claude Desktop and VS Code, with this machine's paths filled in, so nobody has to work out where the clone
+ * Gemini CLI, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Open Interpreter, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI, OpenCode, MiMo Code, GitHub Copilot CLI, Cline, Claude Desktop and VS Code, with this machine's paths filled in, so nobody has to work out where the clone
  * lives or which config scope reaches their project. It prints; it changes nothing. (`setup --write
  * <agent>` makes the change itself, after showing it and asking: `setup-write.ts`.)
  *
@@ -387,6 +387,13 @@ export function setupText(input: SetupInput): string {
     `  Qoder CLI draws no MCP Apps views: the tools answer in text, with the link to the map.`,
     `  Qoder CLI users can recap too: ${[...open, "recap", "--agent", "qoder", input.project].map(q).join(" ")}`,
     ``,
+    `Qoder CLI CN, for every project (written to ~/.qoder-cn/settings.json, $QODERCN_CONFIG_DIR/settings.json when set, $QODERCN_CLI_HOME/.qoder-cn/settings.json when QODERCN_CLI_HOME is set):`,
+    `  let setup --write qodercn add this to "mcpServers" in ~/.qoder-cn/settings.json (Qoder CLI CN has no mcp add command)`,
+    `  ${memberLine({ command: geminiCommand!, args: geminiArgs })}`,
+    `  Qoder CLI CN starts the server in the folder it runs in; a project's .mcp.json entry of the same name wins there and is asked for approval first.`,
+    `  Qoder CLI CN draws no MCP Apps views: the tools answer in text, with the link to the map.`,
+    `  Qoder CLI CN users can recap too: ${[...open, "recap", "--agent", "qodercn", input.project].map(q).join(" ")}`,
+    ``,
     `Factory Droid CLI, for every project (written to ~/.factory/mcp.json, $FACTORY_HOME_OVERRIDE/mcp.json when set):`,
     `  let setup --write droid add this to "mcpServers" in ~/.factory/mcp.json`,
     `  ${memberLine({ command: geminiCommand!, args: geminiArgs })}`,
@@ -505,13 +512,13 @@ export function setupText(input: SetupInput): string {
     `  VS Code's docs mark .vscode/mcp.json deprecated (removed February 2027): setup --write vscode --vscode-file root writes the project's .mcp.json instead.`,
     ``,
     `Or let Vibe Atlas make the change for one agent (claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode,`,
-    `copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff, jcode, qoder, droid, claude-desktop, vscode or aider (no MCP client: writes nothing, says so)): it shows the change to the config file, asks first and keeps a backup;`,
+    `copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff, jcode, qoder, qodercn, droid, claude-desktop, vscode or aider (no MCP client: writes nothing, says so)): it shows the change to the config file, asks first and keeps a backup;`,
     `--remove instead of --write undoes it.`,
     `  ${[...open, "setup", "--write", "claude-code", input.project].map(q).join(" ")}`,
     ``,
     `Then start the agent in your project and ask it to "show me the atlas": the reply has the link`,
     `to the map. Files it edits light up as they change; it can also mark what it reads and plans.`,
-    `Check it in the project: codex mcp list, interpreter mcp list, cursor-agent mcp list, gemini mcp list, qwen mcp list, kimi mcp list, the MCPs list in Crush's sidebar, /mcp in omp, openhands mcp list, codewhale mcp list, forge mcp list, pi mcp list, janus mcp list, reasonix mcp list, qodercli mcp list, droid mcp list, freehand mcp, vibe mcp list, q mcp list, opencode mcp list, mimo mcp, /mcp in copilot, the MCP Servers panel in cline or roo, kilo mcp list, the agent panel's MCP Servers settings in zed, Goose's Extensions screen (desktop) or goose info -v (CLI), or claude mcp list once claude`,
+    `Check it in the project: codex mcp list, interpreter mcp list, cursor-agent mcp list, gemini mcp list, qwen mcp list, kimi mcp list, the MCPs list in Crush's sidebar, /mcp in omp, openhands mcp list, codewhale mcp list, forge mcp list, pi mcp list, janus mcp list, reasonix mcp list, qodercli mcp list, qoderclicn mcp list, droid mcp list, freehand mcp, vibe mcp list, q mcp list, opencode mcp list, mimo mcp, /mcp in copilot, the MCP Servers panel in cline or roo, kilo mcp list, the agent panel's MCP Servers settings in zed, Goose's Extensions screen (desktop) or goose info -v (CLI), or claude mcp list once claude`,
     `has been started there (before that it says "not trusted").`,
     `"Already exists"? Remove the old entry first: claude mcp remove --scope user vibe-atlas.`,
     ``,

@@ -33,9 +33,11 @@ import {
   planReasonixToml,
   removeReasonixToml,
   QODER_KEEP,
+  QODERCN_KEEP,
   DROID_KEEP,
   reasonixHomeFor,
   qoderHomeFor,
+  qodercnHomeFor,
   vibeHomeDirFor,
   planYaml,
   removeJson,
@@ -118,9 +120,9 @@ describe("setup --write: parsing", () => {
       expect(() => parseArgs(bad, {})).toThrow(UsageError);
     }
     // A missing agent and a misspelt one get different messages, each with the list.
-    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff, jcode, qoder, droid, claude-desktop, vscode or aider (aider has no MCP client, so it writes nothing).");
+    expect(() => parseArgs(["setup", "--write"], {})).toThrow("--write needs an agent: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff, jcode, qoder, qodercn, droid, claude-desktop, vscode or aider (aider has no MCP client, so it writes nothing).");
     expect(() => parseArgs(["setup", "--write", "--yes"], {})).toThrow("--write needs an agent:");
-    expect(() => parseArgs(["setup", "--remove", "windsurf"], {})).toThrow('--remove: unknown agent "windsurf". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff, jcode, qoder, droid, claude-desktop, vscode or aider (aider has no MCP client, so it writes nothing).');
+    expect(() => parseArgs(["setup", "--remove", "windsurf"], {})).toThrow('--remove: unknown agent "windsurf". The agents: claude-code, codex, open-interpreter, cursor, gemini, opencode, mimocode, copilot, cline, roo, kilo, zed, continue, goose, qwen, kimi, crush, openhands, codewhale, omp, forge, pi, janus, reasonix, freehand, deepcode, vibe, amazon-q, codebuff, jcode, qoder, qodercn, droid, claude-desktop, vscode or aider (aider has no MCP client, so it writes nothing).');
     // Aider has no MCP client: --write/--remove name it (so the answer says why) instead of "unknown agent".
     expect(parseArgs(["setup", "--write", "aider"], {})).toMatchObject({ setupWrite: { action: "write", agent: "aider" } });
     expect(parseArgs(["setup", "--remove", "aider", "--yes"], {})).toMatchObject({ yes: true, setupWrite: { action: "remove", agent: "aider" } });
@@ -349,6 +351,17 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("qoder", posix, { home: "/home/ana", env: { QODER_CONFIG_DIR: "", QODER_CLI_HOME: "/opt/qcli" } })).toBe("/opt/qcli/.qoder/settings.json");
     expect(configFile("qoder", posix, { home: "/home/ana", env: { QODER_CONFIG_DIR: "/srv/e\u0301quipe" } })).toBe("/srv/\u00e9quipe/settings.json");
     expect(qoderHomeFor(path.posix, "/home/ana", { QODER_CLI_HOME: "/opt/qcli", QODER_CONFIG_DIR_NAME: "cfg" })).toBe("/opt/qcli/cfg");
+    // Qoder CLI CN: ~/.qoder-cn/settings.json; QODERCN_CONFIG_DIR, QODERCN_CLI_HOME and QODERCN_CONFIG_DIR_NAME move it.
+    expect(configFile("qodercn", posix, { home: "/home/ana", env: {} })).toBe("/home/ana/.qoder-cn/settings.json");
+    expect(configFile("qodercn", posix, { home: "/home/ana", env: { QODERCN_CONFIG_DIR: "/srv/qodercn" } })).toBe("/srv/qodercn/settings.json");
+    expect(configFile("qodercn", posix, { home: "/home/ana", env: { QODERCN_CLI_HOME: "/opt/qcn" } })).toBe("/opt/qcn/.qoder-cn/settings.json");
+    expect(configFile("qodercn", posix, { home: "/home/ana", env: { QODERCN_CONFIG_DIR_NAME: "abc" } })).toBe("/home/ana/abc/settings.json");
+    expect(configFile("qodercn", posix, { home: "/home/ana", env: { QODERCN_CONFIG_DIR: "/srv/qodercn", QODERCN_CONFIG_DIR_NAME: "abc" } })).toBe("/srv/qodercn/settings.json");
+    expect(configFile("qodercn", posix, { home: "/home/ana", env: { QODERCN_CONFIG_DIR_NAME: "a/b" } })).toBe("/home/ana/.qoder-cn/settings.json");
+    // Empty QODERCN_CONFIG_DIR falls through to QODERCN_CLI_HOME; a decomposed accent is NFC-normalized, as Qoder CLI CN does.
+    expect(configFile("qodercn", posix, { home: "/home/ana", env: { QODERCN_CONFIG_DIR: "", QODERCN_CLI_HOME: "/opt/qcn" } })).toBe("/opt/qcn/.qoder-cn/settings.json");
+    expect(configFile("qodercn", posix, { home: "/home/ana", env: { QODERCN_CONFIG_DIR: "/srv/e\u0301quipe" } })).toBe("/srv/\u00e9quipe/settings.json");
+    expect(qodercnHomeFor(path.posix, "/home/ana", { QODERCN_CLI_HOME: "/opt/qcn", QODERCN_CONFIG_DIR_NAME: "cfg" })).toBe("/opt/qcn/cfg");
     // Factory Droid CLI: ~/.factory/mcp.json; FACTORY_HOME_OVERRIDE moves the home folder.
     expect(configFile("droid", posix, { home: "/home/ana", env: {} })).toBe("/home/ana/.factory/mcp.json");
     expect(configFile("droid", posix, { home: "/home/ana", env: { FACTORY_HOME_OVERRIDE: "/srv/droid" } })).toBe("/srv/droid/mcp.json");
@@ -435,6 +448,10 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(configFile("qoder", win, home)).toBe("C:\\Users\\Ana Li\\.qoder\\settings.json");
     expect(configFile("qoder", win, { home: "C:\\Users\\Ana Li", env: { QODER_CONFIG_DIR: "D:\\qoder" } })).toBe("D:\\qoder\\settings.json");
     expect(configFile("qoder", win, { home: "C:\\Users\\Ana Li", env: { QODER_CLI_HOME: "D:\\qcli", QODER_CONFIG_DIR_NAME: "cfg" } })).toBe("D:\\qcli\\cfg\\settings.json");
+    // Qoder CLI CN on Windows: the home folder's .qoder-cn (the CN build uses its user config folder on every platform), moved by its variables.
+    expect(configFile("qodercn", win, home)).toBe("C:\\Users\\Ana Li\\.qoder-cn\\settings.json");
+    expect(configFile("qodercn", win, { home: "C:\\Users\\Ana Li", env: { QODERCN_CONFIG_DIR: "D:\\qodercn" } })).toBe("D:\\qodercn\\settings.json");
+    expect(configFile("qodercn", win, { home: "C:\\Users\\Ana Li", env: { QODERCN_CLI_HOME: "D:\\qcn", QODERCN_CONFIG_DIR_NAME: "cfg" } })).toBe("D:\\qcn\\cfg\\settings.json");
     // Factory Droid CLI on Windows: %USERPROFILE%\.factory\mcp.json, moved by FACTORY_HOME_OVERRIDE.
     expect(configFile("droid", win, home)).toBe("C:\\Users\\Ana Li\\.factory\\mcp.json");
     expect(configFile("droid", win, { home: "C:\\Users\\Ana Li", env: { FACTORY_HOME_OVERRIDE: "D:\\droid" } })).toBe("D:\\droid\\mcp.json");
@@ -553,6 +570,9 @@ describe("setup --write: where each agent keeps its servers", () => {
     // Qoder CLI: `{ command, args }`, started in the folder it runs in: no --root.
     expect(entryFor("qoder", posix)).toEqual(SERVER);
     expect(entryFor("qoder", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
+    // Qoder CLI CN: the same `{ command, args }`, started in the folder it runs in: no --root.
+    expect(entryFor("qodercn", posix)).toEqual(SERVER);
+    expect(entryFor("qodercn", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
     // Factory Droid CLI: a stdio entry { command, args } with no type, no --root (it starts the server in the folder droid runs in).
     expect(entryFor("droid", posix)).toEqual(SERVER);
     expect(entryFor("droid", win)).toEqual({ command: "node", args: [win.script, "--stdio", "--live"] });
@@ -616,8 +636,8 @@ describe("setup --write: where each agent keeps its servers", () => {
     expect(JSON.parse(edit.text).mcpServers["vibe-atlas"].env).toEqual({ PATH: `${bin}:/usr/local/bin:/usr/bin:/bin` });
     expect(planJson(edit.text, entryFor("claude-desktop", viaNpx)).status).toBe("same");
     // The printed Claude Desktop member is the entry --write writes.
-    // The thirteenth such line: Deep Code CLI's, Qoder CLI's, Factory Droid CLI's, oh-my-pi's, Forge's, OpenCode's, MiMo Code's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's and Zed's come first.
-    const line = setupText(viaNpx).split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`))[12]!;
+    // The fifteenth such line: Deep Code CLI's, jcode's, Qoder CLI's, Qoder CLI CN's, Factory Droid CLI's, oh-my-pi's, Forge's, OpenCode's, MiMo Code's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's and Zed's come first.
+    const line = setupText(viaNpx).split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`))[14]!;
     expect(JSON.parse(`{${line.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", viaNpx));
   });
 });
@@ -1137,6 +1157,7 @@ describe("setup --write: in a temporary HOME", () => {
     codebuff: () => path.join(home, ".agents", "mcp.json"),
     jcode: () => path.join(home, ".jcode", "mcp.json"),
     qoder: () => path.join(home, ".qoder", "settings.json"),
+    qodercn: () => path.join(home, ".qoder-cn", "settings.json"),
     droid: () => path.join(home, ".factory", "mcp.json"),
     opencode: () => path.join(project, "opencode.json"),
     mimocode: () => path.join(project, "mimocode.json"),
@@ -1181,6 +1202,8 @@ describe("setup --write: in a temporary HOME", () => {
     // Qoder CLI's user settings.json: JSON with comments and trailing commas (its parser allows both), other keys and
     // the user's own trust/timeout on an entry.
     qoder: `{\n  // Qoder CLI user settings\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "timeout": 60,\n      "trust": true,\n    },\n  },\n  "model": { "name": "qoder-pro" },\n}\n`,
+    // Qoder CLI CN's user settings.json: the same JSONC (comments and trailing commas), other keys and the user's trust/timeout.
+    qodercn: `{\n  // Qoder CLI CN user settings\n  "mcpServers": {\n    "github": {\n      "command": "gh-mcp",\n      "args": [],\n      "timeout": 60,\n      "trust": true,\n    },\n  },\n  "model": { "name": "qoder-pro" },\n}\n`,
     // Factory Droid CLI reads mcp.json with jsonc-parser: comments, trailing commas and the user's own keys on an entry stay.
     droid: `{\n  // Factory Droid user MCP servers\n  "mcpServers": {\n    "github": {\n      "type": "stdio",\n      "command": "gh-mcp",\n      "args": [],\n      "disabledTools": ["delete_repo"],\n    },\n    "linear": {\n      "type": "http",\n      "url": "https://mcp.linear.app/mcp",\n      "disabled": false,\n    },\n  },\n  "extra": { "note": "kept" },\n}\n`,
     // Codewhale: `servers` with the user's own switches on an entry (crates/mcp/src/config.rs).
@@ -1334,6 +1357,14 @@ describe("setup --write: in a temporary HOME", () => {
       if (agent === "qoder") {
         // Qoder CLI parses settings.json as JSONC: the comments, trailing commas, other keys and the user's trust/timeout stay.
         for (const kept of ["// Qoder CLI user settings", `"trust": true,`, `"timeout": 60,`, `"model": { "name": "qoder-pro" },`]) expect(after).toContain(kept);
+        const parsed = JSON.parse(blankTrailingCommas(blankJsonComments(after)));
+        expect(parsed.model).toEqual({ name: "qoder-pro" });
+        expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp", args: [], timeout: 60, trust: true });
+        expect(parsed.mcpServers["vibe-atlas"]).toEqual(SERVER);
+      }
+      if (agent === "qodercn") {
+        // Qoder CLI CN parses settings.json as JSONC: the comments, trailing commas, other keys and the user's trust/timeout stay.
+        for (const kept of ["// Qoder CLI CN user settings", `"trust": true,`, `"timeout": 60,`, `"model": { "name": "qoder-pro" },`]) expect(after).toContain(kept);
         const parsed = JSON.parse(blankTrailingCommas(blankJsonComments(after)));
         expect(parsed.model).toEqual({ name: "qoder-pro" });
         expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp", args: [], timeout: 60, trust: true });
@@ -2430,6 +2461,52 @@ describe("setup --write: in a temporary HOME", () => {
     expect(fs.existsSync(path.join(home, "qoder-dollar", "settings.json"))).toBe(false);
   });
 
+  test("qodercn: mcpServers in ~/.qoder-cn/settings.json (QODERCN_CONFIG_DIR, QODERCN_CLI_HOME, QODERCN_CONFIG_DIR_NAME move it); user keys kept; ${ refused", async () => {
+    output = "";
+    expect(await run("qodercn")).toBe(0);
+    const file = path.join(home, ".qoder-cn", "settings.json");
+    expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ mcpServers: { "vibe-atlas": SERVER } });
+    expect(output).toContain("--- /dev/null\n+++ " + file);
+    expect(output).toContain("Qoder CLI CN's user settings");
+    expect(output).toContain("qoderclicn mcp list");
+    expect(output).toContain("recap --agent qodercn");
+    expect(output).toContain("no MCP Apps views");
+    output = "";
+    expect(await run("qodercn")).toBe(0);
+    expect(output).toContain("nothing to change");
+    // QODERCN_CONFIG_DIR is the whole config root (the folder name does not touch it).
+    const full = path.join(home, "qodercn-config");
+    expect(await run("qodercn", { env: { ...desktopEnv(), QODERCN_CONFIG_DIR: full, QODERCN_CONFIG_DIR_NAME: "abc" } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(full, "settings.json"), "utf8")).mcpServers["vibe-atlas"]).toEqual(SERVER);
+    // QODERCN_CLI_HOME is the base the folder name is joined to; QODERCN_CONFIG_DIR_NAME renames it (validated).
+    const base = path.join(home, "qodercn-cli-home");
+    expect(await run("qodercn", { env: { ...desktopEnv(), QODERCN_CLI_HOME: base, QODERCN_CONFIG_DIR_NAME: "abc" } })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(base, "abc", "settings.json"), "utf8")).mcpServers["vibe-atlas"]).toEqual(SERVER);
+    expect(await run("qodercn", { env: { ...desktopEnv(), QODERCN_CLI_HOME: path.join(home, "qodercn-bad"), QODERCN_CONFIG_DIR_NAME: "a/b" } })).toBe(0);
+    expect(fs.existsSync(path.join(home, "qodercn-bad", ".qoder-cn", "settings.json"))).toBe(true);
+    // The user's keys on the entry are kept (the same MCPServerConfig schema as Qoder CLI).
+    const custom = path.join(home, "qodercn-keep", "settings.json");
+    fs.mkdirSync(path.dirname(custom), { recursive: true });
+    fs.writeFileSync(custom, `{\n  "mcpServers": {\n    "vibe-atlas": { "command": "node", "args": ["/old/index.js"], "env": { "X": "1" }, "cwd": "/work", "timeout": 30, "trust": true, "description": "mine", "include_tools": ["a"] },\n    "github": { "command": "gh-mcp" }\n  }\n}\n`);
+    expect(await run("qodercn", { env: { ...desktopEnv(), QODERCN_CONFIG_DIR: path.dirname(custom) } })).toBe(0);
+    const parsed = JSON.parse(fs.readFileSync(custom, "utf8"));
+    expect(parsed.mcpServers.github).toEqual({ command: "gh-mcp" });
+    expect(parsed.mcpServers["vibe-atlas"]).toEqual({ ...SERVER, env: { X: "1" }, cwd: "/work", timeout: 30, trust: true, description: "mine", include_tools: ["a"] });
+    expect(QODERCN_KEEP).toContain("trust");
+    output = "";
+    expect(await run("qodercn", { env: { ...desktopEnv(), QODERCN_CONFIG_DIR: path.dirname(custom) } })).toBe(0);
+    expect(output).toContain("nothing to change");
+    output = "";
+    expect(await run("qodercn", { env: { ...desktopEnv(), QODERCN_CONFIG_DIR: path.dirname(custom) }, action: "remove" })).toBe(0);
+    expect(JSON.parse(fs.readFileSync(custom, "utf8")).mcpServers["vibe-atlas"]).toBeUndefined();
+    // Qoder CLI CN expands ${VAR} in a server's command: a path with ${ is refused and nothing is written.
+    const dollar = { ...input(), script: "/home/ana/${HOME}/vibe-atlas/backend/dist/index.js" };
+    output = "";
+    expect(await run("qodercn", { env: { ...desktopEnv(), QODERCN_CONFIG_DIR: path.join(home, "qodercn-dollar") }, input: dollar })).toBe(1);
+    expect(output).toContain("Qoder CLI CN expands ${VAR}");
+    expect(fs.existsSync(path.join(home, "qodercn-dollar", "settings.json"))).toBe(false);
+  });
+
   test("droid: mcpServers in ~/.factory/mcp.json (FACTORY_HOME_OVERRIDE moves it); JSONC kept; user keys kept; ${ in command left alone", async () => {
     output = "";
     expect(await run("droid")).toBe(0);
@@ -2813,22 +2890,23 @@ describe("setup: the printed Claude Desktop and VS Code entries", () => {
     expect(text).toContain(`"servers" in /home/ana/work/shop/.vscode/mcp.json`);
     // Two spaces in: the Cursor file's own member is deeper.
     const lines = text.split("\n").filter((l) => l.startsWith(`  "vibe-atlas":`));
-    expect(lines).toHaveLength(15);
+    expect(lines).toHaveLength(16);
     expect(JSON.parse(`{${lines[0]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("deepcode", posix));
     expect(JSON.parse(`{${lines[1]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("jcode", posix));
     expect(JSON.parse(`{${lines[2]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("qoder", posix));
-    expect(JSON.parse(`{${lines[3]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("droid", posix));
-    expect(JSON.parse(`{${lines[4]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("omp", posix));
-    expect(JSON.parse(`{${lines[5]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("forge", posix));
-    expect(JSON.parse(`{${lines[6]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("opencode", posix));
-    expect(JSON.parse(`{${lines[7]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("mimocode", posix));
-    expect(JSON.parse(`{${lines[8]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("copilot", posix));
-    expect(JSON.parse(`{${lines[9]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("cline", posix));
-    expect(JSON.parse(`{${lines[10]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("roo", posix));
-    expect(JSON.parse(`{${lines[11]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("kilo", posix));
-    expect(JSON.parse(`{${lines[12]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("zed", posix));
-    expect(JSON.parse(`{${lines[13]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
-    expect(JSON.parse(`{${lines[14]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
+    expect(JSON.parse(`{${lines[3]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("qodercn", posix));
+    expect(JSON.parse(`{${lines[4]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("droid", posix));
+    expect(JSON.parse(`{${lines[5]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("omp", posix));
+    expect(JSON.parse(`{${lines[6]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("forge", posix));
+    expect(JSON.parse(`{${lines[7]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("opencode", posix));
+    expect(JSON.parse(`{${lines[8]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("mimocode", posix));
+    expect(JSON.parse(`{${lines[9]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("copilot", posix));
+    expect(JSON.parse(`{${lines[10]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("cline", posix));
+    expect(JSON.parse(`{${lines[11]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("roo", posix));
+    expect(JSON.parse(`{${lines[12]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("kilo", posix));
+    expect(JSON.parse(`{${lines[13]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("zed", posix));
+    expect(JSON.parse(`{${lines[14]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("claude-desktop", posix));
+    expect(JSON.parse(`{${lines[15]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("vscode", posix));
     expect(text).toContain("recap --agent droid");
     expect(text).toContain(`"mcp" in /home/ana/work/shop/mimocode.json`);
     expect(setupText(win)).toContain(`"mcp" in C:\\work\\shop\\mimocode.json`);
@@ -2902,6 +2980,18 @@ describe("setup: the printed Claude Desktop and VS Code entries", () => {
     expect(text).toContain("recap --agent qoder /home/ana/work/shop");
     expect(text).not.toContain("qodercli mcp add");
     expect(text).toContain("qodercli mcp list");
+    // Qoder CLI CN: the mcpServers entry in ~/.qoder-cn/settings.json; no mcp add command; no MCP Apps views.
+    expect(text).toContain("Qoder CLI CN, for every project (written to ~/.qoder-cn/settings.json, $QODERCN_CONFIG_DIR/settings.json when set, $QODERCN_CLI_HOME/.qoder-cn/settings.json when QODERCN_CLI_HOME is set):");
+    expect(setupText(win)).toContain("Qoder CLI CN, for every project (written to ~/.qoder-cn/settings.json, $QODERCN_CONFIG_DIR/settings.json when set, $QODERCN_CLI_HOME/.qoder-cn/settings.json when QODERCN_CLI_HOME is set):");
+    const qcnLines = text.split("\n");
+    const qcnAt = qcnLines.findIndex((l) => l.startsWith("Qoder CLI CN, for every project"));
+    expect(qcnAt).toBeGreaterThan(0);
+    expect(JSON.parse(`{${qcnLines[qcnAt + 2]!.trim()}}`)["vibe-atlas"]).toEqual(entryFor("qodercn", posix));
+    expect(qcnLines[qcnAt + 2]!.trim()).toBe(`"vibe-atlas": ${JSON.stringify({ command: "node", args: [posix.script, "--stdio", "--live"] })}`);
+    expect(text).toContain("Qoder CLI CN users can recap too: ");
+    expect(text).toContain("recap --agent qodercn /home/ana/work/shop");
+    expect(text).not.toContain("qoderclicn mcp add");
+    expect(text).toContain("qoderclicn mcp list");
     const add = text.split("\n").find((l) => l.includes("code --add-mcp"))!;
     expect(add.trim()).toBe(`or for every workspace: code --add-mcp '${JSON.stringify({ name: "vibe-atlas", type: "stdio", command: posix.nodeAbsolute, args: [posix.script, "--stdio", "--live"] })}'`);
     expect(text).toContain("claude-desktop");

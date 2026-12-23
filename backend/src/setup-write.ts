@@ -483,6 +483,20 @@
  *   refused. There is no `mcp add` command (`qodercli mcp list` and `qodercli mcp get <name>` exist), so the file is
  *   edited directly. MCP Apps: 1.2.3 reads no `ui://` resource (searched the bundle for `ui://`, `mcp-ui`, `mcp-app`:
  *   none), so the tools answer in text.
+ * - Qoder CLI CN (`@qodercn-ai/qoderclicn` 1.2.3, published 2026-12-22, the `qoderclicn` command; the same program as
+ *   Qoder CLI 1.2.3 with its CN brand table, read from its npm bundle `bundle/qoderclicn.js`; not installed or run
+ *   here). Its user configuration root is `$QODERCN_CONFIG_DIR` when non-empty (resolved), else `$QODERCN_CLI_HOME`
+ *   (when non-empty) or the home folder joined with the folder name: `$QODERCN_CONFIG_DIR_NAME` when valid (1-64
+ *   characters, see `qodercn-session.ts`) else `.qoder-cn` (so `~/.qoder-cn`). The user's MCP servers are
+ *   `mcpServers` in `<config>/settings.json` (`Tt.getGlobalSettingsPath()`; JSONC: comments and trailing commas
+ *   allowed), the same entry schema as Qoder CLI (`{ command, args, env?, cwd?, url?, http_url?, headers?, tcp?,
+ *   timeout?, trust?, description?, include_tools?, exclude_tools? }`; `type` only `sse` or `http`). Its project
+ *   settings folder is still `.qoder` (`BRAND_PROJECT_CONFIG_DIR_NAME`), so `.qoder/settings.json`, `.mcp.json` and
+ *   `.qoder/settings.local.json` are shared with Qoder CLI; `--mcp-config` / `$QODERCN_MCP_CONFIG` takes a file. A
+ *   stdio server starts in the folder the CLI runs in, so the entry has no `--root`. `${VAR}` / `${VAR:-default}`
+ *   is expanded in a server's command, env and remote URL/headers, so a path with `${` is refused. There is no
+ *   `mcp add` command (`qoderclicn mcp list` and `qoderclicn mcp get <name>` exist), so the file is edited
+ *   directly. MCP Apps: 1.2.3 reads no `ui://` resource, so the tools answer in text.
  * - Factory Droid CLI (`@factory/cli` 1.40.0, published 2026-12-23; the `droid` command; read from its npm package
  *   and binary strings, the `@factory/droid-sdk` 0.12.0 types and docs.factory.com; not installed or run here).
  *   Its home is `~/.factory` (`%USERPROFILE%\.factory` on Windows); `$FACTORY_HOME_OVERRIDE` when non-empty moves it
@@ -507,10 +521,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./setup-yaml.ts";
 import { qoderConfigDirName } from "./qoder-session.ts";
+import { qodercnConfigDirName } from "./qodercn-session.ts";
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
 
 export const SERVER_NAME = "vibe-atlas";
-export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "janus", "reasonix", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "qoder", "droid", "claude-desktop", "vscode"] as const;
+export const WRITE_AGENTS = ["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "zed", "continue", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "janus", "reasonix", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "qoder", "qodercn", "droid", "claude-desktop", "vscode"] as const;
 export type WriteAgent = (typeof WRITE_AGENTS)[number];
 /** Agents Atlas reads whose own tool has no MCP client: `setup --write` names them, writes nothing and says why. */
 export const NO_MCP_AGENTS = ["aider"] as const;
@@ -550,6 +565,7 @@ export const AGENT_NAMES: Record<WriteAgent, string> = {
   codebuff: "Codebuff",
   jcode: "jcode",
   qoder: "Qoder CLI",
+  qodercn: "Qoder CLI CN",
   droid: "Factory Droid CLI",
   "claude-desktop": "Claude Desktop",
   vscode: "VS Code",
@@ -795,6 +811,16 @@ export function qoderHomeFor(p: path.PlatformPath, home: string, env: Record<str
 }
 
 /**
+ * Qoder CLI CN's configuration root (`si()` in `@qodercn-ai/qoderclicn` 1.2.3): `$QODERCN_CONFIG_DIR` when
+ * non-empty (resolved), else `$QODERCN_CLI_HOME` when non-empty, else the home folder, joined with the folder name
+ * (`$QODERCN_CONFIG_DIR_NAME` when valid, else `.qoder-cn`).
+ */
+export function qodercnHomeFor(p: path.PlatformPath, home: string, env: Record<string, string | undefined>): string {
+  if (env.QODERCN_CONFIG_DIR) return p.resolve(env.QODERCN_CONFIG_DIR).normalize("NFC");
+  return p.join(env.QODERCN_CLI_HOME || home, qodercnConfigDirName(env)).normalize("NFC");
+}
+
+/**
  * Factory Droid CLI's home (`~/.factory`, `%USERPROFILE%\.factory` on Windows; docs, Droid CLI settings):
  * `$FACTORY_HOME_OVERRIDE` when non-empty (resolved), else the home folder joined with `.factory`.
  */
@@ -997,6 +1023,9 @@ export const JCODE_KEEP = ["env", "shared", "url", "headers", "enabled", "disabl
 /** Qoder CLI's entry keys that are the user's (the bundle's MCPServerConfig schema: env, cwd, remote fields, timeout, trust, description, tool filters). */
 export const QODER_KEEP = ["env", "cwd", "url", "http_url", "headers", "tcp", "type", "timeout", "trust", "description", "include_tools", "exclude_tools"] as const;
 
+/** Qoder CLI CN's entry keys that are the user's: the same MCPServerConfig schema as Qoder CLI. */
+export const QODERCN_KEEP = QODER_KEEP;
+
 /** Factory Droid CLI's entry keys that are the user's (docs "Harness MCP" schema: transport, env, remote fields, OAuth, switches and tuning). */
 export const DROID_KEEP = ["type", "env", "disabled", "enabledTools", "disabledTools", "timeout", "connectTimeout", "url", "headers", "oauth"] as const;
 
@@ -1056,6 +1085,9 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
     case "qoder":
       // Qoder CLI's user settings: $QODER_CONFIG_DIR, else $QODER_CLI_HOME or ~, joined with $QODER_CONFIG_DIR_NAME or .qoder.
       return p.join(qoderHomeFor(p, home, env), "settings.json");
+    case "qodercn":
+      // Qoder CLI CN's user settings: $QODERCN_CONFIG_DIR, else $QODERCN_CLI_HOME or ~, joined with $QODERCN_CONFIG_DIR_NAME or .qoder-cn.
+      return p.join(qodercnHomeFor(p, home, env), "settings.json");
     case "droid":
       // Factory Droid CLI's user MCP file: ~/.factory/mcp.json, or $FACTORY_HOME_OVERRIDE/mcp.json when set.
       return p.join(droidHomeFor(p, home, env), "mcp.json");
@@ -1153,11 +1185,11 @@ export function target(agent: WriteAgent, input: SetupInput, options: TargetOpti
     file: configFile(agent, input, options),
     format: agent === "codex" || agent === "open-interpreter" ? "toml" : agent === "vibe" ? "vibe-toml" : agent === "reasonix" ? "reasonix-toml" : agent === "continue" ? "yaml" : agent === "goose" ? "goose-yaml" : "json",
     // The root .mcp.json is shared with Claude Code, which reads plain JSON: no comments there.
-    comments: agent === "gemini" || agent === "qwen" || agent === "qoder" || agent === "droid" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "zed",
-    trailingCommas: agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "zed" || agent === "qoder" || agent === "droid",
+    comments: agent === "gemini" || agent === "qwen" || agent === "qoder" || agent === "qodercn" || agent === "droid" || agent === "cursor" || agent === "copilot" || (agent === "vscode" && options.vscodeFile !== "root") || agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "zed",
+    trailingCommas: agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "zed" || agent === "qoder" || agent === "qodercn" || agent === "droid",
     key: agent === "vscode" && options.vscodeFile !== "root" ? "servers" : agent === "opencode" || agent === "mimocode" || agent === "kilo" || agent === "crush" ? "mcp" : agent === "zed" ? "context_servers" : agent === "goose" ? "extensions" : agent === "codewhale" || agent === "jcode" ? "servers" : agent === "freehand" ? "mcp_servers" : "mcpServers",
     entry: entryFor(agent, input, options.global),
-    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "mimocode" ? { keep: MIMOCODE_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : agent === "pi" ? { keep: PI_KEEP } : agent === "janus" ? { keep: JANUS_KEEP } : agent === "freehand" ? { keep: FREEHAND_KEEP } : agent === "amazon-q" ? { keep: AMAZONQ_KEEP } : agent === "jcode" ? { keep: JCODE_KEEP } : agent === "qoder" ? { keep: QODER_KEEP } : agent === "droid" ? { keep: DROID_KEEP } : {}),
+    ...(agent === "cline" ? { keep: CLINE_KEEP } : agent === "roo" ? { keep: ROO_KEEP } : agent === "kilo" ? { keep: KILO_KEEP } : agent === "mimocode" ? { keep: MIMOCODE_KEEP } : agent === "zed" ? { keep: ZED_KEEP } : agent === "goose" ? { keep: GOOSE_KEEP_KEYS } : agent === "crush" ? { keep: CRUSH_KEEP } : agent === "openhands" ? { keep: OPENHANDS_KEEP } : agent === "codewhale" ? { keep: CODEWHALE_KEEP } : agent === "omp" ? { keep: OMP_KEEP } : agent === "forge" ? { keep: FORGE_KEEP } : agent === "pi" ? { keep: PI_KEEP } : agent === "janus" ? { keep: JANUS_KEEP } : agent === "freehand" ? { keep: FREEHAND_KEEP } : agent === "amazon-q" ? { keep: AMAZONQ_KEEP } : agent === "jcode" ? { keep: JCODE_KEEP } : agent === "qoder" ? { keep: QODER_KEEP } : agent === "qodercn" ? { keep: QODERCN_KEEP } : agent === "droid" ? { keep: DROID_KEEP } : {}),
   };
 }
 
@@ -2505,6 +2537,12 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("Move or copy Vibe Atlas to a folder without ${ in its path, or add the entry by hand (vibe-atlas setup prints it).");
     return 1;
   }
+  // Qoder CLI CN expands ${VAR} / ${VAR:-default} in a server's command, env, url and headers too (expandMcpEnvVars).
+  if (action === "write" && agent === "qodercn" && [(t.entry as StdioEntry).command, ...(t.entry as StdioEntry).args].some((word) => word.includes("${"))) {
+    say("Qoder CLI CN expands ${VAR} in a server's command as an environment variable, and a path here has one, so the entry would start the wrong thing. Nothing changed.");
+    say("Move or copy Vibe Atlas to a folder without ${ in its path, or add the entry by hand (vibe-atlas setup prints it).");
+    return 1;
+  }
   if (action === "write" && (agent === "copilot" || rootFile) && [(t.entry as StdioEntry).command, ...(t.entry as StdioEntry).args].some((word) => word.includes("$"))) {
     say(`${label} reads $ in a server's command and arguments as an environment variable, and a path here has one, so the entry would start the wrong thing. Nothing changed.`);
     say("Move or copy Vibe Atlas to a folder without a $ in its path, or add the entry by hand (vibe-atlas setup prints it).");
@@ -2896,6 +2934,15 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("A project's .mcp.json entry of the same name overrides this one there and is asked for approval first (mcp.enabledProjectMcpServers or mcp.enableAllProjectMcpServers).");
     say("Qoder CLI draws no MCP Apps views (1.2.3 reads no ui:// resources), so the map does not draw in its chat: the tools answer in text, with the link to open the map in your browser.");
     say("Qoder CLI users can recap too: vibe-atlas recap --agent qoder reads what a Qoder CLI session there touched (its JSONL transcripts under ~/.qoder/projects).");
+    return 0;
+  }
+  if (agent === "qodercn") {
+    say("That is Qoder CLI CN's user settings (~/.qoder-cn/settings.json; $QODERCN_CONFIG_DIR/settings.json when set, $QODERCN_CLI_HOME/.qoder-cn/settings.json when QODERCN_CLI_HOME is set): it applies to every project,");
+    say("and Qoder CLI CN starts a stdio server in the folder it runs in, so it maps that folder. Start qoderclicn in your project and ask it to \"show me the atlas\";");
+    say("qoderclicn mcp list (or /mcp in a session) shows the server.");
+    say("A project's .mcp.json entry of the same name overrides this one there and is asked for approval first (mcp.enabledProjectMcpServers or mcp.enableAllProjectMcpServers).");
+    say("Qoder CLI CN draws no MCP Apps views (1.2.3 reads no ui:// resources), so the map does not draw in its chat: the tools answer in text, with the link to open the map in your browser.");
+    say("Qoder CLI CN users can recap too: vibe-atlas recap --agent qodercn reads what a Qoder CLI CN session there touched (its JSONL transcripts under ~/.qoder-cn/projects).");
     return 0;
   }
   if (agent === "droid") {

@@ -210,6 +210,13 @@
  *      fail then pass from Execute results (`Exit code N`), a background run unknown, a skip added, a force push and
  *      the CI file flagged, an `llm_only` / `user_only` / hook message not the prompt; the older session by id prefix;
  *      the session file given by path to --session; --export labels it as a Factory Droid CLI session.
+ *  51. Qoder CLI CN in a scratch `VIBE_ATLAS_QODERCN_DIR` (`projects/<slug>/<session-id>.jsonl`, the same Claude Code's
+ *      JSONL as @qodercn-ai/qoderclicn 1.2.3 writes it under ~/.qoder-cn, hand-written): sessions, recap and
+ *      --agent qodercn; edit/write line counts from `toolUseResult.structuredPatch`, a failed edit changed nothing,
+ *      test runs fail then pass from Bash and PowerShell results, a skip added, a force push and the CI file flagged;
+ *      a metadata-first (resumed/forked) transcript whose PowerShell failure has long output and parallel tool
+ *      results; the older session by id prefix; the session file given by path to --session; --export labels it as
+ *      a Qoder CLI CN session.
  *
  *   node infra/scripts/recap-check.mjs [cdpPort] [screenshot.png]
  *
@@ -327,7 +334,7 @@ fs.writeFileSync(path.join(folder, "0000bbbb-old.jsonl"), call("Edit", { file_pa
 fs.utimesSync(path.join(folder, "0000bbbb-old.jsonl"), new Date(2026, 0, 1), new Date(2026, 0, 1));
 
 const amazonqData = path.join(scratch, "amazonq-data");
-const env = { ...process.env, VIBE_ATLAS_CODEBUFF_DIR: path.join(scratch, "codebuff"), VIBE_ATLAS_AMAZONQ_DIR: amazonqData, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_MIMOCODE_DIR: path.join(scratch, "mimocode"), VIBE_ATLAS_JCODE_DIR: path.join(scratch, "jcode"), JCODE_HOME: "", MIMOCODE_DB: "", MIMOCODE_HOME: "", VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_JANUS_DIR: path.join(scratch, "janus"), JANUS_HOME: "", JANUS_CODING_AGENT_DIR: "", JANUS_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_REASONIX_DIR: path.join(scratch, "reasonix"), REASONIX_HOME: "", REASONIX_STATE_HOME: "", VIBE_ATLAS_QODER_DIR: path.join(scratch, "qoder"), QODER_CONFIG_DIR: "", QODER_CLI_HOME: "", QODER_CONFIG_DIR_NAME: "", VIBE_ATLAS_DROID_DIR: path.join(scratch, "droid"), FACTORY_HOME_OVERRIDE: "", FACTORY_SESSIONS_HOME: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
+const env = { ...process.env, VIBE_ATLAS_CODEBUFF_DIR: path.join(scratch, "codebuff"), VIBE_ATLAS_AMAZONQ_DIR: amazonqData, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(scratch, "codex"), VIBE_ATLAS_CURSOR_DIR: path.join(scratch, "cursor"), VIBE_ATLAS_GEMINI_DIR: path.join(scratch, "gemini"), VIBE_ATLAS_OPENCODE_DIR: path.join(scratch, "opencode"), VIBE_ATLAS_MIMOCODE_DIR: path.join(scratch, "mimocode"), VIBE_ATLAS_JCODE_DIR: path.join(scratch, "jcode"), JCODE_HOME: "", MIMOCODE_DB: "", MIMOCODE_HOME: "", VIBE_ATLAS_COPILOT_DIR: path.join(scratch, "copilot"), VIBE_ATLAS_CLINE_DIR: path.join(scratch, "cline"), VIBE_ATLAS_ROO_DIR: path.join(scratch, "roo"), VIBE_ATLAS_KILO_DIR: path.join(scratch, "kilo"), VIBE_ATLAS_ZED_DIR: path.join(scratch, "zed"), VIBE_ATLAS_GOOSE_DIR: path.join(scratch, "goose"), VIBE_ATLAS_QWEN_DIR: path.join(scratch, "qwen"), VIBE_ATLAS_KIMI_DIR: path.join(scratch, "kimi"), VIBE_ATLAS_DEEPCODE_DIR: path.join(scratch, "deepcode"), VIBE_ATLAS_VIBE_DIR: path.join(scratch, "vibe"), INTERPRETER_HOME: path.join(scratch, "open-interpreter"), VIBE_ATLAS_CRUSH_DATA: path.join(scratch, "crush-data"), VIBE_ATLAS_CRUSH_CONFIG: path.join(scratch, "crush-config"), CRUSH_DATA_DIR: "", VIBE_ATLAS_OPENHANDS_DIR: path.join(scratch, "openhands"), VIBE_ATLAS_CODEWHALE_DIR: path.join(scratch, "codewhale"), VIBE_ATLAS_FREEHAND_DIR: path.join(scratch, "freehand"), FREEHAND_HOME: "", VIBE_ATLAS_PI_DIR: path.join(scratch, "pi"), PI_CODING_AGENT_DIR: "", PI_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_JANUS_DIR: path.join(scratch, "janus"), JANUS_HOME: "", JANUS_CODING_AGENT_DIR: "", JANUS_CODING_AGENT_SESSION_DIR: "", VIBE_ATLAS_REASONIX_DIR: path.join(scratch, "reasonix"), REASONIX_HOME: "", REASONIX_STATE_HOME: "", VIBE_ATLAS_QODER_DIR: path.join(scratch, "qoder"), QODER_CONFIG_DIR: "", QODER_CLI_HOME: "", QODER_CONFIG_DIR_NAME: "", VIBE_ATLAS_QODERCN_DIR: path.join(scratch, "qodercn"), QODERCN_CONFIG_DIR: "", QODERCN_CLI_HOME: "", QODERCN_CONFIG_DIR_NAME: "", VIBE_ATLAS_DROID_DIR: path.join(scratch, "droid"), FACTORY_HOME_OVERRIDE: "", FACTORY_SESSIONS_HOME: "", VIBE_ATLAS_OMP_DIR: path.join(scratch, "omp-agent"), VIBE_ATLAS_FORGE_DIR: path.join(scratch, "forge"), VIBE_ATLAS_VSCODE_DIR: path.join(scratch, "vscode"), VIBE_ATLAS_CONTINUE_DIR: path.join(scratch, "continue"), CONTINUE_GLOBAL_DIR: "", AIDER_CHAT_HISTORY_FILE: "", VIBE_ATLAS_STATE_DIR: path.join(scratch, "state") };
 const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env });
 const children = [];
 function cleanup() {
@@ -381,7 +388,7 @@ try {
   const none = run("recap", repo, "--session", "zzzz");
   check("an unknown session exits 1 and lists the newest", none.status === 1 && /No session matches "zzzz"[\s\S]*1111aaaa/.test(none.stderr), none.stderr.trim());
   const empty = spawnSync(process.execPath, [entry, "recap", scratch], { encoding: "utf8", env });
-  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI or Factory Droid CLI session found"), empty.stderr.trim());
+  check("a folder with no sessions says so", empty.status === 1 && empty.stderr.includes("No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN or Factory Droid CLI session found"), empty.stderr.trim());
   check("... and names the folders with the newest sessions on the machine", empty.stderr.includes(`The newest sessions on this machine ran in:\n  ${repo}  (Claude Code, `), empty.stderr.trim());
 
   // --- 4. --open -----------------------------------------------------------------------------------
@@ -2180,6 +2187,130 @@ try {
     const dExport = run("recap", dRepo, "--agent", "droid", "--export", dHtml);
     const dExported = fs.existsSync(dHtml) ? fs.readFileSync(dHtml, "utf8") : "";
     check("droid: --export labels the file as a Factory Droid CLI session and does not carry the folder's path", dExport.status === 0 && dExported.includes("Factory Droid CLI session") && !dExported.includes(dRepo), dExport.stderr || dExport.stdout.slice(0, 300));
+  }
+
+  // --- 51. Qoder CLI CN (2026-12-23) -----------------------------------------------------------------------
+  {
+    const qnRepo = newRepo(path.join("qodercn-work", "app"));
+    const qnHome = path.join(scratch, "qodercn");
+    const qnSlug = qnRepo.replace(/[^A-Za-z0-9]/g, "-");
+    const qnFolder = path.join(qnHome, "projects", qnSlug);
+    fs.mkdirSync(path.join(qnFolder, "8b1c2d3e-4f5a-4b6c-8d9e-0f1a2b3c4d5e", "subagents"), { recursive: true });
+    const QNT = Date.UTC(2026, 11, 20, 10, 0, 0);
+    const qnAt = (sec) => new Date(QNT + sec * 1000).toISOString();
+    const qnSid = "8b1c2d3e-4f5a-4b6c-8d9e-0f1a2b3c4d5e";
+    const qnUse = (id, name, input) => ({ type: "tool_use", id, name, input });
+    let qnSeq = 0;
+    const qnUser = (text, sec, extra = {}) => ({ type: "user", uuid: `u${++qnSeq}`, parentUuid: null, isSidechain: false, sessionId: qnSid, cwd: qnRepo, version: "1.2.3", userType: "external", timestamp: qnAt(sec), message: { role: "user", content: text }, ...extra });
+    const qnCall = (sec, calls) => ({ type: "assistant", uuid: `a${++qnSeq}`, parentUuid: null, isSidechain: false, sessionId: qnSid, cwd: qnRepo, version: "1.2.3", userType: "external", timestamp: qnAt(sec), message: { id: `msg_${qnSeq}`, type: "message", role: "assistant", model: "qoder-pro", stop_reason: "tool_use", content: calls } });
+    const qnResult = (sec, id, content, { isError, ...extra } = {}) => ({ type: "user", uuid: `r${++qnSeq}`, parentUuid: null, isSidechain: false, sessionId: qnSid, cwd: qnRepo, version: "1.2.3", userType: "external", timestamp: qnAt(sec), message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }] }, ...extra });
+    const qnPatch = (file, oldS, newS, lines) => ({ type: "update", filePath: file, oldString: oldS, newString: newS, originalFile: oldS, structuredPatch: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines }] });
+    const qnNewTest = 'import { test, expect } from "vitest";\nimport { sum } from "../src/sum";\n\ntest("adds", () => {\n  expect(sum(1, 2)).toBe(3);\n});\n';
+    const qnCi = "name: CI\non: push\njobs:\n  test:\n    steps:\n      - run: npm test\n";
+    const qnTestOld = "  expect(sum(1, 2)).toBe(3);";
+    const qnTestNew = '  it.skip("rounds", () => {\n  expect(sum(1, 2)).toBe(3);\n  });';
+    const qnRecords = [
+      qnUser("Fix the rounding in sum() and run the tests", 0),
+      qnCall(1, [qnUse("c1", "Edit", { file_path: "src/sum.ts", old_string: "  return a + b + 1;", new_string: "  return a + b;" })]),
+      qnResult(2, "c1", "The file src/sum.ts has been updated.", { toolUseResult: qnPatch(path.join(qnRepo, "src/sum.ts"), "  return a + b + 1;", "  return a + b;", ["-  return a + b + 1;", "+  return a + b;"]) }),
+      qnCall(3, [qnUse("c2", "Read", { file_path: "src/sum.ts" }), qnUse("c3", "Grep", { pattern: "sum", path: "src" })]),
+      qnResult(4, "c2", "     1\tfunction sum(a, b) {"),
+      qnResult(4.1, "c3", "src/sum.ts:1:function sum", { toolUseResult: { filenames: ["src/sum.ts"] } }),
+      qnCall(5, [qnUse("c4", "Bash", { command: "npm test" })]),
+      qnResult(6, "c4", "Exit code 1\nFAIL tests/sum.test.ts\nTests: 1 failed, 2 passed", { isError: true, toolUseResult: { stdout: "FAIL tests/sum.test.ts", stderr: "", exitCode: 1, interrupted: false } }),
+      qnCall(7, [qnUse("c5", "Write", { file_path: "tests/sum.test.ts", content: qnNewTest })]),
+      qnResult(8, "c5", "File created successfully at: tests/sum.test.ts", { toolUseResult: { type: "create", filePath: path.join(qnRepo, "tests/sum.test.ts"), content: qnNewTest, originalFile: null, structuredPatch: [] } }),
+      qnCall(9, [qnUse("c6", "Edit", { file_path: "tests/sum.test.ts", old_string: qnTestOld, new_string: qnTestNew })]),
+      qnResult(10, "c6", "The file tests/sum.test.ts has been updated.", { toolUseResult: qnPatch(path.join(qnRepo, "tests/sum.test.ts"), qnTestOld, qnTestNew, [`-${qnTestOld}`, '+  it.skip("rounds", () => {', "+  expect(sum(1, 2)).toBe(3);", "+  });"]) }),
+      qnCall(11, [qnUse("c7", "Edit", { file_path: "src/missing.ts", old_string: "x", new_string: "y" })]),
+      qnResult(12, "c7", "<tool_use_error>String to replace not found in file.</tool_use_error>", { isError: true }),
+      qnCall(13, [qnUse("c8", "Bash", { command: "npm test" })]),
+      qnResult(14, "c8", "PASS tests/sum.test.ts\nTest Files  1 passed (1)\n     Tests  2 passed (2)", { toolUseResult: { stdout: "PASS tests/sum.test.ts", stderr: "", exitCode: 0, interrupted: false } }),
+      qnCall(15, [qnUse("c9", "Bash", { command: "git push --force origin fix" })]),
+      qnResult(16, "c9", "", { toolUseResult: { stdout: "", stderr: "", exitCode: 0, interrupted: false } }),
+      qnCall(17, [qnUse("c10", "PowerShell", { command: "npm test" })]),
+      qnResult(18, "c10", "stdout:\nPASS tests/sum.test.ts\nTest Files  1 passed (1)\n     Tests  2 passed (2)\nstderr:\n(empty)", { toolUseResult: { stdout: "PASS tests/sum.test.ts", stderr: "", exitCode: 0, interrupted: false } }),
+      qnCall(19, [qnUse("c11", "Edit", { file_path: path.join(scratch, "qodercn-elsewhere", "notes.txt"), old_string: "a", new_string: "b" })]),
+      qnResult(20, "c11", "The file notes.txt has been updated.", { toolUseResult: qnPatch(path.join(scratch, "qodercn-elsewhere", "notes.txt"), "a", "b", ["-a", "+b"]) }),
+      qnCall(21, [qnUse("c12", "Write", { file_path: ".github/workflows/ci.yml", content: qnCi })]),
+      qnResult(22, "c12", "File created successfully at: .github/workflows/ci.yml", { toolUseResult: { type: "create", filePath: path.join(qnRepo, ".github/workflows/ci.yml"), content: qnCi, originalFile: null, structuredPatch: [] } }),
+      { type: "summary", leafUuid: "a", summary: "Fixes the rounding in sum()" },
+      { type: "ai-title", sessionId: qnSid, aiTitle: "Fix sum rounding" },
+      { type: "custom-title", sessionId: qnSid, customTitle: "Handle empty arguments" },
+    ];
+    fs.writeFileSync(path.join(qnFolder, `${qnSid}.jsonl`), qnRecords.map((r) => JSON.stringify(r)).join("\n") + "\n");
+    // The sub-agent's file (isSidechain, agentId): read with the session, counted as one sub-agent.
+    fs.writeFileSync(
+      path.join(qnFolder, qnSid, "subagents", "agent-sub1.jsonl"),
+      [
+        { type: "assistant", uuid: "s1", parentUuid: null, isSidechain: true, agentId: "sub1", sessionId: qnSid, cwd: qnRepo, timestamp: qnAt(23), message: { role: "assistant", content: [qnUse("sc1", "Read", { file_path: "README.md" })] } },
+        { type: "user", uuid: "s2", parentUuid: "s1", isSidechain: true, agentId: "sub1", sessionId: qnSid, cwd: qnRepo, timestamp: qnAt(24), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "sc1", content: "# app" }] } },
+      ].map((r) => JSON.stringify(r)).join("\n") + "\n",
+    );
+    const qnOlder = "2e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b";
+    const qnOlderRecords = [
+      { type: "user", uuid: "o1", parentUuid: null, isSidechain: false, sessionId: qnOlder, cwd: qnRepo, timestamp: qnAt(-86400), message: { role: "user", content: "Add a test" } },
+      { type: "assistant", uuid: "o2", parentUuid: "o1", isSidechain: false, sessionId: qnOlder, cwd: qnRepo, timestamp: qnAt(-86399), message: { role: "assistant", content: [qnUse("oc1", "Read", { file_path: "README.md" })] } },
+      { type: "user", uuid: "o3", parentUuid: "o2", isSidechain: false, sessionId: qnOlder, cwd: qnRepo, timestamp: qnAt(-86398), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "oc1", content: "# app" }] } },
+      { type: "summary", leafUuid: "o3", summary: "Older Qoder CN topic" },
+    ];
+    const qnOlderFile = path.join(qnFolder, `${qnOlder}.jsonl`);
+    fs.writeFileSync(qnOlderFile, qnOlderRecords.map((r) => JSON.stringify(r)).join("\n") + "\n");
+    const qnOldTime = new Date(Date.now() - 2 * 86_400_000);
+    fs.utimesSync(qnOlderFile, qnOldTime, qnOldTime);
+    // A resumed/forked transcript opens with cached metadata records (no uuid): listed and read. Its PowerShell
+    // failure's exit code sits at the END of a long output, and parallel results carry `toolUseResult` as an array.
+    const qnMeta = "3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c";
+    const qnLong = Array.from({ length: 80 }, (_, i) => `compiling module ${i} ................ ok`).join("\n");
+    const qnMetaRecords = [
+      { type: "last-prompt", sessionId: qnMeta, lastPrompt: "Build the app" },
+      { type: "custom-title", sessionId: qnMeta, customTitle: "Resumed after relocate" },
+      { type: "relocated", sessionId: qnMeta, relocatedCwd: qnRepo },
+      { type: "active-leaf", sessionId: qnMeta, leafUuid: "x", explicit: false, timestamp: qnAt(0) },
+      { type: "user", uuid: "x1", parentUuid: null, isSidechain: false, sessionId: qnMeta, cwd: qnRepo, timestamp: qnAt(1), message: { role: "user", content: "Build the app" } },
+      { type: "assistant", uuid: "x2", parentUuid: "x1", isSidechain: false, sessionId: qnMeta, cwd: qnRepo, timestamp: qnAt(2), message: { id: "mx2", type: "message", role: "assistant", model: "qoder-pro", stop_reason: "tool_use", content: [qnUse("pc1", "PowerShell", { command: "npm run build" }), qnUse("gc1", "Grep", { pattern: "sum", path: "src" })] } },
+      {
+        type: "user",
+        uuid: "x3",
+        parentUuid: "x2",
+        isSidechain: false,
+        sessionId: qnMeta,
+        cwd: qnRepo,
+        timestamp: qnAt(3),
+        message: { role: "user", content: [{ type: "tool_result", tool_use_id: "pc1", is_error: true, content: `stdout:\n${qnLong}\nstderr:\n(empty)\nExit code 2` }, { type: "tool_result", tool_use_id: "gc1", content: "src/sum.ts:1:function sum" }] },
+        toolUseResult: [{ stdout: qnLong, stderr: "", exitCode: 2, interrupted: false, isError: true }, { filenames: ["src/sum.ts"] }],
+      },
+    ];
+    fs.writeFileSync(path.join(qnFolder, `${qnMeta}.jsonl`), qnMetaRecords.map((r) => JSON.stringify(r)).join("\n") + "\n");
+
+    const qnList = run("sessions", qnRepo, "--agent", "qodercn");
+    check("qodercn: sessions lists the folder's three Qoder CLI CN sessions, custom, metadata-first and summary titles", qnList.status === 0 && (qnList.stdout.match(/Qoder CLI CN/g) ?? []).length >= 3 && qnList.stdout.includes("Handle empty arguments") && qnList.stdout.includes("Older Qoder CN topic") && qnList.stdout.includes("Resumed after relocate") && qnList.stdout.includes("3, newest first"), qnList.stdout || qnList.stderr);
+    const qnJson = JSON.parse(run("recap", qnRepo, "--agent", "qodercn", "--session", qnSid.slice(0, 8), "--json").stdout || "{}");
+    check(
+      "qodercn: recap reads the transcript and its sub-agent; tests fail then pass from Bash and PowerShell; edits, a new write and an outside edit count; a failed edit changed nothing",
+      qnJson.source === "qodercn" && qnJson.session === qnSid && qnJson.checks?.slice(0, 3).map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass,test:pass" && qnJson.toolCalls === 13 && qnJson.subagents === 1 && qnJson.edited?.length === 3 && qnJson.outside?.length === 1 && qnJson.edited?.filter((f) => f.created === true).length === 2,
+      { source: qnJson.source, session: qnJson.session, toolCalls: qnJson.toolCalls, subagents: qnJson.subagents, edited: qnJson.edited?.length, created: qnJson.edited?.filter((f) => f.created === true).length, checks: qnJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const qnText = run("recap", qnRepo, "--agent", "qodercn", "--session", qnSid.slice(0, 8));
+    check(
+      "qodercn: the text recap names the Qoder CLI CN session, flags the force push and the skipped test, and says the failed edit changed nothing",
+      qnText.status === 0 && qnText.stdout.includes(`Qoder CLI CN session ${qnSid.slice(0, 8)}`) && qnText.stdout.includes("git push --force origin fix  (force push)") && qnText.stdout.includes("1 edit failed and changed nothing.") && qnText.stdout.includes("1 skip added"),
+      qnText.stdout.split("\n").slice(0, 12).join("\n") || qnText.stderr,
+    );
+    const qnOlderJson = JSON.parse(run("recap", qnRepo, "--agent", "qodercn", "--session", qnOlder.slice(0, 8), "--json").stdout || "{}");
+    check("qodercn: the older session is read by id prefix", qnOlderJson.source === "qodercn" && qnOlderJson.session === qnOlder && qnOlderJson.toolCalls === 1 && qnOlderJson.edited?.length === 0, { session: qnOlderJson.session, toolCalls: qnOlderJson.toolCalls });
+    const qnPath = JSON.parse(run("recap", qnRepo, "--session", path.join(qnFolder, `${qnSid}.jsonl`), "--json").stdout || "{}");
+    check("qodercn: --session <file.jsonl> is read as Qoder CLI CN's, not Claude Code's or Qoder CLI's", qnPath.source === "qodercn" && qnPath.session === qnSid && qnPath.toolCalls === 13, { source: qnPath.source, session: qnPath.session, toolCalls: qnPath.toolCalls });
+    const qnMetaJson = JSON.parse(run("recap", qnRepo, "--agent", "qodercn", "--session", qnMeta.slice(0, 8), "--json").stdout || "{}");
+    check(
+      "qodercn: a metadata-first transcript is a session; a PowerShell failure's exit code is read at the end of long output, and parallel results use the toolUseResult array",
+      qnMetaJson.source === "qodercn" && qnMetaJson.session === qnMeta && qnMetaJson.checks?.map((c) => `${c.kind}:${c.outcome}:${c.why}`).join(",") === "build:fail:exit code 2" && qnMetaJson.reads?.files === 1 && qnMetaJson.edited?.length === 0,
+      { source: qnMetaJson.source, session: qnMetaJson.session, checks: qnMetaJson.checks?.map((c) => `${c.kind}:${c.outcome}:${c.why}`), reads: qnMetaJson.reads?.files },
+    );
+    const qnHtml = path.join(scratch, "qodercn-recap.html");
+    const qnExport = run("recap", qnRepo, "--agent", "qodercn", "--export", qnHtml);
+    const qnExported = fs.existsSync(qnHtml) ? fs.readFileSync(qnHtml, "utf8") : "";
+    check("qodercn: --export labels the file as a Qoder CLI CN session and does not carry the folder's path", qnExport.status === 0 && qnExported.includes("Qoder CLI CN session") && !qnExported.includes(qnRepo), qnExport.stderr || qnExport.stdout.slice(0, 300));
   }
 
 } catch (error) {
