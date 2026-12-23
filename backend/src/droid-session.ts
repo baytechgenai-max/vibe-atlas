@@ -34,21 +34,30 @@
  *   modelId?, visibility?: "both" | "llm_only" | "user_only", hookEventName?, systemNotice?, ... }` (the SDK's
  *   `FactoryDroidMessageSchema`). Blocks are Anthropic-shaped: `text { text }`, `image`, `thinking { thinking,
  *   signature, durationMs? }`, `redacted_thinking`, `tool_use { id, name, input }`, `tool_result { toolUseId,
- *   content, isError? }` (also seen written `tool_use_id` / `is_error`), `document`. A message with `hookEventName`
- *   is a hook run logged as a message, not the conversation. A `user` message with `visibility` `llm_only` is
- *   context the CLI injected, `user_only` is shown to the person and never typed by them; `systemNotice` is a
- *   system notice: none of those is the person's prompt.
+ *   content, isError? }` (also seen written `tool_use_id` / `is_error`), `document`. Tool results are carried by a
+ *   message with role `tool` (the daemon's tool message, one result per call) or, in older transcripts, by a
+ *   `user` message (the SDK: "a tool message, or a user message in an older transcript"); both are read. A
+ *   message with `hookEventName` is a hook run logged as a message, not the conversation. A `user` message with
+ *   `visibility` `llm_only` is context the CLI injected, `user_only` is shown to the person and never typed by
+ *   them; `hiddenFromUserViews`, `systemNotice`, `literalText` (an automation's event) and `sender` (sent by
+ *   another mission session) are not the person's prompt either.
  * - `{ "type": "agent_turn_outcome", ... }` (a turn ended) and `{ "type": "compaction_state", ... }` (the history
  *   was compacted); other record kinds (`message_reaction`, ...) and torn lines are skipped, as the CLI's own
  *   reader skips lines it cannot decode.
  *
- * Tools (the binary's tool-name list): `Execute` (the shell: `{ command, description?, timeout?, background? }`),
- * `Read` (`file_path`), `Create` (`file_path`, `content`), `Edit` (`file_path`, `old_str`, `new_str`, `change_all`),
- * `MultiEdit`, `ApplyPatch` (`patch`: the `*** Begin Patch` envelope), `Grep` (`pattern`, `path`, `glob_pattern`,
- * `output_mode`, `case_insensitive`, `context_before`, `context_after`, `head_limit`, `multiline`, `fixed_string`),
- * `Glob`, `LS`, `FetchUrl`, `WebSearch`, `TodoWrite`, `Task`, `Skill`, `AskUser`, `GenerateDroid`, `Script`, and the
- * rest of the list; MCP tools are named by their server. A failed `Execute` reports its exit code in the result
- * (`Exit code N` / `exit code: N`); `runResult` reads it.
+ * Tools (the binary's tool-name list; input shapes from the SDK's 0.12.0 tool schemas and the binary): `Execute`
+ * (the shell: `{ command, summary?, timeout?, riskLevel?, riskLevelReason?, fireAndForget? }` — `fireAndForget`
+ * starts it in the background and returns launch text, `exitCode: null`, a pid and a log path, or the inline
+ * result when it finished during launch), `Read` (`file_path`, `offset?`, `limit?`), `Create` (`file_path`,
+ * `content`; overwrites a file the session already read, so that is a replacement, not a new file), `Edit`
+ * (`file_path`, `old_str`, `new_str`, `change_all?`), `MultiEdit`, `ApplyPatch` (`file_path`, `patch` — or the
+ * bare `input` the binary asks for: the `*** Begin Patch` envelope), `Grep` (`pattern`, `path?`, `glob_pattern`,
+ * `output_mode`, `case_insensitive`, `context_before`, `context_after`, `head_limit`, `multiline`,
+ * `fixed_string`), `Glob` (`patterns`, `folder`, `excludePatterns`), `LS` (`directory_path`, `ignorePatterns`),
+ * `FetchUrl`, `WebSearch`, `TodoWrite`, `Task`, `Skill`, `AskUser`, `GenerateDroid`, `Script`, and the rest of
+ * the list; MCP tools are named by their server. A failed `Execute` reports its exit code in the result
+ * (`Exit code N` / `exit code: N`, "Command failed (exit code: N)", or a serialized `"exitCode": N`);
+ * `runResult` reads it.
  *
  * MCP: `<home>/mcp.json` (user), `.factory/mcp.json` in an ancestor folder, and `.factory/mcp.json` in the project
  * root; `{ "mcpServers": { "<name>": { type?: "stdio" | "http" | "sse", command, args, env?, url?, headers?, oauth?,
@@ -145,10 +154,46 @@ interface Call {
   resultAt?: number;
 }
 
-/** An exit code an `Execute` result states: "Exit code N", or "exit code: N" (Factory's failed-command line). */
+/**
+ * An exit code an `Execute` result states: "Exit code N" / "exit code: N" at the head of a line, the UI's
+ * "Command failed (exit code: N)", or a serialized `"exitCode": N` (a `null` there is no exit code).
+ */
 function factoryExitCode(text: string): number | undefined {
-  const head = /(?:^|\n)\s*(?:Error:\s*)?(?:Exit code:?|exit code:?)\s*(\d+)\b/i.exec(text.slice(0, 1000));
-  return head ? Number(head[1]) : undefined;
+  const head = text.slice(0, 1000);
+  const line = /(?:^|\n)\s*(?:Error:\s*)?(?:Exit code:?|exit code:?)\s*(\d+)\b/i.exec(head);
+  if (line) return Number(line[1]);
+  const failed = /\(exit code:?\s*(\d+)\)/i.exec(head);
+  if (failed) return Number(failed[1]);
+  const field = /"?exitCode"?\s*:\s*(\d+)\b/.exec(head);
+  return field ? Number(field[1]) : undefined;
+}
+
+/**
+ * What an `Execute` result says: its text, its exit code, whether it timed out (`signal: "TIMEOUT"`), and
+ * whether it is the launch receipt of a job still running (the binary: "A running job returns launch text in
+ * `output`, `exitCode: null`, and `pid`/`outputFile`"). The result is either that serialized object or text.
+ */
+function executeOutcome(text: string): { text: string; code?: number; timedOut: boolean; launched: boolean } {
+  const trimmed = text.trim();
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && ("output" in parsed || "exitCode" in parsed)) {
+        const code = typeof parsed.exitCode === "number" && Number.isFinite(parsed.exitCode) ? parsed.exitCode : undefined;
+        const signal = typeof parsed.signal === "string" ? parsed.signal : undefined;
+        return {
+          text: typeof parsed.output === "string" ? parsed.output : "",
+          ...(code !== undefined ? { code } : {}),
+          timedOut: signal === "TIMEOUT",
+          launched: parsed.exitCode === null && (parsed.pid !== undefined || parsed.outputFile !== undefined),
+        };
+      }
+    } catch {
+      // plain text that happens to start with a brace
+    }
+  }
+  const code = factoryExitCode(text);
+  return { text, ...(code !== undefined ? { code } : {}), timedOut: false, launched: false };
 }
 
 /**
@@ -219,7 +264,15 @@ export class DroidSession {
     const blocks = arr(m.content).map(obj);
     if (role === "user") {
       const visibility = str(m.visibility);
-      const human = visibility !== "llm_only" && visibility !== "user_only" && m.systemNotice !== true;
+      // llm_only is context the CLI injected; user_only, hiddenFromUserViews, a system notice, an automation's
+      // literalText and a message another mission session sent (sender) are not the person typing.
+      const human =
+        visibility !== "llm_only" &&
+        visibility !== "user_only" &&
+        m.systemNotice !== true &&
+        m.hiddenFromUserViews !== true &&
+        m.literalText !== true &&
+        (m.sender === undefined || m.sender === null);
       if (human) {
         const text = blocks
           .filter((b) => b.type === "text")
@@ -232,6 +285,10 @@ export class DroidSession {
           if (this.meta?.wantPrompt && this.meta.prompt === undefined) this.meta.prompt = text;
         }
       }
+    }
+    // Tool results ride in a user message (older transcripts) or in a message with role "tool" (the daemon's
+    // tool message; `FactoryDroidMessageSchema` roles user | assistant | tool | system).
+    if (role === "user" || role === "tool") {
       for (const block of blocks) {
         if (block.type !== "tool_result") continue;
         const id = str(block.toolUseId) ?? str(block.tool_use_id);
@@ -270,7 +327,7 @@ export class DroidSession {
         for (const op of call.ops ?? []) {
           const file = op.moveTo ?? op.path;
           const touch: Touch = { tool: call.name, kind: "edit", paths: file ? [this.resolve(file)] : [], added: op.added, removed: op.removed };
-          if (op.op === "add") touch.created = true;
+          if (op.op === "add" && !call.result?.isError) touch.created = true;
           if (op.op === "delete") touch.deleted = true;
           if (op.signals) touch.signals = op.signals;
           if (at !== undefined) touch.at = at;
@@ -284,6 +341,12 @@ export class DroidSession {
       if (at !== undefined) touch.at = at;
       if (touch.kind === "run") this.endRun(touch, call);
       else if (call.result?.isError && touch.kind !== "search") touch.failed = true;
+      // Create overwrites a file the session already read or edited (Factory asks for a Read first): that is a
+      // replacement, not a new file; and a failed write made nothing.
+      if (touch.created) {
+        if (touch.failed) delete touch.created;
+        else if (call.canonical === "write" && this.session.touches.some((t) => !t.failed && (t.kind === "read" || t.kind === "edit") && t.paths[0] === touch.paths[0])) delete touch.created;
+      }
       this.session.touches.push(touch);
     }
     if (this.workingDir) this.session.cwd = this.workingDir;
@@ -306,7 +369,9 @@ export class DroidSession {
     if (canonical === "bash") {
       const command = str(args.command);
       if (!command) return undefined;
-      const background = args.background === true || args.run_in_background === true || args.runInBackground === true;
+      // Execute's own field is `fireAndForget` (SDK 0.12.0 `ExecuteToolInputSchema`, the binary's schema); the
+      // older spellings are still read.
+      const background = args.fireAndForget === true || args.fire_and_forget === true || args.background === true || args.run_in_background === true || args.runInBackground === true;
       return { tool: name, kind: "run", paths: [], command, ...(background ? { background: true } : {}) };
     }
     if (canonical === "read") {
@@ -358,7 +423,8 @@ export class DroidSession {
       return touch;
     }
     if (canonical === "grep" || canonical === "glob" || canonical === "ls") {
-      const given = str(args.path);
+      // Grep takes `path`; Glob takes `folder` (absolute directory to search in); LS takes `directory_path`.
+      const given = str(args.path) ?? (canonical === "glob" ? str(args.folder) : canonical === "ls" ? str(args.directory_path) : undefined);
       return { tool: name, kind: "search", paths: [given ? this.resolve(given) : this.resolve(".")] };
     }
     return undefined;
@@ -366,14 +432,19 @@ export class DroidSession {
 
   /** How an Execute call ended. */
   private endRun(touch: Touch, call: Call): void {
-    if (touch.background) return;
     const r = call.result;
-    if (!r) {
+    const out = r ? executeOutcome(r.text) : undefined;
+    // A fireAndForget call whose command finished during launch reports its exit status inline; one still
+    // running returns a launch receipt (a pid and log path, `exitCode: null`) and is a background run.
+    if (touch.background) {
+      if (!out || out.launched || (out.code === undefined && !out.timedOut)) return;
+      delete touch.background;
+    }
+    if (!out) {
       touch.resultUnknown = DROID_NO_RESULT;
       return;
     }
-    const code = factoryExitCode(r.text);
-    runResult(touch, r.text, r.isError, undefined, code);
+    runResult(touch, out.timedOut ? `timed out\n${out.text}` : out.text, r!.isError || out.timedOut || (out.code !== undefined && out.code !== 0), undefined, out.code);
   }
 }
 

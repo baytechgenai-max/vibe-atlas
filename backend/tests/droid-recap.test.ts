@@ -54,12 +54,12 @@ function story(cwd = ROOT): unknown[] {
     msg("user", [text("Fix the rounding in sum() and run the tests")], 0.5),
     msg("assistant", [text("I'll fix it."), use("c1", "Edit", { file_path: "src/sum.ts", old_str: "  return a + b + 1;", new_str: "  return a + b;", change_all: false })], 1),
     result("c1", "Updated src/sum.ts", 2),
-    msg("assistant", [use("c2", "Read", { file_path: "src/sum.ts" }), use("c3", "Grep", { pattern: "sum", path: "src", output_mode: "content" }), use("c4", "Glob", { pattern: "**/*.ts", path: "." })], 3),
+    msg("assistant", [use("c2", "Read", { file_path: "src/sum.ts" }), use("c3", "Grep", { pattern: "sum", path: "src", output_mode: "content" }), use("c4", "Glob", { patterns: ["**/*.ts"], folder: "." })], 3),
     result("c2", "     1\tfunction sum(a, b) {", 4),
     // The older spelling (snake_case) is read too.
     result("c3", "src/sum.ts:1:function sum", 4.1, { legacy: true }),
     result("c4", "src/sum.ts\ntests/sum.test.ts", 4.2, { legacy: true }),
-    msg("assistant", [use("c5", "Execute", { command: "npm test", description: "Run the test suite", timeout: 60 })], 5),
+    msg("assistant", [use("c5", "Execute", { command: "npm test", summary: "Run the test suite", timeout: 60 })], 5),
     result("c5", "Exit code 1\nFAIL tests/sum.test.ts\nTests: 1 failed, 2 passed", 6, { isError: true }),
     msg("assistant", [use("c6", "Create", { file_path: "tests/sum.test.ts", content: newTest })], 7),
     result("c6", "Created tests/sum.test.ts", 8),
@@ -73,7 +73,7 @@ function story(cwd = ROOT): unknown[] {
     result("c10", "", 16),
     msg("assistant", [use("c11", "Execute", { command: "npm run build" })], 17),
     result("c11", "error TS2322: Type 'string' is not assignable to type 'number'.\nExit code 2", 18, { isError: true }),
-    msg("assistant", [use("c12", "Execute", { command: "npm run dev", description: "Start the dev server", background: true })], 19),
+    msg("assistant", [use("c12", "Execute", { command: "npm run dev", summary: "Start the dev server", fireAndForget: true })], 19),
     result("c12", "Started in background (pid 4242)", 20),
     msg("assistant", [use("c13", "Execute", { command: "npm run lint" })], 21),
     msg("assistant", [use("c14", "Edit", { file_path: path.join(path.dirname(ROOT), "outside.txt"), old_str: "a", new_str: "b" })], 22),
@@ -194,6 +194,159 @@ describe("a Factory Droid transcript onto the recap's touches", () => {
     const parsed = parseDroidTranscript(torn, ROOT);
     expect(parsed.toolCalls).toBe(1);
     expect(parsed.touches[0]!.kind).toBe("read");
+  });
+});
+
+describe("Factory Droid transcripts in the daemon's current shapes (SDK 0.12.0)", () => {
+  /** A tool message: role "tool", one tool_result block (the daemon's carrier; older transcripts used role "user"). */
+  const toolResult = (id: string, content: unknown, seconds: number, isError = false) =>
+    msg("tool", [{ type: "tool_result", toolUseId: id, content, isError }], seconds);
+  const parse = (records: unknown[], meta?: TranscriptMeta) => parseDroidTranscript(jsonl(records), ROOT, undefined, meta);
+
+  test("tool results in role \"tool\" messages are matched: Execute exit codes, test summaries, a failed edit", () => {
+    const session = parse([
+      start(ROOT),
+      msg("user", [text("Fix the rounding and run the tests")], 0.5),
+      msg("assistant", [use("c1", "Execute", { command: "npm test", summary: "Run the test suite" })], 1),
+      toolResult("c1", "Exit code 1\nFAIL tests/sum.test.ts\nTests: 1 failed, 2 passed", 2, true),
+      msg("assistant", [use("c2", "Edit", { file_path: "src/sum.ts", old_str: "return a + b + 1;", new_str: "return a + b;" })], 3),
+      toolResult("c2", "old_str not found in src/sum.ts", 4, true),
+      msg("assistant", [use("c3", "Execute", { command: "npm test" })], 5),
+      toolResult("c3", "PASS tests/sum.test.ts\n     Tests  2 passed (2)", 6),
+      msg("assistant", [use("c4", "Read", { file_path: "README.md" })], 7),
+      // A tool message is not a person's prompt: it must not become the title or the first prompt.
+      toolResult("c4", "You ran a tool", 8),
+    ]);
+    const meta: TranscriptMeta = { wantPrompt: true };
+    parse([start(ROOT, { title: undefined }), msg("user", [text("Fix the rounding")], 0.5), msg("assistant", [use("c1", "Read", { file_path: "a.ts" })], 1), toolResult("c1", "x", 2)], meta);
+    expect(meta.prompt).toBe("Fix the rounding");
+    expect(session.touches.map((t) => `${t.tool}:${t.kind}:${t.exit}:${t.failed}:${t.summary}`)).toEqual([
+      "Execute:run:1:true:fail",
+      "Edit:edit:undefined:true:undefined",
+      "Execute:run:0:undefined:pass",
+      "Read:read:undefined:undefined:undefined",
+    ]);
+    const recap = buildRecap(session, [ROOT]);
+    expect(recap.checks.map((c) => `${c.kind}:${c.outcome}`)).toEqual(["test:fail", "test:pass"]);
+    expect(recap.failedEdits).toBe(1);
+  });
+
+  test("Execute: fireAndForget is a background run while it is still going; a run that finished during launch reports its exit code", () => {
+    const session = parse([
+      start(ROOT),
+      msg("assistant", [use("c1", "Execute", { command: "npm run dev", summary: "Start the dev server", fireAndForget: true })], 1),
+      result("c1", 'Started background job. exitCode: null, pid: 4242, outputFile: /tmp/dev.log', 2),
+      msg("assistant", [use("c2", "Execute", { command: "npm test", summary: "Run the test suite", fireAndForget: true })], 3),
+      result("c2", '{"output":"PASS tests/sum.test.ts\\nTests 2 passed","exitCode":0}', 4),
+      msg("assistant", [use("c3", "Execute", { command: "npm test", summary: "Run the test suite", fireAndForget: true })], 5),
+      result("c3", '{"output":"FAIL tests/sum.test.ts","exitCode":1}', 6),
+      // The serialized launch receipt of a job still running.
+      msg("assistant", [use("c4", "Execute", { command: "npm run dev", summary: "Start the dev server", fireAndForget: true })], 7),
+      result("c4", '{"output":"Started npm run dev","exitCode":null,"pid":77,"outputFile":"/tmp/dev.log"}', 8),
+      // A timeout resolves with exitCode: null and signal TIMEOUT.
+      msg("assistant", [use("c5", "Execute", { command: "npm run build", timeout: 10 })], 9),
+      result("c5", '{"output":"building","exitCode":null,"signal":"TIMEOUT"}', 10),
+    ]);
+    const runs = session.touches.filter((t) => t.kind === "run");
+    expect(runs.map((t) => [t.command, t.background, t.exit, t.failed, t.timedOut, t.summary])).toEqual([
+      ["npm run dev", true, undefined, undefined, undefined, undefined],
+      ["npm test", undefined, 0, undefined, undefined, "pass"],
+      ["npm test", undefined, 1, true, undefined, "fail"],
+      ["npm run dev", true, undefined, undefined, undefined, undefined],
+      ["npm run build", undefined, undefined, true, true, undefined],
+    ]);
+    const recap = buildRecap(session, [ROOT]);
+    expect(recap.checks.map((c) => `${c.kind}:${c.outcome}`)).toEqual(["test:pass", "test:fail", "build:fail"]);
+  });
+
+  test("Execute exit codes in the UI's and the serialized shapes, even when the result is not flagged isError", () => {
+    const session = parse([
+      start(ROOT),
+      msg("assistant", [use("c1", "Execute", { command: "npm run build" })], 1),
+      result("c1", "Command failed (exit code: 3)\nerror TS2322", 2),
+      msg("assistant", [use("c2", "Execute", { command: "npm run lint" })], 3),
+      result("c2", '{"output":"2 problems","exitCode":2}', 4),
+      msg("assistant", [use("c3", "Execute", { command: "npm test" })], 5),
+      result("c3", "Exit code 0\nTests 2 passed (2)", 6),
+    ]);
+    expect(session.touches.map((t) => [t.exit, t.failed])).toEqual([
+      [3, true],
+      [2, true],
+      [0, undefined],
+    ]);
+  });
+
+  test("Glob reads `folder`, LS reads `directory_path`; the older `path` spelling still works", () => {
+    const session = parse([
+      start(ROOT),
+      msg(
+        "assistant",
+        [
+          use("c1", "Glob", { patterns: ["**/*.ts"], folder: "src" }),
+          use("c2", "LS", { directory_path: "docs" }),
+          use("c3", "Glob", { pattern: "**/*.ts", path: "lib" }),
+          use("c4", "LS", {}),
+        ],
+        1,
+      ),
+      result("c1", "src/a.ts", 2),
+      result("c2", "README.md", 2),
+      result("c3", "lib/b.ts", 2),
+      result("c4", "x", 2),
+    ]);
+    expect(session.touches.map((t) => rel(t.paths[0]!))).toEqual(["src", "docs", "lib", ""]);
+  });
+
+  test("Create: a failed write made nothing; overwriting a file the session already read is a replacement, not a new file", () => {
+    const session = parse([
+      start(ROOT),
+      msg("assistant", [use("c1", "Create", { file_path: "src/new.ts", content: "a\nb\n" })], 1),
+      result("c1", "Created src/new.ts", 2),
+      msg("assistant", [use("c2", "Create", { file_path: "src/nope.ts", content: "x\n" })], 3),
+      result("c2", "permission denied", 4, { isError: true }),
+      msg("assistant", [use("c3", "Read", { file_path: "src/existing.ts" })], 5),
+      result("c3", "old contents", 6),
+      msg("assistant", [use("c4", "Create", { file_path: "src/existing.ts", content: "new\n" })], 7),
+      result("c4", "Wrote src/existing.ts", 8),
+    ]);
+    expect(session.touches.map((t) => [t.tool, rel(t.paths[0]!), t.created, t.failed])).toEqual([
+      ["Create", "src/new.ts", true, undefined],
+      ["Create", "src/nope.ts", undefined, true],
+      ["Read", "src/existing.ts", undefined, undefined],
+      ["Create", "src/existing.ts", undefined, undefined],
+    ]);
+  });
+
+  test("a failed ApplyPatch add is not a created file; the patch may be in `input` with `file_path`", () => {
+    const patch = "*** Begin Patch\n*** Add File: src/added.ts\n+export const a = 1;\n*** End Patch";
+    const session = parse([
+      start(ROOT),
+      msg("assistant", [use("c1", "ApplyPatch", { file_path: path.join(ROOT, "src/added.ts"), input: patch })], 1),
+      result("c1", "Success. Updated the following files:\nA src/added.ts", 2),
+      msg("assistant", [use("c2", "ApplyPatch", { file_path: path.join(ROOT, "src/denied.ts"), patch: "*** Begin Patch\n*** Add File: src/denied.ts\n+x\n*** End Patch" })], 3),
+      result("c2", "patch refused", 4, { isError: true }),
+    ]);
+    expect(session.touches.map((t) => [rel(t.paths[0]!), t.added, t.created, t.failed])).toEqual([
+      ["src/added.ts", 1, true, undefined],
+      ["src/denied.ts", 1, undefined, true],
+    ]);
+  });
+
+  test("not the person's prompt: systemNotice, hiddenFromUserViews, literalText (an automation's event) and sender (another session)", () => {
+    const meta: TranscriptMeta = { wantPrompt: true };
+    const session = parse(
+      [
+        start(ROOT, { title: undefined }),
+        msg("user", [text("Provider error notice")], 0, { systemNotice: true }),
+        msg("user", [text("Hidden row")], 0.1, { hiddenFromUserViews: true }),
+        msg("user", [text("Automation event")], 0.2, { literalText: true }),
+        msg("user", [text("Message from another session")], 0.3, { sender: { kind: "agent", title: "Other", sessionId: "s" } }),
+        msg("user", [text("Thanks, now add the test")], 0.4, { visibility: "both", userMessageSource: "cli" }),
+      ],
+      meta,
+    );
+    expect(meta.prompt).toBe("Thanks, now add the test");
+    expect(session.firstPrompt).toBe(at(0.4));
   });
 });
 

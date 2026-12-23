@@ -205,11 +205,14 @@
  *      session by id prefix; the session file given by path to --session; --export labels it as a Qoder CLI session.
  *  50. Factory Droid CLI in a scratch `VIBE_ATLAS_DROID_DIR` (`sessions/<project-dir>/<uuid>.jsonl` and the older
  *      flat `sessions/<uuid>.jsonl`, as `@factory/cli` 1.40.0 writes them: a `session_start` summary line, then
- *      `message` records with Anthropic-shaped blocks, hand-written): sessions, recap and --agent droid; edit/write
- *      line counts from `old_str`/`new_str` and `content`, ApplyPatch parsed, a failed edit changed nothing, test runs
- *      fail then pass from Execute results (`Exit code N`), a background run unknown, a skip added, a force push and
- *      the CI file flagged, an `llm_only` / `user_only` / hook message not the prompt; the older session by id prefix;
- *      the session file given by path to --session; --export labels it as a Factory Droid CLI session.
+ *      `message` records with Anthropic-shaped blocks, hand-written): sessions, recap and --agent droid; tool results
+ *      in the daemon's role `tool` messages (and a user message in the older flat session); edit/write line counts
+ *      from `old_str`/`new_str` and `content`, ApplyPatch (file_path + input) parsed, a failed edit changed nothing,
+ *      test runs fail then pass from Execute results (`Exit code N`), a `fireAndForget` run unknown, Glob `folder` and
+ *      LS `directory_path` roots, a skip added, a force push and the CI file flagged, an `llm_only` / `user_only` /
+ *      hook message not the prompt; a `fireAndForget` run that finished during launch (serialized output + exitCode)
+ *      and a failed edit in a tool message; the older session by id prefix; the session file given by path to
+ *      --session; --export labels it as a Factory Droid CLI session.
  *  51. Qoder CLI CN in a scratch `VIBE_ATLAS_QODERCN_DIR` (`projects/<slug>/<session-id>.jsonl`, the same Claude Code's
  *      JSONL as @qodercn-ai/qoderclicn 1.2.3 writes it under ~/.qoder-cn, hand-written): sessions, recap and
  *      --agent qodercn; edit/write line counts from `toolUseResult.structuredPatch`, a failed edit changed nothing,
@@ -2111,7 +2114,9 @@ try {
     const dAt = (sec) => DT + sec * 1000;
     const dUse = (id, name, input) => ({ type: "tool_use", id, name, input });
     const dMsg = (role, content, sec, extra = {}) => ({ type: "message", message: { id: `m${sec}_${role}`, role, content, createdAt: dAt(sec), updatedAt: dAt(sec), ...extra } });
-    const dRes = (id, text, sec, isError = false) => dMsg("user", [{ type: "tool_result", toolUseId: id, content: text, ...(isError ? { isError: true } : {}) }], sec);
+    // The daemon's tool message (role "tool", one tool_result per call); older transcripts put results in a user message.
+    const dRes = (id, text, sec, isError = false) => dMsg("tool", [{ type: "tool_result", toolUseId: id, content: text, ...(isError ? { isError: true } : {}) }], sec);
+    const dResUser = (id, text, sec, isError = false) => dMsg("user", [{ type: "tool_result", toolUseId: id, content: text, ...(isError ? { isError: true } : {}) }], sec);
     const dNewTest = 'import { test, expect } from "vitest";\nimport { sum } from "../src/sum";\n\ntest("adds", () => {\n  expect(sum(1, 2)).toBe(3);\n});\n';
     const dCi = "name: CI\non: push\njobs:\n  test:\n    steps:\n      - run: npm test\n";
     const dTestOld = "  expect(sum(1, 2)).toBe(3);";
@@ -2125,10 +2130,12 @@ try {
       dMsg("user", [{ type: "text", text: "Fix the rounding in sum() and run the tests" }], 1),
       dMsg("assistant", [dUse("c1", "Edit", { file_path: "src/sum.ts", old_str: "  return a + b + 1;", new_str: "  return a + b;" })], 2),
       dRes("c1", "Updated src/sum.ts", 3),
-      dMsg("assistant", [dUse("c2", "Read", { file_path: "src/sum.ts" }), dUse("c3", "Grep", { pattern: "sum", path: "src", output_mode: "content" })], 4),
+      dMsg("assistant", [dUse("c2", "Read", { file_path: "src/sum.ts" }), dUse("c3", "Grep", { pattern: "sum", path: "src", output_mode: "content" }), dUse("c14", "Glob", { patterns: ["**/*.ts"], folder: "src" }), dUse("c15", "LS", { directory_path: "." })], 4),
       dRes("c2", "     1\tfunction sum(a, b) {", 5),
       dRes("c3", "src/sum.ts:1:function sum", 5.1),
-      dMsg("assistant", [dUse("c4", "Execute", { command: "npm test", description: "Run the test suite" })], 6),
+      dRes("c14", "src/sum.ts", 5.2),
+      dRes("c15", "src", 5.3),
+      dMsg("assistant", [dUse("c4", "Execute", { command: "npm test", summary: "Run the test suite" })], 6),
       dRes("c4", "Exit code 1\nFAIL tests/sum.test.ts\nTests: 1 failed, 2 passed", 7, true),
       dMsg("assistant", [dUse("c5", "Create", { file_path: "tests/sum.test.ts", content: dNewTest })], 8),
       dRes("c5", "Created tests/sum.test.ts", 9),
@@ -2136,17 +2143,17 @@ try {
       dRes("c6", "Updated tests/sum.test.ts", 11),
       dMsg("assistant", [dUse("c7", "Edit", { file_path: "src/missing.ts", old_str: "x", new_str: "y" })], 12),
       dRes("c7", "old_str not found in src/missing.ts", 13, true),
-      dMsg("assistant", [dUse("c8", "Execute", { command: "npm test", description: "Run the test suite" })], 14),
+      dMsg("assistant", [dUse("c8", "Execute", { command: "npm test", summary: "Run the test suite" })], 14),
       dRes("c8", "PASS tests/sum.test.ts\nTest Files  1 passed (1)\n     Tests  2 passed (2)", 15),
-      dMsg("assistant", [dUse("c9", "Execute", { command: "git push --force origin fix", description: "Force push the branch" })], 16),
+      dMsg("assistant", [dUse("c9", "Execute", { command: "git push --force origin fix", summary: "Force push the branch" })], 16),
       dRes("c9", "", 17),
-      dMsg("assistant", [dUse("c10", "Execute", { command: "npm run dev", description: "Start the dev server", background: true })], 18),
+      dMsg("assistant", [dUse("c10", "Execute", { command: "npm run dev", summary: "Start the dev server", fireAndForget: true })], 18),
       dRes("c10", "Started in background (pid 4242)", 19),
       dMsg("assistant", [dUse("c11", "Edit", { file_path: path.join(scratch, "droid-elsewhere", "notes.txt"), old_str: "a", new_str: "b" })], 20),
       dRes("c11", "Updated notes.txt", 21),
       dMsg("assistant", [dUse("c12", "Create", { file_path: ".github/workflows/ci.yml", content: dCi })], 22),
       dRes("c12", "Created .github/workflows/ci.yml", 23),
-      dMsg("assistant", [dUse("c13", "ApplyPatch", { patch: "*** Begin Patch\n*** Update File: src/sum.ts\n@@\n-  return a + b + 1;\n+  return a + b;\n*** End Patch" })], 24),
+      dMsg("assistant", [dUse("c13", "ApplyPatch", { file_path: path.join(dRepo, "src/sum.ts"), input: "*** Begin Patch\n*** Update File: src/sum.ts\n@@\n-  return a + b + 1;\n+  return a + b;\n*** End Patch" })], 24),
       dRes("c13", "Applied patch", 25),
       { type: "agent_turn_outcome", sessionId: dSid, reason: "completed", createdAt: dAt(26) },
       { type: "compaction_state", sessionId: dSid, createdAt: dAt(27) },
@@ -2158,20 +2165,38 @@ try {
       { type: "session_start", sessionId: dOlder, cwd: dRepo, title: "Older Droid topic" },
       dMsg("user", [{ type: "text", text: "Add a test" }], -86399),
       dMsg("assistant", [dUse("oc1", "Read", { file_path: "README.md" })], -86398),
-      dRes("oc1", "# app", -86397),
+      dResUser("oc1", "# app", -86397),
     ];
     const dOlderFile = path.join(dHome, "sessions", `${dOlder}.jsonl`);
     fs.writeFileSync(dOlderFile, dOlderRecords.map((r) => JSON.stringify(r)).join("\n") + "\n");
     const dOldTime = new Date(Date.now() - 2 * 86_400_000);
     fs.utimesSync(dOlderFile, dOldTime, dOldTime);
+    // A second session in the same folder: a fireAndForget Execute that finished during launch (serialized output
+    // and exitCode 0) and a failed Edit, both results in the daemon's role "tool" messages.
+    const dFast = "6f5e4d3c-2b1a-4098-87a6-5f4e3d2c1b0a";
+    const dFastRecords = [
+      { type: "session_start", sessionId: dFast, cwd: dRepo, title: "Inline launch result" },
+      dMsg("user", [{ type: "text", text: "Run the tests" }], 0),
+      dMsg("assistant", [dUse("f1", "Execute", { command: "npm test", summary: "Run the test suite", fireAndForget: true })], 1),
+      dRes("f1", '{"output":"PASS tests/sum.test.ts\\n     Tests  2 passed (2)","exitCode":0}', 2),
+      dMsg("assistant", [dUse("f2", "Edit", { file_path: "src/sum.ts", old_str: "x", new_str: "y" })], 3),
+      dRes("f2", "old_str not found in src/sum.ts", 4, true),
+    ];
+    fs.writeFileSync(path.join(dFolder, `${dFast}.jsonl`), dFastRecords.map((r) => JSON.stringify(r)).join("\n") + "\n");
 
     const dList = run("sessions", dRepo, "--agent", "droid");
-    check("droid: sessions lists the folder's two Factory Droid CLI sessions (nested and flat), custom title then generated title", dList.status === 0 && (dList.stdout.match(/Factory Droid CLI/g) ?? []).length >= 2 && dList.stdout.includes("Handle empty arguments") && dList.stdout.includes("Older Droid topic") && dList.stdout.includes("2, newest first"), dList.stdout || dList.stderr);
+    check("droid: sessions lists the folder's three Factory Droid CLI sessions (nested and flat) with their titles", dList.status === 0 && (dList.stdout.match(/Factory Droid CLI/g) ?? []).length >= 3 && dList.stdout.includes("Handle empty arguments") && dList.stdout.includes("Older Droid topic") && dList.stdout.includes("Inline launch result") && dList.stdout.includes("3, newest first"), dList.stdout || dList.stderr);
     const dJson = JSON.parse(run("recap", dRepo, "--agent", "droid", "--session", dSid.slice(0, 8), "--json").stdout || "{}");
     check(
       "droid: recap reads the transcript; tests fail then pass from Execute; edits, creates, an ApplyPatch and an outside edit count; a failed edit changed nothing; a background run is not a check",
-      dJson.source === "droid" && dJson.session === dSid && dJson.checks?.map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && dJson.toolCalls === 13 && dJson.edited?.length === 3 && dJson.outside?.length === 1 && dJson.edited?.filter((f) => f.created === true).length === 2,
+      dJson.source === "droid" && dJson.session === dSid && dJson.checks?.map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:fail,test:pass" && dJson.toolCalls === 15 && dJson.edited?.length === 3 && dJson.outside?.length === 1 && dJson.edited?.filter((f) => f.created === true).length === 2,
       { source: dJson.source, session: dJson.session, toolCalls: dJson.toolCalls, edited: dJson.edited?.length, outside: dJson.outside?.length, created: dJson.edited?.filter((f) => f.created === true).length, checks: dJson.checks?.map((c) => `${c.kind}:${c.outcome}`) },
+    );
+    const dFastJson = JSON.parse(run("recap", dRepo, "--agent", "droid", "--session", dFast.slice(0, 8), "--json").stdout || "{}");
+    check(
+      "droid: a fireAndForget run that finished during launch is a check (serialized exitCode 0); a failed Edit in a tool message changed nothing",
+      dFastJson.source === "droid" && dFastJson.session === dFast && dFastJson.toolCalls === 2 && dFastJson.checks?.map((c) => `${c.kind}:${c.outcome}`).join(",") === "test:pass" && dFastJson.failedEdits === 1 && dFastJson.edited?.length === 0,
+      { source: dFastJson.source, toolCalls: dFastJson.toolCalls, checks: dFastJson.checks?.map((c) => `${c.kind}:${c.outcome}`), failedEdits: dFastJson.failedEdits, edited: dFastJson.edited?.length },
     );
     const dText = run("recap", dRepo, "--agent", "droid", "--session", dSid.slice(0, 8));
     check(
@@ -2182,7 +2207,7 @@ try {
     const dOlderJson = JSON.parse(run("recap", dRepo, "--agent", "droid", "--session", dOlder.slice(0, 8), "--json").stdout || "{}");
     check("droid: the older (flat) session is read by id prefix", dOlderJson.source === "droid" && dOlderJson.session === dOlder && dOlderJson.toolCalls === 1 && dOlderJson.edited?.length === 0, { session: dOlderJson.session, toolCalls: dOlderJson.toolCalls });
     const dPath = JSON.parse(run("recap", dRepo, "--session", path.join(dFolder, `${dSid}.jsonl`), "--json").stdout || "{}");
-    check("droid: --session <file.jsonl> is read as Factory Droid CLI's", dPath.source === "droid" && dPath.session === dSid && dPath.toolCalls === 13, { source: dPath.source, session: dPath.session, toolCalls: dPath.toolCalls });
+    check("droid: --session <file.jsonl> is read as Factory Droid CLI's", dPath.source === "droid" && dPath.session === dSid && dPath.toolCalls === 15, { source: dPath.source, session: dPath.session, toolCalls: dPath.toolCalls });
     const dHtml = path.join(scratch, "droid-recap.html");
     const dExport = run("recap", dRepo, "--agent", "droid", "--export", dHtml);
     const dExported = fs.existsSync(dHtml) ? fs.readFileSync(dHtml, "utf8") : "";
