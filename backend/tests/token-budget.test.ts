@@ -12,7 +12,11 @@
  * (it was 21,555 before the summary capped its highlight list). Since 2026-12-15 `highlight_files`
  * no longer repeats the summary: it says what it marked (a one-file call 188 here, was ~1,000).
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+
+// The beforeAll builds a 1,200-file git repo and commits it: a slow CI runner (macOS Intel) can
+// take over the 5 s default.
+setDefaultTimeout(60_000);
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";

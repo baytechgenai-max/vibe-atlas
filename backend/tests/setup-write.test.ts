@@ -2868,7 +2868,7 @@ describe("setup --write: in a temporary HOME", () => {
     expect(cli("--write", "opencode", "--yes").stdout).toContain("nothing to change");
     expect(cli("--remove", "opencode", "--yes").status).toBe(0);
     expect(JSON.parse(fs.readFileSync(path.join(project, "opencode.json"), "utf8"))).toEqual({ mcp: {} });
-  });
+  }, 30000);
 
   test("the built CLI: Cline's file, written with --yes, run again, taken out again", () => {
     const env = { HOME: home, USERPROFILE: home, ...desktopEnv(), PATH: path.join(home, "empty-bin"), SystemRoot: process.env.SystemRoot };
