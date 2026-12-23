@@ -3,12 +3,14 @@
  */
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "export" | "digest" | "setup";
+  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "export" | "digest" | "compare" | "setup";
   /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). `export`: the same, or undefined for the folder's activity overview. */
   session?: string;
+  /** `compare <A> <B>`: the two sessions to compare (numbers from `sessions`, ids, id prefixes or transcript paths). */
+  compare?: [string, string];
   /** `search`: the word or words to look for. */
   query?: string;
-  /** `search --folder <dir>`: only the sessions recorded for this folder (default: the newest sessions of every agent on this machine). */
+  /** `search` / `compare --folder <dir>`: the folder whose sessions to read (default: the newest sessions of every agent on this machine for search, the current folder for compare). */
   folder?: string;
   /** `sessions --all`: every row (a very large `--limit`). */
   all?: boolean;
@@ -137,6 +139,14 @@ Usage:
                                   title, prompt count, files changed, commands) and the files
                                   touched that day, totals per agent for the period and the top
                                   files (--days N, --agent ..., --json)
+  vibe-atlas compare <A> <B> [--folder <dir>] [--json]
+                                  compare two sessions of a folder side by side (numbers from
+                                  'vibe-atlas sessions', ids or id prefixes): agent, title, time
+                                  range, prompt count, files edited, files changed by commands,
+                                  commands run and risky commands (masked), then the files and
+                                  commands only one has, the prompt count difference and whether
+                                  one can continue the other (same agent and folder). Paths,
+                                  counts and masked commands only; never prompt text or outputs
   vibe-atlas recap [dir] <n|id>   recap session number n from that list (or an id prefix)
   vibe-atlas recap --export <file.html|file.md>
                                   also write the recap and its replay as one HTML file to share,
@@ -599,6 +609,13 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     if (rest.length > 1) throw new UsageError(`unexpected argument ${rest[1]}.`);
     if (rest[0]!.trim() === "") throw new UsageError("search needs a word to look for.");
     options.query = rest[0];
+  } else if (command === "compare") {
+    options.command = command;
+    const rest = positional.slice(1);
+    if (rest.length < 2) throw new UsageError("compare needs two sessions: vibe-atlas compare <A> <B> [--folder <dir>] [--json].");
+    if (rest.length > 2) throw new UsageError(`unexpected argument ${rest[2]}.`);
+    if (rest[0]!.trim() === "" || rest[1]!.trim() === "") throw new UsageError("compare needs two sessions: vibe-atlas compare <A> <B> [--folder <dir>] [--json].");
+    options.compare = [rest[0]!, rest[1]!];
   } else if (command !== undefined) {
     throw new UsageError(`unknown command ${command}.`);
   }
@@ -643,8 +660,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   }
   // The digest is a period report: seven days unless --days says otherwise.
   if (options.command === "digest" && options.days === undefined) options.days = 7;
-  if (options.folder !== undefined && options.command !== "search" && options.command !== "export") {
-    throw new UsageError("--folder applies only to search and export (name the folder with --folder <dir>).");
+  if (options.folder !== undefined && options.command !== "search" && options.command !== "export" && options.command !== "compare") {
+    throw new UsageError("--folder applies only to search, export and compare (name the folder with --folder <dir>).");
   }
   if ((options.prompts || options.all) && !listing) {
     throw new UsageError("--prompts and --all apply only to sessions.");

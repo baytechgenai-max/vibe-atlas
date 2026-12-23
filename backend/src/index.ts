@@ -12,6 +12,7 @@
  *   vibe-atlas search <query>  find a word across the sessions on this machine (--folder: one folder's)
  *   vibe-atlas export [session-id|latest] [--folder <dir>]  a session's recap or the folder's
  *                              activity overview as Markdown, one HTML file (--html) or JSON (--json)
+ *   vibe-atlas compare <A> <B> compare two sessions of a folder side by side (--folder, --json)
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
@@ -35,6 +36,7 @@ import { searchSessions, searchText } from "./session-search.ts";
 import { buildStats, statsText } from "./activity-stats.ts";
 import { buildOverviewExport, buildSessionExport, exportHtmlDoc, exportMarkdownDoc, type ExportDoc } from "./export-doc.ts";
 import { buildDigest, DEFAULT_DIGEST_DAYS, digestText } from "./activity-digest.ts";
+import { compareSides, compareText, loadCompareSide } from "./session-compare.ts";
 import { exportHtml } from "./recap-export.ts";
 import { exportMarkdown } from "./recap-markdown.ts";
 import { gitRunner, runRecap, type RecapRun } from "./recap-run.ts";
@@ -177,12 +179,17 @@ async function main(): Promise<void> {
       args.dir = undefined;
     }
   }
-  // `scan`, `open`, `recap` and `sessions` take the directory itself as the workspace root.
-  let base = args.command === "serve" ? args.root : path.resolve(args.dir ?? args.root);
-  // `recap` or `sessions` in a subfolder of where the agent was started: no session is filed under
-  // the subfolder itself, so use the nearest folder above that has one, and say so.
-  const sessionPath = args.session !== undefined && (args.session.endsWith(".jsonl") || args.session.includes(path.sep));
-  if ((args.command === "recap" || args.command === "sessions") && !args.git && !sessionPath) {
+  // `scan`, `open`, `recap`, `sessions` and `compare` take the directory itself as the workspace root.
+  // `compare` names it with `--folder` (default: the current folder).
+  const dirArg = args.command === "compare" ? args.folder : args.dir;
+  let base = args.command === "serve" ? args.root : path.resolve(dirArg ?? args.root);
+  // `recap`, `sessions` or `compare` in a subfolder of where the agent was started: no session is
+  // filed under the subfolder itself, so use the nearest folder above that has one, and say so.
+  const sessionPath =
+    args.command === "compare"
+      ? args.compare!.some((ref) => ref.endsWith(".jsonl") || ref.includes(path.sep))
+      : args.session !== undefined && (args.session.endsWith(".jsonl") || args.session.includes(path.sep));
+  if ((args.command === "recap" || args.command === "sessions" || args.command === "compare") && !args.git && !sessionPath) {
     const real = await fs.realpath(base).catch(() => base);
     if ((await findSessions([...new Set([base, real])], args.agent ?? "auto")).length === 0) {
       const above = await nearestSessionFolder(base, args.agent ?? "auto");
@@ -342,6 +349,23 @@ async function main(): Promise<void> {
     });
     const digest = buildDigest(store.base, list.rows, { agent, days, now });
     process.stdout.write(args.json ? `${JSON.stringify(digest)}\n` : `${digestText(digest, path.basename(store.base))}\n`);
+    return;
+  }
+
+  if (args.command === "compare") {
+    // Two sessions of one folder, read the way `recap` (and `session_recap`) reads them.
+    const roots = [...new Set([base, store.base])];
+    const found = await findSessions(roots, "auto");
+    const [refA, refB] = args.compare!;
+    const pickedA = await pickSession(found, refA, base, undefined, AGENT_LABELS.auto);
+    const pickedB = await pickSession(found, refB, base, undefined, AGENT_LABELS.auto);
+    const runGit = gitRunner(store.base);
+    const isRepo = (await runGit(["rev-parse", "--is-inside-work-tree"]).catch(() => "")).trim() === "true";
+    const options = { root: store.base, roots, ...(isRepo ? { git: runGit } : {}) };
+    const a = await loadCompareSide(pickedA, options);
+    const b = await loadCompareSide(pickedB, options);
+    const compared = compareSides(a, b);
+    process.stdout.write(args.json ? `${JSON.stringify(compared)}\n` : `${compareText(compared, path.basename(store.base))}\n`);
     return;
   }
 

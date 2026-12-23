@@ -1309,7 +1309,7 @@ export function commandRisk(command: string): string | undefined {
 }
 
 /** The reason and where in the command the risky part starts. */
-function riskyPart(command: string): { reason: string; index: number } | undefined {
+export function riskyPart(command: string): { reason: string; index: number } | undefined {
   // Only what the shell runs: a heredoc written into a file, or a `python -c` script, is not run here.
   const text = executedText(command);
   for (const [pattern, reason] of COMMAND_RISKS) {

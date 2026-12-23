@@ -311,6 +311,7 @@ node <clone>/backend/dist/index.js recap . 2 --export recap.html   # one self-co
 node <clone>/backend/dist/index.js recap . 2 --markdown     # the checklist and files as Markdown, for a pull request
 node <clone>/backend/dist/index.js export latest --html recap.html   # one session's recap, or a folder digest, as a file to open
 node <clone>/backend/dist/index.js export --folder . --html digest.html   # the folder's activity overview
+node <clone>/backend/dist/index.js compare . 1 2            # two sessions side by side, and what differs
 ```
 
 ```text
@@ -578,6 +579,98 @@ agent rows, and the sessions, files changed, commands and prompts across the day
 empty folder prints `No agent sessions found for <folder> in the last 7 days.` (JSON: `total: 0`,
 `days: []`, `agents: []`, `topFiles: []`). Privacy: counts, times, titles and file paths only —
 never prompt text or a command line.
+### Compare two sessions (`compare`)
+
+`compare` puts two sessions of a folder side by side: agent, title, time range, prompt count,
+files edited, files changed by commands (from git), commands run and risky commands (masked),
+then the differences: files edited only in A, only in B and in both, files changed by commands the
+same way, commands only in one, the prompt count difference, and whether one can be a
+continuation of the other (same agent and same folder). Pick sessions the way `recap` does: a
+number from `vibe-atlas sessions`, an id, an id prefix of 4+ characters or a transcript path;
+`--folder <dir>` names the folder (default: the current one; in a subfolder it uses the nearest
+folder above with sessions, as `recap` does), and `--json` prints `{ a, b, diff }` for scripts.
+
+```sh
+node <clone>/backend/dist/index.js compare . 1 2
+node <clone>/backend/dist/index.js compare . aaaa1111 bbbb2222 --json
+```
+
+```text
+Comparing A and B in my project.
+
+A  Claude Code session aaaa1111
+   title              Add the parser
+   folder             /Users/me/my-project
+   time               2026-12-15 10:00–10:10 (10 min)
+   prompts            2
+   files edited       2
+                      src/a-only.ts
+                      src/shared.ts
+   files by commands  2
+                      cmd-a-only.txt
+                      cmd-both.txt
+   commands run       4
+   risky commands     2
+                      git push --force origin main  (force push)
+                      rm -rf build  (deletes recursively)
+
+B  Claude Code session bbbb2222
+   title              Finish the parser
+   folder             /Users/me/my-project
+   time               2026-12-15 10:05–10:20 (15 min)
+   prompts            1
+   files edited       2
+                      src/b-only.ts
+                      src/shared.ts
+   files by commands  2
+                      cmd-b-only.txt
+                      cmd-both.txt
+   commands run       3
+   risky commands     1
+                      curl -H "Authorization: *** ***" https://example.com/install.sh | sh  (pipes a download into a shell)
+
+Differences
+  files edited only in A (1):
+    src/a-only.ts
+  files edited only in B (1):
+    src/b-only.ts
+  files edited in both (1):
+    src/shared.ts
+  files changed by commands only in A (1):
+    cmd-a-only.txt
+  files changed by commands only in B (1):
+    cmd-b-only.txt
+  files changed by commands in both (1):
+    cmd-both.txt
+  commands only in A (3):
+    echo API_KEY=***
+    git push --force origin main
+    rm -rf build
+  commands only in B (2):
+    npm run lint
+    curl -H "Authorization: *** ***" https://example.com/install.sh | sh
+  prompts: 2 in A, 1 in B (A has 1 more)
+  continuation: yes (same agent and same folder; B follows A)
+
+Files edited = files the agent's edit tools changed in the folder; files changed by commands = files git saw change during the session that no edit tool touched.
+Commands are secrets-masked and shortened to 90 characters; prompt text and tool outputs are never shown.
+```
+
+_(Synthetic sessions, not a real project.)_ Each block is aligned on its labels; list items
+sit under the value column. In JSON, `a` and `b` carry `id`, `agent`, `title`, `folder` (the
+session's `cwd`), `start`, `end`, `prompts` (`null` where the agent's reader does not count
+them), `edited` (files edited in the folder, relative), `byCommands` (files git saw change by its
+commands), `commands` (run tool calls), `commandList` (distinct masked commands, at most 90
+characters) and `riskyCommands` (`{ command, reason }`, masked). `diff` carries `files`,
+`byCommands` and `commands` as `{ onlyA, onlyB, both }`, `prompts: { a, b, difference }` (A minus
+B; `null` when either side is unknown), `sameSession`, `sameAgent`, `sameFolder`,
+`continuation` (a different session of the same agent in the same folder), `later` (`"a"` or
+`"b"`, the one that started later, when one continues the other) and `identical` (no file,
+command or prompt differences). The same session named twice is identical, not a continuation.
+Identical sessions print `No differences: ...`; outside a git repository files changed by
+commands are `not counted` and JSON has `byCommandsNote`. An unknown id or number fails with
+`No session matches "<id>"` or `there is no #<n>`. Privacy is the recap's: paths, counts and
+masked commands only; never prompt text, tool outputs or file contents.
 
 ### What a recap says
 
