@@ -288,16 +288,17 @@ export async function readGitChanges(root: string, run: GitRunner, from: number,
 }
 
 /**
- * Files changed in a session's window that no edit tool touched, and how many of them are worth a
- * look, by the rules of `commandChanges` (the same window, case folding and `.git/` exclusion; an
- * uncommitted deletion counts only when one of the session's commands names it).
+ * Files changed in a session's window that no edit tool touched (relative paths, git's spelling),
+ * and how many of them are worth a look, by the rules of `commandChanges` (the same window, case
+ * folding and `.git/` exclusion; an uncommitted deletion counts only when one of the session's
+ * commands names it).
  */
-export function countFor(
+export function commandFilesFor(
   changes: GitChanges,
   session: Pick<ParsedSession, "start" | "end" | "firstPrompt" | "firstCall" | "agent"> & { touches?: ParsedSession["touches"] },
   editedPaths: readonly string[],
   ignoreCase = process.platform === "darwin" || process.platform === "win32",
-): { files: number; risky: number } | undefined {
+): { files: string[]; risky: number } | undefined {
   if (session.start === undefined || session.end === undefined) return undefined;
   const from = windowStart({ ...session, start: session.start });
   const to = session.end + WINDOW_AFTER_MS;
@@ -324,14 +325,29 @@ export function countFor(
     if (file.deleted ? !deletionNamedBy(file.path, commands) : file.at !== undefined && file.at > to) continue;
     seen.set(key(file.path), file.path);
   }
-  let files = 0;
+  const files: string[] = [];
   let risky = 0;
   for (const [k, rel] of seen) {
     if (byTools.has(k) || rel.startsWith(".git/") || (session.agent === "aider" && isAiderOwnFile(rel))) continue;
-    files++;
+    files.push(rel);
     if (riskOf(rel)) risky++;
   }
   return { files, risky };
+}
+
+/**
+ * Files changed in a session's window that no edit tool touched, and how many of them are worth a
+ * look, by the rules of `commandChanges` (the same window, case folding and `.git/` exclusion; an
+ * uncommitted deletion counts only when one of the session's commands names it).
+ */
+export function countFor(
+  changes: GitChanges,
+  session: Pick<ParsedSession, "start" | "end" | "firstPrompt" | "firstCall" | "agent"> & { touches?: ParsedSession["touches"] },
+  editedPaths: readonly string[],
+  ignoreCase = process.platform === "darwin" || process.platform === "win32",
+): { files: number; risky: number } | undefined {
+  const found = commandFilesFor(changes, session, editedPaths, ignoreCase);
+  return found ? { files: found.files.length, risky: found.risky } : undefined;
 }
 
 /** Runs `work` over `items`, at most `limit` at a time, keeping their order. */
@@ -356,8 +372,9 @@ export interface ListOptions {
   prompts?: boolean;
   /** Add each row's prompt count (`prompts`), where its reader counts prompts (the timeline). Off by default, so the sessions output is unchanged. */
   promptCounts?: boolean;
-  /** Add per-file totals of the rows' edited files (`files`), for the folder's activity overview. Off by default. */
+  /** Add per-file totals of the rows' edited files (`files`), for the folder's activity overview; and each row's touched file paths (`paths`: edited in the folder plus changed by its commands, from git). Both off by default, so the sessions output is unchanged. */
   files?: boolean;
+  paths?: boolean;
   /** Runs git in the folder; without it, files changed by commands are not counted. */
   git?: GitRunner;
   /** Why there is no `git` (not a repository), for the note. */
@@ -397,10 +414,13 @@ export async function listSessions(roots: readonly string[], options: ListOption
     }
   }
   const rows = loaded.map(({ session, parsed, meta, recap }, i): SessionRow => {
-    const counted = changes ? countFor(changes, parsed, recap.edited.map((f) => f.path)) : undefined;
+    const editedPaths = recap.edited.map((f) => f.path);
+    const byCommands = changes ? commandFilesFor(changes, parsed, editedPaths) : undefined;
+    const counted = byCommands ? { files: byCommands.files.length, risky: byCommands.risky } : undefined;
     const row = sessionRow(i + 1, session, parsed, recap, parsed.agent === "codex" || parsed.agent === "open-interpreter" ? titles.get(session.id) : meta.title, counted);
     if (options.prompts && meta.prompt) row.prompt = shortText(meta.prompt, PROMPT_MAX);
     if (options.promptCounts && parsed.prompts !== undefined) row.prompts = parsed.prompts;
+    if (options.paths) row.files = [...new Set([...editedPaths, ...(byCommands?.files ?? [])])].sort();
     return row;
   });
   let files: SessionFileUsage[] | undefined;

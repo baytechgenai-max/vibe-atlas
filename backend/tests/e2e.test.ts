@@ -86,7 +86,7 @@ describe("MCP server over stdio", () => {
   test("lists tools with MCP Apps metadata", async () => {
     const { tools } = await client.listTools();
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
-    expect([...byName.keys()].sort()).toEqual(["atlas_data", "file_preview", "get_hotspots", "highlight_files", "search_sessions", "session_recap", "session_stats", "session_timeline", "show_atlas"]);
+    expect([...byName.keys()].sort()).toEqual(["atlas_data", "file_preview", "get_hotspots", "highlight_files", "search_sessions", "session_digest", "session_recap", "session_stats", "session_timeline", "show_atlas"]);
 
     const ui = (name: string) => (byName.get(name)?._meta as { ui?: { resourceUri?: string; visibility?: string[] } } | undefined)?.ui;
     expect(ui("show_atlas")?.resourceUri).toBe(RESOURCE_URI);
@@ -252,7 +252,7 @@ describe("MCP server over Streamable HTTP", () => {
     try {
       const { tools } = await client.listTools();
       expect(tools.map((tool) => tool.name).sort()).toEqual([
-        "atlas_data", "file_preview", "get_hotspots", "highlight_files", "search_sessions", "session_recap", "session_stats", "session_timeline", "show_atlas",
+        "atlas_data", "file_preview", "get_hotspots", "highlight_files", "search_sessions", "session_digest", "session_recap", "session_stats", "session_timeline", "show_atlas",
       ]);
       const result = (await client.callTool({ name: "show_atlas", arguments: { color_by: "age" } })) as ToolResult;
       expect(result.isError).toBeFalsy();
@@ -409,7 +409,7 @@ describe("MCP over HTTP with an allowed origin (token generated)", () => {
     const client = new Client({ name: "vibe-atlas-e2e-http-token", version: "0.0.0" });
     await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
     try {
-      expect((await client.listTools()).tools.length).toBe(9);
+      expect((await client.listTools()).tools.length).toBe(10);
       const result = (await client.callTool({ name: "file_preview", arguments: { file: "README.md" } })) as ToolResult;
       expect(result.isError).toBeFalsy();
     } finally {
@@ -951,6 +951,26 @@ describe("session_recap over MCP", () => {
     expect(text).not.toContain("git push --force");
     expect(text).not.toContain("server.ts");
     const filtered = (await client.callTool({ name: "session_stats", arguments: { agent: "codex" } })) as ToolResult;
+    expect(filtered.isError).toBeFalsy();
+    expect(textOf(filtered)).toContain("No agent sessions found");
+  });
+
+  test("session_digest reports the period by day with the files touched, counts only", async () => {
+    // The synthetic session is from a fixed past date, so ask for a wide period.
+    const result = (await client.callTool({ name: "session_digest", arguments: { days: 36500 } })) as ToolResult;
+    expect(result.isError).toBeFalsy();
+    const text = textOf(result);
+    expect(text).toContain("Activity digest in");
+    expect(text).toContain("Claude Code");
+    expect(text).toContain("1 prompt, 1 file changed, 1 command");
+    expect(text).toContain("Files touched: src/server.ts");
+    expect(text).toContain("## Totals by agent");
+    expect(text).toContain("- Claude Code: 1 session, 1 prompt, 1 file changed, 1 command");
+    expect(text).toContain("## Top files");
+    expect(text).toContain("- src/server.ts: 1 session (Claude Code)");
+    expect(text).not.toContain("secret prompt text");
+    expect(text).not.toContain("git push --force");
+    const filtered = (await client.callTool({ name: "session_digest", arguments: { agent: "codex", days: 36500 } })) as ToolResult;
     expect(filtered.isError).toBeFalsy();
     expect(textOf(filtered)).toContain("No agent sessions found");
   });

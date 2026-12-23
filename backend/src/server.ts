@@ -11,6 +11,7 @@ import { listSessions, sessionsText } from "./session-list.ts";
 import { buildTimeline, timelineText } from "./activity-timeline.ts";
 import { DEFAULT_SEARCH_LIMIT, searchSessions, searchText } from "./session-search.ts";
 import { buildStats, statsText } from "./activity-stats.ts";
+import { buildDigest, DEFAULT_DIGEST_DAYS, digestText } from "./activity-digest.ts";
 import { gitRunner } from "./recap-run.ts";
 import { reviewOf } from "./session-review.ts";
 import { FLAG_DIRTY } from "./types.ts";
@@ -72,7 +73,7 @@ function notModified(fields: { root: string; rev: string } & Record<string, unkn
  * Creates the Vibe Atlas MCP server.
  *
  * Model-facing tools: `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap`,
- * `session_timeline`, `search_sessions`, `session_stats`.
+ * `session_timeline`, `search_sessions`, `session_stats`, `session_digest`.
  * App-only tools (called by the UI, hidden from the model): `atlas_data`, `file_preview`; left out
  * with `noAppTools` (`--no-app-tools`).
  */
@@ -411,6 +412,45 @@ export function createServer(deps: ServerDeps): McpServer {
         const list = await listSessions(roots, { agent: chosen, limit: Infinity, sessions, promptCounts: true, ...(isRepo ? { git: runGit } : {}) });
         const stats = buildStats(root, list.rows, { agent: chosen, ...(days !== undefined ? { days } : {}), now });
         return { content: [{ type: "text", text: statsText(stats) }] };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "session_digest",
+    {
+      title: "Activity digest across agents",
+      description:
+        "What happened across the Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI and Devin CLI sessions recorded for this folder over a period (default the last 7 days), oldest first: " +
+        "each day's sessions (time range, agent, title, prompt count, files changed, commands) and the files touched that day, totals per agent for the period and the top files. " +
+        "Text-only; counts, times, titles and file paths only, never prompt text or command lines. Use it for a compact period report of what agents did.",
+      inputSchema: z.object({
+        path: z.string().max(MAX_PATH).optional().describe(PATH_DESCRIPTION),
+        days: z.number().int().min(1).max(36500).optional().describe("How many days back the period covers (default 7)."),
+        agent: z
+          .enum(["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "aider", "zed", "continue", "vscode", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "janus", "reasonix", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "qoder", "qodercn", "droid", "devin"])
+          .optional()
+          .describe("Only this agent's sessions. Default: every agent's."),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ path, days, agent }): Promise<CallToolResult> => {
+      try {
+        const root = await store.resolveDir(path);
+        const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
+        const chosen = agent ?? "auto";
+        const windowDays = days ?? DEFAULT_DIGEST_DAYS;
+        const now = Date.now();
+        const cutoff = now - windowDays * 86_400_000;
+        const found = await findSessions(roots, chosen);
+        const sessions = found.filter((s) => s.modified >= cutoff);
+        const runGit = gitRunner(root);
+        const isRepo = (await runGit(["rev-parse", "--is-inside-work-tree"]).catch(() => "")).trim() === "true";
+        const list = await listSessions(roots, { agent: chosen, limit: Infinity, sessions, promptCounts: true, paths: true, ...(isRepo ? { git: runGit } : {}) });
+        const digest = buildDigest(root, list.rows, { agent: chosen, days: windowDays, now });
+        return { content: [{ type: "text", text: digestText(digest) }] };
       } catch (error) {
         return failure(error);
       }

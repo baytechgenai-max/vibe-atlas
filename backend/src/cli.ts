@@ -3,7 +3,7 @@
  */
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "export" | "setup";
+  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "export" | "digest" | "setup";
   /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). `export`: the same, or undefined for the folder's activity overview. */
   session?: string;
   /** `search`: the word or words to look for. */
@@ -24,7 +24,7 @@ export interface CliOptions {
   prompts?: boolean;
   /** `sessions --limit <n>` / `--all` (Infinity): how many rows. */
   limit?: number;
-  /** `timeline` / `stats` `--days <n>`: only sessions that were running in the last N days. */
+  /** `timeline` / `stats` / `digest` `--days <n>`: only sessions that were running in the last N days (default for `digest`: 7). */
   days?: number;
   /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's, Gemini CLI's, OpenCode's, MiMo Code's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's, Aider's, Zed's, Continue's, VS Code Copilot Chat's, Goose's, Qwen Code's, Kimi CLI's, Crush's, OpenHands's and Codewhale's, oh-my-pi's, Forge's, pi's, Janus's and FreeHand's). */
   agent?: "claude-code" | "codex" | "open-interpreter" | "cursor" | "gemini" | "opencode" | "mimocode" | "copilot" | "cline" | "roo" | "kilo" | "aider" | "zed" | "continue" | "vscode" | "goose" | "qwen" | "kimi" | "crush" | "openhands" | "codewhale" | "omp" | "forge" | "pi" | "janus" | "reasonix" | "freehand" | "deepcode" | "vibe" | "amazon-q" | "codebuff" | "jcode" | "qoder" | "qodercn" | "droid" | "devin";
@@ -132,6 +132,11 @@ Usage:
                                   nothing, print-friendly), --json for the same data as JSON.
                                   Paths, counts, flags and times only: no prompts, titles, file
                                   contents or command lines; secrets masked; the home folder written ~
+  vibe-atlas digest [dir]         what happened across agents in a period (default the last 7
+                                  days), oldest first: each day's sessions (time range, agent,
+                                  title, prompt count, files changed, commands) and the files
+                                  touched that day, totals per agent for the period and the top
+                                  files (--days N, --agent ..., --json)
   vibe-atlas recap [dir] <n|id>   recap session number n from that list (or an id prefix)
   vibe-atlas recap --export <file.html|file.md>
                                   also write the recap and its replay as one HTML file to share,
@@ -583,7 +588,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       options.session = rest[0];
     }
     options.dir = options.folder;
-  } else if (command === "scan" || command === "open" || command === "sessions" || command === "timeline" || command === "stats" || command === "setup") {
+  } else if (command === "scan" || command === "open" || command === "sessions" || command === "timeline" || command === "stats" || command === "digest" || command === "setup") {
     options.command = command;
     options.dir = positional[1];
     if (positional.length > 2) throw new UsageError(`unexpected argument ${positional[2]}.`);
@@ -630,12 +635,14 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   if (options.openMap && options.command !== "recap" && !listing) {
     throw new UsageError("--open applies only to recap and sessions.");
   }
-  if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline" && options.command !== "search" && options.command !== "stats" && options.command !== "export" && !listing) {
-    throw new UsageError("--agent applies only to recap, sessions, timeline, search, stats and export.");
+  if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline" && options.command !== "search" && options.command !== "stats" && options.command !== "export" && options.command !== "digest" && !listing) {
+    throw new UsageError("--agent applies only to recap, sessions, timeline, search, stats, export and digest.");
   }
-  if (options.days !== undefined && options.command !== "timeline" && options.command !== "stats") {
-    throw new UsageError("--days applies only to timeline and stats.");
+  if (options.days !== undefined && options.command !== "timeline" && options.command !== "stats" && options.command !== "digest") {
+    throw new UsageError("--days applies only to timeline, stats and digest.");
   }
+  // The digest is a period report: seven days unless --days says otherwise.
+  if (options.command === "digest" && options.days === undefined) options.days = 7;
   if (options.folder !== undefined && options.command !== "search" && options.command !== "export") {
     throw new UsageError("--folder applies only to search and export (name the folder with --folder <dir>).");
   }

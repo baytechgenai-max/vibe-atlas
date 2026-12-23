@@ -34,6 +34,7 @@ import { buildTimeline, timelineText } from "./activity-timeline.ts";
 import { searchSessions, searchText } from "./session-search.ts";
 import { buildStats, statsText } from "./activity-stats.ts";
 import { buildOverviewExport, buildSessionExport, exportHtmlDoc, exportMarkdownDoc, type ExportDoc } from "./export-doc.ts";
+import { buildDigest, DEFAULT_DIGEST_DAYS, digestText } from "./activity-digest.ts";
 import { exportHtml } from "./recap-export.ts";
 import { exportMarkdown } from "./recap-markdown.ts";
 import { gitRunner, runRecap, type RecapRun } from "./recap-run.ts";
@@ -317,6 +318,30 @@ async function main(): Promise<void> {
     }
     if (args.json) process.stdout.write(`${JSON.stringify(doc)}\n`);
     else if (file === undefined) process.stdout.write(`${exportMarkdownDoc(doc, { version: VERSION })}\n`);
+  }
+
+  if (args.command === "digest") {
+    // What happened across agents in a period: the timeline/stats sessions plus the files touched.
+    const roots = [...new Set([base, store.base])];
+    const agent = args.agent ?? "auto";
+    const days = args.days ?? DEFAULT_DIGEST_DAYS;
+    const now = Date.now();
+    const cutoff = now - days * 86_400_000;
+    const found = await findSessions(roots, agent);
+    // Sessions whose last write is before the window cannot have been running inside it.
+    const sessions = found.filter((s) => s.modified >= cutoff);
+    const runGit = gitRunner(store.base);
+    const isRepo = (await runGit(["rev-parse", "--is-inside-work-tree"]).catch(() => "")).trim() === "true";
+    const list = await listSessions(roots, {
+      agent,
+      limit: Infinity,
+      sessions,
+      promptCounts: true,
+      paths: true,
+      ...(isRepo ? { git: runGit } : { noGitReason: "this folder is not a git repository, and only git can show them." }),
+    });
+    const digest = buildDigest(store.base, list.rows, { agent, days, now });
+    process.stdout.write(args.json ? `${JSON.stringify(digest)}\n` : `${digestText(digest, path.basename(store.base))}\n`);
     return;
   }
 

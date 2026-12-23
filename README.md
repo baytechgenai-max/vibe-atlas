@@ -524,6 +524,60 @@ created, deleted, test, risk?, committedOrUndone?, committed?, byRule? }`, each 
 "file" | "command", path, reason, count? }` (`path: null` for a command); for the folder `{ kind:
 "overview", version, generatedAt, folder, agent, empty, stats: { total, agents, totals,
 busiestAgent }, sessions, files, hotspots, codebase }`.
+### Activity digest across agents (`digest`)
+
+`digest` is the period report: what happened across every agent's sessions in a folder over the
+last N days (7 by default), oldest first. Each day lists its sessions (time range, agent, title,
+prompt count, files changed and commands) and the files touched that day; then come the totals per
+agent for the period and the top files (most sessions first). `--days N` and `--agent <a>` filter
+it the same way as `timeline` and `stats`, and `--json` prints the same data for scripts.
+
+```sh
+node <clone>/backend/dist/index.js digest . --days 7
+node <clone>/backend/dist/index.js digest . --agent claude-code --json
+```
+
+```text
+Activity digest in my project in the last 7 days: 4 sessions over 3 days by 2 agents.
+
+## 2026-12-15 (2 sessions)
+- 10:05–10:10  Claude Code  2 prompts, 2 files changed, 1 command  2 files edited in src/api, (top level)
+- 10:08–10:15  Codex        1 prompt, 2 files changed, 0 commands  2 files edited in lib, src/api
+Files touched: README.md, lib/x.ts, src/api/a.ts
+
+## 2026-12-16 (1 session)
+- 09:01–09:04  Claude Code  1 prompt, 2 files changed, 1 command  2 files edited in src/api, (top level)
+Files touched: README.md, src/api/a.ts
+
+## 2026-12-17 (1 session)
+- 11:00–11:05  Codex        1 prompt, 2 files changed, 0 commands  2 files edited in lib, src
+Files touched: lib/x.ts, src/util.ts
+
+## Totals by agent
+- Claude Code: 2 sessions, 3 prompts, 4 files changed, 2 commands
+- Codex: 2 sessions, 2 prompts, 4 files changed, 0 commands
+- Total: 4 sessions, 5 prompts, 8 files changed, 2 commands
+
+## Top files
+- src/api/a.ts: 3 sessions (Claude Code, Codex)
+- README.md: 2 sessions (Claude Code)
+- lib/x.ts: 2 sessions (Codex)
+- src/util.ts: 1 session (Codex)
+
+Files touched = files edited in the folder plus files its shell commands changed (from git).
+Prompts are counted where the transcript records them (Claude Code, Codex, Open Interpreter); "-" where the agent's reader does not. Days are local days sessions started on.
+```
+
+_(Synthetic sessions, not a real project.)_ A session is grouped under the local day it started, and
+a file is touched when a session edited it in the folder or its shell commands changed it (from
+git) — the same set `sessions` and `timeline` count as files changed. `touches` counts the sessions
+that touched a file (a session counts once per file); `agents` lists the agents that did. The
+per-agent totals and the totals are the same `stats` rows, so they sum: `totals` is the sum of the
+agent rows, and the sessions, files changed, commands and prompts across the days equal `totals`.
+`windowDays` is 7 unless `--days` is given; `from` and `to` are the window's Unix ms bounds. An
+empty folder prints `No agent sessions found for <folder> in the last 7 days.` (JSON: `total: 0`,
+`days: []`, `agents: []`, `topFiles: []`). Privacy: counts, times, titles and file paths only —
+never prompt text or a command line.
 
 ### What a recap says
 
@@ -919,7 +973,7 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
 Any agent that speaks [MCP](https://modelcontextprotocol.io) can use the map directly: it opens
 the map (`show_atlas`), marks files as reading, editing, planned, done or issue with a one-line note
 (`highlight_files`), asks where the risky code is (`get_hotspots`), reviews what a Claude Code session
-touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI or Devin CLI), sees when agents worked across the folder's sessions (`session_timeline`, the same report as `vibe-atlas timeline`), finds a word across sessions (`search_sessions`: prompts, edited file paths and commands, secrets masked), and sums them per agent (`session_stats`, the same report as `vibe-atlas stats`). The model gets a summary of
+touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI or Devin CLI), sees when agents worked across the folder's sessions (`session_timeline`, the same report as `vibe-atlas timeline`), finds a word across sessions (`search_sessions`: prompts, edited file paths and commands, secrets masked), sums them per agent (`session_stats`, the same report as `vibe-atlas stats`), and gives a period report with the files touched each day (`session_digest`, the same report as `vibe-atlas digest`). The model gets a summary of
 a few hundred tokens once, and a line or two per highlight call; the full map goes to the view out
 of band, so a 5,000-file repository costs about the same context as a 50-file one (about 300 to
 400 tokens either way).
@@ -1031,7 +1085,7 @@ install it from a clone as described in [`code/dsh-plugin/README.md`](code/dsh-p
 dsh plugin --profile web add dsh-vibe-atlas
 ```
 
-This registers the server, so the agent gets `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap`, `session_timeline`, `search_sessions` and `session_stats`.
+This registers the server, so the agent gets `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap`, `session_timeline`, `search_sessions`, `session_stats` and `session_digest`.
 Core `dsh` shows tool cards, not MCP App views, so the map opens from the browser link in the tool
 result. To render it inline in the `dsh web` chat, use the community `dsh-mcp-apps` host plugin
 instead and set `allowAppToolCalls: allow` for the server, which lets the view make its own
@@ -1104,6 +1158,7 @@ node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
 | `session_timeline` | the model | Day-by-day activity timeline of the folder's sessions across agents, oldest first: each session's time range, agent, title, prompt count, files changed, commands, and whether it overlapped another agent's session; `days` and `agent` filter it. Counts, times and folders only, never prompts or command lines |
 | `search_sessions` | the model | Finds a word across the sessions on this machine, or one folder's: each session's recorded prompt, the file paths its edits changed, and its commands (case-insensitive, every word must appear; secrets masked; never reasoning, tool outputs or file bodies). Ranked by matches, then newest; each hit carries the session id, agent, title and time, kind, matching text and snippet, and count. Takes `query` and optional `path`, `agent` and `limit` |
 | `session_stats` | the model | Per-agent activity totals for the folder's sessions: sessions, prompts, files changed, commands, active days, first and last activity and average session length, with a totals row and the busiest agent; `days` and `agent` filter it. Counts and times only, never prompts, command lines, paths or titles |
+| `session_digest` | the model | What happened across agents in a period (default the last 7 days), oldest first: each day's sessions (time range, agent, title, prompt count, files changed, commands) and the files touched that day, totals per agent for the period and the top files; `days` and `agent` filter it. Counts, times, titles and file paths only, never prompt text or command lines |
 | `atlas_data` | the view only | Full snapshot or current highlights, with optional rescan |
 | `file_preview` | the view only | First lines of a file for the detail panel |
 
@@ -1172,7 +1227,7 @@ dates are in [STATUS.md](STATUS.md); this table says what each check covers.
 
 | Surface | How it was verified |
 |---|---|
-| MCP over stdio | Real MCP client: lists 9 tools, reads the `ui://` resource, calls every tool, checks path-escape errors; Node 20 and 24 in CI, 22 locally |
+| MCP over stdio | Real MCP client: lists 10 tools, reads the `ui://` resource, calls every tool, checks path-escape errors; Node 20 and 24 in CI, 22 locally |
 | MCP over Streamable HTTP | Real MCP client against `--http --port 0`; cross-origin requests refused by default; an allowed origin gets CORS for that origin only; 401 without the bearer token; foreign `Host` refused |
 | Inline in chat (our test host only) | Minimal MCP Apps host (`infra/host-check`) mounts the view in a sandboxed iframe and delivers the result through the official `AppBridge`; verified with `_meta` stripped too, where the view falls back to `atlas_data`, with two parallel calls, and with the poll cadence timed at the bridge; automated by `infra/scripts/host-check.mjs` |
 | Browser view | Headless Chrome drives hover, click, preview, Escape, color modes, filter, legend filter, zoom, breadcrumb, `/` shortcut, and the PNG export; fails on any console error |

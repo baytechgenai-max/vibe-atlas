@@ -196,6 +196,11 @@ export interface SessionRow {
   /** The first prompt, shortened and masked: only with `--prompts`. */
   prompt?: string;
   /**
+   * Files touched, relative to the folder: files edited in it plus files its shell commands
+   * changed (from git), sorted. Only with `paths: true` (the digest), so the list is unchanged.
+   */
+  files?: string[];
+  /**
    * The review checklist of the session on the map (`recap --open`, a pick in the view): only on
    * the row of a session that was recapped in full, never in the list. No command lines.
    */
