@@ -35,8 +35,11 @@ From the docs (`droid-cli/settings`: "macOS / Linux `~/.factory/settings.json`, 
 which sits beside `.factory` and `.factory-dev`), and the binary's sandbox message ("Move the Factory home
 (FACTORY_HOME_OVERRIDE)"):
 
-- **Home**: `~/.factory` (`%USERPROFILE%\.factory` on Windows). `$FACTORY_HOME_OVERRIDE` when non-empty moves it
-  (resolved). Dev builds use `.factory-dev`; this reader uses `.factory` only.
+- **Home**: `~/.factory` (`%USERPROFILE%\.factory` on Windows). `$FACTORY_HOME_OVERRIDE` when non-empty replaces the
+  user home it hangs under, so the home is `<override>/.factory` (corrected in round 28: the SDK's `droidStore` reads
+  `FACTORY_HOME_OVERRIDE || HOME` — `USERPROFILE` on Windows, names case-insensitive there — and joins
+  `.factory/sdk-droid/<platform>` under it; its example sets the override to a disposable HOME and the CLI writes
+  `<home>/.factory-dev/settings.json` there). Dev builds use `.factory-dev`; this reader uses `.factory` only.
 - **Sessions folder**: `<home>/sessions`; `$FACTORY_SESSIONS_HOME` when non-empty is the folder itself.
 - **Sessions**: `<sessions>/<project-dir>/<uuid>.jsonl`, and the older flat `<sessions>/<uuid>.jsonl` (the
   binary: "a session that moved between layouts is at a new path under the same id"; the third-party viewer
@@ -67,12 +70,19 @@ that cannot be decoded`), and a trailing partial line is deferred (`session-inde
 - **Message records**: `{ "type": "message", "message": Message }`, whole messages (not streams). `Message` is
   the SDK's `FactoryDroidMessageSchema`: `{ id, role: "user" | "assistant" | "tool" | "system", content: Block[],
   createdAt, updatedAt, parentId?, seq?, modelId?, visibility?: "both" | "llm_only" | "user_only", systemNotice?,
-  noticeKind?, hookEventName?, isError?, ... }`. `createdAt` / `updatedAt` are numbers (Unix ms); `seq` is "per-
-  session monotonic order stamped at the daemon's JSONL persistence boundary". `visibility`: `llm_only` is
-  context the CLI injected, `user_only` is shown to the person and never typed by them (droidview: "llm_only is
-  context the CLI injects; user_only is shown to the person, never typed by them"); a message with
-  `hookEventName` is a hook run logged as a message ("Hook runs are logged as messages; they are not the
-  conversation").
+  noticeKind?, hookEventName?, isError?, hiddenFromUserViews?, literalText?, sender?, ... }`. `createdAt` /
+  `updatedAt` are numbers (Unix ms); `seq` is "per-session monotonic order stamped at the daemon's JSONL
+  persistence boundary". `visibility`: `llm_only` is context the CLI injected, `user_only` is shown to the person
+  and never typed by them (droidview: "llm_only is context the CLI injects; user_only is shown to the person,
+  never typed by them"); a message with `hookEventName` is a hook run logged as a message ("Hook runs are logged
+  as messages; they are not the conversation"). `hiddenFromUserViews: true` is skipped by the daemon's
+  `filterMessagesForUI`; `literalText: true` marks "user messages nobody typed into the session: an automation's
+  event its sender composed"; `sender` is "set on user messages another mission session sent; absent for the
+  human".
+- **Tool results ride in role `tool` messages** (corrected in round 28): the SDK's daemon `placeToolResult` makes a
+  message `{ role: "tool", content: [toolResult], parentId }` and its comment says "The messageId parameter names
+  the message that carries this result: a tool message, or a user message in an older transcript". droidview
+  0.1.3 only knew the older user-message carrier.
 - **Blocks** (Anthropic-shaped; the persisted message pool in the binary lists `text`, `thinking`, `signature`,
   `signatureProvider`, `durationMs`, `progressUpdate`, `input`, `thoughtSignature`, `toolUseId`, `content`,
   `isError`, `modelContent`, `displayContent`, `appIdentity`, `respondedBy`, `modelOnly`, `isStreaming`,
@@ -106,13 +116,18 @@ The binary's tool-name list (a contiguous string table): `StructuredOutput`, `An
 
 Input shapes read from the binary's tool descriptions and schema keys:
 
-- `Execute`: `{ command, description? (a 3-8 word summary), timeout? (seconds, default 60), background? }`
-  ("Run command in background without waiting for completion"). Its UI strings format a failure as "Command
-  failed (exit code: {{code}})" and "Exit code {{code}} ({{count}} lines output)"; a result text states `Exit
-  code N` / `exit code: N`.
+- `Execute`: `{ command, summary? (a 3-8 word summary), timeout? (seconds, default 60), riskLevel?,
+  riskLevelReason?, fireAndForget? }` — SDK 0.12.0 `ExecuteToolInputSchema` and the binary's keys (corrected in
+  round 28: there is no `description` or `background` field). `fireAndForget` is "Run command in background
+  without waiting for completion. The PID and temp log path are returned." A running job "returns launch text in
+  `output`, `exitCode: null`, and `pid`/`outputFile`"; one that "finishes during launch ... instead returns real
+  command output and exit status inline"; a timeout resolves with `exitCode: null`, `signal: 'TIMEOUT'`. The
+  result object also has `stoppedProcesses`, `outputBytes`, `desktopNote` (binary strings). Its UI strings format
+  a failure as "Command failed (exit code: {{code}})" and "Exit code {{code}} ({{count}} lines output)"; a
+  result text states `Exit code N` / `exit code: N`.
 - `Read`: `{ file_path, offset?, limit? }`.
-- `Create`: `{ file_path, content }` ("The path to the file for the new file", "The content to write to the
-  file").
+- `Create`: `{ file_path, content }` ("Writes a file to the local filesystem, overwriting if one exists ... For
+  partial changes, use Edit instead": a replacement of a file the session already read is not a new file).
 - `Edit`: `{ file_path, old_str, new_str, change_all? }` ("The path to the file to edit", "The exact text to find
   and replace in the file", "The text to replace the old_str with", "Whether to replace all occurrences (true)
   or just the first one (false). Defaults to false").
@@ -120,7 +135,8 @@ Input shapes read from the binary's tool descriptions and schema keys:
   File:` / `*** Update File:` / `*** Delete File:` / `*** Move to:` / `*** End Patch`, Codex's envelope).
 - `Grep`: `{ pattern, path?, glob_pattern?, output_mode? ("file_paths" | "content"), case_insensitive?,
   context_before?, context_after?, head_limit?, multiline?, fixed_string?, type? }`.
-- `Glob`, `LS`: file listing/search tools (`path`).
+- `Glob`: `{ patterns?, folder?, excludePatterns? }` (`folder`: "Absolute path to the directory to search in");
+  `LS`: `{ directory_path?, ignorePatterns? }` (SDK 0.12.0 input schemas; neither takes `path`).
 
 ## MCP config
 
@@ -158,3 +174,17 @@ The reader is `backend/src/droid-session.ts`; the writer edits `<home>/mcp.json`
   lineage (`callingSessionId` / `callingToolUseId`) are not read as sub-agents.
 - Kiro CLI, Windsurf/Devin CLI, Trae and QoderCN remain unread.
 - MCP Apps: none in 1.40.0.
+
+## QA corrections (round 28, 2026-12-23)
+
+Independent re-read of `@factory/cli` 1.40.0 and `@factory/droid-sdk` 0.12.0 found five divergences in the round-27
+reader and one in the home override; see `logs/2026-12-23-r28-atlas-qa-droid.md`:
+
+- Tool results arrive in `role: "tool"` messages (current daemon); the reader only read `role: "user"`.
+- Execute's input has `summary` and `fireAndForget`, not `description` / `background`.
+- Execute results can be the serialized `{ output, exitCode, signal, pid, outputFile }` object; exit codes also
+  appear as "Command failed (exit code: N)" and `"exitCode": N`.
+- `Glob` takes `folder` and `LS` takes `directory_path`, not `path`.
+- `Create` overwrites a file the session already read; a failed Create / ApplyPatch add is not a created file.
+- `FACTORY_HOME_OVERRIDE` replaces the user home (home is `<override>/.factory`), and Windows env names are
+  case-insensitive; `hiddenFromUserViews`, `literalText` and `sender` user messages are not the person's prompt.

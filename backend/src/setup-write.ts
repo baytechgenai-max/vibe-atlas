@@ -1092,7 +1092,7 @@ export function configFile(agent: WriteAgent, input: Pick<SetupInput, "platform"
       // Qoder CLI CN's user settings: $QODERCN_CONFIG_DIR, else $QODERCN_CLI_HOME or ~, joined with $QODERCN_CONFIG_DIR_NAME or .qoder-cn.
       return p.join(qodercnHomeFor(p, home, env), "settings.json");
     case "droid":
-      // Factory Droid CLI's user MCP file: ~/.factory/mcp.json, or $FACTORY_HOME_OVERRIDE/mcp.json when set.
+      // Factory Droid CLI's user MCP file: ~/.factory/mcp.json, or $FACTORY_HOME_OVERRIDE/.factory/mcp.json when set.
       return p.join(droidHomeFor(p, home, env), "mcp.json");
     case "opencode":
       return openCodeFile(p, options.global ? openCodeConfigDir(p, home, env) : input.project, options.exists);
