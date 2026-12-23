@@ -397,6 +397,8 @@ export class ClaudeTranscript {
     if (!session.cwd && str(entry.cwd)) session.cwd = str(entry.cwd);
     const message = entry.message as { content?: unknown } | undefined;
     const blocks = Array.isArray(message?.content) ? (message!.content as Record<string, unknown>[]) : [];
+    const resultCount = blocks.filter((b) => b && typeof b === "object" && b.type === "tool_result").length;
+    let resultIndex = 0;
     for (const block of blocks) {
       if (!block || typeof block !== "object") continue;
       if (block.type === "tool_use") {
@@ -408,6 +410,9 @@ export class ClaudeTranscript {
         const id = str(block.id);
         if (id) this.pending.set(id, { touch, input: this.options.light && touch.kind !== "edit" ? undefined : block.input });
       } else if (block.type === "tool_result") {
+        // Parallel tool calls put several results in one user entry, with `toolUseResult` an array in block order
+        // (Qoder CLI's `HO`, and recent Claude Code): take this block's own.
+        const result = blockResult(entry.toolUseResult, resultIndex++, resultCount);
         const id = str(block.tool_use_id);
         const call = id ? this.pending.get(id) : undefined;
         if (!call) continue;
@@ -417,14 +422,14 @@ export class ClaudeTranscript {
           // A failed Bash call's `toolUseResult` is a string too ("Error: Exit code 1\n..."): a second place for the exit code.
           // Qoder CLI's Bash and PowerShell results also carry a numeric `exitCode` there (PowerShell appends
           // "Exit code N" at the END of the result text, after its output).
-          runResult(call.touch, resultText(block.content), block.is_error === true, typeof entry.toolUseResult === "string" ? entry.toolUseResult : undefined, numericExitCode(entry.toolUseResult));
+          runResult(call.touch, resultText(block.content), block.is_error === true, typeof result === "string" ? result : undefined, numericExitCode(result));
           continue;
         }
         if (block.is_error === true) {
           call.touch.failed = true;
           continue;
         }
-        const patched = applyResult(call.touch, entry.toolUseResult, cwd);
+        const patched = applyResult(call.touch, result, cwd);
         if (call.touch.kind === "edit" && !patched) {
           const counts = inputCounts(call.touch.tool, call.input);
           if (counts) {
@@ -477,6 +482,15 @@ const NOT_STARTED = /^\s*(?:<tool_use_error>|\[(?:Tool call|Request) interrupted
  */
 const RAN_AND_FAILED = /^(?:npm (?:ERR!|error)|error: script ".*" exited with code|.*\bELIFECYCLE\b|.*: command not found|Traceback \(most recent call last\):)/m;
 
+/**
+ * One `tool_result` block's `toolUseResult`: a user entry with several results (parallel tool calls) carries an
+ * array in block order (Qoder CLI's `HO`, recent Claude Code); a single result is the value itself. An array that
+ * does not line up with the blocks is left as it was.
+ */
+function blockResult(result: unknown, index: number, count: number): unknown {
+  return count > 1 && Array.isArray(result) ? result[index] : result;
+}
+
 /** A shell result's numeric `exitCode` in `toolUseResult` (Qoder CLI writes it for Bash and PowerShell; 0 with an error is a signal, not an exit code). */
 function numericExitCode(result: unknown): number | undefined {
   if (!result || typeof result !== "object" || Array.isArray(result)) return undefined;
@@ -484,11 +498,21 @@ function numericExitCode(result: unknown): number | undefined {
   return typeof code === "number" && Number.isInteger(code) && code > 0 ? code : undefined;
 }
 
-/** An exit code at the end of a result: Qoder CLI's PowerShell result text ends with "Exit code N" (after stdout and stderr). */
+/**
+ * An exit code at the end of a result: Qoder CLI's PowerShell result text ends with "Exit code N" after its
+ * stdout and stderr, followed only by its own footer lines ("Signal: X", "[Command was interrupted]",
+ * "Full output (...) saved to: ..."). Read from the end, skipping those footers: output before them can quote an
+ * exit code of its own, and a run that only has a "Signal:" footer has no exit code.
+ */
 function tailExitCode(text: string): number | undefined {
-  if (text.length <= 400) return undefined;
-  const m = /(?:^|\n)[ \t]*(?:Error:[ \t]*)?Exit code:?[ \t]+(\d+)\b/.exec(text.slice(-1000));
-  return m ? Number(m[1]) : undefined;
+  const lines = text.slice(-1000).split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!.trim();
+    if (line === "" || /^Signal: /.test(line) || line === "[Command was interrupted]" || /^Full output \(.*\) saved to: /.test(line)) continue;
+    const m = /^(?:Error:[ \t]*)?Exit code:?[ \t]+(\d+)\b/.exec(line);
+    return m ? Number(m[1]) : undefined;
+  }
+  return undefined;
 }
 
 /**
@@ -498,6 +522,8 @@ function tailExitCode(text: string): number | undefined {
  * An error result with no exit code ran and failed when its output says so: a test runner's
  * summary, or a failure line of npm or the shell. Anything else did not run (the safe side: a
  * refusal is never reported as a failed test run).
+ * Qoder CLI's PowerShell result text puts its exit code at the END ("Exit code N", after stdout and stderr), so
+ * for that tool the tail is read before the head (the output can quote an exit code of its own).
  * A command that runs tests also gets the test runner's own verdict from the end of its output.
  * @param also - another copy of the result that may state the exit code (Claude Code's `toolUseResult` string).
  * @param exitCode - the result's numeric exit code when it has one (Qoder CLI's `toolUseResult.exitCode`).
@@ -508,7 +534,8 @@ export function runResult(touch: Touch, text: string, isError: boolean, also?: s
   const verdict = tests ? testSummary(text) : undefined;
   if (isError) {
     touch.failed = true;
-    const code = (exitCode !== undefined && exitCode > 0 ? exitCode : undefined) ?? exitCodeIn(text) ?? (also !== undefined ? exitCodeIn(also) : undefined) ?? tailExitCode(text);
+    const head = exitCodeIn(text) ?? (also !== undefined ? exitCodeIn(also) : undefined);
+    const code = (exitCode !== undefined && exitCode > 0 ? exitCode : undefined) ?? (touch.tool === "PowerShell" ? tailExitCode(text) ?? head : head ?? tailExitCode(text));
     if (code !== undefined) touch.exit = code;
     else if (NOT_STARTED.test(text)) touch.notRun = true;
     else if (/timed out/i.test(text.slice(0, 300))) touch.timedOut = true;

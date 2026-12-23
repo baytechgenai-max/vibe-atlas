@@ -715,3 +715,77 @@ describe("Qoder CLI path and listing edges: NFC slugs, session file names, newer
   });
 });
 
+// Qoder CLI's PowerShell result text is `stdout:\n…\nstderr:\n…\nExit code N` — the code is at the END, after the
+// output (which can itself quote an exit code), and the CLI adds footer lines after it (`Signal: X`,
+// `[Command was interrupted]`, `Full output (…) saved to: …`). A user entry holding parallel tool results carries
+// `toolUseResult` as an array in block order (`HO`, and recent Claude Code): each block reads its own.
+describe("Qoder CLI shell results: PowerShell tail footers and parallel tool results (toolUseResult array)", () => {
+  const ROOT3 = path.resolve(path.sep, "work", "qoder-shell2");
+  const SID3 = "e5f6a7b8-9c0d-4e1f-8a2b-3c4d5e6f7a8b";
+  const long = Array.from({ length: 80 }, (_, i) => `compiling module ${i} ................ ok`).join("\n");
+  const rec = (uuid: string, type: "user" | "assistant", content: unknown, extra: Args = {}, seconds = 0) => {
+    const base = { uuid, parentUuid: null, sessionId: SID3, cwd: ROOT3, timestamp: at(seconds), version: "1.2.3", userType: "external", isSidechain: false, ...extra };
+    return type === "assistant"
+      ? { ...base, type, message: { id: `msg_${uuid}`, type: "message", role: "assistant", model: "qoder-pro", stop_reason: "tool_use", content } }
+      : { ...base, type, message: { role: "user", content } };
+  };
+  const ps = (uuid: string, id: string, content: string, seconds: number, extra: Args = {}) =>
+    rec(uuid, "user", [{ type: "tool_result", tool_use_id: id, is_error: true, content }], extra, seconds);
+  const records = [
+    rec("u1", "user", "Build it", {}, 0),
+    // A sub-agent's text (no toolUseResult): stdout quotes "Exit code 3", the real code at the end is 2.
+    rec("a1", "assistant", [use("p1", "PowerShell", { command: "npm run build" })], {}, 1),
+    ps("r1", "p1", `stdout:\nExit code 3\n${long}\nstderr:\n(empty)\nExit code 2`, 2),
+    // The code followed by the CLI's footer lines: Signal, interrupted, saved output.
+    rec("a2", "assistant", [use("p2", "PowerShell", { command: "npm run build" })], {}, 3),
+    ps("r2", "p2", `stdout:\n${long}\nstderr:\n(empty)\nExit code 2\nSignal: SIGTERM`, 4),
+    rec("a3", "assistant", [use("p3", "PowerShell", { command: "npm run build" })], {}, 5),
+    ps("r3", "p3", `stdout:\n${long}\nstderr:\n(empty)\nExit code 2\n[Command was interrupted]`, 6),
+    rec("a4", "assistant", [use("p4", "PowerShell", { command: "npm run build" })], {}, 7),
+    ps("r4", "p4", `stdout:\n${long}\nstderr:\n(empty)\nExit code 2\nFull output (1.2 MB) saved to: /tmp/qoder/output.txt`, 8),
+    // Killed by a signal only: stdout ends with a line that reads like an exit code, but there is none.
+    rec("a5", "assistant", [use("p5", "PowerShell", { command: "npm run build" })], {}, 9),
+    ps("r5", "p5", `stdout:\n${long}\nExit code 3\nstderr:\n(empty)\nSignal: SIGKILL`, 10),
+    // Parallel calls in one assistant message: one user entry, two tool_result blocks, toolUseResult an array.
+    rec("a6", "assistant", [use("p6", "PowerShell", { command: "npm run build" }), use("g6", "Grep", { pattern: "sum", path: ROOT3 }), use("e6", "Edit", { file_path: path.join(ROOT3, "src/sum.ts"), old_string: "a", new_string: "b" })], {}, 11),
+    rec(
+      "r6",
+      "user",
+      [
+        { type: "tool_result", tool_use_id: "p6", is_error: true, content: `stdout:\n${long}\nstderr:\n(empty)\nExit code 2` },
+        { type: "tool_result", tool_use_id: "g6", content: "src/sum.ts:1:function sum" },
+        { type: "tool_result", tool_use_id: "e6", content: "The file src/sum.ts has been updated." },
+      ],
+      {
+        toolUseResult: [
+          { stdout: long, stderr: "", interrupted: false, exitCode: 2, isError: true },
+          { filenames: ["src/sum.ts", "tests/sum.test.ts"] },
+          { type: "update", filePath: path.join(ROOT3, "src/sum.ts"), oldString: "a", newString: "b", originalFile: "a", structuredPatch: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 3, lines: ["-a", "+b", "+c", "+d"] }] },
+        ],
+      },
+      12,
+    ),
+  ];
+  const session = parseClaudeTranscript(jsonl(records), ROOT3);
+  session.agent = "qoder";
+  const runs = session.touches.filter((t) => t.kind === "run");
+
+  test("PowerShell reads the exit code at the end, past the CLI's footer lines, not an exit code quoted in the output", () => {
+    expect(runs.map((t) => [t.command, t.exit, t.failed, t.notRun])).toEqual([
+      ["npm run build", 2, true, undefined],
+      ["npm run build", 2, true, undefined],
+      ["npm run build", 2, true, undefined],
+      ["npm run build", 2, true, undefined],
+      ["npm run build", undefined, true, true],
+      ["npm run build", 2, true, undefined],
+    ]);
+  });
+
+  test("parallel tool results: each block reads its own toolUseResult (PowerShell exit code, Grep files, Edit patch)", () => {
+    const grep = session.touches.find((t) => t.tool === "Grep")!;
+    expect(grep.listed).toBe(true);
+    expect(grep.paths.map((p) => path.relative(ROOT3, p))).toEqual(["src/sum.ts", "tests/sum.test.ts"]);
+    const edit = session.touches.find((t) => t.tool === "Edit")!;
+    expect([edit.added, edit.removed]).toEqual([3, 1]);
+  });
+});
