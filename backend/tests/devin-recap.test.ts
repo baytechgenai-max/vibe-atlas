@@ -177,7 +177,7 @@ describe("Devin CLI paths and names, per system", () => {
 
   test("--agent devin is accepted; the unknown-agent message names it; setup --write devin parses", () => {
     expect(parseArgs(["recap", "--agent", "devin"], {})).toMatchObject({ agent: "devin" });
-    expect(() => parseArgs(["recap", "--agent", "trae"], {})).toThrow(/codebuff, jcode, qoder, droid or devin/);
+    expect(() => parseArgs(["recap", "--agent", "trae"], {})).toThrow(/codebuff, jcode, qoder, qodercn, droid or devin/);
     expect(parseArgs(["setup", "--write", "devin"], {})).toMatchObject({ setupWrite: { action: "write", agent: "devin" } });
     expect(parseArgs(["setup", "--remove", "devin"], {})).toMatchObject({ setupWrite: { action: "remove", agent: "devin" } });
   });
@@ -283,7 +283,7 @@ describe("Devin CLI sessions on disk: the file store (DEVIN_SESSION_STORE=files)
     expect(text).toContain("Devin CLI");
     expect(text).toContain("Handle empty arguments");
     const none = await unguarded(() => listSessions([path.join(tmp, "elsewhere")], { agent: "devin", limit: 20, env }));
-    expect(sessionsText(none, "elsewhere")).toContain("Qoder CLI, Factory Droid CLI or Devin CLI session found for elsewhere");
+    expect(sessionsText(none, "elsewhere")).toContain("Qoder CLI, Qoder CLI CN, Factory Droid CLI or Devin CLI session found for elsewhere");
   });
 
   test("DEVIN_SESSIONS_DIR moves the data folder (cli/sessions under it); XDG_DATA_HOME/devin too", async () => {

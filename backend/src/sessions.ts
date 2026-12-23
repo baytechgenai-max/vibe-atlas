@@ -145,7 +145,7 @@ export async function findSessions(dirs: readonly string[], agent: AgentChoice =
     want("droid") ? findDroidSessions(dirs, env) : [],
     want("devin") ? findDevinSessions(dirs, env) : [],
   ]);
-  return [...claude, ...codex, ...interpreter, ...cursor, ...gemini, ...opencode, ...mimocode, ...copilot, ...cline, ...roo, ...kilo, ...aider, ...zed, ...continueSessions, ...vscode, ...goose, ...qwen, ...kimi, ...crush, ...openhands, ...codewhale, ...omp, ...forge, ...pi, ...janus, ...reasonix, ...freehand, ...deepcode, ...vibe, ...amazonq, ...codebuff, ...jcode, ...qoder, ...qodercn, ...droid].sort((a, b) => b.modified - a.modified);
+  return [...claude, ...codex, ...interpreter, ...cursor, ...gemini, ...opencode, ...mimocode, ...copilot, ...cline, ...roo, ...kilo, ...aider, ...zed, ...continueSessions, ...vscode, ...goose, ...qwen, ...kimi, ...crush, ...openhands, ...codewhale, ...omp, ...forge, ...pi, ...janus, ...reasonix, ...freehand, ...deepcode, ...vibe, ...amazonq, ...codebuff, ...jcode, ...qoder, ...qodercn, ...droid, ...devin].sort((a, b) => b.modified - a.modified);
 }
 
 /**
