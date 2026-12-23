@@ -28,7 +28,10 @@
  * `<slug>` is the folder the session ran in with every character that is not an ASCII letter or digit turned
  * into `-` (`Dg()`), with no lower-casing. Over 200 characters, it is the first 200 of that, `-`, and
  * `Math.abs(h).toString(36)` where `h = 33 * h ^ code` starts at 5381 (int32 arithmetic, as JavaScript does it).
- * A session's id is its file name (a UUID).
+ * The CLI's working folder is `realpathSync(...).normalize("NFC")` (`dS()` / `tJ()`), so the slug is taken from
+ * the NFC form: a decomposed accent is one character (one `-`) there and would be two on a raw string. A
+ * session's id is its file name: `[A-Za-z0-9][A-Za-z0-9._-]*` without `..` (`CEe()`; the CLI's listing skips
+ * any other `.jsonl` in the project folder).
  *
  * A transcript is Claude Code's JSONL: `type` user/assistant/system/attachment/summary/custom-title/ai-title/…,
  * `uuid`, `parentUuid`, `sessionId`, `cwd`, `timestamp`, `version`, `userType`, `isSidechain`, and `message`
@@ -39,8 +42,9 @@
  * `workspace-directories`, `runtime-config`, `mode`, `content-replacement`, `file-history-snapshot`,
  * `token-stats`, `active-leaf`, `relocated`, `worktree-state`) carry `sessionId` and no `uuid`, and a resumed,
  * forked or relocated transcript can open with them. One record may be up to 8 MB, and a torn line (a crash
- * mid-write) is skipped by the CLI's reader. Sub-agents' files hold the same records with `isSidechain: true`
- * and an `agentId`, under the session's own folder.
+ * mid-write) or a record kind the CLI's reader does not know is skipped there, not fatal to the session.
+ * Sub-agents' files hold the same records with `isSidechain: true` and an `agentId`, under the session's own
+ * folder.
  *
  * Tools (the bundle's tool-name constants): `Read`, `Write`, `Edit`, `NotebookEdit`, `Glob`, `Grep`, `Bash`,
  * `PowerShell` (the shell tool on Windows, `{ command }` like Bash; its result text ends in `Exit code N`
@@ -101,7 +105,7 @@ export function qoderConfigDirName(env: Env = process.env): string {
  */
 export function qoderHomeDir(env: Env = process.env, platform: NodeJS.Platform = process.platform, home = homeOf(env, platform)): string {
   const ours = env.VIBE_ATLAS_QODER_DIR || process.env.VIBE_ATLAS_QODER_DIR;
-  if (ours) return path.resolve(ours);
+  if (ours) return path.resolve(ours).normalize("NFC");
   const p = platformPath(platform);
   const full = env.QODER_CONFIG_DIR;
   if (full) return p.resolve(full).normalize("NFC");
@@ -117,10 +121,11 @@ const SLUG_MAX = 200;
  * `h = 33 * h ^ code` from 5381.
  */
 export function qoderProjectSlug(dir: string): string {
-  const flat = dir.replace(/[^A-Za-z0-9]/g, "-");
+  const nfc = dir.normalize("NFC");
+  const flat = nfc.replace(/[^A-Za-z0-9]/g, "-");
   if (flat.length <= SLUG_MAX) return flat;
   let h = 5381;
-  for (let i = 0; i < dir.length; i++) h = (33 * h) ^ dir.charCodeAt(i);
+  for (let i = 0; i < nfc.length; i++) h = (33 * h) ^ nfc.charCodeAt(i);
   return `${flat.slice(0, SLUG_MAX)}-${Math.abs(h).toString(36)}`;
 }
 
@@ -180,11 +185,11 @@ async function looksLikeTranscript(file: string): Promise<boolean> {
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return "skip";
       const r = parsed as Record<string, unknown>;
       const type = typeof r.type === "string" ? r.type : undefined;
-      if (type !== undefined && (MESSAGE_RECORD_TYPES.has(type) || METADATA_RECORD_TYPES.has(type))) {
-        const kind = recordKind(r);
-        return kind === "message" ? "message" : "skip";
-      }
-      return "foreign";
+      // A record with no `type` key at all is not Qoder CLI's (another tool's JSONL); a record kind the CLI's
+      // reader does not know is skipped there too, so a transcript from a newer CLI still reads.
+      if (!("type" in r)) return "foreign";
+      if (type === undefined || (!MESSAGE_RECORD_TYPES.has(type) && !METADATA_RECORD_TYPES.has(type))) return "skip";
+      return recordKind(r) === "message" ? "message" : "skip";
     };
     for (;;) {
       const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
@@ -212,16 +217,23 @@ async function looksLikeTranscript(file: string): Promise<boolean> {
   }
 }
 
-/** A project's session files in its folder, newest first (the CLI's own listing order: mtime); empty or foreign files are skipped. */
+/** Whether a session file's name (without `.jsonl`) is one Qoder CLI's listing takes (`CEe()` in the bundle). */
+function validSessionId(id: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id) && !id.includes("..");
+}
+
+/** A project's session files in its folder, newest first (the CLI's own listing order: mtime); empty, foreign or oddly named files are skipped. */
 async function listProject(folder: string): Promise<{ id: string; file: string; modified: number }[]> {
   const out: { id: string; file: string; modified: number }[] = [];
   for (const entry of await fs.readdir(folder).catch(() => [] as string[])) {
-    if (!entry.endsWith(".jsonl") || entry === ".jsonl") continue;
+    if (!entry.endsWith(".jsonl")) continue;
+    const id = entry.slice(0, -".jsonl".length);
+    if (!validSessionId(id)) continue;
     const file = path.join(folder, entry);
     const stat = await fs.stat(file).catch(() => null);
     if (!stat?.isFile() || stat.size === 0) continue;
     if (!(await looksLikeTranscript(file))) continue;
-    out.push({ id: entry.slice(0, -".jsonl".length), file, modified: stat.mtimeMs });
+    out.push({ id, file, modified: stat.mtimeMs });
   }
   return out.sort((a, b) => b.modified - a.modified || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
 }
@@ -230,7 +242,8 @@ async function listProject(folder: string): Promise<{ id: string; file: string; 
 export async function findQoderSessions(dirs: readonly string[], env: Env = process.env): Promise<SessionFile[]> {
   const home = qoderHomeDir(env);
   const found = new Map<string, SessionFile>();
-  for (const dir of new Set(dirs.map((d) => path.resolve(d)))) {
+  // The CLI's working folder is NFC (`dS()`): a decomposed spelling of the same folder is the same project.
+  for (const dir of new Set(dirs.map((d) => path.resolve(d).normalize("NFC")))) {
     const folder = qoderProjectDir(home, dir);
     for (const s of await listProject(folder)) {
       if (!found.has(s.file)) found.set(s.file, { id: s.id, file: s.file, modified: s.modified, agent: "qoder", cwd: dir });
@@ -241,19 +254,21 @@ export async function findQoderSessions(dirs: readonly string[], env: Env = proc
 
 /**
  * Whether a file is a Qoder CLI transcript: a transcript with a message record (see {@link looksLikeTranscript}),
- * in `<home>/projects/<slug>/` (one level below `projects`). Qoder's records are Claude Code's, so the folder is
- * the only tell; a Qoder transcript copied elsewhere reads as Claude Code's (the same parser). A file under the
- * folder that is not such a transcript (an empty file, metadata only, other JSON) is not one.
+ * named like a session (`CEe()`), in `<home>/projects/<slug>/` (one level below `projects`). Qoder's records are
+ * Claude Code's, so the folder is the only tell; a Qoder transcript copied elsewhere reads as Claude Code's (the
+ * same parser). A file under the folder that is not such a transcript (an empty file, metadata only, other JSON)
+ * is not one. Paths are compared NFC-normalized, as the CLI compares them (`uAo()`).
  */
 export async function isQoderSession(file: string, env: Env = process.env): Promise<boolean> {
   const home = qoderHomeDir(env);
-  const resolved = path.resolve(file);
-  const projects = path.resolve(home, "projects");
+  const given = path.resolve(file);
+  const resolved = given.normalize("NFC");
+  const projects = path.resolve(home, "projects").normalize("NFC");
   const rel = path.relative(projects, resolved);
   if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) return false;
   const parts = rel.split(path.sep);
-  if (parts.length !== 2 || parts[0] === "" || !parts[1]!.endsWith(".jsonl") || parts[1] === ".jsonl") return false;
-  return looksLikeTranscript(resolved);
+  if (parts.length !== 2 || parts[0] === "" || !parts[1]!.endsWith(".jsonl") || !validSessionId(parts[1]!.slice(0, -".jsonl".length))) return false;
+  return looksLikeTranscript(given);
 }
 
 /** The folder a transcript ran in: the first `"cwd"` in its first 256 KB. */

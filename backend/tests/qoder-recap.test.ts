@@ -242,8 +242,9 @@ describe("Qoder CLI paths and names, per system", () => {
     expect(qoderHomeDir({ HOME: "/home/ana", QODER_CONFIG_DIR: "rel/cfg" }, "linux")).toBe(P.resolve("rel/cfg"));
     expect(qoderHomeDir({ HOME: "/home/ana", QODER_CLI_HOME: "rel/base", QODER_CONFIG_DIR_NAME: "cfg" }, "linux")).toBe(P.join("rel/base", "cfg"));
     });
-    // VIBE_ATLAS_QODER_DIR (ours) wins, for tests and unusual installs.
+    // VIBE_ATLAS_QODER_DIR (ours) wins, for tests and unusual installs; it is NFC-normalized too.
     expect(qoderHomeDir({ HOME: "/home/ana", VIBE_ATLAS_QODER_DIR: "/tmp/q" }, "linux")).toBe(path.resolve("/tmp/q"));
+    expect(qoderHomeDir({ HOME: "/home/ana", VIBE_ATLAS_QODER_DIR: "/tmp/e\u0301quipe" }, "linux")).toBe("/tmp/\u00e9quipe");
   });
 
   test("the folder name: valid names kept (NFC), refused names fall back to .qoder", () => {
@@ -445,6 +446,12 @@ describe("Qoder CLI transcript edges: metadata-first files, long first records, 
     { type: "runtime-config", sessionId: META, timestamp: T0, model: "qoder-pro" },
     { type: "mode", sessionId: META, mode: "normal" },
     { type: "tag", sessionId: META, tag: "release" },
+    { type: "relocated", sessionId: META, relocatedCwd: repo },
+    { type: "worktree-state", sessionId: META, worktreeSession: null },
+    { type: "token-stats", sessionId: META, promptTokenCount: 1200, timestamp: T0 },
+    { type: "content-replacement", sessionId: META, replacements: [] },
+    { type: "file-history-snapshot", messageId: "mu1", snapshot: { trackedFileBackups: {} }, isSnapshotUpdate: false },
+    { type: "active-leaf", sessionId: META, leafUuid: "ma1", explicit: false, timestamp: T0 },
     { type: "last-prompt", sessionId: META, lastPrompt: "Fix the rounding" },
     prompt("mu1", "Fix the rounding", 0, META),
     call("ma1", "mc1", "Read", { file_path: path.join(repo, "src/sum.ts") }, 1, META),
@@ -632,3 +639,79 @@ describe("Qoder CLI sub-agent PowerShell results (no toolUseResult)", () => {
     expect(recap.checks.map((c) => `${c.kind}:${c.outcome}:${c.why}`)).toEqual(["build:fail:exit code 2"]);
   });
 });
+
+// Qoder CLI's working folder is `realpathSync(...).normalize("NFC")` (`dS()` / `tJ()`), so the project slug is
+// taken from the NFC spelling and a decomposed folder is the same project; the CLI's listing only takes session
+// files named `[A-Za-z0-9][A-Za-z0-9._-]*` without `..` (`CEe()`), and its reader skips record kinds it does not
+// know (a newer CLI's new metadata) instead of failing the transcript.
+describe("Qoder CLI path and listing edges: NFC slugs, session file names, newer record kinds", () => {
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-qoder-nfc-")));
+  const home = path.join(tmp, "jos\u00e9", ".qoder");
+  const homeNfd = path.join(tmp, "jose\u0301", ".qoder");
+  const repo = path.join(tmp, "work", "Caf\u00e9");
+  const repoNfd = path.join(tmp, "work", "Cafe\u0301");
+  const SID = "c3d4e5f6-7a8b-4c9d-8e0f-1a2b3c4d5e6f";
+  const NEWER = "d4e5f6a7-8b9c-4d0e-9f1a-2b3c4d5e6f7a";
+  fs.mkdirSync(repo, { recursive: true });
+  const folder = path.join(home, "projects", qoderProjectSlug(repo));
+  fs.mkdirSync(folder, { recursive: true });
+  const msg = (uuid: string, sid: string) => JSON.stringify({ uuid, parentUuid: null, sessionId: sid, cwd: repo, timestamp: at(0), version: "1.2.3", userType: "external", isSidechain: false, type: "user", message: { role: "user", content: "hi" } });
+  fs.writeFileSync(path.join(folder, `${SID}.jsonl`), msg("u1", SID) + "\n");
+  // A newer CLI's record kind first: the bundle's reader skips unknown kinds; the session still reads.
+  fs.writeFileSync(path.join(folder, `${NEWER}.jsonl`), jsonl([{ type: "future-metadata", sessionId: NEWER, x: 1 }, JSON.parse(msg("u2", NEWER))]));
+  // Names the CLI's listing refuses (`CEe`), and one it keeps.
+  for (const name of [".hidden", "bad name", "a..b"]) fs.writeFileSync(path.join(folder, `${name}.jsonl`), msg("u3", name));
+  fs.writeFileSync(path.join(folder, "notes.jsonl"), msg("u4", "notes"));
+  const envHome = { HOME: path.join(tmp, "jose\u0301") };
+  afterAll(() => removeTempDir(tmp));
+
+  test("the project slug is the CLI's: taken from the NFC spelling, so a decomposed folder maps to the same folder", () => {
+    expect(qoderProjectSlug("/work/Caf\u00e9")).toBe("-work-Caf-");
+    expect(qoderProjectSlug("/work/Cafe\u0301")).toBe("-work-Caf-");
+    const long = "/" + "a".repeat(150) + "/Caf\u00e9/" + "b".repeat(60);
+    expect(qoderProjectSlug(long.normalize("NFD"))).toBe(qoderProjectSlug(long));
+  });
+
+  test("findQoderSessions finds the session from the NFC or the decomposed spelling of the folder, and from an NFC or decomposed home", async () => {
+    const env = { VIBE_ATLAS_QODER_DIR: home };
+    expect((await findQoderSessions([repo], env)).map((s) => s.id).sort()).toEqual([SID, NEWER, "notes"].sort());
+    expect((await findQoderSessions([repoNfd], env)).map((s) => s.id).sort()).toEqual([SID, NEWER, "notes"].sort());
+    // HOME as the OS spells it (decomposed) is NFC-normalized like si(): the session is still found.
+    expect((await unguarded(() => findQoderSessions([repo], envHome))).map((s) => s.id).sort()).toEqual([SID, NEWER, "notes"].sort());
+    // VIBE_ATLAS_QODER_DIR given decomposed points at the same home.
+    expect((await unguarded(() => findQoderSessions([repo], { VIBE_ATLAS_QODER_DIR: homeNfd }))).map((s) => s.id).sort()).toEqual([SID, NEWER, "notes"].sort());
+  });
+
+  test("isQoderSession compares paths NFC-normalized: a decomposed spelling of the same file is Qoder's", async () => {
+    const file = path.join(folder, `${SID}.jsonl`);
+    expect(await isQoderSession(file, { VIBE_ATLAS_QODER_DIR: home })).toBe(true);
+    expect(await unguarded(() => isQoderSession(file, { VIBE_ATLAS_QODER_DIR: homeNfd }))).toBe(true);
+    expect(await unguarded(() => isQoderSession(file, envHome))).toBe(true);
+    // On a file system that treats the two spellings as one file (macOS), the decomposed path is the same file.
+    if (fs.existsSync(file.normalize("NFD"))) {
+      expect(await unguarded(() => isQoderSession(file.normalize("NFD"), envHome))).toBe(true);
+      expect(await unguarded(() => agentOfFile(file.normalize("NFD"), envHome))).toBe("qoder");
+    }
+    expect(await unguarded(() => agentOfFile(file, envHome))).toBe("qoder");
+  });
+
+  test("the CLI's listing takes only session-named .jsonl files (no leading dot, no space, no '..')", async () => {
+    const env = { VIBE_ATLAS_QODER_DIR: home };
+    for (const name of [".hidden", "bad name", "a..b"]) {
+      expect(await isQoderSession(path.join(folder, `${name}.jsonl`), env)).toBe(false);
+    }
+    expect(await isQoderSession(path.join(folder, "notes.jsonl"), env)).toBe(true);
+  });
+
+  test("a record kind the CLI's reader does not know at the front is skipped, not fatal", async () => {
+    const env = { VIBE_ATLAS_QODER_DIR: home };
+    const file = path.join(folder, `${NEWER}.jsonl`);
+    expect(await isQoderSession(file, env)).toBe(true);
+    expect(await agentOfFile(file, env)).toBe("qoder");
+    // A JSONL of records with no `type` at all is still no session.
+    const plain = path.join(folder, "plain.jsonl");
+    fs.writeFileSync(plain, jsonl([{ hello: "world" }, { foo: 1 }]));
+    expect(await isQoderSession(plain, env)).toBe(false);
+  });
+});
+
