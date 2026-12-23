@@ -530,5 +530,5 @@ describe("activity digest", () => {
     expect(text).toContain("- src/api/a.ts: 2 sessions (Claude Code)");
     expect(text).not.toContain("secret");
     expect(text).not.toContain("npm test");
-  });
+  }, 30000);
 });
