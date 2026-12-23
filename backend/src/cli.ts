@@ -3,7 +3,7 @@
  */
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open" | "recap" | "sessions" | "setup";
+  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "setup";
   /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). */
   session?: string;
   /** `recap --export <file>`: also write the recap as one self-contained HTML file (`.md`: GitHub Markdown). */
@@ -14,6 +14,8 @@ export interface CliOptions {
   prompts?: boolean;
   /** `sessions --limit <n>` / `--all` (Infinity): how many rows. */
   limit?: number;
+  /** `timeline --days <n>`: only sessions that were running in the last N days. */
+  days?: number;
   /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's, Gemini CLI's, OpenCode's, MiMo Code's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's, Aider's, Zed's, Continue's, VS Code Copilot Chat's, Goose's, Qwen Code's, Kimi CLI's, Crush's, OpenHands's and Codewhale's, oh-my-pi's, Forge's, pi's, Janus's and FreeHand's). */
   agent?: "claude-code" | "codex" | "open-interpreter" | "cursor" | "gemini" | "opencode" | "mimocode" | "copilot" | "cline" | "roo" | "kilo" | "aider" | "zed" | "continue" | "vscode" | "goose" | "qwen" | "kimi" | "crush" | "openhands" | "codewhale" | "omp" | "forge" | "pi" | "janus" | "reasonix" | "freehand" | "deepcode" | "vibe" | "amazon-q" | "codebuff" | "jcode" | "qoder" | "qodercn" | "droid" | "devin";
   /** `setup --write <agent>` / `--remove <agent>`: change that agent's config (`setup-write.ts`). */
@@ -90,6 +92,10 @@ Usage:
                                   your prompt; the prompt itself only with --prompts); --limit <n>
                                   (default 20) or --all, --json,
                                   --agent claude|codex|open-interpreter|cursor|gemini|opencode|mimocode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|janus|freehand|deepcode|vibe|amazon-q|codebuff|jcode|qoder|qodercn|droid|devin, --open to browse them on the map
+  vibe-atlas timeline [dir]       every agent session recorded for a folder as a day-by-day activity
+                                  timeline, oldest first: time range, agent, title, prompts, files
+                                  changed, commands, and a marker when a session overlapped another
+                                  agent's session (--days N, --agent ..., --json)
   vibe-atlas recap [dir] <n|id>   recap session number n from that list (or an id prefix)
   vibe-atlas recap --export <file.html|file.md>
                                   also write the recap and its replay as one HTML file to share,
@@ -372,6 +378,13 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         options.exportFile = value;
         break;
       }
+      case "--days": {
+        const value = argv[++i];
+        const parsed = Number(value);
+        if (!value || !Number.isInteger(parsed) || parsed < 1 || parsed > 36500) throw new UsageError("--days needs a whole number of days (1 or more).");
+        options.days = parsed;
+        break;
+      }
       case "--markdown": options.markdown = true; break;
       case "--git": options.git = true; break;
       case "--since": {
@@ -509,7 +522,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       options.session = picked;
     }
     options.dir = rest.length === 2 || picked === undefined ? rest[0] : undefined;
-  } else if (command === "scan" || command === "open" || command === "sessions" || command === "setup") {
+  } else if (command === "scan" || command === "open" || command === "sessions" || command === "timeline" || command === "setup") {
     options.command = command;
     options.dir = positional[1];
     if (positional.length > 2) throw new UsageError(`unexpected argument ${positional[2]}.`);
@@ -537,8 +550,14 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   if (options.head !== undefined && options.base === undefined) throw new UsageError("--head needs --base: the pull request's commits are base..head.");
   if (options.base !== undefined && options.since !== undefined) throw new UsageError("--base reads a range of commits and --since a time window; use one.");
   if (options.markdown && options.json) throw new UsageError("--markdown and --json each print the whole recap; use one.");
-  if ((options.openMap || options.agent) && options.command !== "recap" && !listing) {
-    throw new UsageError("--open and --agent apply only to recap and sessions.");
+  if (options.openMap && options.command !== "recap" && !listing) {
+    throw new UsageError("--open applies only to recap and sessions.");
+  }
+  if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline") {
+    throw new UsageError("--agent applies only to recap, sessions and timeline.");
+  }
+  if (options.days !== undefined && options.command !== "timeline") {
+    throw new UsageError("--days applies only to timeline.");
   }
   if ((options.prompts || options.limit !== undefined) && !listing) {
     throw new UsageError("--prompts, --limit and --all apply only to sessions.");

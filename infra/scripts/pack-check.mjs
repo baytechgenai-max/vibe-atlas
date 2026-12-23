@@ -135,7 +135,7 @@ try {
       check(init.serverInfo?.name === "vibe-atlas" && init.serverInfo?.version === server.version, "initialize: server name and version", init.serverInfo);
       const { tools } = await client.request("tools/list");
       const names = tools.map((t) => t.name).sort();
-      check(JSON.stringify(names) === JSON.stringify(["atlas_data", "file_preview", "get_hotspots", "highlight_files", "session_recap", "show_atlas"]), "tools/list: six tools", names);
+      check(JSON.stringify(names) === JSON.stringify(["atlas_data", "file_preview", "get_hotspots", "highlight_files", "session_recap", "session_timeline", "show_atlas"]), "tools/list: seven tools", names);
       const appOnly = tools.filter((t) => t._meta?.ui?.visibility?.includes("app") && !t._meta.ui.visibility.includes("model")).map((t) => t.name).sort();
       check(JSON.stringify(appOnly) === JSON.stringify(["atlas_data", "file_preview"]), "tools/list: the view-only tools are hidden from the model", appOnly);
       const uri = tools.find((t) => t.name === "show_atlas")?._meta?.ui?.resourceUri;

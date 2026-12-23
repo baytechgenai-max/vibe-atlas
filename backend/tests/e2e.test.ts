@@ -86,7 +86,7 @@ describe("MCP server over stdio", () => {
   test("lists tools with MCP Apps metadata", async () => {
     const { tools } = await client.listTools();
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
-    expect([...byName.keys()].sort()).toEqual(["atlas_data", "file_preview", "get_hotspots", "highlight_files", "session_recap", "show_atlas"]);
+    expect([...byName.keys()].sort()).toEqual(["atlas_data", "file_preview", "get_hotspots", "highlight_files", "session_recap", "session_timeline", "show_atlas"]);
 
     const ui = (name: string) => (byName.get(name)?._meta as { ui?: { resourceUri?: string; visibility?: string[] } } | undefined)?.ui;
     expect(ui("show_atlas")?.resourceUri).toBe(RESOURCE_URI);
@@ -252,7 +252,7 @@ describe("MCP server over Streamable HTTP", () => {
     try {
       const { tools } = await client.listTools();
       expect(tools.map((tool) => tool.name).sort()).toEqual([
-        "atlas_data", "file_preview", "get_hotspots", "highlight_files", "session_recap", "show_atlas",
+        "atlas_data", "file_preview", "get_hotspots", "highlight_files", "session_recap", "session_timeline", "show_atlas",
       ]);
       const result = (await client.callTool({ name: "show_atlas", arguments: { color_by: "age" } })) as ToolResult;
       expect(result.isError).toBeFalsy();
@@ -409,7 +409,7 @@ describe("MCP over HTTP with an allowed origin (token generated)", () => {
     const client = new Client({ name: "vibe-atlas-e2e-http-token", version: "0.0.0" });
     await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
     try {
-      expect((await client.listTools()).tools.length).toBe(6);
+      expect((await client.listTools()).tools.length).toBe(7);
       const result = (await client.callTool({ name: "file_preview", arguments: { file: "README.md" } })) as ToolResult;
       expect(result.isError).toBeFalsy();
     } finally {
@@ -920,6 +920,22 @@ describe("session_recap over MCP", () => {
     expect(text).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123456789");
     expect(text).not.toContain("secret prompt text");
     expect(text.length).toBeLessThan(4_000);
+  });
+
+  test("session_timeline lists the folder's sessions by day, counts only", async () => {
+    const result = (await client.callTool({ name: "session_timeline", arguments: {} })) as ToolResult;
+    expect(result.isError).toBeFalsy();
+    const text = textOf(result);
+    expect(text).toContain("Activity timeline in");
+    expect(text).toContain("Claude Code");
+    expect(text).toContain("1 prompt");
+    expect(text).toContain("1 file changed");
+    expect(text).toContain("1 command");
+    expect(text).not.toContain("secret prompt text");
+    expect(text).not.toContain("git push --force");
+    const filtered = (await client.callTool({ name: "session_timeline", arguments: { agent: "codex" } })) as ToolResult;
+    expect(filtered.isError).toBeFalsy();
+    expect(textOf(filtered)).toContain("No agent sessions found");
   });
 
   test("from_git recaps from git, for any agent", async () => {

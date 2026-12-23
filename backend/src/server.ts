@@ -8,6 +8,7 @@ import { attachCommandChanges, noGitCommandChanges } from "./command-changes.ts"
 import { buildRecap, gitSession, parseSince, pickSession, recapText } from "./session-recap.ts";
 import { AGENT_LABELS, findSessions, loadSession } from "./sessions.ts";
 import { listSessions, sessionsText } from "./session-list.ts";
+import { buildTimeline, timelineText } from "./activity-timeline.ts";
 import { gitRunner } from "./recap-run.ts";
 import { reviewOf } from "./session-review.ts";
 import { FLAG_DIRTY } from "./types.ts";
@@ -290,6 +291,44 @@ export function createServer(deps: ServerDeps): McpServer {
         } else noGitCommandChanges(recap);
         recap.review = reviewOf(recap);
         return { content: [{ type: "text", text: recapText(recap) }] };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "session_timeline",
+    {
+      title: "Activity timeline across agents",
+      description:
+        "Chronological, day-by-day activity timeline of the Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI and Devin CLI sessions recorded for this folder, oldest first: " +
+        "each session's time range, agent, title (the agent's own or made from the edits), prompt count, files changed, commands, and a marker when it overlapped another agent's session. " +
+        "Text-only; counts, times and folders only, never prompts, command lines or file contents. Use it to see when agents worked and whether two worked at the same time.",
+      inputSchema: z.object({
+        path: z.string().max(MAX_PATH).optional().describe(PATH_DESCRIPTION),
+        days: z.number().int().min(1).max(36500).optional().describe("Only sessions that were running in the last N days."),
+        agent: z
+          .enum(["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "aider", "zed", "continue", "vscode", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "janus", "reasonix", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "qoder", "qodercn", "droid", "devin"])
+          .optional()
+          .describe("Only this agent's sessions. Default: every agent's."),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ path, days, agent }): Promise<CallToolResult> => {
+      try {
+        const root = await store.resolveDir(path);
+        const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
+        const chosen = agent ?? "auto";
+        const now = Date.now();
+        const cutoff = days !== undefined ? now - days * 86_400_000 : undefined;
+        const found = await findSessions(roots, chosen);
+        const sessions = cutoff === undefined ? found : found.filter((s) => s.modified >= cutoff);
+        const runGit = gitRunner(root);
+        const isRepo = (await runGit(["rev-parse", "--is-inside-work-tree"]).catch(() => "")).trim() === "true";
+        const list = await listSessions(roots, { agent: chosen, limit: Infinity, sessions, promptCounts: true, ...(isRepo ? { git: runGit } : {}) });
+        const timeline = buildTimeline(root, list.rows, { agent: chosen, ...(days !== undefined ? { days } : {}), now });
+        return { content: [{ type: "text", text: timelineText(timeline) }] };
       } catch (error) {
         return failure(error);
       }

@@ -97,6 +97,8 @@ export interface ParsedSession {
   firstCall?: number;
   /** Every tool call, any tool. */
   toolCalls: number;
+  /** Prompts typed by the person, where the reader counts them (Claude Code, Codex, Open Interpreter); absent for readers that do not. */
+  prompts?: number;
   subagents: number;
   touches: Touch[];
   /**
@@ -255,6 +257,8 @@ const TIMESTAMP = /"timestamp":"([^"]+)"/;
 export class ClaudeTranscript {
   readonly session: ParsedSession;
   private readonly pending = new Map<string, PendingCall>();
+  /** Prompts already counted, so the byte pass and the line pass never count one twice. */
+  private readonly countedPrompts = new Set<string>();
 
   /** @param fallbackCwd - folder relative paths resolve against when an entry carries no `cwd`. */
   constructor(private readonly fallbackCwd: string, into?: ParsedSession, private readonly options: ParseOptions = {}) {
@@ -264,6 +268,24 @@ export class ClaudeTranscript {
   /** A message from the person (a `user` entry that is not a tool result): its time bounds the session. */
   private prompted(at: number | undefined): void {
     if (at !== undefined && (this.session.firstPrompt === undefined || at < this.session.firstPrompt)) this.session.firstPrompt = at;
+  }
+
+  /** Counts a real prompt (not a tool result, a meta note, a command echo or a sub-agent's message), once. */
+  private countPrompt(line: string): void {
+    if (line.includes('"isSidechain":true') || line.includes('"isMeta":true') || line.includes('"isCompactSummary":true')) return;
+    let entry: Record<string, unknown>;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (!entry || typeof entry !== "object") return;
+    const text = promptText(entry);
+    if (!text) return;
+    const key = `${TIMESTAMP.exec(line)?.[1] ?? ""}\u0000${text}`;
+    if (this.countedPrompts.has(key)) return;
+    this.countedPrompts.add(key);
+    this.session.prompts = (this.session.prompts ?? 0) + 1;
   }
 
   private span(at: number | undefined): void {
@@ -337,13 +359,14 @@ export class ClaudeTranscript {
       return this.line(line.toString("utf8"));
     }
     // Neither a call nor a result: needed only for the folder (once), a title, or the first prompt.
-    // A person's message: only its time is read, from its bytes.
+    // A person's message: its time bounds the session and it counts as a prompt.
     if (has(B_USER)) {
       const at = line.indexOf(B_TIMESTAMP);
       if (at >= 0) {
         const from = at + B_TIMESTAMP.length;
         this.prompted(time(line.toString("latin1", from, line.indexOf(34, from))));
       }
+      this.countPrompt(line.toString("utf8"));
     }
     const meta = this.options.meta;
     if (
@@ -360,7 +383,10 @@ export class ClaudeTranscript {
     const session = this.session;
     // Most lines are messages, attachments and bookkeeping: skip them before paying for JSON.parse.
     if (!line.includes('"tool_use"') && !line.includes('"tool_result"')) {
-      if (line.includes('"type":"user"')) this.prompted(time(line.match(TIMESTAMP)?.[1]));
+      if (line.includes('"type":"user"')) {
+        this.prompted(time(line.match(TIMESTAMP)?.[1]));
+        this.countPrompt(line);
+      }
       if (!session.cwd && line.includes('"cwd"')) {
         try { session.cwd = str(JSON.parse(line).cwd) ?? session.cwd; } catch { /* not JSON */ }
       }

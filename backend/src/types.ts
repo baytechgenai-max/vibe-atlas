@@ -173,6 +173,8 @@ export interface SessionRow {
   /** Unix ms of the transcript's last write. */
   modified: number;
   toolCalls: number;
+  /** Prompts typed by the person, where the agent's reader counts them (Claude Code, Codex, Open Interpreter). */
+  prompts?: number;
   subagents: number;
   /** Files edited inside the folder (created ones included), and how many of them are new. */
   edited: number;

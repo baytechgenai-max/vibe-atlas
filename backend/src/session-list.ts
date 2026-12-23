@@ -334,6 +334,8 @@ export interface ListOptions {
   limit?: number;
   /** Show the first prompt of each session (masked, shortened). Off by default. */
   prompts?: boolean;
+  /** Add each row's prompt count (`prompts`), where its reader counts prompts (the timeline). Off by default, so the sessions output is unchanged. */
+  promptCounts?: boolean;
   /** Runs git in the folder; without it, files changed by commands are not counted. */
   git?: GitRunner;
   /** Why there is no `git` (not a repository), for the note. */
@@ -376,6 +378,7 @@ export async function listSessions(roots: readonly string[], options: ListOption
     const counted = changes ? countFor(changes, parsed, recap.edited.map((f) => f.path)) : undefined;
     const row = sessionRow(i + 1, session, parsed, recap, parsed.agent === "codex" || parsed.agent === "open-interpreter" ? titles.get(session.id) : meta.title, counted);
     if (options.prompts && meta.prompt) row.prompt = shortText(meta.prompt, PROMPT_MAX);
+    if (options.promptCounts && parsed.prompts !== undefined) row.prompts = parsed.prompts;
     return row;
   });
   return { root, total: sessions.length, rows, ...(byCommandsNote ? { byCommandsNote } : {}), ms: Math.round(performance.now() - t0) };
@@ -432,7 +435,7 @@ export function viewReview(recap: Recap): SessionReview {
   };
 }
 
-const AGENT_SHORT: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", "open-interpreter": "Open Interpreter", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", mimocode: "MiMo Code", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose", qwen: "Qwen Code", kimi: "Kimi CLI", crush: "Crush", openhands: "OpenHands", codewhale: "Codewhale", omp: "oh-my-pi", forge: "Forge", pi: "pi", janus: "Janus", reasonix: "Reasonix", freehand: "FreeHand", deepcode: "Deep Code CLI", vibe: "Mistral Vibe", "amazon-q": "Amazon Q CLI", codebuff: "Codebuff", jcode: "jcode", qoder: "Qoder CLI", qodercn: "Qoder CLI CN", droid: "Factory Droid CLI", devin: "Devin CLI" };
+export const AGENT_SHORT: Record<Agent, string> = { "claude-code": "Claude Code", codex: "Codex", "open-interpreter": "Open Interpreter", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", mimocode: "MiMo Code", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose", qwen: "Qwen Code", kimi: "Kimi CLI", crush: "Crush", openhands: "OpenHands", codewhale: "Codewhale", omp: "oh-my-pi", forge: "Forge", pi: "pi", janus: "Janus", reasonix: "Reasonix", freehand: "FreeHand", deepcode: "Deep Code CLI", vibe: "Mistral Vibe", "amazon-q": "Amazon Q CLI", codebuff: "Codebuff", jcode: "jcode", qoder: "Qoder CLI", qodercn: "Qoder CLI CN", droid: "Factory Droid CLI", devin: "Devin CLI" };
 
 function clock(ms: number): string {
   const d = new Date(ms);

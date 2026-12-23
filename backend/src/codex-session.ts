@@ -337,6 +337,8 @@ export class CodexTranscript {
   private envelopeEdits = 0;
   /** `session_meta.parent_thread_id`: this rollout is a sub-agent's. */
   parent?: string;
+  /** Prompt texts already counted. */
+  private readonly countedPrompts = new Set<string>();
 
   /** @param meta - collects the first prompt when it asks for one (`wantPrompt`); Codex's titles live in its session index. */
   constructor(private readonly fallbackCwd: string, into?: ParsedSession, private readonly meta?: TranscriptMeta, agent: CodexLikeAgent = "codex") {
@@ -344,14 +346,14 @@ export class CodexTranscript {
     this.session.agent = agent;
   }
 
-  /** The first prompt: a `user_message` event, or a user message item that is not the injected context. */
-  private promptLine(text: string, meta: TranscriptMeta): void {
-    if (!text.includes('"user_message"') && !(text.includes('"role":"user"') && text.includes('"message"'))) return;
+  /** A person's prompt text: a `user_message` event, or a user message item that is not the injected context. */
+  private promptSaid(text: string): string | undefined {
+    if (!text.includes('"user_message"') && !(text.includes('"role":"user"') && text.includes('"message"'))) return undefined;
     let entry: { type?: unknown; payload?: Record<string, unknown> };
     try {
       entry = JSON.parse(text);
     } catch {
-      return;
+      return undefined;
     }
     const payload = entry?.payload ?? {};
     let said: string | undefined;
@@ -359,8 +361,22 @@ export class CodexTranscript {
     else if (entry.type === "response_item" && payload.type === "message" && payload.role === "user") said = outputText(payload.content);
     said = said?.trim();
     // Codex sends the folder's AGENTS.md and an <environment_context> block as user messages first.
-    if (!said || said.startsWith("<") || /^#\s*AGENTS\.md\b/i.test(said)) return;
-    meta.prompt = said;
+    if (!said || said.startsWith("<") || /^#\s*AGENTS\.md\b/i.test(said)) return undefined;
+    return said;
+  }
+
+  /** The first prompt: a `user_message` event, or a user message item that is not the injected context. */
+  private promptLine(text: string, meta: TranscriptMeta): void {
+    const said = this.promptSaid(text);
+    if (said !== undefined) meta.prompt = said;
+  }
+
+  /** Counts a person's prompt once: a turn can appear as both an event and a user message item. */
+  private countPrompt(said: string, line: string): void {
+    const key = `${line.match(/"timestamp":"([^"]+)"/)?.[1] ?? ""}\u0000${said}`;
+    if (this.countedPrompts.has(key)) return;
+    this.countedPrompts.add(key);
+    this.session.prompts = (this.session.prompts ?? 0) + 1;
   }
 
   /**
@@ -369,14 +385,18 @@ export class CodexTranscript {
    */
   bytes(line: Buffer): void {
     const has = (needle: Buffer) => line.indexOf(needle) >= 0;
-    const prompt = this.meta?.wantPrompt && this.meta.prompt === undefined && (has(B_USER_MESSAGE) || (has(B_ROLE_USER) && has(B_MESSAGE)));
-    // A person's message: only its time is read, from its bytes (it bounds the session).
-    if (has(B_USER_MESSAGE)) {
+    const userLine = has(B_USER_MESSAGE) || (has(B_ROLE_USER) && has(B_MESSAGE));
+    const prompt = this.meta?.wantPrompt && this.meta.prompt === undefined && userLine;
+    // A person's message: its time bounds the session, and a real prompt is counted.
+    if (userLine) {
       const at = line.indexOf(B_TIMESTAMP);
       if (at >= 0) {
         const from = at + B_TIMESTAMP.length;
         this.prompted(time(line.toString("latin1", from, line.indexOf(34, from))));
       }
+      const text = line.toString("utf8");
+      const said = this.promptSaid(text);
+      if (said !== undefined) this.countPrompt(said, text);
     }
     if (!prompt) {
       if (!WANTED_BYTES.some(has)) return;
@@ -397,7 +417,12 @@ export class CodexTranscript {
 
   line(text: string): void {
     if (this.meta?.wantPrompt && this.meta.prompt === undefined) this.promptLine(text, this.meta);
-    if (text.includes('"user_message"')) this.prompted(time(text.match(/"timestamp":"([^"]+)"/)?.[1]));
+    const userLine = text.includes('"user_message"') || (text.includes('"role":"user"') && text.includes('"message"'));
+    if (userLine) {
+      this.prompted(time(text.match(/"timestamp":"([^"]+)"/)?.[1]));
+      const said = this.promptSaid(text);
+      if (said !== undefined) this.countPrompt(said, text);
+    }
     if (!WANTED.some((w) => text.includes(w))) return;
     let entry: Record<string, unknown>;
     try {
