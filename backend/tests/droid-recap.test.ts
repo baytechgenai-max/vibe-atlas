@@ -226,7 +226,7 @@ describe("Factory Droid CLI paths and names, per system", () => {
       expect(droidSessionsDir({ HOME: "/home/ana", FACTORY_SESSIONS_HOME: "/var/droid-sessions" }, "linux")).toBe("/var/droid-sessions");
       expect(droidSessionsDir({ HOME: "/home/ana", FACTORY_SESSIONS_HOME: "" }, "linux")).toBe("/home/ana/.factory/sessions");
       // Our own override wins over both.
-      expect(droidHomeDir({ HOME: "/home/ana", VIBE_ATLAS_DROID_DIR: "/tmp/ours", FACTORY_HOME_OVERRIDE: "/srv/droid" }, "linux")).toBe("/tmp/ours");
+      expect(droidHomeDir({ HOME: "/home/ana", VIBE_ATLAS_DROID_DIR: "/tmp/ours", FACTORY_HOME_OVERRIDE: "/srv/droid" }, "linux")).toBe(path.resolve("/tmp/ours"));
     });
   });
 
