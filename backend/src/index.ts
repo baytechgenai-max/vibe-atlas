@@ -9,6 +9,7 @@
  *   vibe-atlas recap [dir] [n] what a Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI or Devin CLI session there touched (--open: on the map;
  *                              --export: one HTML file to share)
  *   vibe-atlas sessions [dir]  the folder's agent sessions, newest first (--open: browse them on the map)
+ *   vibe-atlas search <query>  find a word across the sessions on this machine (--folder: one folder's)
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
@@ -28,6 +29,7 @@ import { ago, AGENT_LABELS, findSessions, nearestSessionFolder, newestSessionFol
 import { replayLine } from "./session-timeline.ts";
 import { codexTitles, listSessions, sessionRow, sessionsText, type SessionList, type SessionRow } from "./session-list.ts";
 import { buildTimeline, timelineText } from "./activity-timeline.ts";
+import { searchSessions, searchText } from "./session-search.ts";
 import { exportHtml } from "./recap-export.ts";
 import { exportMarkdown } from "./recap-markdown.ts";
 import { gitRunner, runRecap, type RecapRun } from "./recap-run.ts";
@@ -150,6 +152,18 @@ async function main(): Promise<void> {
   }
   const scan = { maxFiles: args.maxFiles, churnDays: args.churnDays };
   for (const key of Object.keys(scan) as (keyof typeof scan)[]) if (scan[key] === undefined) delete scan[key];
+
+  // `search` reads transcripts only: no scan, no git, no map, so it returns before the store exists.
+  if (args.command === "search") {
+    const result = await searchSessions({
+      query: args.query ?? "",
+      agent: args.agent ?? "auto",
+      ...(args.folder !== undefined ? { folder: path.resolve(args.folder) } : {}),
+      ...(args.limit !== undefined ? { limit: args.limit } : {}),
+    });
+    process.stdout.write(args.json ? `${JSON.stringify(result)}\n` : `${searchText(result)}\n`);
+    return;
+  }
 
   // `recap <id prefix>`: a session id, when no folder of that name is here.
   if (args.command === "recap" && args.dir && args.session === undefined && /^[0-9a-f][0-9a-f-]{3,63}$/i.test(args.dir)) {

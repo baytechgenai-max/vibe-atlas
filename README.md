@@ -163,6 +163,7 @@ After a session, from the clone (`recap` and `sessions` read Claude Code's and C
 ```sh
 node backend/dist/index.js recap ../my-project          # what the last session did, and what to check
 node backend/dist/index.js sessions ../my-project       # every recorded session there, newest first
+node backend/dist/index.js search auth                  # the session where you worked on auth (any agent)
 ```
 
 Measured from a fresh clone (2026-12-20, macOS, Node 20.19, an empty npm cache, a busy machine):
@@ -209,7 +210,9 @@ is no score. `recap --markdown` prints it for a pull request, and the
 Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI and Devin CLI sessions recorded for a folder (when, how long, what they edited, what their shell
 commands changed, what deserves a look; the agent's titles, not your prompts), `recap 3 --open` replays one
 on the map, and `recap 3 --export recap.html` turns it into one self-contained page to share:
-paths, counts, flags and times, secrets masked. [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
+paths, counts, flags and times, secrets masked. `vibe-atlas search auth` finds the session where you
+worked on it: a word across the recorded prompts, the file paths the edits changed and the commands,
+ranked by matches and then newest, in any agent or one folder. [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
 
 The [web demo](https://vibe-atlas.pages.dev/) replays a scripted session with the MCP
 highlights (reading, editing, a failing test, done):
@@ -298,6 +301,8 @@ transcripts: no hook, and nothing has to have been running during the session.
 
 ```sh
 node <clone>/backend/dist/index.js sessions .               # npx -y vibe-atlas sessions . after the 0.1.0 npm release
+node <clone>/backend/dist/index.js search auth              # which session was about auth? (any agent, this machine)
+node <clone>/backend/dist/index.js search "login token" --folder . --agent codex   # one folder, one agent
 node <clone>/backend/dist/index.js recap . 2                # what session #2 touched
 node <clone>/backend/dist/index.js recap . 2 --open         # on the map, with a replay timeline and the session list
 node <clone>/backend/dist/index.js recap . 2 --export recap.html   # one self-contained file to share
@@ -329,6 +334,18 @@ commands changed (from git), flags worth a look, and a title.
   `--agent claude|codex|open-interpreter|cursor|gemini|opencode|mimocode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|janus|freehand|deepcode|vibe|amazon-q|codebuff|jcode|qoder|qodercn|droid|devin`.
 - **Pick one** by its number (`recap 3`, `recap <dir> 3`, `--session 3`) or an id prefix
   (`recap <dir> 1111aaaa`). A folder named only with digits: write `./3`.
+- **Search across sessions.** `vibe-atlas search auth` finds the session where you worked on it.
+  It looks for a word in each session's recorded prompt (its first, the one `--prompts` shows),
+  every file path an edit changed, and every command line, across the newest 25 sessions of every
+  agent on this machine, or every session of one folder with `--folder <dir>`. A word is a
+  case-insensitive substring; words separated by spaces must all appear. Hits are ranked by how
+  many items matched, then newest; each names the session id, agent, title and time, the kind
+  (`prompt`, `file` or `command`), the matching text with a short snippet, and the count.
+  `--limit <n>` (default 20), `--json`, `--agent <name>`. Secrets are masked, and the model's
+  reasoning, tool outputs and file bodies are never searched: only what a recap keeps. Machine-wide
+  it skips transcripts over 25 MB and says how many (`--folder` reads one folder's, however large);
+  it can only look where a reader names a session's folder, so Cursor's transcripts (which do not)
+  and Aider's history (one per repository, with no list) are searched with `--folder <dir>`.
 - **Browse them on the map:** `recap --open` and `sessions --open` show a session bar above the
   replay timeline: the session on the map, and "All sessions" to pick another; its edits become
   the map's marks and its touches the timeline. The list is read only when you open it, and
@@ -775,8 +792,8 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
 
 Any agent that speaks [MCP](https://modelcontextprotocol.io) can use the map directly: it opens
 the map (`show_atlas`), marks files as reading, editing, planned, done or issue with a one-line note
-(`highlight_files`), asks where the risky code is (`get_hotspots`), and reviews what a Claude Code session
-touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI or Devin CLI), and sees when agents worked across the folder's sessions (`session_timeline`, the same report as `vibe-atlas timeline`). The model gets a summary of
+(`highlight_files`), asks where the risky code is (`get_hotspots`), reviews what a Claude Code session
+touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI or Devin CLI), sees when agents worked across the folder's sessions (`session_timeline`, the same report as `vibe-atlas timeline`), and finds a word across sessions (`search_sessions`: prompts, edited file paths and commands, secrets masked). The model gets a summary of
 a few hundred tokens once, and a line or two per highlight call; the full map goes to the view out
 of band, so a 5,000-file repository costs about the same context as a 50-file one (about 300 to
 400 tokens either way).
@@ -888,7 +905,7 @@ install it from a clone as described in [`code/dsh-plugin/README.md`](code/dsh-p
 dsh plugin --profile web add dsh-vibe-atlas
 ```
 
-This registers the server, so the agent gets `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap` and `session_timeline`.
+This registers the server, so the agent gets `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap`, `session_timeline` and `search_sessions`.
 Core `dsh` shows tool cards, not MCP App views, so the map opens from the browser link in the tool
 result. To render it inline in the `dsh web` chat, use the community `dsh-mcp-apps` host plugin
 instead and set `allowAppToolCalls: allow` for the server, which lets the view make its own
@@ -959,6 +976,7 @@ node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
 | `get_hotspots` | the model | Ranked hotspots as text and structured data |
 | `session_recap` | the model | What a Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI or Devin CLI session in this folder touched: edits, files its shell commands changed (from git), edits outside it, files worth a look, risky commands (secrets masked); paths and counts only. Takes a session id, id prefix or number (never a file path) and `agent`; `session: "list"` lists the folder's sessions, numbered (titles, never prompts) |
 | `session_timeline` | the model | Day-by-day activity timeline of the folder's sessions across agents, oldest first: each session's time range, agent, title, prompt count, files changed, commands, and whether it overlapped another agent's session; `days` and `agent` filter it. Counts, times and folders only, never prompts or command lines |
+| `search_sessions` | the model | Finds a word across the sessions on this machine, or one folder's: each session's recorded prompt, the file paths its edits changed, and its commands (case-insensitive, every word must appear; secrets masked; never reasoning, tool outputs or file bodies). Ranked by matches, then newest; each hit carries the session id, agent, title and time, kind, matching text and snippet, and count. Takes `query` and optional `path`, `agent` and `limit` |
 | `atlas_data` | the view only | Full snapshot or current highlights, with optional rescan |
 | `file_preview` | the view only | First lines of a file for the detail panel |
 

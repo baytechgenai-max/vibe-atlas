@@ -3,9 +3,15 @@
  */
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "setup";
+  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "setup";
   /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). */
   session?: string;
+  /** `search`: the word or words to look for. */
+  query?: string;
+  /** `search --folder <dir>`: only the sessions recorded for this folder (default: the newest sessions of every agent on this machine). */
+  folder?: string;
+  /** `sessions --all`: every row (a very large `--limit`). */
+  all?: boolean;
   /** `recap --export <file>`: also write the recap as one self-contained HTML file (`.md`: GitHub Markdown). */
   exportFile?: string;
   /** `recap --markdown`: print the review as GitHub Markdown (for a pull request) instead of the text recap. */
@@ -96,6 +102,17 @@ Usage:
                                   timeline, oldest first: time range, agent, title, prompts, files
                                   changed, commands, and a marker when a session overlapped another
                                   agent's session (--days N, --agent ..., --json)
+  vibe-atlas search <query> [--folder <dir>]
+                                  find a word across the agent sessions recorded for a folder, or
+                                  (default) the newest sessions of every agent on this machine: each
+                                  session's recorded prompt (its first, the one --prompts shows),
+                                  the file paths its edits changed, and its command lines. A word
+                                  is a case-insensitive substring; words separated by spaces must
+                                  all appear. Secrets are masked; never reasoning, tool outputs or
+                                  file bodies. Hits are ranked by matches, then newest: session
+                                  id, agent, title and time, kind (prompt | file | command), the
+                                  matching text with a short snippet, and how many matches.
+                                  --limit <n> (default 20), --json, --agent <name>, --folder <dir>
   vibe-atlas recap [dir] <n|id>   recap session number n from that list (or an id prefix)
   vibe-atlas recap --export <file.html|file.md>
                                   also write the recap and its replay as one HTML file to share,
@@ -364,7 +381,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--live": live = true; break;
       case "--open": options.openMap = true; break;
       case "--prompts": options.prompts = true; break;
-      case "--all": options.limit = Infinity; break;
+      case "--all": options.limit = Infinity; options.all = true; break;
       case "--limit": {
         const value = argv[++i];
         const parsed = Number(value);
@@ -386,6 +403,12 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         break;
       }
       case "--markdown": options.markdown = true; break;
+      case "--folder": {
+        const value = argv[++i];
+        if (!value || value.startsWith("--")) throw new UsageError("--folder needs a directory, such as --folder .");
+        options.folder = value;
+        break;
+      }
       case "--git": options.git = true; break;
       case "--since": {
         const value = argv[++i];
@@ -526,6 +549,13 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     options.command = command;
     options.dir = positional[1];
     if (positional.length > 2) throw new UsageError(`unexpected argument ${positional[2]}.`);
+  } else if (command === "search") {
+    options.command = command;
+    const rest = positional.slice(1);
+    if (rest.length === 0) throw new UsageError("search needs a word to look for: vibe-atlas search <query> [--folder <dir>] [--agent <name>] [--limit <n>] [--json].");
+    if (rest.length > 1) throw new UsageError(`unexpected argument ${rest[1]}.`);
+    if (rest[0]!.trim() === "") throw new UsageError("search needs a word to look for.");
+    options.query = rest[0];
   } else if (command !== undefined) {
     throw new UsageError(`unknown command ${command}.`);
   }
@@ -553,14 +583,18 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   if (options.openMap && options.command !== "recap" && !listing) {
     throw new UsageError("--open applies only to recap and sessions.");
   }
-  if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline") {
-    throw new UsageError("--agent applies only to recap, sessions and timeline.");
+  if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline" && options.command !== "search" && !listing) {
+    throw new UsageError("--agent applies only to recap, sessions, timeline and search.");
   }
   if (options.days !== undefined && options.command !== "timeline") {
     throw new UsageError("--days applies only to timeline.");
   }
-  if ((options.prompts || options.limit !== undefined) && !listing) {
-    throw new UsageError("--prompts, --limit and --all apply only to sessions.");
+  if (options.folder !== undefined && options.command !== "search") throw new UsageError("--folder applies only to search (name the folder to search as --folder <dir>).");
+  if ((options.prompts || options.all) && !listing) {
+    throw new UsageError("--prompts and --all apply only to sessions.");
+  }
+  if (options.limit !== undefined && options.command !== "search" && !listing) {
+    throw new UsageError("--limit applies only to sessions and search.");
   }
   if (options.git && options.agent) {
     throw new UsageError("--agent picks whose transcripts to read; --git and --since read git. Use one or the other.");

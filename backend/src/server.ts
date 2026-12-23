@@ -9,6 +9,7 @@ import { buildRecap, gitSession, parseSince, pickSession, recapText } from "./se
 import { AGENT_LABELS, findSessions, loadSession } from "./sessions.ts";
 import { listSessions, sessionsText } from "./session-list.ts";
 import { buildTimeline, timelineText } from "./activity-timeline.ts";
+import { DEFAULT_SEARCH_LIMIT, searchSessions, searchText } from "./session-search.ts";
 import { gitRunner } from "./recap-run.ts";
 import { reviewOf } from "./session-review.ts";
 import { FLAG_DIRTY } from "./types.ts";
@@ -69,7 +70,8 @@ function notModified(fields: { root: string; rev: string } & Record<string, unkn
 /**
  * Creates the Vibe Atlas MCP server.
  *
- * Model-facing tools: `show_atlas`, `highlight_files`, `get_hotspots`.
+ * Model-facing tools: `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap`,
+ * `search_sessions`.
  * App-only tools (called by the UI, hidden from the model): `atlas_data`, `file_preview`; left out
  * with `noAppTools` (`--no-app-tools`).
  */
@@ -329,6 +331,47 @@ export function createServer(deps: ServerDeps): McpServer {
         const list = await listSessions(roots, { agent: chosen, limit: Infinity, sessions, promptCounts: true, ...(isRepo ? { git: runGit } : {}) });
         const timeline = buildTimeline(root, list.rows, { agent: chosen, ...(days !== undefined ? { days } : {}), now });
         return { content: [{ type: "text", text: timelineText(timeline) }] };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "search_sessions",
+    {
+      title: "Search agent sessions",
+      description:
+        "Find a word across the Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI and Devin CLI sessions on this machine: " +
+        "what the person asked (each session's recorded prompt), the file paths its edits changed, and the commands it ran. " +
+        "Case-insensitive; every word must appear. Ranked by matches, then newest. Secrets are masked. " +
+        "Searches only what a recap keeps: never the model's reasoning, tool outputs or file bodies. " +
+        "Text-only; use session_recap to read one hit in full.",
+      inputSchema: z.object({
+        query: z
+          .string()
+          .min(1)
+          .max(200)
+          .refine((q) => q.trim() !== "", "the query needs a word")
+          .describe("The word or words to look for (case-insensitive; all words must appear)."),
+        path: z
+          .string()
+          .max(MAX_PATH)
+          .optional()
+          .describe("Folder whose sessions to search, all of them (default: the newest sessions of every agent on this machine)."),
+        agent: z
+          .enum(["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "aider", "zed", "continue", "vscode", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "janus", "reasonix", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "qoder", "qodercn", "droid", "devin"])
+          .optional()
+          .describe("Whose sessions to search. Default: every agent."),
+        limit: z.number().int().min(1).max(100).optional().describe(`How many hits to return (default ${DEFAULT_SEARCH_LIMIT}).`),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ query, path, agent, limit }): Promise<CallToolResult> => {
+      try {
+        const folder = path !== undefined ? await store.resolveDir(path) : undefined;
+        const result = await searchSessions({ query, agent: agent ?? "auto", ...(folder !== undefined ? { folder } : {}), limit: limit ?? DEFAULT_SEARCH_LIMIT });
+        return { content: [{ type: "text", text: searchText(result) }], structuredContent: { ...result } };
       } catch (error) {
         return failure(error);
       }

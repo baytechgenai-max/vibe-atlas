@@ -203,3 +203,38 @@ describe("recap", () => {
     expect(() => parseArgs(["open", "--agent", "codex"], {})).toThrow(/only to recap/);
   });
 });
+
+describe("search", () => {
+  test("takes one query and the filters", () => {
+    expect(parseArgs(["search", "auth token"], {})).toMatchObject({ command: "search", query: "auth token", live: false });
+    expect(parseArgs(["search", "login", "--folder", ".", "--agent", "codex", "--limit", "5", "--json"], {})).toMatchObject({
+      command: "search",
+      query: "login",
+      folder: ".",
+      agent: "codex",
+      limit: 5,
+      json: true,
+    });
+  });
+
+  test("needs exactly one query", () => {
+    expect(() => parseArgs(["search"], {})).toThrow(/needs a word/);
+    expect(() => parseArgs(["search", "  "], {})).toThrow(/needs a word/);
+    expect(() => parseArgs(["search", "a", "b"], {})).toThrow(/unexpected argument b/);
+    expect(() => parseArgs(["search", "x", "--folder"], {})).toThrow(/--folder needs a directory/);
+  });
+
+  test("--folder, --all, --open and --limit are scoped to the commands that use them", () => {
+    expect(() => parseArgs(["sessions", ".", "--folder", "."], {})).toThrow(/--folder applies only to search/);
+    expect(() => parseArgs(["search", "x", "--all"], {})).toThrow(/--prompts and --all apply only to sessions/);
+    expect(() => parseArgs(["search", "x", "--open"], {})).toThrow(/--open applies only to recap and sessions/);
+    expect(() => parseArgs(["search", "x", "--limit", "0"], {})).toThrow(UsageError);
+    expect(parseArgs(["search", "x", "--limit", "3"], {}).limit).toBe(3);
+    expect(() => parseArgs(["open", "x", "--limit", "3"], {})).toThrow(/--limit applies only to sessions and search/);
+  });
+
+  test("help names the command and its flags", () => {
+    expect(HELP).toContain("vibe-atlas search <query>");
+    expect(HELP).toContain("--folder <dir>");
+  });
+});

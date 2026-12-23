@@ -196,7 +196,7 @@ describe("picking a session by its number", () => {
     expect(parseArgs(["sessions", "--all"]).limit).toBe(Infinity);
     expect(parseArgs(["sessions", "--open"])).toMatchObject({ openMap: true, live: true });
     expect(() => parseArgs(["sessions", "--limit", "0"])).toThrow(UsageError);
-    expect(() => parseArgs(["recap", "--prompts"])).toThrow("--prompts, --limit and --all apply only to sessions.");
+    expect(() => parseArgs(["recap", "--prompts"])).toThrow("--prompts and --all apply only to sessions.");
     expect(() => parseArgs(["sessions", "--export", "x.html"])).toThrow(UsageError);
     expect(() => parseArgs(["sessions", "--session", "2"])).toThrow(UsageError);
     expect(() => parseArgs(["open", "--agent", "codex"])).toThrow(UsageError);

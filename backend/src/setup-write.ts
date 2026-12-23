@@ -2893,7 +2893,7 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("That is pi's user MCP file (~/.pi/agent/mcp.json, or $PI_CODING_AGENT_DIR/mcp.json when set): it applies to every project,");
     say("and pi starts the server in the session's working folder, so it maps that folder. Start pi in your project and ask it to \"show me the atlas\";");
     say("pi mcp list (or /mcp in a session) shows the server.");
-    say("pi reaches MCP servers through its codemode tool by default; to have the four tools declared to the model directly, set");
+    say("pi reaches MCP servers through its codemode tool by default; to have the five tools declared to the model directly, set");
     say("\"exposure\": \"direct\" on the entry (or run pi mcp add with --exposure direct). pi draws no MCP Apps views (ui:// resources are left out),");
     say("so the map does not draw in its chat: the tools answer in text, with the link to open the map in your browser.");
     say("pi users can recap too: vibe-atlas recap --agent pi reads what a pi session there touched.");
@@ -2903,7 +2903,7 @@ export async function runSetupWrite(run: SetupWriteRun): Promise<number> {
     say("That is Janus's user MCP file (~/.janus/agent/mcp.json, or $JANUS_CODING_AGENT_DIR/mcp.json when set, $JANUS_HOME/agent/mcp.json when JANUS_HOME is set): it applies to every project,");
     say("and Janus starts the server in the session's working folder, so it maps that folder. Start janus in your project and ask it to \"show me the atlas\";");
     say("janus mcp list (or /mcp in a session) shows the server.");
-    say("Janus runs the pi engine: it reaches MCP servers through codemode by default; to have the four tools declared to the model directly, set");
+    say("Janus runs the pi engine: it reaches MCP servers through codemode by default; to have the five tools declared to the model directly, set");
     say("\"exposure\": \"direct\" on the entry (or run janus mcp add with --exposure direct). Janus draws no MCP Apps views (ui:// resources are left out),");
     say("so the map does not draw in its chat: the tools answer in text, with the link to open the map in your browser.");
     say("Janus users can recap too: vibe-atlas recap --agent janus reads what a Janus session there touched (its JSONL sessions under ~/.janus/agent/sessions).");
