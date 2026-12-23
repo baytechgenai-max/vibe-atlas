@@ -3,7 +3,7 @@
  */
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "export" | "digest" | "compare" | "agents" | "setup";
+  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "files" | "export" | "digest" | "compare" | "agents" | "setup";
   /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). `export`: the same, or undefined for the folder's activity overview. */
   session?: string;
   /** `compare <A> <B>`: the two sessions to compare (numbers from `sessions`, ids, id prefixes or transcript paths). */
@@ -24,9 +24,9 @@ export interface CliOptions {
   markdown?: boolean;
   /** `sessions --prompts`: show each session's first prompt (masked, shortened). Off by default. */
   prompts?: boolean;
-  /** `sessions --limit <n>` / `--all` (Infinity): how many rows. */
+  /** `sessions --limit <n>` / `--all` (Infinity): how many rows; `search` / `files`: how many results (files). */
   limit?: number;
-  /** `timeline` / `stats` / `digest` `--days <n>`: only sessions that were running in the last N days (default for `digest`: 7). */
+  /** `timeline` / `stats` / `files` / `digest` `--days <n>`: only sessions that were running in the last N days (default for `digest`: 7). */
   days?: number;
   /** `recap --agent`: whose transcripts to read (default: the newest of Claude Code's, Codex's, Cursor's, Gemini CLI's, OpenCode's, MiMo Code's, Copilot CLI's, Cline's, Roo Code's, Kilo Code's, Aider's, Zed's, Continue's, VS Code Copilot Chat's, Goose's, Qwen Code's, Kimi CLI's, Crush's, OpenHands's and Codewhale's, oh-my-pi's, Forge's, pi's, Janus's and FreeHand's). */
   agent?: "claude-code" | "codex" | "open-interpreter" | "cursor" | "gemini" | "opencode" | "mimocode" | "copilot" | "cline" | "roo" | "kilo" | "aider" | "zed" | "continue" | "vscode" | "goose" | "qwen" | "kimi" | "crush" | "openhands" | "codewhale" | "omp" | "forge" | "pi" | "janus" | "reasonix" | "freehand" | "deepcode" | "vibe" | "amazon-q" | "codebuff" | "jcode" | "qoder" | "qodercn" | "droid" | "devin";
@@ -123,6 +123,11 @@ Usage:
                                   changed, commands, active days, first and last activity and
                                   average session length, with a totals line and the busiest agent
                                   (--days N, --agent ..., --json)
+  vibe-atlas files [dir]          the files agents edited most in a folder, across its sessions:
+                                  edit count, sessions that touched each and the path, most edits
+                                  first (ties: most recently edited first); --limit <n> (default
+                                  20), --days N, --agent ..., --json. Paths and counts only; no
+                                  prompts or command lines; the home folder written ~
   vibe-atlas export [session-id|latest] [--folder <dir>] [--agent <name>] [--html <file>|--md <file>] [--json]
                                   write one file you can open: with a session (latest, a number
                                   from sessions, or an id prefix) that session's recap (what was
@@ -426,7 +431,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--limit": {
         const value = argv[++i];
         const parsed = Number(value);
-        if (!value || !Number.isInteger(parsed) || parsed < 1) throw new UsageError("--limit needs a whole number of sessions (1 or more).");
+        if (!value || !Number.isInteger(parsed) || parsed < 1) throw new UsageError("--limit needs a whole number (1 or more).");
         options.limit = parsed;
         break;
       }
@@ -605,7 +610,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       options.session = rest[0];
     }
     options.dir = options.folder;
-  } else if (command === "scan" || command === "open" || command === "sessions" || command === "timeline" || command === "stats" || command === "digest" || command === "setup") {
+  } else if (command === "scan" || command === "open" || command === "sessions" || command === "timeline" || command === "stats" || command === "files" || command === "digest" || command === "setup") {
     options.command = command;
     options.dir = positional[1];
     if (positional.length > 2) throw new UsageError(`unexpected argument ${positional[2]}.`);
@@ -662,11 +667,11 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   if (options.openMap && options.command !== "recap" && !listing) {
     throw new UsageError("--open applies only to recap and sessions.");
   }
-  if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline" && options.command !== "search" && options.command !== "stats" && options.command !== "export" && options.command !== "digest" && !listing) {
-    throw new UsageError("--agent applies only to recap, sessions, timeline, search, stats, export and digest.");
+  if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline" && options.command !== "search" && options.command !== "stats" && options.command !== "files" && options.command !== "export" && options.command !== "digest" && !listing) {
+    throw new UsageError("--agent applies only to recap, sessions, timeline, search, stats, export, digest and files.");
   }
-  if (options.days !== undefined && options.command !== "timeline" && options.command !== "stats" && options.command !== "digest") {
-    throw new UsageError("--days applies only to timeline, stats and digest.");
+  if (options.days !== undefined && options.command !== "timeline" && options.command !== "stats" && options.command !== "files" && options.command !== "digest") {
+    throw new UsageError("--days applies only to timeline, stats, digest and files.");
   }
   // The digest is a period report: seven days unless --days says otherwise.
   if (options.command === "digest" && options.days === undefined) options.days = 7;
@@ -676,8 +681,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   if ((options.prompts || options.all) && !listing) {
     throw new UsageError("--prompts and --all apply only to sessions.");
   }
-  if (options.limit !== undefined && options.command !== "search" && !listing) {
-    throw new UsageError("--limit applies only to sessions and search.");
+  if (options.limit !== undefined && options.command !== "search" && options.command !== "files" && !listing) {
+    throw new UsageError("--limit applies only to sessions, search and files.");
   }
   if (options.git && options.agent) {
     throw new UsageError("--agent picks whose transcripts to read; --git and --since read git. Use one or the other.");
@@ -705,6 +710,6 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   // `scan` and `export` exit at once, so there is nothing to watch.
   // `recap --open` serves the map like `open`; a plain recap prints and exits.
   const serves = options.command === "open" || ((options.command === "recap" || listing) && options.openMap);
-  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
+  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || options.command === "files" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
   return options;
 }

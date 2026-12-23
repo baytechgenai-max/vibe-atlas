@@ -201,10 +201,30 @@ export interface SessionRow {
    */
   files?: string[];
   /**
+   * Files edited in the folder, with edit counts, line counts and the last edit time. Only with
+   * `fileEdits: true` (the files ranking), so the list is unchanged.
+   */
+  fileEdits?: SessionFileEdit[];
+  /**
    * The review checklist of the session on the map (`recap --open`, a pick in the view): only on
    * the row of a session that was recapped in full, never in the list. No command lines.
    */
   review?: SessionReview;
+}
+
+/** One file a session edited in the folder (`fileEdits: true` rows): counts and the last edit time only. */
+export interface SessionFileEdit {
+  /** Relative to the folder. */
+  path: string;
+  /** Edit tool calls that touched it. */
+  edits: number;
+  added: number;
+  removed: number;
+  created: boolean;
+  deleted: boolean;
+  test: boolean;
+  /** Unix ms of the last edit, when the transcript records it. */
+  at?: number;
 }
 
 /** "Before you trust it" for the view: each question's status and answer (see `session-review.ts`). */

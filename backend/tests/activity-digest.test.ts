@@ -445,11 +445,11 @@ describe("activity digest", () => {
     expect(() => parseArgs(["digest", "--days", "0"], {})).toThrow(UsageError);
     expect(() => parseArgs(["digest", "--days", "x"], {})).toThrow("--days needs a whole number of days (1 or more).");
     expect(() => parseArgs(["digest", "--agent", "nope"], {})).toThrow(UsageError);
-    expect(() => parseArgs(["sessions", "--days", "2"], {})).toThrow("--days applies only to timeline, stats and digest.");
-    expect(() => parseArgs(["scan", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, export and digest.");
+    expect(() => parseArgs(["sessions", "--days", "2"], {})).toThrow("--days applies only to timeline, stats, digest and files.");
+    expect(() => parseArgs(["scan", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, export, digest and files.");
     expect(() => parseArgs(["digest", "--open"], {})).toThrow("--open applies only to recap and sessions.");
     expect(() => parseArgs(["digest", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
-    expect(() => parseArgs(["digest", "--limit", "5"], {})).toThrow("--limit applies only to sessions and search.");
+    expect(() => parseArgs(["digest", "--limit", "5"], {})).toThrow("--limit applies only to sessions, search and files.");
   });
 
   test("CLI: empty folder prints a clean message, --json an empty digest", () => {

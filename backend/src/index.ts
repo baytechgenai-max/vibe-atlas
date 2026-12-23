@@ -12,6 +12,7 @@
  *   vibe-atlas search <query>  find a word across the sessions on this machine (--folder: one folder's)
  *   vibe-atlas export [session-id|latest] [--folder <dir>]  a session's recap or the folder's
  *                              activity overview as Markdown, one HTML file (--html) or JSON (--json)
+ *   vibe-atlas files [dir]     the files agents edited most in the folder (--days, --agent, --limit, --json)
  *   vibe-atlas compare <A> <B> compare two sessions of a folder side by side (--folder, --json)
  *   vibe-atlas agents [--json] which agents Vibe Atlas reads are on this machine: sessions found
  *                              (all folders), newest session time, and whether setup --write has a
@@ -37,6 +38,7 @@ import { codexTitles, listSessions, sessionRow, sessionsText, type SessionList, 
 import { buildTimeline, timelineText } from "./activity-timeline.ts";
 import { searchSessions, searchText } from "./session-search.ts";
 import { buildStats, statsText } from "./activity-stats.ts";
+import { buildFiles, filesText } from "./activity-files.ts";
 import { buildOverviewExport, buildSessionExport, exportHtmlDoc, exportMarkdownDoc, type ExportDoc } from "./export-doc.ts";
 import { buildDigest, DEFAULT_DIGEST_DAYS, digestText } from "./activity-digest.ts";
 import { compareSides, compareText, loadCompareSide } from "./session-compare.ts";
@@ -265,6 +267,31 @@ async function main(): Promise<void> {
     });
     const stats = buildStats(store.base, list.rows, { agent, ...(args.days !== undefined ? { days: args.days } : {}), now });
     process.stdout.write(args.json ? `${JSON.stringify(stats)}\n` : `${statsText(stats, path.basename(store.base))}\n`);
+    return;
+  }
+
+  if (args.command === "files") {
+    // The files agents edited most: edited files summed across the folder's sessions.
+    const roots = [...new Set([base, store.base])];
+    const agent = args.agent ?? "auto";
+    const now = Date.now();
+    const cutoff = args.days !== undefined ? now - args.days * 86_400_000 : undefined;
+    const found = await findSessions(roots, agent);
+    // Sessions whose last write is before the window cannot have been running inside it.
+    const sessions = cutoff === undefined ? found : found.filter((s) => s.modified >= cutoff);
+    const list = await listSessions(roots, {
+      agent,
+      limit: Infinity,
+      sessions,
+      fileEdits: true,
+    });
+    const ranking = buildFiles(store.base, list.rows, {
+      agent,
+      ...(args.days !== undefined ? { days: args.days } : {}),
+      ...(args.limit !== undefined ? { limit: args.limit } : {}),
+      now,
+    });
+    process.stdout.write(args.json ? `${JSON.stringify(ranking.files)}\n` : `${filesText(ranking, path.basename(store.base))}\n`);
     return;
   }
 

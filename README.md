@@ -214,7 +214,9 @@ paths, counts, flags and times, secrets masked. `vibe-atlas export latest --html
 writes one session's recap, or with no session the folder's activity overview (agents, sessions,
 files edited, hotspots), as Markdown or a script-free HTML file to open. `vibe-atlas search auth` finds the session where you
 worked on it: a word across the recorded prompts, the file paths the edits changed and the commands,
-ranked by matches and then newest, in any agent or one folder. [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
+ranked by matches and then newest, in any agent or one folder. `vibe-atlas files . --days 7` ranks
+the files agents edited most across the folder's sessions: edits, sessions that touched each and
+the path. [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
 
 The [web demo](https://vibe-atlas.pages.dev/) replays a scripted session with the MCP
 highlights (reading, editing, a failing test, done):
@@ -313,6 +315,7 @@ node <clone>/backend/dist/index.js export latest --html recap.html   # one sessi
 node <clone>/backend/dist/index.js export --folder . --html digest.html   # the folder's activity overview
 node <clone>/backend/dist/index.js compare . 1 2            # two sessions side by side, and what differs
 node <clone>/backend/dist/index.js agents                   # which agents are on this machine, and how much each has
+node <clone>/backend/dist/index.js files . --days 7         # the files agents edited most across sessions
 ```
 
 ```text
@@ -449,6 +452,43 @@ prompts are `null` when none of the agents shown count them. An empty folder pri
 `No agent sessions found for <folder>.` (JSON: `total: 0`, `agents: []`, `busiestAgent: null`).
 It carries the same privacy as `sessions` and `timeline`: counts and times only, never a prompt,
 a command line, a file path or a title.
+
+### The files agents edited most (`files`)
+
+`files` ranks the files edited in a folder across its sessions: how many times edit tools changed
+each file, how many sessions touched it, and the path, most edits first. Ties go to the most
+recently edited file. `--limit <n>` lists at most that many files (20 by default); `--days N`
+keeps sessions that were running in the last N days and `--agent <a>` one agent's, the same way
+as `timeline` and `stats`; `--json` prints the same list as an array for scripts.
+
+```sh
+node <clone>/backend/dist/index.js files . --days 7
+node <clone>/backend/dist/index.js files . --agent codex --limit 5 --json
+```
+
+```text
+Files edited most in my project: 4 files across 4 sessions.
+
+  #  edits  sessions  path
+  1      3         3  src/api/a.ts
+  2      2         2  lib/x.ts
+  3      2         2  README.md
+  4      1         1  src/util.ts
+
+Files edited = files the agent's edit tools changed in the folder (not files changed only by shell commands).
+Ranked by edits; ties: most recently edited first. Paths and counts only.
+```
+
+_(Synthetic sessions, not a real project.)_ Files changed only by shell commands (from git) are
+not counted: the edits and sessions are the ones a recap keeps for the files an agent edited in
+the folder. A file's `lastEdited` (Unix ms) is its latest edit in the sessions shown; when a
+transcript records no edit time, the session's end stands in. An empty folder (no sessions with
+the filter) prints `No agent sessions found for <folder>.` (with `for <Agent>` / `in the last N
+days` when filtered) and `[]` in JSON; sessions that edited no files print `No files edited in
+<folder> (N sessions).` Privacy: file paths, counts and the last edit time only — never a
+prompt, a title, a command line or a file's contents; secrets are masked and a home folder is
+written `~` (as in the export). `--json` prints an array of `{ path, edits, sessions, added,
+removed, created, deleted, test, lastEdited }`, in the same order as the table.
 
 ### Export a recap or a folder digest (`export`)
 

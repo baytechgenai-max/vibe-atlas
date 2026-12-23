@@ -375,6 +375,8 @@ export interface ListOptions {
   /** Add per-file totals of the rows' edited files (`files`), for the folder's activity overview; and each row's touched file paths (`paths`: edited in the folder plus changed by its commands, from git). Both off by default, so the sessions output is unchanged. */
   files?: boolean;
   paths?: boolean;
+  /** Add each row's edited files (`fileEdits`), with edit counts, line counts and the last edit time, for the files ranking. Off by default, so the sessions output is unchanged. */
+  fileEdits?: boolean;
   /** Runs git in the folder; without it, files changed by commands are not counted. */
   git?: GitRunner;
   /** Why there is no `git` (not a repository), for the note. */
@@ -421,6 +423,18 @@ export async function listSessions(roots: readonly string[], options: ListOption
     if (options.prompts && meta.prompt) row.prompt = shortText(meta.prompt, PROMPT_MAX);
     if (options.promptCounts && parsed.prompts !== undefined) row.prompts = parsed.prompts;
     if (options.paths) row.files = [...new Set([...editedPaths, ...(byCommands?.files ?? [])])].sort();
+    if (options.fileEdits) {
+      row.fileEdits = recap.edited.map((f) => ({
+        path: f.path,
+        edits: f.edits,
+        added: f.added,
+        removed: f.removed,
+        created: f.created,
+        deleted: f.deleted === true,
+        test: f.test === true,
+        ...(f.at !== undefined ? { at: f.at } : {}),
+      }));
+    }
     return row;
   });
   let files: SessionFileUsage[] | undefined;
