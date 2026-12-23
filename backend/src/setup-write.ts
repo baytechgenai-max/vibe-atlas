@@ -531,7 +531,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { planGooseConfig, removeGooseConfig, YamlError, GOOSE_KEEP } from "./setup-yaml.ts";
+import { planGooseConfig, readGooseEntry, removeGooseConfig, YamlError, GOOSE_KEEP } from "./setup-yaml.ts";
 import { qoderConfigDirName } from "./qoder-session.ts";
 import { qodercnConfigDirName } from "./qodercn-session.ts";
 import { claudeDesktopServer, clineServer, continueYaml, cursorConfig, guiGlobalServer, launchWords, projectServer, serverArgs, shellQuote, vscodeAddMcp, type SetupInput } from "./setup.ts";
@@ -2462,6 +2462,156 @@ export function openCodeServersEntry(text: string, name = SERVER_NAME): boolean 
   } catch {
     return false;
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading a config for `doctor`: validate the file and read the command its entry starts.
+
+/** The command and arguments a config's `vibe-atlas` entry starts, read from the file as it is. */
+export interface EntryLaunch {
+  command: string;
+  args: string[];
+}
+
+/**
+ * Runs the planner `setup --write` uses for this file: throws ConfigError (or YamlError for Goose)
+ * when the file cannot be read or edited; status "add" means the file has no `vibe-atlas` entry.
+ */
+export function planTargetEntry(t: Target, text: string): Edit {
+  if (t.format === "toml") return planToml(text, t.entry as StdioEntry);
+  if (t.format === "vibe-toml") return planVibeToml(text, t.entry as StdioEntry);
+  if (t.format === "reasonix-toml") return planReasonixToml(text, t.entry as StdioEntry);
+  if (t.format === "goose-yaml") return planGooseConfig(text, t.entry as StdioEntry);
+  if (t.format === "yaml") return planYaml(text, t.entry as StdioEntry);
+  return planJson(text, t.entry, { comments: t.comments, key: t.key, trailingCommas: t.trailingCommas, keep: t.keep });
+}
+
+function launchOf(value: unknown): EntryLaunch {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new ConfigError("the vibe-atlas entry is not an object.");
+  const record = value as Record<string, unknown>;
+  let command: unknown = record.command;
+  let args: unknown = record.args;
+  if (Array.isArray(command)) {
+    // OpenCode's own form: one array holding the command and its arguments.
+    args = [...command.slice(1), ...(Array.isArray(args) ? args : [])];
+    command = command[0];
+  }
+  if (typeof command !== "string" || command.trim() === "") throw new ConfigError("the vibe-atlas entry has no command (not a stdio server).");
+  if (args === undefined) args = [];
+  if (!Array.isArray(args) || !args.every((a): a is string => typeof a === "string")) throw new ConfigError("the vibe-atlas entry's args is not a list of strings.");
+  return { command, args };
+}
+
+function readJsonLaunch(text: string, t: Target): EntryLaunch | null {
+  const root = parseJson(text, t.comments, t.trailingCommas).value;
+  if (!root || typeof root !== "object" || Array.isArray(root)) throw new ConfigError("the file is not a JSON object.");
+  const obj = root as Record<string, unknown>;
+  const container = obj[t.key];
+  if (container !== undefined && (container === null || typeof container !== "object" || Array.isArray(container))) throw new ConfigError(`"${t.key}" is not an object.`);
+  let entry = (container as Record<string, unknown> | undefined)?.[SERVER_NAME];
+  if (entry === undefined && t.agent === "opencode") {
+    // OpenCode 2 keeps its own form, mcp.servers.vibe-atlas.
+    const servers = (obj.mcp as { servers?: unknown } | undefined)?.servers;
+    if (servers && typeof servers === "object" && !Array.isArray(servers)) entry = (servers as Record<string, unknown>)[SERVER_NAME];
+  }
+  if (entry === undefined) return null;
+  return launchOf(entry);
+}
+
+function readTomlLaunch(text: string, format: "toml" | "vibe-toml" | "reasonix-toml"): EntryLaunch | null {
+  const statements = scanToml(text);
+  if (format === "toml") {
+    const header = statements.find((st) => st.kind === "table" && st.path.length === 2 && st.path[0] === "mcp_servers" && st.path[1] === SERVER_NAME);
+    if (!header) return null;
+    const kv = (key: string) => statements.find((st) => st.kind === "kv" && st.path.length === 3 && st.path[0] === "mcp_servers" && st.path[1] === SERVER_NAME && st.path[2] === key);
+    const command = tomlString((kv("command")?.value ?? "").trim());
+    if (command === undefined || command === "") throw new ConfigError("the vibe-atlas entry has no command.");
+    const argsRaw = kv("args")?.value;
+    const args = argsRaw === undefined ? [] : tomlStringArray(argsRaw);
+    if (args === undefined) throw new ConfigError("the vibe-atlas entry's args is not a list of strings.");
+    return { command, args };
+  }
+  const blocks = format === "vibe-toml" ? vibeBlocks(text, statements) : reasonixBlocks(text, statements);
+  const nameOf = format === "vibe-toml" ? vibeBlockName : reasonixBlockName;
+  const kvOf = format === "vibe-toml" ? vibeKv : reasonixKv;
+  const block = blocks.find((b) => nameOf(b) === SERVER_NAME);
+  if (!block) return null;
+  const raw = (key: string) => {
+    const st = kvOf(block, key);
+    return st?.value === undefined ? undefined : tomlString(st.value.trim());
+  };
+  const command = raw("command");
+  if (command === undefined || command === "") throw new ConfigError("the vibe-atlas entry has no command.");
+  const argsRaw = kvOf(block, "args")?.value;
+  const args = argsRaw === undefined ? [] : tomlStringArray(argsRaw);
+  if (args === undefined) throw new ConfigError("the vibe-atlas entry's args is not a list of strings.");
+  return { command, args };
+}
+
+function yamlScalar(raw: string): string | undefined {
+  const value = raw.trim();
+  if (value === "") return undefined;
+  if (value.startsWith('"')) {
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      return typeof parsed === "string" ? parsed : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) return value.slice(1, -1).replace(/''/g, "'");
+  return value;
+}
+
+function readContinueLaunch(text: string): EntryLaunch | null {
+  if (!isContinueBlock(text)) throw new ConfigError('it is not the file Vibe Atlas writes (no "name: Vibe Atlas" block with a vibe-atlas server).');
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const at = lines.findIndex((l) => /^[ \t]*-[ \t]*name:[ \t]*["']?vibe-atlas["']?[ \t]*$/.test(l));
+  let command: string | undefined;
+  const args: string[] = [];
+  for (let i = at + 1; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (/^[ \t]*-[ \t]*name:/.test(line)) break;
+    const cm = /^[ \t]+command:[ \t]*(.+?)[ \t]*$/.exec(line);
+    if (cm) {
+      command = yamlScalar(cm[1]!);
+      continue;
+    }
+    const inline = /^[ \t]+args:[ \t]*(\[.*\])[ \t]*$/.exec(line);
+    if (inline) {
+      try {
+        const parsed = JSON.parse(inline[1]!) as unknown;
+        if (!Array.isArray(parsed) || !parsed.every((x): x is string => typeof x === "string")) throw new Error("bad");
+        args.push(...parsed);
+      } catch {
+        throw new ConfigError("the vibe-atlas entry's args is not a list of strings.");
+      }
+      continue;
+    }
+    if (/^[ \t]+args:[ \t]*$/.test(line)) {
+      const indent = /^[ \t]*/.exec(line)![0].length;
+      for (let j = i + 1; j < lines.length; j++) {
+        const item = lines[j]!;
+        if (item.trim() === "" || item.trim().startsWith("#")) continue;
+        const im = /^([ \t]*)-[ \t]*(.+?)[ \t]*$/.exec(item);
+        if (!im || im[1]!.length < indent) break;
+        const value = yamlScalar(im[2]!);
+        if (value === undefined) throw new ConfigError("the vibe-atlas entry's args is not a list of strings.");
+        args.push(value);
+        i = j;
+      }
+    }
+  }
+  if (command === undefined || command === "") throw new ConfigError("the vibe-atlas entry has no command.");
+  return { command, args };
+}
+
+/** Reads the command a config's `vibe-atlas` entry starts (null when absent); throws on a malformed file or entry. */
+export function readTargetEntry(t: Target, text: string): EntryLaunch | null {
+  if (t.format === "toml" || t.format === "vibe-toml" || t.format === "reasonix-toml") return readTomlLaunch(text, t.format);
+  if (t.format === "goose-yaml") return readGooseEntry(text, SERVER_NAME);
+  if (t.format === "yaml") return readContinueLaunch(text);
+  return readJsonLaunch(text, t);
 }
 
 const AGENT_EDITOR_NAME = (editor: ClineEditor): string => (editor === "shared" ? "Cline's shared folder" : { code: "VS Code", insiders: "VS Code Insiders", vscodium: "VSCodium", cursor: "Cursor", windsurf: "Windsurf" }[editor]);

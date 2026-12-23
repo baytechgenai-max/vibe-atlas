@@ -500,3 +500,20 @@ export function removeGooseConfig(text: string | null, name = "vibe-atlas"): Yam
   check(text, next, name, null);
   return { status: "remove", text: next };
 }
+
+/**
+ * Reads the `vibe-atlas` entry's command and arguments from a Goose config (`vibe-atlas doctor`):
+ * null when there is no entry. Throws {@link YamlError} when the file or the entry cannot be read.
+ */
+export function readGooseEntry(text: string, name = "vibe-atlas"): { command: string; args: string[] } | null {
+  const { ext } = parse(text);
+  const mine = ours(ext, name, text);
+  if (!mine) return null;
+  const get = (key: string) => mine.fields.find((f) => f.key === key)?.value;
+  const cmd = get("cmd");
+  const args = get("args");
+  if (typeof cmd !== "string" || cmd.trim() === "" || !Array.isArray(args) || !args.every((a): a is string => typeof a === "string")) {
+    throw new YamlError(`the "${name}" entry has no cmd string and args list.`);
+  }
+  return { command: cmd, args };
+}

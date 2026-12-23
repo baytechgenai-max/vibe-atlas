@@ -83,6 +83,11 @@ unless `--yes` is given), copies the file to `<file>.vibe-atlas-<time>.bak`, and
 `vibe-atlas` entry: other servers, comments and indentation stay as they were. Run again, it says
 there is nothing to change, or updates an entry that points somewhere else (a moved clone).
 `setup --remove <agent>` takes it out the same way. A file that does not parse is left alone.
+**Is my setup healthy?** `vibe-atlas doctor` checks the config file(s) `setup --write` would edit
+for every agent: does the file exist, does it parse, has it a `vibe-atlas` entry, and does that
+entry start something that exists (an npx line is fine); it also checks the data folder exists.
+It prints an aligned table with a one-line `setup --write ... --yes` fix for each agent and
+changes nothing. [Below](#is-my-setup-healthy-doctor).
 
 | Agent | File written | How |
 |---|---|---|
@@ -315,6 +320,7 @@ node <clone>/backend/dist/index.js export latest --html recap.html   # one sessi
 node <clone>/backend/dist/index.js export --folder . --html digest.html   # the folder's activity overview
 node <clone>/backend/dist/index.js compare . 1 2            # two sessions side by side, and what differs
 node <clone>/backend/dist/index.js agents                   # which agents are on this machine, and how much each has
+node <clone>/backend/dist/index.js doctor                   # is my setup healthy? config, entries, paths and data folder
 node <clone>/backend/dist/index.js files . --days 7         # the files agents edited most across sessions
 ```
 
@@ -377,6 +383,12 @@ commands changed (from git), flags worth a look, and a title.
   newest session's time (or `none`) and whether `setup --write` has a `vibe-atlas` config entry
   for it (`yes`/`no`). Counts, times and labels only: no titles, prompts or file paths.
   [Below](#which-agents-are-on-this-machine-agents).
+- **Is my setup healthy?** `vibe-atlas doctor` checks every agent's config file(s) `setup --write`
+  would edit: the file exists, parses, has a `vibe-atlas` entry, and that entry starts something
+  that exists (an npx line is fine); plus the data folder it would read exists. It reports `ok`,
+  `missing config`, `entry missing` or `broken entry` with the file (home written `~`) and a
+  one-line `setup --write ... --yes` fix, and never writes a config.
+  [Below](#is-my-setup-healthy-doctor).
 - **Fast on big histories:** transcripts are streamed as bytes and only the lines that matter are
   decoded; a list skips the results of reads and commands. On this machine (load 60-100, shared):
   216 sessions (61 MB) listed in 0.2 s (20 rows) and 0.9 s (all); 11 sessions (792 MB with
@@ -757,6 +769,67 @@ shows the newest session across all agents and counts the `yes` entries. JSON is
 `newest` (Unix ms, or `null`) and `config` (boolean), in `AGENT_LABELS` order. Privacy: counts,
 times and labels only; no titles, prompts, transcript paths or config paths appear in the text or
 the JSON.
+
+### Is my setup healthy (`doctor`)
+
+`doctor` answers "is my setup healthy?": for every agent `setup --write` writes a config for, it
+reads the file(s) setup's table names for that agent (project and user files where setup has both,
+Cline's shared and editor files, VS Code's two files) and checks, in order:
+
+- does the file exist? No file at all is **missing config**;
+- does it parse as the JSON / JSONC / TOML / YAML setup edits it as? A file that does not parse is
+  **broken entry**;
+- does it have a `vibe-atlas` entry (read the way setup reads it, OpenCode 2's `mcp.servers` form
+  included)? A valid file without one is **entry missing**;
+- does that entry start something that exists? An `npx` line is fine (it installs what it names),
+  and a bare command name (`node`, `vibe-atlas`) is assumed to be on `PATH`; an absolute or `~/`
+  path in the command or its arguments that no longer exists (a moved clone, a deleted Node) is
+  **broken entry**, and so is an entry that is not a stdio server (no command). A file that exists
+  but is empty is **entry missing** (setup fills it in).
+
+It also checks the data folder Vibe Atlas would read exists: the folder given (`doctor [dir]`,
+default the current directory); a missing folder counts as one thing to fix. Nothing is written:
+no config, no backup, no folder. Aider has no MCP client, so setup writes nothing for it and it is
+not checked.
+
+```sh
+node <clone>/backend/dist/index.js doctor
+node <clone>/backend/dist/index.js doctor --json
+node <clone>/backend/dist/index.js doctor ../my-project --json
+```
+
+```text
+Data folder: ~/my-project (exists).
+Setup check: 1 ok, 35 to fix.
+
+  agent           config                                                           state           fix
+  Claude Code     ~/.claude.json                                                   ok
+  Codex           ~/.codex/config.toml                                             missing config  vibe-atlas setup --write codex --yes
+  Cursor          ~/my-project/.cursor/mcp.json                                    broken entry    vibe-atlas setup --write cursor --yes
+  Gemini CLI      ~/.gemini/settings.json                                          entry missing   vibe-atlas setup --write gemini --yes
+  ...
+  Claude Desktop  ~/Library/Application Support/Claude/claude_desktop_config.json  missing config  vibe-atlas setup --write claude-desktop --yes
+
+What is wrong:
+  Cursor: ~/my-project/.cursor/mcp.json: not valid JSON: Unexpected end of JSON input
+
+config = the file setup --write edits (or would write), home written ~; state = ok, missing config, entry missing or broken entry.
+fix = run it to write the entry (then restart the agent); broken JSON/TOML/YAML must be fixed or moved aside first.
+Aider has no MCP client: setup writes nothing for it, so it is not checked.
+```
+
+_(Synthetic files, not a real machine; the real table pads every column to the longest path.)_ The
+table is aligned: every `config`, `state` and `fix` starts at its header's column. The summary
+line is `N ok, M to fix` (`M` = agents not ok, plus 1 when the data folder is missing). Each row's
+`fix` is the `setup --write` command for the file that needs it: `--global` for a user file,
+`--editor <name>` for Cline's editor file or Roo Code's user file, `--vscode-file root` for the
+workspace-root `.mcp.json`, then `--yes`. When an agent has several files, a working entry in any
+one is `ok`; otherwise the worst file found is reported (broken over entry missing over missing).
+JSON is `{ ok, issues, agents }`: `ok` is true when `issues` is 0; `issues` is how many things to
+fix; each agent has `agent`, `label`, `config` (home written `~`), `state` (`ok`, `missing-config`,
+`entry-missing` or `broken-entry`), `detail` (why it is broken, or `null`) and `fix` (the command,
+or `null` when ok), in setup's agent order. Config content is never printed: only paths, states
+and the missing path an entry names.
 
 ### What a recap says
 

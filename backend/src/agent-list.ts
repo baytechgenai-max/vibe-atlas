@@ -27,6 +27,7 @@ import {
   planYaml,
   target,
   type Edit,
+  type SetupAgent,
   type StdioEntry,
   type Target,
   type TargetOptions,
@@ -78,17 +79,24 @@ export interface SetupCheckOptions {
   script?: string;
 }
 
-/** The config files `setup --write <agent>` can write on this machine (its table in `setup-write.ts`). */
-export function setupConfigTargets(agent: Agent, input: SetupInput, options: TargetOptions): Target[] {
+/** One file `setup --write <agent>` can write, and the flags that pick it. */
+export interface SetupTargetChoice {
+  target: Target;
+  /** The flags `setup --write` takes to pick this file (`--global`, `--editor code`, `--vscode-file root`). */
+  flags: string[];
+}
+
+/** The config files `setup --write <agent>` can write on this machine, with the flags that pick each. */
+export function setupConfigChoices(agent: SetupAgent, input: SetupInput, options: TargetOptions): SetupTargetChoice[] {
   if (agent === "aider") return [];
-  const make = (extra: Partial<TargetOptions>): Target | null => {
+  const make = (extra: Partial<TargetOptions>, flags: string[]): SetupTargetChoice | null => {
     try {
-      return target(agent as WriteAgent, input, { ...options, ...extra });
+      return { target: target(agent as WriteAgent, input, { ...options, ...extra }), flags };
     } catch {
       return null;
     }
   };
-  const list: (Target | null)[] = [];
+  const list: (SetupTargetChoice | null)[] = [];
   switch (agent) {
     case "cursor":
     case "opencode":
@@ -97,24 +105,29 @@ export function setupConfigTargets(agent: Agent, input: SetupInput, options: Tar
     case "zed":
     case "continue":
       // These have a project file and a user file (`--global`).
-      list.push(make({ global: false }), make({ global: true }));
+      list.push(make({ global: false }, []), make({ global: true }, ["--global"]));
       break;
     case "roo":
-      list.push(make({ global: false }));
-      for (const editor of ROO_EDITORS) list.push(make({ global: true, editor }));
+      list.push(make({ global: false }, []));
+      for (const editor of ROO_EDITORS) list.push(make({ global: true, editor }, ["--global", "--editor", editor]));
       break;
     case "cline":
       // The shared 4.x file and each editor's 3.x file (`--editor`).
-      for (const editor of CLINE_EDITORS) list.push(make({ editor }));
+      for (const editor of CLINE_EDITORS) list.push(make({ editor }, editor === "shared" ? [] : ["--editor", editor]));
       break;
     case "vscode":
       // `.vscode/mcp.json` and the workspace-root `.mcp.json` (`--vscode-file root`).
-      list.push(make({ vscodeFile: "vscode" }), make({ vscodeFile: "root" }));
+      list.push(make({ vscodeFile: "vscode" }, []), make({ vscodeFile: "root" }, ["--vscode-file", "root"]));
       break;
     default:
-      list.push(make({}));
+      list.push(make({}, []));
   }
-  return list.filter((t): t is Target => t !== null);
+  return list.filter((c): c is SetupTargetChoice => c !== null);
+}
+
+/** The config files `setup --write <agent>` can write on this machine (its table in `setup-write.ts`). */
+export function setupConfigTargets(agent: SetupAgent, input: SetupInput, options: TargetOptions): Target[] {
+  return setupConfigChoices(agent, input, options).map((c) => c.target);
 }
 
 /** Whether one config file holds a `vibe-atlas` entry, read the way `setup --write` reads it. */

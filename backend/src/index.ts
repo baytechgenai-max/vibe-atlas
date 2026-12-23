@@ -17,6 +17,9 @@
  *   vibe-atlas agents [--json] which agents Vibe Atlas reads are on this machine: sessions found
  *                              (all folders), newest session time, and whether setup --write has a
  *                              config entry for each (counts, times and labels only)
+ *   vibe-atlas doctor [dir]    is my setup healthy? Each agent's config file: exists, parses, has
+ *                              a vibe-atlas entry that points at something that exists; the data
+ *                              folder exists. Read-only (--json: { ok, issues, agents })
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
@@ -43,6 +46,7 @@ import { buildOverviewExport, buildSessionExport, exportHtmlDoc, exportMarkdownD
 import { buildDigest, DEFAULT_DIGEST_DAYS, digestText } from "./activity-digest.ts";
 import { compareSides, compareText, loadCompareSide } from "./session-compare.ts";
 import { agentsText, buildAgentsReport } from "./agent-list.ts";
+import { buildDoctorReport, doctorText, showHome } from "./doctor.ts";
 import { exportHtml } from "./recap-export.ts";
 import { exportMarkdown } from "./recap-markdown.ts";
 import { gitRunner, runRecap, type RecapRun } from "./recap-run.ts";
@@ -182,6 +186,17 @@ async function main(): Promise<void> {
   if (args.command === "agents") {
     const report = await buildAgentsReport();
     process.stdout.write(args.json ? `${JSON.stringify(report)}\n` : `${agentsText(report)}\n`);
+    return;
+  }
+
+  // `doctor` reads setup's config files and stats the data folder only: no scan, no git, no map,
+  // and nothing is written.
+  if (args.command === "doctor") {
+    const home = os.homedir();
+    const folder = path.resolve(args.dir ?? args.root);
+    const report = buildDoctorReport({ home, env: process.env, project: folder });
+    const exists = (await fs.stat(folder).catch(() => null))?.isDirectory() === true;
+    process.stdout.write(args.json ? `${JSON.stringify(report)}\n` : `${doctorText(report, { path: showHome(folder, home), exists })}\n`);
     return;
   }
 

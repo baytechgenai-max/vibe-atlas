@@ -3,7 +3,7 @@
  */
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "files" | "export" | "digest" | "compare" | "agents" | "setup";
+  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "files" | "export" | "digest" | "compare" | "agents" | "doctor" | "setup";
   /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). `export`: the same, or undefined for the folder's activity overview. */
   session?: string;
   /** `compare <A> <B>`: the two sessions to compare (numbers from `sessions`, ids, id prefixes or transcript paths). */
@@ -159,6 +159,16 @@ Usage:
                                   or no). Text: an aligned table with a total row; --json for
                                   scripts. Counts, times and labels only: no titles, prompts or
                                   file paths
+  vibe-atlas doctor [dir] [--json]
+                                  is my setup healthy? For every agent setup --write configures,
+                                  checks the config file(s) setup would edit: does it exist, does
+                                  it parse (JSON/TOML/YAML), has it a vibe-atlas entry, and does
+                                  that entry point at something that exists (an npx line is fine).
+                                  Reports ok, missing config, entry missing or broken entry with
+                                  the file (home written ~) and the one-line setup --write
+                                  command that fixes it, and checks the data folder it would read
+                                  exists. Text: an aligned table and "N ok, M to fix"; --json:
+                                  { ok, issues, agents }. Read-only: never writes a config
   vibe-atlas recap [dir] <n|id>   recap session number n from that list (or an id prefix)
   vibe-atlas recap --export <file.html|file.md>
                                   also write the recap and its replay as one HTML file to share,
@@ -617,6 +627,11 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   } else if (command === "agents") {
     options.command = command;
     if (positional.length > 1) throw new UsageError(`unexpected argument ${positional[1]}.`);
+  } else if (command === "doctor") {
+    // `doctor [dir] [--json]`: the data folder checked (default: the current directory).
+    options.command = command;
+    options.dir = positional[1];
+    if (positional.length > 2) throw new UsageError(`unexpected argument ${positional[2]}.`);
   } else if (command === "search") {
     options.command = command;
     const rest = positional.slice(1);
@@ -710,6 +725,6 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   // `scan` and `export` exit at once, so there is nothing to watch.
   // `recap --open` serves the map like `open`; a plain recap prints and exits.
   const serves = options.command === "open" || ((options.command === "recap" || listing) && options.openMap);
-  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || options.command === "files" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
+  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || options.command === "doctor" || options.command === "files" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
   return options;
 }
