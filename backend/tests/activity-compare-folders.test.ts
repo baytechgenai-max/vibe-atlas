@@ -17,6 +17,9 @@ afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const ALPHA = path.join(tmp, "alpha");
 const BETA = path.join(tmp, "beta");
 const EMPTY = path.join(tmp, "empty");
+// The CLI shows a folder under the home folder as ~ (on Windows the temp dir is under it).
+const HOME_DIR = os.homedir().replace(/[\\/]+$/, "");
+const shown = (p: string) => (p === HOME_DIR ? "~" : p.startsWith(HOME_DIR + path.sep) ? "~" + p.slice(HOME_DIR.length) : p);
 const CONFIG = path.join(tmp, "claude");
 const CODEX = path.join(tmp, "codex");
 const ENV = { ...process.env, TZ: "UTC", CLAUDE_CONFIG_DIR: CONFIG, CODEX_HOME: CODEX };
@@ -304,8 +307,8 @@ describe("compare-folders engine", () => {
 
   test("expandFolderInput: ~ and ~/ become the home folder, anything else stays as written", () => {
     expect(expandFolderInput("~", "/Users/me")).toBe("/Users/me");
-    expect(expandFolderInput("~/projects/web", "/Users/me")).toBe("/Users/me/projects/web");
-    expect(expandFolderInput("~/projects/web", "/Users/me/")).toBe("/Users/me/projects/web");
+    expect(expandFolderInput("~/projects/web", "/Users/me")).toBe(path.join("/Users/me", "projects", "web"));
+    expect(expandFolderInput("~/projects/web", "/Users/me/")).toBe(path.join("/Users/me", "projects", "web"));
     expect(expandFolderInput("./web", "/Users/me")).toBe("./web");
     expect(expandFolderInput("/abs/web", "/Users/me")).toBe("/abs/web");
   });
@@ -375,7 +378,7 @@ describe("compare-folders: CLI", () => {
   test("CLI: two synthetic folders print the table and the JSON object", () => {
     const text = execFileSync(process.execPath, [cli, "compare-folders", ALPHA, BETA], { env: ENV, encoding: "utf8" });
     expect(text.startsWith("Comparing A and B in the last 30 days.\n")).toBe(true);
-    expect(text).toContain(`  A  ${ALPHA}\n  B  ${BETA}\n`);
+    expect(text).toContain(`  A  ${shown(ALPHA)}\n  B  ${shown(BETA)}\n`);
     expect(text).toMatch(/  sessions\s+3\s+4\s+-1\s+B/);
     expect(text).toMatch(/  prompts\s+3\s+4\s+-1\s+B/);
     expect(text).toMatch(/  files edited\s+5\s+5\s+0\s+-/);
@@ -397,7 +400,7 @@ describe("compare-folders: CLI", () => {
     expect(json.to - json.from).toBe(30 * 86_400_000);
     expect(Object.keys(json.a).sort()).toEqual(["activeDays", "agents", "commands", "filesEdited", "folder", "prompts", "sessions"]);
     expect(json.a).toEqual({
-      folder: ALPHA,
+      folder: shown(ALPHA),
       sessions: 3,
       prompts: 3,
       filesEdited: 5,
@@ -409,7 +412,7 @@ describe("compare-folders: CLI", () => {
       ],
     });
     expect(json.b).toEqual({
-      folder: BETA,
+      folder: shown(BETA),
       sessions: 4,
       prompts: 4,
       filesEdited: 5,
@@ -446,7 +449,7 @@ describe("compare-folders: CLI", () => {
       { agent: "codex", sessions: 1 },
       { agent: "claude-code", sessions: 1 },
     ]);
-    expect(week.b).toEqual({ folder: BETA, sessions: 0, prompts: null, filesEdited: 0, commands: 0, activeDays: 0, agents: [] });
+    expect(week.b).toEqual({ folder: shown(BETA), sessions: 0, prompts: null, filesEdited: 0, commands: 0, activeDays: 0, agents: [] });
     expect(week.delta.prompts).toBeNull();
     expect(week.sharedFiles).toEqual([]);
     const weekText = execFileSync(process.execPath, [cli, "compare-folders", ALPHA, BETA, "--days", "7"], { env: ENV, encoding: "utf8" });
@@ -466,14 +469,14 @@ describe("compare-folders: CLI", () => {
     const rel = JSON.parse(execFileSync(process.execPath, [cli, "compare-folders", "alpha", "beta", "--folder", tmp, "--json"], { env: ENV, encoding: "utf8" }));
     expect(rel.a.sessions).toBe(3);
     expect(rel.b.sessions).toBe(4);
-    expect(rel.a.folder).toBe(ALPHA);
+    expect(rel.a.folder).toBe(shown(ALPHA));
     // Relative paths resolve against the working directory without --folder.
     const cwdRel = JSON.parse(execFileSync(process.execPath, [cli, "compare-folders", "alpha", "beta", "--json"], { env: ENV, encoding: "utf8", cwd: tmp }));
-    expect(cwdRel.a.folder).toBe(ALPHA);
+    expect(cwdRel.a.folder).toBe(shown(ALPHA));
 
     // A folder that exists with no sessions is zeros, not an error.
     const emptyJson = JSON.parse(execFileSync(process.execPath, [cli, "compare-folders", ALPHA, EMPTY, "--json"], { env: ENV, encoding: "utf8" }));
-    expect(emptyJson.b).toEqual({ folder: EMPTY, sessions: 0, prompts: null, filesEdited: 0, commands: 0, activeDays: 0, agents: [] });
+    expect(emptyJson.b).toEqual({ folder: shown(EMPTY), sessions: 0, prompts: null, filesEdited: 0, commands: 0, activeDays: 0, agents: [] });
 
     // Missing folders: clear error on stderr, exit status 1.
     const missingB = spawnSync(process.execPath, [cli, "compare-folders", ALPHA, path.join(tmp, "nope")], { env: ENV, encoding: "utf8" });
