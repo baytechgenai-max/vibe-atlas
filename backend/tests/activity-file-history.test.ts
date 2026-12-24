@@ -331,11 +331,11 @@ describe("file-history CLI", () => {
     expect(() => parseArgs(["file-history"], {})).toThrow(UsageError);
     expect(() => parseArgs(["file-history", "  "], {})).toThrow(/file-history needs a file path/);
     expect(() => parseArgs(["file-history", "a.ts", "b.ts"], {})).toThrow(/unexpected argument b\.ts/);
-    expect(() => parseArgs(["file-history", "a.ts", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, digest, files, report and overlaps.");
+    expect(() => parseArgs(["file-history", "a.ts", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, digest, files, report, overlaps and compare-folders.");
     expect(() => parseArgs(["file-history", "a.ts", "--limit", "5"], {})).toThrow("--limit applies only to sessions, search and files.");
     expect(() => parseArgs(["file-history", "a.ts", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
     expect(() => parseArgs(["scan", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, export, digest, files, report and file-history.");
-    expect(() => parseArgs(["agents", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare and file-history (name the folder with --folder <dir>).");
+    expect(() => parseArgs(["agents", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-folders and file-history (name the folder with --folder <dir>).");
   });
 
   test("text output: both agents' sessions in order, oldest first; no secrets or absolute paths", () => {

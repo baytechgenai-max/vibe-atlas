@@ -1,5 +1,6 @@
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
+import os from "node:os";
 import { z } from "zod";
 import { highlightReply, highlightReplyText, rankHotspots, summarize, summaryText } from "./insights.ts";
 import { VERSION } from "./version.ts";
@@ -14,6 +15,7 @@ import { buildFileHistory, fileHistoryText, PROMPT_SNIPPET_MAX } from "./activit
 import { buildStats, statsText } from "./activity-stats.ts";
 import { buildDigest, DEFAULT_DIGEST_DAYS, digestText } from "./activity-digest.ts";
 import { buildOverlaps, DEFAULT_MIN_AGENTS, DEFAULT_OVERLAPS_DAYS, overlapsText } from "./activity-overlaps.ts";
+import { buildCompareFolders, compareFoldersText, DEFAULT_COMPARE_FOLDERS_DAYS, expandFolderInput } from "./activity-compare-folders.ts";
 import { gitRunner } from "./recap-run.ts";
 import { reviewOf } from "./session-review.ts";
 import { FLAG_DIRTY } from "./types.ts";
@@ -75,7 +77,8 @@ function notModified(fields: { root: string; rev: string } & Record<string, unkn
  * Creates the Vibe Atlas MCP server.
  *
  * Model-facing tools: `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap`,
- * `session_timeline`, `search_sessions`, `file_history`, `session_stats`, `session_digest`.
+ * `session_timeline`, `search_sessions`, `file_history`, `session_stats`, `session_digest`,
+ * `agent_overlaps`, `compare_folders`.
  * App-only tools (called by the UI, hidden from the model): `atlas_data`, `file_preview`; left out
  * with `noAppTools` (`--no-app-tools`).
  */
@@ -546,6 +549,56 @@ export function createServer(deps: ServerDeps): McpServer {
         const list = await listSessions(roots, { agent: "auto", limit: Infinity, sessions, paths: true, ...(isRepo ? { git: runGit } : {}) });
         const overlaps = buildOverlaps(root, list.rows, { days: windowDays, minAgents, now });
         return { content: [{ type: "text", text: overlapsText(overlaps) }] };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "compare_folders",
+    {
+      title: "Compare two folders' agent activity",
+      description:
+        "Compare two folders' agent activity side by side over a period (default the last 30 days), across the Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI and Devin CLI sessions recorded for each folder: " +
+        "per folder its sessions, prompts, files edited, commands, active days and agents seen (with session counts); then the differences (A - B and which folder is larger for each metric) and the files edited in both folders (the shared files, with sessions in each). " +
+        "Folders can be relative to the workspace root, absolute, or ~/...; a folder that does not exist is an error, and a folder with no sessions in the period is shown as zeros. " +
+        "Text-only; counts, agent names and file paths only, never prompts, titles, command lines or file contents; the home folder is written ~. Use it to see which of two projects (or two packages) got more work, and from which agents.",
+      inputSchema: z.object({
+        a: z
+          .string()
+          .min(1)
+          .max(MAX_PATH)
+          .refine((f) => f.trim() !== "", "the folder needs a path")
+          .describe("First folder (A) to compare: relative to the workspace root, absolute, or ~/... ."),
+        b: z
+          .string()
+          .min(1)
+          .max(MAX_PATH)
+          .refine((f) => f.trim() !== "", "the folder needs a path")
+          .describe("Second folder (B) to compare: relative to the workspace root, absolute, or ~/... ."),
+        days: z.number().int().min(1).max(36500).optional().describe(`How many days back the period covers (default ${DEFAULT_COMPARE_FOLDERS_DAYS}).`),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ a, b, days }): Promise<CallToolResult> => {
+      try {
+        const home = os.homedir();
+        const rootA = await store.resolveDir(expandFolderInput(a, home));
+        const rootB = await store.resolveDir(expandFolderInput(b, home));
+        const windowDays = days ?? DEFAULT_COMPARE_FOLDERS_DAYS;
+        const now = Date.now();
+        const cutoff = now - windowDays * 86_400_000;
+        const read = async (root: string) => {
+          const found = await findSessions([root], "auto");
+          // Sessions whose last write is before the window cannot have been running inside it.
+          const sessions = found.filter((s) => s.modified >= cutoff);
+          const list = await listSessions([root], { agent: "auto", limit: Infinity, sessions, promptCounts: true, fileEdits: true });
+          return { root, rows: list.rows };
+        };
+        const [left, right] = await Promise.all([read(rootA), read(rootB)]);
+        const comparison = buildCompareFolders(left, right, { days: windowDays, now, home });
+        return { content: [{ type: "text", text: compareFoldersText(comparison) }] };
       } catch (error) {
         return failure(error);
       }

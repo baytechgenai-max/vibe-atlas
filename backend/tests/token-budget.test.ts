@@ -168,8 +168,8 @@ describe("model-facing response budget", () => {
     };
     const all = await listed(false);
     const lean = await listed(true);
-    expect(all.tools).toEqual(["agent_overlaps", "atlas_data", "file_history", "file_preview", "get_hotspots", "highlight_files", "search_sessions", "session_digest", "session_recap", "session_stats", "session_timeline", "show_atlas"]);
-    expect(lean.tools).toEqual(["agent_overlaps", "file_history", "get_hotspots", "highlight_files", "search_sessions", "session_digest", "session_recap", "session_stats", "session_timeline", "show_atlas"]);
+    expect(all.tools).toEqual(["agent_overlaps", "atlas_data", "compare_folders", "file_history", "file_preview", "get_hotspots", "highlight_files", "search_sessions", "session_digest", "session_recap", "session_stats", "session_timeline", "show_atlas"]);
+    expect(lean.tools).toEqual(["agent_overlaps", "compare_folders", "file_history", "get_hotspots", "highlight_files", "search_sessions", "session_digest", "session_recap", "session_stats", "session_timeline", "show_atlas"]);
     expect(lean.resources).toEqual(all.resources);
     // The two definitions are what a model would have read on every request.
     expect(all.schemaBytes - lean.schemaBytes).toBeGreaterThan(500);

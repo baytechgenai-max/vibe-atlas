@@ -307,7 +307,7 @@ describe("overlaps: CLI", () => {
     expect(() => parseArgs(["overlaps", "--open"], {})).toThrow("--open applies only to recap and sessions.");
     expect(() => parseArgs(["overlaps", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest and report.");
     expect(() => parseArgs(["overlaps", "a", "b"], {})).toThrow("unexpected argument b.");
-    expect(() => parseArgs(["agents", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, digest, files, report and overlaps.");
+    expect(() => parseArgs(["agents", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, digest, files, report, overlaps and compare-folders.");
     expect(HELP).toContain("vibe-atlas overlaps [dir]");
     expect(HELP).toContain("--min-agents 2-10");
   });
@@ -324,7 +324,7 @@ describe("overlaps: CLI", () => {
     expect(text).toContain("lib/x.ts");
     expect(text).toContain("  src/api/a.ts  [overlap]");
     expect(text).toContain("    Claude Code: 2 sessions,");
-    expect(text).toContain("    Codex: 1 session, 2026-12-18 10:08 – 2026-12-18 10:15");
+    expect(text).toContain(`    Codex: 1 session, ${stamp(day1)} 10:08 – ${stamp(day1)} 10:15`);
     expect(text).not.toContain("  README.md  [overlap]");
     expect(text).not.toContain("  lib/x.ts  [overlap]");
     // Privacy: no prompt text, no command lines, no absolute path.

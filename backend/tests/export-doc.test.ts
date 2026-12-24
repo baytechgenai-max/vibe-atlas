@@ -429,7 +429,7 @@ describe("CLI flags: export [session-id|latest] [--folder DIR] [--agent A] [--ht
     expect(() => parseArgs(["export", "--export", "x.html"], {})).toThrow("apply only to recap");
     expect(() => parseArgs(["export", "--markdown"], {})).toThrow("apply only to recap");
     expect(() => parseArgs(["export", "--git"], {})).toThrow("apply only to recap");
-    expect(() => parseArgs(["export", "--days", "2"], {})).toThrow("--days applies only to timeline, stats, digest, files, report and overlaps.");
+    expect(() => parseArgs(["export", "--days", "2"], {})).toThrow("--days applies only to timeline, stats, digest, files, report, overlaps and compare-folders.");
     expect(() => parseArgs(["export", "--open"], {})).toThrow("--open applies only to recap and sessions.");
     expect(() => parseArgs(["export", "--limit", "3"], {})).toThrow("--limit applies only to sessions, search and files.");
     expect(() => parseArgs(["export", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
