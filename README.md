@@ -213,7 +213,9 @@ is no score. `recap --markdown` prints it for a pull request, and the
 
 **Browse, replay and share what your agent sessions did.** `vibe-atlas sessions` lists the Claude
 Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI and Devin CLI sessions recorded for a folder (when, how long, what they edited, what their shell
-commands changed, what deserves a look; the agent's titles, not your prompts), `recap 3 --open` replays one
+commands changed, what deserves a look; the agent's titles, not your prompts); `vibe-atlas sessions . --csv`
+prints that table as RFC 4180 CSV for a spreadsheet (id, agent, title, started, ended, prompts, files, commands;
+titles masked, no prompt text or command lines), `recap 3 --open` replays one
 on the map, and `recap 3 --export recap.html` turns it into one self-contained page to share:
 paths, counts, flags and times, secrets masked. `vibe-atlas export latest --html recap.html`
 writes one session's recap, or with no session the folder's activity overview (agents, sessions,
@@ -334,6 +336,7 @@ transcripts: no hook, and nothing has to have been running during the session.
 
 ```sh
 node <clone>/backend/dist/index.js sessions .               # npx -y vibe-atlas sessions . after the 0.1.0 npm release
+node <clone>/backend/dist/index.js sessions . --csv > sessions.csv   # the sessions table as CSV (RFC 4180) for a spreadsheet
 node <clone>/backend/dist/index.js search auth              # which session was about auth? (any agent, this machine)
 node <clone>/backend/dist/index.js search "login token" --folder . --agent codex   # one folder, one agent
 node <clone>/backend/dist/index.js search auth --html search.html   # the ranked hits as one page to share
@@ -383,7 +386,16 @@ commands changed (from git), flags worth a look, and a title.
   (it is masked for secrets and cut to 60 characters). `--prompts` adds each session's first
   prompt, shortened to 80 characters with secrets masked, for your own terminal. The export below
   carries neither titles nor prompts (Cursor's transcripts carry no title: its rows are titled from
-  the edits). `--json` for scripts; `--limit <n>` (default 20) or `--all`;
+  the edits). `--json` for scripts; `--csv` prints the sessions table as RFC 4180 CSV for a
+  spreadsheet or a script (header `id,agent,title,started,ended,prompts,files,commands`, one record
+  per row, newest first, CRLF after every record, fields with a comma, a double quote or a line
+  break quoted and quotes doubled): `title` is the masked title the table shows (the home folder
+  written `~`), `started` and `ended` are ISO 8601 UTC (the transcript's last write when no start
+  was recorded, and never ended before it started), `prompts` is the count where the agent's reader
+  counts prompts (empty otherwise), `files` is files edited in the folder plus files its shell
+  commands changed (the timeline's "files changed") and `commands` is shell commands run; no prompt
+  text or command lines, and with no sessions the header row alone. `--limit <n>` (default 20) or
+  `--all`; `--csv` applies to `sessions` only and goes with neither `--json` nor `--prompts`;
   `--agent claude|codex|open-interpreter|cursor|gemini|opencode|mimocode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|janus|freehand|deepcode|vibe|amazon-q|codebuff|jcode|qoder|qodercn|droid|devin`.
 - **Pick one** by its number (`recap 3`, `recap <dir> 3`, `--session 3`) or an id prefix
   (`recap <dir> 1111aaaa`). A folder named only with digits: write `./3`.
