@@ -31,6 +31,8 @@ export interface CliOptions {
   markdown?: boolean;
   /** `sessions --prompts`: show each session's first prompt (masked, shortened). Off by default. */
   prompts?: boolean;
+  /** `sessions --csv`: print the sessions table as RFC 4180 CSV (id, agent, title, started, ended, prompts, files, commands) instead of the table: for a spreadsheet or a script. */
+  csv?: boolean;
   /** `sessions --limit <n>` / `--all` (Infinity): how many rows; `search`: how many hits; `files` / `commands` / `projects`: how many rows (files, programs, folders). */
   limit?: number;
   /** `timeline` / `stats` / `heatmap` / `files` / `commands` / `digest` / `report` / `weekly` / `overlaps` / `compare-folders` / `compare-agents` / `projects` `--days <n>`: only sessions that were running in the last N days (default for `digest` and `weekly`: 7; for `heatmap`, `report`, `overlaps`, `compare-folders`, `commands`, `compare-agents` and `projects`: 30). */
@@ -112,7 +114,10 @@ Usage:
                                   commands, flags, and the agent's own title (it may paraphrase
                                   your prompt; the prompt itself only with --prompts); --limit <n>
                                   (default 20) or --all, --json,
-                                  --agent claude|codex|open-interpreter|cursor|gemini|opencode|mimocode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|janus|freehand|deepcode|vibe|amazon-q|codebuff|jcode|qoder|qodercn|droid|devin, --open to browse them on the map
+                                  --csv (the table as RFC 4180 CSV for a spreadsheet: id, agent,
+                                  title, started, ended, prompts, files, commands; times in UTC,
+                                  quotes doubled, CRLF line ends; never prompt text or command
+                                  lines), --agent claude|codex|open-interpreter|cursor|gemini|opencode|mimocode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|janus|freehand|deepcode|vibe|amazon-q|codebuff|jcode|qoder|qodercn|droid|devin, --open to browse them on the map
   vibe-atlas timeline [dir]       every agent session recorded for a folder as a day-by-day activity
                                   timeline, oldest first: time range, agent, title, prompts, files
                                   changed, commands, and a marker when a session overlapped another
@@ -570,6 +575,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--stdio": options.http = false; break;
       case "--http": options.http = true; break;
       case "--json": options.json = true; break;
+      case "--csv": options.csv = true; break;
       case "--allow-any-path": options.allowAnyPath = true; break;
       case "--no-companion": options.companion = false; break;
       case "--snapshot-in-result": options.snapshotInResult = true; break;
@@ -906,6 +912,11 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     throw new UsageError("--prompts and --all apply only to sessions.");
   }
   if (options.all && flagLimit) throw new UsageError("--all lists every session and --limit caps the list; use one.");
+  if (options.csv && !listing) {
+    throw new UsageError("--csv applies only to sessions.");
+  }
+  if (options.csv && options.json) throw new UsageError("--json and --csv each print the whole sessions list; use one.");
+  if (options.csv && options.prompts) throw new UsageError("--prompts shows each session's first prompt in the table; --csv writes the prompt count, not the prompt. Use one.");
   if (options.limit !== undefined && options.command !== "search" && options.command !== "files" && options.command !== "commands" && options.command !== "projects" && !listing) {
     throw new UsageError("--limit applies only to sessions, search, files, commands and projects.");
   }

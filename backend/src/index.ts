@@ -8,7 +8,8 @@
  *   vibe-atlas open [dir]      serve the map to a browser tab and print its URL
  *   vibe-atlas recap [dir] [n] what a Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI or Devin CLI session there touched (--open: on the map;
  *                              --export: one HTML file to share)
- *   vibe-atlas sessions [dir]  the folder's agent sessions, newest first (--open: browse them on the map)
+ *   vibe-atlas sessions [dir]  the folder's agent sessions, newest first (--open: browse them on the map;
+ *                              --csv: the table as CSV for a spreadsheet)
  *   vibe-atlas search <query>  find a word across the sessions on this machine (--folder: one folder's;
  *                              --html, --md: the ranked hits as a file to share)
  *   vibe-atlas export [session-id|latest] [--folder <dir>]  a session's recap or the folder's
@@ -55,6 +56,7 @@ import { parseSince, pickSession, recapFocus, recapHighlights, recapText, type S
 import { ago, AGENT_LABELS, findSessions, nearestSessionFolder, newestSessionFolders, type AgentChoice } from "./sessions.ts";
 import { replayLine } from "./session-timeline.ts";
 import { codexTitles, listSessions, sessionRow, sessionsText, type SessionList, type SessionRow } from "./session-list.ts";
+import { sessionsCsv } from "./session-csv.ts";
 import { buildTimeline, timelineHtml, timelineMarkdown, timelineText } from "./activity-timeline.ts";
 import { searchHtml, searchMarkdown, searchSessions, searchText } from "./session-search.ts";
 import { buildStats, statsText } from "./activity-stats.ts";
@@ -736,11 +738,15 @@ async function main(): Promise<void> {
         agent,
         limit: args.limit,
         prompts: args.prompts,
+        // CSV has a prompts count column; the table and --json keep their rows unchanged.
+        ...(args.csv ? { promptCounts: true } : {}),
         sessions: found,
         ...(isRepo ? { git: runGit } : { noGitReason: "this folder is not a git repository, and only git can show them." }),
       });
-      process.stdout.write(args.json ? `${JSON.stringify(list)}\n` : `${sessionsText(list, path.basename(store.base))}\n`);
-      if (found.length === 0 && !args.json) process.stdout.write(await elsewhereHint(agent));
+      process.stdout.write(
+        args.csv ? sessionsCsv(list, { home: os.homedir() }) : args.json ? `${JSON.stringify(list)}\n` : `${sessionsText(list, path.basename(store.base))}\n`,
+      );
+      if (found.length === 0 && !args.json && !args.csv) process.stdout.write(await elsewhereHint(agent));
       if (!args.openMap) return;
       if (found.length === 0) throw new Error(`No ${AGENT_LABELS[agent]} session found for ${base}; nothing to open.`);
     }
