@@ -29,6 +29,11 @@ const REPO = path.join(tmp, "repo");
 const OTHER = path.join(tmp, "other");
 const SUB = path.join(REPO, "sub");
 const NONE = path.join(tmp, "none");
+// The CLI writes the home folder as ~, any user's (on Windows the temp dir is under one).
+const HOME_DIR = os.homedir().replace(/[\\/]+$/, "");
+const shown = (p: string) => (p === HOME_DIR ? "~" : p.startsWith(HOME_DIR + path.sep) ? "~" + p.slice(HOME_DIR.length) : p);
+// HOME is the child's home there, and the folder is shown under it.
+const TILDE_APP = path.join("~", "work", "app");
 for (const dir of [HOME, REPO, OTHER, SUB, NONE]) fs.mkdirSync(dir, { recursive: true });
 
 /** A copy of the environment with every agent override removed and HOME/XDG/APPDATA on `home`. */
@@ -401,7 +406,7 @@ describe("compare-sessions: CLI", () => {
       id: A_ID,
       agent: "claude-code",
       title: "Add the parser",
-      folder: REPO,
+      folder: shown(REPO),
       prompts: 2,
       edited: ["src/a-only.ts", "src/shared.ts"],
       byCommands: ["cmd-a-only.txt", "cmd-both.txt"],
@@ -415,7 +420,7 @@ describe("compare-sessions: CLI", () => {
     expect(json.b).toMatchObject({
       id: B_ID,
       agent: "codex",
-      folder: REPO,
+      folder: shown(REPO),
       prompts: 1,
       edited: ["src/b-only.ts", "src/shared.ts"],
       byCommands: ["cmd-b-only.txt", "cmd-both.txt"],
@@ -501,8 +506,8 @@ describe("compare-sessions: CLI", () => {
 
   test("sessions from different folders: not a continuation; a non-git folder says why commands were not counted", () => {
     const json = JSON.parse(runCli(["compare-sessions", A_ID, C_ID, "--json"]));
-    expect(json.a.folder).toBe(REPO);
-    expect(json.b.folder).toBe(OTHER);
+    expect(json.a.folder).toBe(shown(REPO));
+    expect(json.b.folder).toBe(shown(OTHER));
     expect(json.b.edited).toEqual(["c.ts"]);
     expect(json.b.byCommands).toEqual([]);
     expect(json.b.byCommandsNote).toBe("this folder is not a git repository, and only git can show them.");
@@ -517,11 +522,11 @@ describe("compare-sessions: CLI", () => {
 
   test("a session folder under the home folder is shown as ~ (JSON and text)", () => {
     const json = JSON.parse(runCli(["compare-sessions", A_ID, E_ID, "--json"]));
-    expect(json.b.folder).toBe("~/work/app");
+    expect(json.b.folder).toBe(TILDE_APP);
     expect(json.b.byCommandsNote).toBe("this folder is not a git repository, and only git can show them.");
-    expect(json.a.folder).toBe(REPO);
+    expect(json.a.folder).toBe(shown(REPO));
     const text = runCli(["compare-sessions", A_ID, E_ID]);
-    expect(text).toContain("   folder             ~/work/app");
+    expect(text).toContain(`   folder             ${TILDE_APP}`);
     expect(text).not.toContain(HOME);
   });
 

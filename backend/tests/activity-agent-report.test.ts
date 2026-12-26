@@ -21,6 +21,8 @@ const EMPTY = path.join(tmp, "empty");
 // The CLI shows a folder under the home folder as ~ (on Windows the temp dir is under it).
 const HOME_DIR = os.homedir().replace(/[\\/]+$/, "");
 const shown = (p: string) => (p === HOME_DIR ? "~" : p.startsWith(HOME_DIR + path.sep) ? "~" + p.slice(HOME_DIR.length) : p);
+// showHome (the "Folder not found" / "Not a folder" errors) writes every path with forward slashes.
+const shownHome = (p: string) => shown(p).replace(/\\/g, "/");
 const CONFIG = path.join(tmp, "claude");
 const CODEX = path.join(tmp, "codex");
 const ENV = { ...process.env, TZ: "UTC", CLAUDE_CONFIG_DIR: CONFIG, CODEX_HOME: CODEX };
@@ -605,11 +607,11 @@ describe("agent-report: CLI", () => {
     expect(auto.stderr).toContain('"auto" means every agent, not one');
     const missing = spawnSync(process.execPath, [cli, "agent-report", "claude-code", path.join(tmp, "missing")], { env: ENV, encoding: "utf8" });
     expect(missing.status).toBe(1);
-    expect(missing.stderr).toContain(`Folder not found: ${shown(path.join(tmp, "missing"))}. Check the path in vibe-atlas agent-report <agent> [folder].`);
+    expect(missing.stderr).toContain(`Folder not found: ${shownHome(path.join(tmp, "missing"))}. Check the path in vibe-atlas agent-report <agent> [folder].`);
     const file = path.join(tmp, "file.txt");
     fs.writeFileSync(file, "x");
     const notDir = spawnSync(process.execPath, [cli, "agent-report", "claude-code", file], { env: ENV, encoding: "utf8" });
     expect(notDir.status).toBe(1);
-    expect(notDir.stderr).toContain(`Not a folder: ${shown(file)}.`);
+    expect(notDir.stderr).toContain(`Not a folder: ${shownHome(file)}.`);
   });
 });
