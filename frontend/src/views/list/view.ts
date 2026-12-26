@@ -7,7 +7,7 @@ import { FLAG_BINARY, FLAG_DIRTY, type Highlight } from "../../../../backend/src
 import { leaves, type TreeNode } from "../../treemap.ts";
 import { KIND_LABEL } from "../../core/colors.ts";
 import { num } from "../../core/format.ts";
-import type { View, ViewContext, ViewProps } from "../../core/view.ts";
+import type { View, ViewContext, ViewFilters, ViewProps } from "../../core/view.ts";
 
 interface Row {
   path: string;
@@ -19,6 +19,41 @@ interface Row {
 }
 
 const MAX_ROWS = 800;
+
+/**
+ * The list's empty-state line. A filter that matches nothing is not an empty folder: a language
+ * chip (no search text) on a folder without that language says so, by name when it is known.
+ */
+export function emptyListMessage(filters: Pick<ViewFilters, "text" | "language">, languageName?: string): string {
+  if (filters.text) return "No files match the filter.";
+  if (filters.language >= 0) return languageName ? `No ${languageName} files in this folder.` : "No files match the filter.";
+  return "This directory is empty.";
+}
+
+export type ListKeyAction = "next" | "prev" | "first" | "last" | "activate" | "open" | "up";
+
+/**
+ * What a key on a focused list row does, following the ARIA tree pattern: arrows move between
+ * rows, Home/End jump to the ends, Enter/Space activates the row's file or opens its folder,
+ * ArrowRight enters a folder, and ArrowLeft goes up to the parent folder (when there is one).
+ * Keys held with Alt, Ctrl or Meta belong to the browser or the document shortcuts, not the list.
+ */
+export function listKeyAction(
+  key: string,
+  modifiers: { altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean },
+  rowKind: "file" | "dir",
+  hasParent: boolean,
+): ListKeyAction | null {
+  if (modifiers.altKey || modifiers.ctrlKey || modifiers.metaKey) return null;
+  if (key === "ArrowDown") return "next";
+  if (key === "ArrowUp") return "prev";
+  if (key === "Home") return "first";
+  if (key === "End") return "last";
+  if (key === "Enter" || key === " ") return "activate";
+  if (key === "ArrowRight" && rowKind === "dir") return "open";
+  if (key === "ArrowLeft" && hasParent) return "up";
+  return null;
+}
 
 export function createListView(): View {
   let context: ViewContext | null = null;
@@ -96,19 +131,22 @@ export function createListView(): View {
     const active = rowElements.findIndex((element) => element === document.activeElement);
     const current = active >= 0 ? active : 0;
     const row = rows[current]!;
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      const next = Math.max(0, Math.min(rows.length - 1, current + (event.key === "ArrowDown" ? 1 : -1)));
+    const parent = props?.current.parent ?? null;
+    const action = listKeyAction(event.key, event, row.kind, parent !== null);
+    if (!action) return;
+    event.preventDefault();
+    if (action === "next" || action === "prev") {
+      const next = Math.max(0, Math.min(rows.length - 1, current + (action === "next" ? 1 : -1)));
       setActive(next, true);
-    } else if (event.key === "Home" || event.key === "End") {
-      event.preventDefault();
-      setActive(event.key === "Home" ? 0 : rows.length - 1, true);
-    } else if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      if (row.kind === "file") context!.emit({ type: "activate", hit: { path: row.path, kind: "file" }, x: 0, y: 0 });
-      else context!.emit({ type: "open", hit: { path: row.path, kind: "dir" } });
-    } else if (event.key === "ArrowRight" && row.kind === "dir") {
-      event.preventDefault();
+    } else if (action === "first" || action === "last") {
+      setActive(action === "first" ? 0 : rows.length - 1, true);
+    } else if (action === "up") {
+      context!.emit({ type: "open", hit: { path: parent!.path, kind: "dir" } });
+    } else if (action === "open") {
+      context!.emit({ type: "open", hit: { path: row.path, kind: "dir" } });
+    } else if (row.kind === "file") {
+      context!.emit({ type: "activate", hit: { path: row.path, kind: "file" }, x: 0, y: 0 });
+    } else {
       context!.emit({ type: "open", hit: { path: row.path, kind: "dir" } });
     }
   }
@@ -122,7 +160,14 @@ export function createListView(): View {
     props = next;
     rows = buildRows(next);
     root.replaceChildren();
-    root.setAttribute("aria-label", `Codebase files in ${next.current.path || next.snapshot.name}`);
+    if (rows.length > 0) {
+      root.setAttribute("role", "tree");
+      root.setAttribute("aria-label", `Codebase files in ${next.current.path || next.snapshot.name}`);
+    } else {
+      // Not an empty tree: a status region whose text is the reason (and is read out when it changes).
+      root.setAttribute("role", "status");
+      root.removeAttribute("aria-label");
+    }
     rowElements = rows.map((row, i) => {
       const element = document.createElement("div");
       element.className = "list-row";
@@ -153,7 +198,16 @@ export function createListView(): View {
       }
 
       element.append(name, meta, badge);
+      // The dot next to a dirty file is CSS-only; say it in words for screen readers.
+      if (row.dirty) {
+        const dirty = document.createElement("span");
+        dirty.className = "sr-only";
+        dirty.textContent = " (uncommitted)";
+        element.append(dirty);
+      }
       element.addEventListener("click", () => {
+        // Focus first, so the details panel can hand focus back to this row when it closes.
+        element.focus();
         setActive(i, false);
         if (row.kind === "file") context!.emit({ type: "activate", hit: { path: row.path, kind: "file" }, x: 0, y: 0 });
         else context!.emit({ type: "open", hit: { path: row.path, kind: "dir" } });
@@ -165,7 +219,8 @@ export function createListView(): View {
     if (rows.length === 0) {
       const empty = document.createElement("div");
       empty.className = "list-empty";
-      empty.textContent = next.filters.text ? "No files match the filter." : "This directory is empty.";
+      const language = next.filters.language >= 0 ? next.snapshot.languages[next.filters.language]?.name : undefined;
+      empty.textContent = emptyListMessage(next.filters, language);
       root.append(empty);
     }
     root.scrollTop = scrollTop;

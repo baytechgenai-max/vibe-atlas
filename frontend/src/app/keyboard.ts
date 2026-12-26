@@ -17,13 +17,21 @@ export interface KeyboardDeps {
   focusSettings(): void;
 }
 
+/**
+ * Whether a key event belongs to a form field rather than the map: text fields and the settings
+ * popover's `<select>` use letters (type-ahead), Backspace and Alt+Arrow themselves, so the global
+ * shortcuts must leave those keys alone while one has focus.
+ */
+export function isTypingTarget(tagName: string | undefined, contentEditable: boolean | undefined): boolean {
+  return tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT" || contentEditable === true;
+}
+
 export function installKeyboard(deps: KeyboardDeps): void {
   const { store, settings, search, stage } = deps;
 
   document.addEventListener("keydown", (event) => {
     const target = event.target as HTMLElement | null;
-    const typing =
-      target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || Boolean(target?.isContentEditable);
+    const typing = isTypingTarget(target?.tagName, target?.isContentEditable);
 
     if (event.key === "Escape") {
       const state = store.get();
@@ -41,7 +49,7 @@ export function installKeyboard(deps: KeyboardDeps): void {
       }
       return;
     }
-    if (event.key === "ArrowLeft" && event.altKey) {
+    if (event.key === "ArrowLeft" && event.altKey && !typing) {
       event.preventDefault();
       deps.zoomUp();
       return;

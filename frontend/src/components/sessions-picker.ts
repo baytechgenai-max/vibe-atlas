@@ -92,6 +92,7 @@ export function createSessionsPicker(host: HTMLElement, before: Element | null, 
   toggle.setAttribute("aria-controls", list.id);
   const note = document.createElement("p");
   note.className = "sessions-note";
+  note.setAttribute("role", "alert");
   note.hidden = true;
   const reviewToggle = document.createElement("button");
   reviewToggle.type = "button";
@@ -109,6 +110,12 @@ export function createSessionsPicker(host: HTMLElement, before: Element | null, 
   let props: SessionsProps = { rows: null, total: 0, current: null };
   let open = false;
   let reviewOpen = false;
+  /**
+   * The row whose pick is in flight. A pick disables the rows and rebuilds them, which drops
+   * focus to <body>; once the pick settles, focus goes back to that row (or the toggle if the
+   * list is no longer showing it). Same for a row the keyboard user activated.
+   */
+  let refocusId: string | null = null;
   reviewToggle.addEventListener("click", () => {
     reviewOpen = !reviewOpen;
     paint();
@@ -177,6 +184,11 @@ export function createSessionsPicker(host: HTMLElement, before: Element | null, 
     );
     if (!open || !rows) {
       list.replaceChildren();
+      // A pick that settled after the list closed still gets focus back somewhere sensible.
+      if (refocusId && props.busy !== "pick") {
+        refocusId = null;
+        toggle.focus();
+      }
       return;
     }
     list.replaceChildren(
@@ -198,17 +210,31 @@ export function createSessionsPicker(host: HTMLElement, before: Element | null, 
         title.textContent = r.title;
         b.append(head, counts, title);
         b.addEventListener("click", () => {
-          if (r.id !== props.current?.id) emit({ type: "pick", id: r.id });
+          if (r.id !== props.current?.id) {
+            refocusId = r.id;
+            emit({ type: "pick", id: r.id });
+          }
         });
         li.append(b);
         return li;
       }),
     );
-    if (rows.length < props.total) {
+    if (rows.length === 0) {
+      const none = document.createElement("li");
+      none.className = "sessions-more";
+      none.textContent = "No sessions in this folder.";
+      list.append(none);
+    } else if (rows.length < props.total) {
       const more = document.createElement("li");
       more.className = "sessions-more";
       more.textContent = `${props.total - rows.length} older: vibe-atlas sessions --all lists them.`;
       list.append(more);
+    }
+    if (refocusId && props.busy !== "pick") {
+      const id = refocusId;
+      refocusId = null;
+      const target = Array.from(list.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.dataset.id === id);
+      (target && !target.disabled ? target : toggle).focus();
     }
   }
 

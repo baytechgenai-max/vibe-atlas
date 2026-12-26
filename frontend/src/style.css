@@ -152,7 +152,7 @@ html, body {
 .live-status[data-health="retrying"] .live-dot { background: #ffb020; }
 .live-status[data-health="connecting"] .live-dot { background: none; border: 1.5px solid var(--muted); }
 
-button:focus-visible, input:focus-visible, .preview:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button:focus-visible, input:focus-visible, select:focus-visible, .preview:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .stage { position: relative; flex: 1 1 auto; min-height: 0; }
 .view { position: absolute; inset: 0; }
@@ -203,7 +203,9 @@ button:focus-visible, input:focus-visible, .preview:focus-visible { outline: 2px
 :root[data-theme="light"] .list-badge[data-kind="issue"] { color: #c81e1e; }
 :root[data-theme="light"] .list-badge[data-kind="changed"] { color: #0e7490; }
 .list-row.is-dirty .list-name::after { content: " ●"; color: #ffb020; font-size: 9px; vertical-align: super; }
-.list-empty { padding: 24px; text-align: center; color: var(--muted); }
+/* Amber on white is 2.0:1; the light shade matches the Editing badge's contrast on the surface. */
+:root[data-theme="light"] .list-row.is-dirty .list-name::after { color: #8a5a00; }
+.list-empty { padding: 24px; text-align: center; color: var(--muted); overflow-wrap: anywhere; }
 
 .message {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -234,6 +236,8 @@ button:focus-visible, input:focus-visible, .preview:focus-visible { outline: 2px
   padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px;
   background: var(--surface); box-shadow: 0 6px 20px rgb(0 0 0 / 0.28);
   font-size: 12px;
+  /* A highlight note can be one long unbroken word: keep it inside the card. */
+  overflow-wrap: anywhere;
 }
 .tooltip .path { font-family: var(--mono); word-break: break-all; }
 .tooltip .meta { color: var(--muted); margin-top: 2px; }
@@ -252,9 +256,10 @@ button:focus-visible, input:focus-visible, .preview:focus-visible { outline: 2px
 
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; }
 .facts dt { color: var(--muted); }
-.facts dd { margin: 0; }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
 
-.panel-note { padding: 6px 8px; border-radius: 7px; border-left: 3px solid var(--accent); background: var(--bg); }
+/* An agent's note (highlight_files) can be up to 280 characters with no break in it. */
+.panel-note { padding: 6px 8px; border-radius: 7px; border-left: 3px solid var(--accent); background: var(--bg); overflow-wrap: anywhere; }
 .panel-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .panel-actions button {
   border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit;
@@ -438,9 +443,10 @@ button:focus-visible, input:focus-visible, .preview:focus-visible { outline: 2px
 .sessions-list button[aria-current="true"] { border-color: var(--accent); background: var(--surface); }
 .sessions-when { font-family: var(--mono); font-size: 11.5px; white-space: nowrap; }
 .sessions-counts { color: var(--muted); white-space: nowrap; }
-.sessions-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sessions-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: anywhere; }
 .sessions-more { color: var(--muted); padding: 2px 8px; }
-.sessions-note { margin: 2px 0 0; color: var(--muted); font-size: 11.5px; }
+/* An error message can carry a long path or URL; wrap it instead of widening the page. */
+.sessions-note { margin: 2px 0 0; color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
 .sessions-note[hidden] { display: none; }
 @media (max-width: 600px) {
   .sessions-list button { grid-template-columns: minmax(0, 1fr); }
@@ -452,7 +458,8 @@ button:focus-visible, input:focus-visible, .preview:focus-visible { outline: 2px
 .sessions-review-toggle.has-look { border-color: var(--danger); }
 .sessions-review { list-style: none; margin: 4px 0 2px; padding: 0; max-height: 34vh; overflow: auto; display: grid; gap: 2px; }
 .sessions-review[hidden] { display: none; }
-.sessions-review li { padding: 3px 8px; border-left: 3px solid var(--border); line-height: 1.4; }
+/* A detail names files and commands; one long unbroken path must wrap, not scroll sideways. */
+.sessions-review li { padding: 3px 8px; border-left: 3px solid var(--border); line-height: 1.4; overflow-wrap: anywhere; }
 .sessions-review li.review-look { border-left-color: var(--danger); }
 .sessions-review li.review-ok { border-left-color: var(--accent); }
 .review-status { display: inline-block; min-width: 5.5em; font-weight: 600; color: var(--muted); }

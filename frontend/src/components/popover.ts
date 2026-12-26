@@ -34,9 +34,14 @@ export function createPopover(elements: PopoverElements, options: PopoverOptions
   let open = false;
 
   function setOpen(next: boolean): void {
+    const was = open;
     open = next;
     root.hidden = !next;
     button.setAttribute("aria-expanded", String(next));
+    // The dialog pattern: opening moves focus to its first control, so the keyboard lands inside
+    // it; closing hands focus back to the button when it was inside (Escape does this too).
+    if (next && !was) root.querySelector<HTMLElement>("select, input, button")?.focus();
+    else if (!next && was && root.contains(document.activeElement)) button.focus();
   }
 
   button.addEventListener("click", (event) => {
