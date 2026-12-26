@@ -73,4 +73,9 @@ README command table or pack-check tool count changed.
   pass once it is built: setup-write 234 pass); 12-file activity / CLI / core / packaging batch
   176 pass. Unique total 1,547 pass / 9 skip / 0 fail across 72 files (opencode-recap, 28
   tests, ran in two batches).
-- Full backend suite: not run: the queued `heavy.sh` job (`bun test --timeout 60000`) waited more than 20 minutes for a slot (machine load 80-270 from other agents; two other atlas heavy jobs held the slots) and was still waiting at the time-box. Every suite that touches the session modules, list/search, activity views, CLI, core, doctor, token-budget, packaging and setup-write was run focused (numbers above), with 0 failures (setup-write built-CLI passes once `dist/` is built). The lead should re-run the full suite at merge..
+- Full backend suite (`bun test --timeout 60000` via `heavy.sh`): 2191 pass / 2 skip / 2 fail
+  across 116 files in 333.54 s (machine load 80-150; the queue paused the job). Both failures were
+  load flakes, not our code paths: `session-recap.test.ts` `gitSession` (a file missing from
+  `git status` under load; passes alone: 70 pass / 0 fail) and a `setup-write.test.ts` built-CLI
+  spawn that timed out at 146 s (passes alone: 234 pass / 0 fail). Build in the same job:
+  `BUILD_EXIT=0` (346 modules, 3.80 MB).
