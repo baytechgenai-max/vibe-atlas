@@ -353,7 +353,7 @@ node <clone>/backend/dist/index.js recap . 2 --export recap.html   # one self-co
 node <clone>/backend/dist/index.js recap . 2 --markdown     # the checklist and files as Markdown, for a pull request
 node <clone>/backend/dist/index.js export latest --html recap.html   # one session's recap, or a folder digest, as a file to open
 node <clone>/backend/dist/index.js export --folder . --html digest.html   # the folder's activity overview
-node <clone>/backend/dist/index.js compare . 1 2            # two sessions side by side, and what differs
+node <clone>/backend/dist/index.js compare 1 2 --folder .   # two sessions side by side, and what differs
 node <clone>/backend/dist/index.js compare-sessions aaaa1111 bbbb2222   # two sessions by id, anywhere on this machine, and where they overlap
 node <clone>/backend/dist/index.js agents                   # which agents are on this machine, and how much each has
 node <clone>/backend/dist/index.js doctor                   # is my setup healthy? config, entries, paths and data folder
@@ -1359,8 +1359,8 @@ number from `vibe-atlas sessions`, an id, an id prefix of 4+ characters or a tra
 folder above with sessions, as `recap` does), and `--json` prints `{ a, b, diff }` for scripts.
 
 ```sh
-node <clone>/backend/dist/index.js compare . 1 2
-node <clone>/backend/dist/index.js compare . aaaa1111 bbbb2222 --json
+node <clone>/backend/dist/index.js compare 1 2 --folder .
+node <clone>/backend/dist/index.js compare aaaa1111 bbbb2222 --folder . --json
 ```
 
 ```text
