@@ -452,7 +452,7 @@ describe("search as a file: Markdown and HTML", () => {
     expect(() => parseArgs(["search", "login", "--html"], {})).toThrow("--html needs a file name, such as search.html.");
     expect(() => parseArgs(["search", "login", "--md"], {})).toThrow("--md needs a file name, such as search.md.");
     expect(() => parseArgs(["digest", "some/dir", "--html"], {})).toThrow("--html needs a file name, such as digest.html.");
-    expect(() => parseArgs(["agents", "--html", "x.html"], {})).toThrow("--html and --md apply only to export, digest, report and search.");
+    expect(() => parseArgs(["agents", "--html", "x.html"], {})).toThrow("--html and --md apply only to export, digest, report, search and timeline.");
     expect(HELP).toContain("vibe-atlas search <query>");
     expect(HELP).toContain("--html <file> or --md <file>");
     expect(HELP).toContain("save the ranked results as one");

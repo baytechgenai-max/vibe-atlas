@@ -53,7 +53,7 @@ import { parseSince, pickSession, recapFocus, recapHighlights, recapText, type S
 import { ago, AGENT_LABELS, findSessions, nearestSessionFolder, newestSessionFolders, type AgentChoice } from "./sessions.ts";
 import { replayLine } from "./session-timeline.ts";
 import { codexTitles, listSessions, sessionRow, sessionsText, type SessionList, type SessionRow } from "./session-list.ts";
-import { buildTimeline, timelineText } from "./activity-timeline.ts";
+import { buildTimeline, timelineHtml, timelineMarkdown, timelineText } from "./activity-timeline.ts";
 import { searchHtml, searchMarkdown, searchSessions, searchText } from "./session-search.ts";
 import { buildStats, statsText } from "./activity-stats.ts";
 import { buildHeatmap, DEFAULT_HEATMAP_DAYS, heatmapText } from "./activity-heatmap.ts";
@@ -348,14 +348,29 @@ async function main(): Promise<void> {
     const sessions = cutoff === undefined ? found : found.filter((s) => s.modified >= cutoff);
     const runGit = gitRunner(store.base);
     const isRepo = (await runGit(["rev-parse", "--is-inside-work-tree"]).catch(() => "")).trim() === "true";
+    const asFile = args.htmlFile !== undefined || args.mdFile !== undefined;
     const list = await listSessions(roots, {
       agent,
       limit: Infinity,
       sessions,
       promptCounts: true,
+      ...(asFile ? { paths: true } : {}),
       ...(isRepo ? { git: runGit } : { noGitReason: "this folder is not a git repository, and only git can show them." }),
     });
-    const timeline = buildTimeline(store.base, list.rows, { agent, ...(args.days !== undefined ? { days: args.days } : {}), now });
+    const timeline = buildTimeline(store.base, list.rows, { agent, ...(args.days !== undefined ? { days: args.days } : {}), now, ...(asFile ? { files: true } : {}) });
+    const folder = path.basename(store.base) || store.base;
+    if (asFile) {
+      // The same timeline as one file the owner can open: a self-contained HTML page, or Markdown.
+      const target = path.resolve((args.htmlFile ?? args.mdFile)!);
+      const html = args.htmlFile !== undefined;
+      const body = html ? timelineHtml(timeline, folder, { version: VERSION }) : timelineMarkdown(timeline, folder, { version: VERSION });
+      await fs.writeFile(target, body);
+      const kind = html ? "one self-contained HTML file (inline CSS, no scripts, loads nothing)" : "Markdown";
+      process.stdout.write(
+        `Wrote ${target} (${Math.max(1, Math.round(body.length / 1024))} KB): the activity timeline as ${kind}. Paths, counts, times and titles only; no prompts, file contents or command lines; tokens and keys masked.\n`,
+      );
+      return;
+    }
     process.stdout.write(args.json ? `${JSON.stringify(timeline)}\n` : `${timelineText(timeline, path.basename(store.base))}\n`);
     return;
   }

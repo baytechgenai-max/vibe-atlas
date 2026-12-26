@@ -23,9 +23,9 @@ export interface CliOptions {
   all?: boolean;
   /** `recap --export <file>`: also write the recap as one self-contained HTML file (`.md`: GitHub Markdown). */
   exportFile?: string;
-  /** `export --html <file>` / `digest --html <file>` / `report --html <file>` / `search --html <file>`: write the document as one self-contained HTML file (inline CSS, no scripts, loads nothing). */
+  /** `export --html <file>` / `digest --html <file>` / `report --html <file>` / `search --html <file>` / `timeline --html <file>`: write the document as one self-contained HTML file (inline CSS, no scripts, loads nothing). */
   htmlFile?: string;
-  /** `export --md <file>` / `digest --md <file>` / `report --md <file>` / `search --md <file>`: write the document as Markdown (for export and report, Markdown to stdout is the default). */
+  /** `export --md <file>` / `digest --md <file>` / `report --md <file>` / `search --md <file>` / `timeline --md <file>`: write the document as Markdown (for export and report, Markdown to stdout is the default). */
   mdFile?: string;
   /** `recap --markdown`: print the review as GitHub Markdown (for a pull request) instead of the text recap. */
   markdown?: boolean;
@@ -116,7 +116,12 @@ Usage:
   vibe-atlas timeline [dir]       every agent session recorded for a folder as a day-by-day activity
                                   timeline, oldest first: time range, agent, title, prompts, files
                                   changed, commands, and a marker when a session overlapped another
-                                  agent's session (--days N, --agent ..., --json)
+                                  agent's session (--days N, --agent ..., --json, --html <file>,
+                                  --md <file>). --html writes one self-contained HTML file (inline
+                                  CSS, no scripts, loads nothing, print-friendly) with each day's
+                                  sessions table (time, agent, prompts, files changed, commands,
+                                  overlap, title) and the files touched that day; --md writes
+                                  Markdown; --json prints the same data (one of the three)
   vibe-atlas search <query> [--folder <dir>]
                                   find a word across the agent sessions recorded for a folder, or
                                   (default) the newest sessions of every agent on this machine: each
@@ -580,7 +585,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--md": {
         const value = argv[++i];
         const command = positional[0] ?? argv[0];
-        const example = command === "digest" ? "digest" : command === "report" ? "report" : command === "search" ? "search" : "export";
+        const example = command === "digest" ? "digest" : command === "report" ? "report" : command === "search" ? "search" : command === "timeline" ? "timeline" : "export";
         if (!value || value.startsWith("--")) throw new UsageError(`${arg} needs a file name, such as ${example}.${arg === "--html" ? "html" : "md"}.`);
         if (arg === "--html") options.htmlFile = value;
         else options.mdFile = value;
@@ -839,12 +844,12 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   } else if ((options.session !== undefined || options.git || options.exportFile !== undefined || options.markdown) && options.command !== "recap") {
     throw new UsageError("--session, --git, --since, --base, --head, --export and --markdown apply only to recap.");
   }
-  if ((options.htmlFile !== undefined || options.mdFile !== undefined) && options.command !== "export" && options.command !== "digest" && options.command !== "report" && options.command !== "search") {
-    throw new UsageError("--html and --md apply only to export, digest, report and search.");
+  if ((options.htmlFile !== undefined || options.mdFile !== undefined) && options.command !== "export" && options.command !== "digest" && options.command !== "report" && options.command !== "search" && options.command !== "timeline") {
+    throw new UsageError("--html and --md apply only to export, digest, report, search and timeline.");
   }
   if (options.htmlFile !== undefined && options.mdFile !== undefined) throw new UsageError("give one of --html and --md, once.");
   // `export --json` still prints the document after writing the file; the digest's, the
-  // report's and the search's files are the whole output, so --json cannot come along.
+  // report's, the search's and the timeline's files are the whole output, so --json cannot come along.
   if (options.command === "digest" && options.json && (options.htmlFile !== undefined || options.mdFile !== undefined)) {
     throw new UsageError("--json, --html and --md each write the digest; use one.");
   }
@@ -853,6 +858,9 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   }
   if (options.command === "search" && options.json && (options.htmlFile !== undefined || options.mdFile !== undefined)) {
     throw new UsageError("--json, --html and --md each write the search results; use one.");
+  }
+  if (options.command === "timeline" && options.json && (options.htmlFile !== undefined || options.mdFile !== undefined)) {
+    throw new UsageError("--json, --html and --md each write the timeline; use one.");
   }
   if (options.head !== undefined && options.base === undefined) throw new UsageError("--head needs --base: the pull request's commits are base..head.");
   if (options.base !== undefined && options.since !== undefined) throw new UsageError("--base reads a range of commits and --since a time window; use one.");

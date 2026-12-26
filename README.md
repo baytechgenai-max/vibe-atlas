@@ -237,6 +237,9 @@ top files for each, the differences, and the files both edited.
 `vibe-atlas heatmap . --days 30` shows when your agents work: sessions counted by
 weekday and hour of day as a 7x24 grid with a scale legend, totals per weekday and hour, and the
 busiest hour and weekday.
+`vibe-atlas timeline . --html timeline.html` writes the day-by-day activity timeline as one
+page to open: each session's time, agent, prompt count, files changed, commands and overlaps,
+and the files touched each day.
 `vibe-atlas projects` ranks every folder your agents worked in on this machine
 over a period: sessions, prompts, files edited, commands, last activity and the agents seen.
 [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
@@ -345,6 +348,7 @@ node <clone>/backend/dist/index.js files . --days 7         # the files agents e
 node <clone>/backend/dist/index.js file-history src/api/a.ts   # who touched this file, and when
 node <clone>/backend/dist/index.js digest . --html digest.html   # the period report as one page to open
 node <clone>/backend/dist/index.js report . --days 30 --html report.html   # one folder report: stats, timeline, top files, sessions
+node <clone>/backend/dist/index.js timeline . --days 7 --html timeline.html   # day-by-day activity timeline as one page to open
 node <clone>/backend/dist/index.js overlaps . --days 30      # files two or more agents worked on in the same period
 node <clone>/backend/dist/index.js compare-folders web api --days 30   # two folders' agent activity side by side
 node <clone>/backend/dist/index.js commands . --days 30      # the shell commands the agents ran most, grouped by program
@@ -468,11 +472,15 @@ writes its message to the file (`No prompt, file path or command in <n> sessions
 `timeline` looks across every agent's sessions recorded for a folder and lays them out by day,
 oldest first: each session's time range, agent, title, prompt count, files changed and commands,
 with a marker when it overlapped another agent's session. `--days N` keeps sessions that were
-running in the last N days, `--agent <a>` keeps one agent's sessions, and `--json` prints the same
-data for scripts.
+running in the last N days, `--agent <a>` keeps one agent's sessions, `--html <file>` writes the
+same timeline as one self-contained HTML page you can open (inline CSS, no scripts, no external
+requests, every value escaped, print-friendly), `--md <file>` writes it as Markdown, and `--json`
+prints the same data for scripts; give one of `--html`, `--md` and `--json`.
 
 ```sh
 node <clone>/backend/dist/index.js timeline . --days 7
+node <clone>/backend/dist/index.js timeline . --days 7 --html timeline.html   # one page to open or print
+node <clone>/backend/dist/index.js timeline . --days 7 --md timeline.md       # the same as Markdown
 node <clone>/backend/dist/index.js timeline . --agent claude-code --json
 ```
 
@@ -497,6 +505,22 @@ folder plus files its shell commands changed (from git); a session with no promp
 agent shows `prompts -` and `null` in JSON. It carries the same privacy as `sessions`: counts,
 times, areas and the agent's title or one made from the edits, never a prompt, a command line or
 file contents.
+
+The HTML page (`--html <file>`) has a title with the folder, agent filter and window, a summary
+line (sessions, days, agents, prompts, files changed, commands and overlapping sessions), a
+section per day with its sessions table (time, agent, prompt count, files changed, commands,
+overlap and title) and the files touched that day, then the notes and footer. It loads nothing:
+CSS inline and allowed by SHA-256 hash in a Content-Security-Policy (`default-src 'none'`), no
+script tag and no URL, every value escaped (a file named `src/<script>alert(1).ts` is written
+`src/&lt;script&gt;alert(1).ts`), and a print stylesheet (white page, 16 mm margin, rows kept
+whole). The Markdown (`--md <file>`) has the same sections as tables. Both render the data
+`buildTimeline` already built: the only extra read is the file list (`paths: true`) for the files
+touched each day, so `--json` and the terminal text are unchanged. Titles, file paths and the
+folder pass `scrub`: tokens and keys masked, the home folder written `~`; prompt text and command
+lines are never included. `--html` and `--md` write a `Wrote <file> (... KB)` note and cannot be
+combined with `--json` (`--json, --html and --md each write the timeline; use one.`). An empty
+timeline still writes its message to the file (`No agent sessions found for <folder>[ for
+<Agent>][ in the last N days].`), with no day sections.
 
 ### Activity stats per agent (`stats`)
 
