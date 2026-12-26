@@ -424,7 +424,7 @@ describe("heatmap: CLI", () => {
     // A folder given as the working directory works the same as the positional folder.
     const cwdJson = JSON.parse(execFileSync(process.execPath, [cli, "heatmap", "--json"], { env: ENV, encoding: "utf8", cwd: REPO }));
     expect(cwdJson.totals).toEqual(json.totals);
-  });
+  }, 30_000); // six CLI spawns: 5.76 s on the loaded macos-15-intel Node 24 runner (CI 52022179120), over bun's 5 s default
 
   test("CLI: --days window, empty message with exit 0, and an empty folder", () => {
     const week = JSON.parse(execFileSync(process.execPath, [cli, "heatmap", REPO, "--days", "7", "--json"], { env: ENV, encoding: "utf8" }));
