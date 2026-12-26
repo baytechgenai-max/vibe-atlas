@@ -539,6 +539,7 @@ async function main(): Promise<void> {
     }
     if (args.json) process.stdout.write(`${JSON.stringify(doc)}\n`);
     else if (file === undefined) process.stdout.write(`${exportMarkdownDoc(doc, { version: VERSION })}\n`);
+    return;
   }
 
   if (args.command === "digest") {
