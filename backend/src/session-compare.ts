@@ -1,11 +1,14 @@
 /**
- * Compare two sessions recorded for a folder (`vibe-atlas compare <A> <B>`).
+ * Compare two sessions: recorded for a folder (`vibe-atlas compare <A> <B>`) or by id anywhere
+ * on this machine (`vibe-atlas compare-sessions <A> <B>`).
  *
  * `recap` looks at one session; `compare` puts two side by side: agent, title, time range, prompt
  * count, files edited, files its shell commands changed (from git), commands run and risky
  * commands (masked), then what differs: files only one edited, files only one's commands changed,
  * commands only one ran, the prompt count difference and whether one can be a continuation of the
- * other (same agent and same folder).
+ * other (same agent and same folder). `compare-sessions` adds where the two overlap: files
+ * edited by both, files changed by commands by both, masked commands both ran, and the time both
+ * were running.
  *
  * Privacy is the recap's: paths, counts and masked commands only; never prompt text, tool
  * outputs or file contents.
@@ -84,6 +87,103 @@ export interface CompareResult {
   a: CompareSide;
   b: CompareSide;
   diff: CompareDiff;
+}
+
+/** One session found on this machine, with the folder it ran in (where git looks for command changes). */
+export interface SessionCandidate {
+  session: SessionFile;
+  /** The folder the session ran in, resolved. */
+  root: string;
+}
+
+/** Where two sessions overlap: what both edited, changed by commands and ran, and when both were running. */
+export interface SessionOverlaps {
+  /** Files both sessions' edit tools changed, sorted. */
+  filesEdited: string[];
+  /** Files both sessions' commands changed (from git), sorted. */
+  filesByCommands: string[];
+  /** Distinct masked command lines both sessions ran, in the order A first ran them. */
+  commands: string[];
+  /** Unix ms both sessions were running at once; 0 when their times do not overlap; null when either has no start time. */
+  timeMs: number | null;
+  /** Unix ms the overlap started; null when the times do not overlap or are unknown. */
+  from: number | null;
+  /** Unix ms the overlap ended; null when the times do not overlap or are unknown. */
+  to: number | null;
+}
+
+/** `compare-sessions`' result: the comparison plus `overlaps`. */
+export interface SessionsComparison extends CompareResult {
+  overlaps: SessionOverlaps;
+}
+
+/** Whether a session ref is a transcript path (as `recap` and `compare` take) rather than an id. */
+export function isSessionPath(ref: string): boolean {
+  return ref.endsWith(".jsonl") || ref.includes(path.sep);
+}
+
+/**
+ * Picks a session from the machine-wide candidates by id: an exact id, or a prefix of at least 4
+ * characters when it matches one session. An unknown id throws listing the newest sessions; an
+ * ambiguous prefix throws listing its matches. `side` names A or B.
+ */
+export function pickSessionById(candidates: readonly SessionCandidate[], ref: string, side: "A" | "B"): SessionCandidate {
+  const wanted = ref.trim();
+  const exact = candidates.filter((c) => c.session.id === wanted);
+  if (exact.length === 1) return exact[0]!;
+  const matches = wanted.length >= 4 ? candidates.filter((c) => c.session.id.startsWith(wanted)) : [];
+  if (exact.length === 0 && matches.length === 1) return matches[0]!;
+  const many = exact.length > 1 ? exact : matches;
+  const list = (items: readonly SessionCandidate[]) =>
+    items
+      .slice(0, 5)
+      .map((c) => {
+        const when = new Date(c.session.modified).toISOString().slice(0, 16).replace("T", " ");
+        return `  ${c.session.id.slice(0, 8)}  ${when}  ${AGENT_SHORT[c.session.agent ?? "claude-code"] ?? c.session.agent ?? "claude-code"}`;
+      })
+      .join("\n");
+  if (many.length > 1) {
+    const what = exact.length > 1 ? `More than one session has the id "${wanted}"` : `More than one session starts with "${wanted}"`;
+    throw new Error(`${what} (session ${side}). Use a longer id or pass --folder <dir>:\n${list(many)}`);
+  }
+  if (candidates.length === 0) {
+    throw new Error(`No session matches "${wanted}" (session ${side}). No agent sessions were found on this machine; pass --folder <dir> to look in one folder.`);
+  }
+  const newest = [...candidates].sort((x, y) => y.session.modified - x.session.modified);
+  throw new Error(
+    `No session matches "${wanted}" (session ${side}) on this machine. Check an id from vibe-atlas sessions or search, or pass --folder <dir>. Newest sessions:\n${list(newest)}`,
+  );
+}
+
+/** The time both sessions were running: the intersection of their [start, end] spans. */
+export function buildOverlaps(a: CompareSide, b: CompareSide): SessionOverlaps {
+  const inB = new Set(b.edited);
+  const commandsB = new Set(b.commandList);
+  const byCommandsB = new Set(b.byCommands);
+  const overlaps: SessionOverlaps = {
+    filesEdited: a.edited.filter((f) => inB.has(f)),
+    filesByCommands: a.byCommands.filter((f) => byCommandsB.has(f)),
+    commands: a.commandList.filter((c) => commandsB.has(c)),
+    timeMs: null,
+    from: null,
+    to: null,
+  };
+  if (a.start === null || b.start === null) return overlaps;
+  const from = Math.max(a.start, b.start);
+  const to = Math.min(a.end ?? a.start, b.end ?? b.start);
+  if (to > from) {
+    overlaps.timeMs = to - from;
+    overlaps.from = from;
+    overlaps.to = to;
+  } else {
+    overlaps.timeMs = 0;
+  }
+  return overlaps;
+}
+
+/** The comparison plus where the two sessions overlap: `{ a, b, diff, overlaps }`. */
+export function buildSessionsComparison(compared: CompareResult): SessionsComparison {
+  return { ...compared, overlaps: buildOverlaps(compared.a, compared.b) };
 }
 
 /** The command line collapsed to one line, secrets masked: the key two commands are compared by. */
@@ -273,8 +373,16 @@ function continuationLine(d: CompareDiff): string {
   return `no (${why.join(" and ")})`;
 }
 
-/** The comparison as text for a terminal: two aligned blocks (A, then B) and the difference list. */
-export function compareText(compared: CompareResult, folderName?: string): string {
+/** The time both sessions were running, in words: none, unknown, or how long and when. */
+function overlapTime(overlaps: SessionOverlaps): string {
+  if (overlaps.timeMs === null) return "not known (a session has no start time)";
+  if (overlaps.timeMs === 0 || overlaps.from === null || overlaps.to === null) return "none (the sessions' times do not overlap)";
+  return `${took(overlaps.timeMs)} overlapping (both running ${localDay(overlaps.from)} ${timeRange({ start: overlaps.from, end: overlaps.to })})`;
+}
+
+/** The comparison as text for a terminal: two aligned blocks (A, then B) and the difference list.
+ * With `overlaps` (as `compare-sessions` passes), an Overlaps section lists what both sessions share. */
+export function compareText(compared: CompareResult, folderName?: string, overlaps?: SessionOverlaps): string {
   const { a, b, diff } = compared;
   const out: string[] = [];
   out.push(`Comparing A and B${folderName ? ` in ${folderName}` : ""}.`);
@@ -303,10 +411,28 @@ export function compareText(compared: CompareResult, folderName?: string): strin
   }
   out.push(`  prompts: ${promptsLine(diff.prompts)}`);
   out.push(`  continuation: ${continuationLine(diff)}`);
+  if (overlaps) {
+    out.push("");
+    out.push("Overlaps");
+    const shared = (label: string, items: string[]) => {
+      out.push(`  ${label}: ${items.length}`);
+      for (const item of items) out.push(`    ${item}`);
+    };
+    shared("files edited in both", overlaps.filesEdited);
+    shared("files changed by commands in both", overlaps.filesByCommands);
+    shared("commands in both", overlaps.commands);
+    out.push(`  time: ${overlapTime(overlaps)}`);
+  }
   out.push("");
   if (a.byCommandsNote) out.push(`Files changed by commands were not counted for A: ${a.byCommandsNote}`);
   if (b.byCommandsNote) out.push(`Files changed by commands were not counted for B: ${b.byCommandsNote}`);
   out.push("Files edited = files the agent's edit tools changed in the folder; files changed by commands = files git saw change during the session that no edit tool touched.");
   out.push("Commands are secrets-masked and shortened to 90 characters; prompt text and tool outputs are never shown.");
+  if (overlaps) out.push("Overlaps = what both sessions share: files edited in both, files changed by commands in both, masked commands both ran, and the time both were running.");
   return out.join("\n");
+}
+
+/** `compare-sessions` as text: the comparison (`compareText`) plus the Overlaps section. */
+export function compareSessionsText(result: SessionsComparison, folderName?: string): string {
+  return compareText(result, folderName, result.overlaps);
 }

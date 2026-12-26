@@ -232,6 +232,18 @@ async function sessionsByFolder(agent: AgentChoice, env: Record<string, string |
 }
 
 /**
+ * Every session on this machine with the folder it ran in, newest first: the machine-wide walk
+ * `projects` uses (`sessionsByFolder`). Sessions whose reader names no folder (Cursor, Aider) are
+ * left out.
+ */
+export async function machineSessions(agent: AgentChoice = "auto", env: Record<string, string | undefined> = process.env): Promise<{ root: string; session: SessionFile }[]> {
+  const byFolder = await sessionsByFolder(agent, env);
+  const all: { root: string; session: SessionFile }[] = [];
+  for (const group of byFolder.values()) for (const session of group.sessions) all.push({ root: group.root, session });
+  return all.sort((x, y) => y.session.modified - x.session.modified);
+}
+
+/**
  * Every folder with sessions on this machine over the last `days` days (default 30), ranked: the
  * same machine-wide walk `agents` uses (`findAllSessions` per agent) and `listSessions` per
  * folder. No scan, no git, no map.

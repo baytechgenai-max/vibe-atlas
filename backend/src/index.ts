@@ -27,6 +27,8 @@
  *   vibe-atlas overlaps [dir]  files two or more agents worked on in the same period (--days, --min-agents, --json)
  *   vibe-atlas heatmap [dir]   when your agents work: sessions by weekday and hour over a period (--days, --agent, --json)
  *   vibe-atlas compare <A> <B> compare two sessions of a folder side by side (--folder, --json)
+ *   vibe-atlas compare-sessions <A> <B>  compare two sessions side by side by id, anywhere on this
+ *                              machine, and where they overlap (--folder, --json)
  *   vibe-atlas compare-folders <A> <B>  compare two folders' agent activity side by side (--days, --json)
  *   vibe-atlas compare-agents <A> <B> [folder]  compare two agents' activity side by side in a folder (--days, --json)
  *   vibe-atlas agent-report <agent> [folder]  one agent's habits: sessions, active days, prompts, top
@@ -54,7 +56,7 @@ import { liveOff, startLiveWatch, type LiveWatch } from "./live-watch.ts";
 import { installHttpAccess, resolveToken } from "./http-access.ts";
 import { VERSION } from "./version.ts";
 import { stopGit } from "./scanner.ts";
-import { parseSince, pickSession, recapFocus, recapHighlights, recapText, type SessionFile } from "./session-recap.ts";
+import { parseSince, isSessionIndex, pickSession, recapFocus, recapHighlights, recapText, type SessionFile } from "./session-recap.ts";
 import { ago, AGENT_LABELS, findSessions, nearestSessionFolder, newestSessionFolders, type AgentChoice } from "./sessions.ts";
 import { replayLine } from "./session-timeline.ts";
 import { codexTitles, listSessions, sessionRow, sessionsText, type SessionList, type SessionRow } from "./session-list.ts";
@@ -74,9 +76,9 @@ import { buildOverlaps, DEFAULT_OVERLAPS_DAYS, DEFAULT_MIN_AGENTS, overlapsText 
 import { buildCompareFolders, compareFoldersText, DEFAULT_COMPARE_FOLDERS_DAYS, expandFolderInput } from "./activity-compare-folders.ts";
 import { buildCompareAgents, compareAgentsText, DEFAULT_COMPARE_AGENTS_DAYS, resolveAgentName, resolveReportAgent } from "./activity-compare-agents.ts";
 import { buildAgentReport, agentReportText } from "./activity-agent-report.ts";
-import { compareSides, compareText, loadCompareSide } from "./session-compare.ts";
+import { buildSessionsComparison, compareSessionsText, compareSides, compareText, isSessionPath, loadCompareSide, pickSessionById, type CompareResult, type CompareSide, type SessionCandidate } from "./session-compare.ts";
 import { agentsText, buildAgentsReport } from "./agent-list.ts";
-import { DEFAULT_PROJECTS_DAYS, DEFAULT_PROJECTS_LIMIT, projectsForMachine, projectsText } from "./activity-projects.ts";
+import { DEFAULT_PROJECTS_DAYS, DEFAULT_PROJECTS_LIMIT, machineSessions, projectsForMachine, projectsText } from "./activity-projects.ts";
 import { buildDoctorReport, doctorText, showHome } from "./doctor.ts";
 import { exportHtml, scrub } from "./recap-export.ts";
 import { exportMarkdown } from "./recap-markdown.ts";
@@ -267,6 +269,65 @@ async function main(): Promise<void> {
     const [a, b] = await Promise.all([read(rootA), read(rootB)]);
     const result = buildCompareFolders(a, b, { days, now, home });
     process.stdout.write(args.json ? `${JSON.stringify(result)}\n` : `${compareFoldersText(result)}\n`);
+    return;
+  }
+
+  // `compare-sessions <A> <B> [--folder <dir>]` looks two sessions up by id: in `--folder`
+  // (the same walk and picks as compare), or across every folder on this machine. Reads the
+  // transcripts (and each session's folder's git for command changes) only: no scan, no map.
+  if (args.command === "compare-sessions") {
+    const home = os.homedir();
+    const [refA, refB] = args.compareSessions!;
+    // The session's folder goes through `scrub` when shown: the home folder is written `~`.
+    const finish = (compared: CompareResult, folderName?: string): void => {
+      const shown = (side: CompareSide): CompareSide => ({ ...side, folder: side.folder ? scrub(side.folder, home) : side.folder });
+      const result = buildSessionsComparison({ ...compared, a: shown(compared.a), b: shown(compared.b) });
+      process.stdout.write(args.json ? `${JSON.stringify(result)}\n` : `${compareSessionsText(result, folderName)}\n`);
+    };
+    const load = async (candidate: SessionCandidate): Promise<CompareSide> => {
+      const real = await fs.realpath(candidate.root).catch(() => candidate.root);
+      const roots = [...new Set([candidate.root, real])];
+      const runGit = gitRunner(candidate.root);
+      const isRepo = (await runGit(["rev-parse", "--is-inside-work-tree"]).catch(() => "")).trim() === "true";
+      return loadCompareSide(candidate.session, { root: candidate.root, roots, ...(isRepo ? { git: runGit } : {}) });
+    };
+    if (args.folder !== undefined) {
+      // In one folder, as `compare`: numbers, ids, id prefixes and transcript paths; a subfolder
+      // of where the agent ran uses the nearest folder above with sessions, as recap does.
+      let base = path.resolve(expandFolderInput(args.folder, home));
+      let real = await fs.realpath(base).catch(() => base);
+      let roots = [...new Set([base, real])];
+      let found = await findSessions(roots, "auto");
+      if (found.length === 0 && !isSessionPath(refA) && !isSessionPath(refB)) {
+        const above = await nearestSessionFolder(base, "auto");
+        if (above) {
+          process.stderr.write(`No session was started in ${path.basename(base)}; using the nearest folder above with sessions: ${above}\n`);
+          base = above;
+          real = await fs.realpath(base).catch(() => base);
+          roots = [...new Set([base, real])];
+          found = await findSessions(roots, "auto");
+        }
+      }
+      const pickedA = await pickSession(found, refA, base, undefined, AGENT_LABELS.auto);
+      const pickedB = await pickSession(found, refB, base, undefined, AGENT_LABELS.auto);
+      const a = await load({ session: pickedA, root: base });
+      const b = await load({ session: pickedB, root: base });
+      finish(compareSides(a, b), path.basename(base));
+      return;
+    }
+    // Every folder on this machine: ids, or id prefixes of 4+ characters (no numbers or paths).
+    const candidates = await machineSessions("auto");
+    const pick = (ref: string, side: "A" | "B"): SessionCandidate => {
+      const wanted = ref.trim();
+      if (isSessionIndex(wanted)) throw new Error(`Session number "${wanted}" needs a folder: vibe-atlas compare-sessions <A> <B> --folder <dir>.`);
+      if (isSessionPath(wanted)) throw new Error(`A transcript path needs --folder <dir>: vibe-atlas compare-sessions <A> <B> --folder <dir>.`);
+      return pickSessionById(candidates, wanted, side);
+    };
+    const pickedA = pick(refA, "A");
+    const pickedB = pick(refB, "B");
+    const a = await load(pickedA);
+    const b = await load(pickedB);
+    finish(compareSides(a, b));
     return;
   }
 

@@ -4,11 +4,13 @@
 import { parseSince } from "./session-recap.ts";
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "heatmap" | "files" | "file-history" | "commands" | "overlaps" | "export" | "digest" | "report" | "weekly" | "compare" | "compare-folders" | "compare-agents" | "agent-report" | "agents" | "projects" | "doctor" | "setup";
+  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "heatmap" | "files" | "file-history" | "commands" | "overlaps" | "export" | "digest" | "report" | "weekly" | "compare" | "compare-sessions" | "compare-folders" | "compare-agents" | "agent-report" | "agents" | "projects" | "doctor" | "setup";
   /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). `export`: the same, or undefined for the folder's activity overview. */
   session?: string;
   /** `compare <A> <B>`: the two sessions to compare (numbers from `sessions`, ids, id prefixes or transcript paths). */
   compare?: [string, string];
+  /** `compare-sessions <A> <B>`: the two sessions to compare by id (anywhere on this machine, or in `--folder`). */
+  compareSessions?: [string, string];
   /** `compare-folders <A> <B>`: the two folders to compare (relative or absolute paths; `~` is the home folder). */
   compareFolders?: [string, string];
   /** `compare-agents <A> <B>`: the two agents to compare (agent ids or names from AGENT_LABELS). */
@@ -19,7 +21,7 @@ export interface CliOptions {
   query?: string;
   /** `file-history <path>`: the file path, basename or directory prefix to look up. */
   filePath?: string;
-  /** `search` / `compare` / `file-history` `--folder <dir>`: the folder whose sessions to read (default: the newest sessions of every agent on this machine for search, the current folder for compare and file-history). `compare-folders`: the folder relative <A> and <B> resolve against (default: the current folder). */
+  /** `search` / `compare` / `compare-sessions` / `file-history` `--folder <dir>`: the folder whose sessions to read (default: the newest sessions of every agent on this machine for search, every folder on this machine for compare-sessions, the current folder for compare and file-history). `compare-folders`: the folder relative <A> and <B> resolve against (default: the current folder). */
   folder?: string;
   /** `sessions --all`: every row (a very large `--limit`). */
   all?: boolean;
@@ -232,6 +234,20 @@ Usage:
                                   commands only one has, the prompt count difference and whether
                                   one can continue the other (same agent and folder). Paths,
                                   counts and masked commands only; never prompt text or outputs
+  vibe-atlas compare-sessions <A> <B> [--folder <dir>] [--json]
+                                  compare two sessions side by side by id, anywhere on this
+                                  machine (or in --folder <dir>): each session's agent, title,
+                                  time range, prompt count, files edited, files changed by
+                                  commands, commands run and risky commands (masked), then the
+                                  differences and where the two overlap (files edited in both,
+                                  files changed by commands in both, commands both ran and the
+                                  time both were running). <A> and <B> are session ids (or id
+                                  prefixes of 4+ characters); sessions from different agents or
+                                  folders can be compared. With --folder, sessions come from
+                                  that folder and numbers from 'vibe-atlas sessions' and paths
+                                  work as in compare. An unknown id is an error; the same id
+                                  twice shows no differences. Paths, counts and masked commands
+                                  only; never prompt text or outputs
   vibe-atlas compare-folders <A> <B> [--days N] [--json]
                                   compare two folders' agent activity side by side over a period
                                   (default the last 30 days): for each folder its sessions,
@@ -834,6 +850,13 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     if (rest.length > 2) throw new UsageError(`unexpected argument ${rest[2]}.`);
     if (rest[0]!.trim() === "" || rest[1]!.trim() === "") throw new UsageError("compare needs two sessions: vibe-atlas compare <A> <B> [--folder <dir>] [--json].");
     options.compare = [rest[0]!, rest[1]!];
+  } else if (command === "compare-sessions") {
+    options.command = command;
+    const rest = positional.slice(1);
+    if (rest.length < 2) throw new UsageError("compare-sessions needs two sessions: vibe-atlas compare-sessions <A> <B> [--folder <dir>] [--json].");
+    if (rest.length > 2) throw new UsageError(`unexpected argument ${rest[2]}.`);
+    if (rest[0]!.trim() === "" || rest[1]!.trim() === "") throw new UsageError("compare-sessions needs two sessions: vibe-atlas compare-sessions <A> <B> [--folder <dir>] [--json].");
+    options.compareSessions = [rest[0]!, rest[1]!];
   } else if (command === "compare-folders") {
     options.command = command;
     const rest = positional.slice(1);
@@ -929,8 +952,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   if (options.command === "commands" && options.days === undefined) options.days = 30;
   if (options.command === "compare-agents" && options.days === undefined) options.days = 30;
   if (options.command === "projects" && options.days === undefined) options.days = 30;
-  if (options.folder !== undefined && options.command !== "search" && options.command !== "export" && options.command !== "compare" && options.command !== "compare-folders" && options.command !== "file-history") {
-    throw new UsageError("--folder applies only to search, export, compare, compare-folders and file-history (name the folder with --folder <dir>).");
+  if (options.folder !== undefined && options.command !== "search" && options.command !== "export" && options.command !== "compare" && options.command !== "compare-sessions" && options.command !== "compare-folders" && options.command !== "file-history") {
+    throw new UsageError("--folder applies only to search, export, compare, compare-sessions, compare-folders and file-history (name the folder with --folder <dir>).");
   }
   if ((options.prompts || options.all) && !listing) {
     throw new UsageError("--prompts and --all apply only to sessions.");
@@ -979,6 +1002,6 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   // `scan` and `export` exit at once, so there is nothing to watch.
   // `recap --open` serves the map like `open`; a plain recap prints and exits.
   const serves = options.command === "open" || ((options.command === "recap" || listing) && options.openMap);
-  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || options.command === "doctor" || options.command === "heatmap" || options.command === "files" || options.command === "file-history" || options.command === "commands" || options.command === "report" || options.command === "overlaps" || options.command === "weekly" || options.command === "compare-folders" || options.command === "compare-agents" || options.command === "agent-report" || options.command === "projects" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
+  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || options.command === "doctor" || options.command === "heatmap" || options.command === "files" || options.command === "file-history" || options.command === "commands" || options.command === "report" || options.command === "overlaps" || options.command === "weekly" || options.command === "compare-sessions" || options.command === "compare-folders" || options.command === "compare-agents" || options.command === "agent-report" || options.command === "projects" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
   return options;
 }
