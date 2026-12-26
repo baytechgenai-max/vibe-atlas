@@ -191,6 +191,7 @@ export function createApp(options: AppOptions): App {
     popoverOpen: chrome.popoverOpen,
     closePopover: chrome.closePopover,
     focusSettings: chrome.focusSettings,
+    announce,
   });
 
   return {

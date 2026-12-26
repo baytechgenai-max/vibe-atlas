@@ -10,6 +10,7 @@ import type { SettingsControl } from "./controller.ts";
 import { breadcrumbChain, languageIndexOf, shownHighlights, subtreeStats } from "./selectors.ts";
 import { noticeLines, planChrome } from "./chrome-plan.ts";
 import { describeHit } from "./describe.ts";
+import { num } from "../core/format.ts";
 import type { PollPlan } from "./poll-policy.ts";
 import { healthText, liveAction } from "../core/live-health.ts";
 import { scanNotes } from "../../../backend/src/scan-notes.ts";
@@ -84,6 +85,15 @@ export function createChrome(deps: ChromeDeps): Chrome {
   const legend = createLegend(legendRoot, {
     onLanguage(name) {
       settings.patch({ filters: { query: settings.get().filters.query, language: name } }, "user");
+      // Settings apply synchronously; the rebuilt chips carry aria-pressed, and the live region
+      // says what the filter left on screen ("1 file matches").
+      if (!name) {
+        deps.announce("Showing all files.");
+        return;
+      }
+      const matches = subtreeStats(store.get()).matches;
+      const count = matches === 0 ? "no files match" : `${num(matches)} ${matches === 1 ? "file matches" : "files match"}`;
+      deps.announce(`Showing only ${name}: ${count}.`);
     },
     onFocus: actions.focusPath,
   });

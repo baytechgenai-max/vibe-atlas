@@ -25,7 +25,13 @@
  * - long text: the panel of a file with a 100-character unbroken name fits the panel and the page;
  * - empty states: a search with no hits says "No files match the filter." (role=status, axe clean);
  *   a language chip that matches no file in the current folder says "No <Language> files in this
- *   folder." and names the language; both with a fresh page and with the saved language filter.
+ *   folder." and names the language; both with a fresh page and with the saved language filter;
+ * - replay bar (round 40): a labelled region, a speed group with one pressed button and a range
+ *   slider whose spoken value names the clock time and the touch; arrows seek and engage the
+ *   replay, Enter on play toggles and announces, Exit announces and hands focus to Play;
+ * - Escape ladder (round 40): with a filter active, an open details dialog closes first and focus
+ *   returns to its row; the next Escape clears the filter and announces it; toggling a language
+ *   chip announces what it left on screen.
  *
  * Any console error or uncaught exception fails the run. Chrome must already be listening on the
  * CDP port (start it under lockf /tmp/headless-browser.lock with the Playwright chromium binary).
@@ -186,11 +192,17 @@ async function openTab(targetUrl, width = 1280, height = 800) {
   await send("Page.enable");
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
   await send("Page.navigate", { url: targetUrl });
+  // Headless Chrome marks the tab hidden after a real Escape key (a browser-level effect, not the
+  // page's): animation frames stop until the tab is brought back to the front, and live-region
+  // announcements are written on a frame.
+  const activate = async () => {
+    await fetch(`${CDP}/json/activate/${target.id}`).catch(() => undefined);
+  };
   const close = async () => {
     socket.close();
     await fetch(`${CDP}/json/close/${target.id}`).catch(() => undefined);
   };
-  return { send, evaluate, until, problems, close };
+  return { send, evaluate, until, problems, activate, close };
 }
 
 /** A key through Chrome's input pipeline, so it reaches the focused element like a real one. */
@@ -200,6 +212,11 @@ async function press(tab, key, code, vk, modifiers = 0) {
   const base = { key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers, ...(text ? { text } : {}) };
   await tab.send("Input.dispatchKeyEvent", { type: "keyDown", ...base });
   await tab.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+  if (key === "Escape") {
+    await sleep(30);
+    await tab.activate();
+    await sleep(30);
+  }
 }
 
 /** A real left click at the center of the first element matching `selector`. */
@@ -271,6 +288,57 @@ try {
 
     const darkInitial = await axe(dark);
     check("(dark) axe: no serious or critical violations with the session bar", darkInitial.length === 0, darkInitial);
+
+    // Replay bar (the session timeline): a named region; the slider speaks the clock time and the
+    // touch under the playhead; speed buttons are a labelled group with one pressed; arrows seek.
+    await dark.until(`document.querySelector("[data-testid=replay]") !== null`, "the replay bar");
+    const replayAria = await dark.evaluate(`(() => {
+      const root = document.querySelector("[data-testid=replay]");
+      const scrub = root.querySelector(".replay-scrub");
+      const group = root.querySelector(".replay-speed");
+      const speeds = [...root.querySelectorAll(".replay-speed button")];
+      return {
+        tag: root.tagName, label: root.getAttribute("aria-label"),
+        play: root.querySelector(".replay-play").getAttribute("aria-label"),
+        speedGroup: group.getAttribute("role") + ":" + group.getAttribute("aria-label"),
+        speeds: speeds.map((b) => b.getAttribute("aria-label") + "=" + b.getAttribute("aria-pressed")),
+        scrub: { type: scrub.type, label: scrub.getAttribute("aria-label"), valuetext: scrub.getAttribute("aria-valuetext"), value: scrub.value, max: scrub.max },
+        exitHidden: root.querySelector(".replay-exit").hidden,
+      };
+    })()`);
+    check(
+      "replay bar: a labelled region with a play button, a speed group and a named slider",
+      replayAria.tag === "SECTION" && replayAria.label === "Session replay" && replayAria.play === "Play the session replay" &&
+        replayAria.speedGroup === "group:Replay speed" && replayAria.speeds.length === 3 && replayAria.speeds.filter((s) => s.endsWith("=true")).length === 1 &&
+        replayAria.scrub.type === "range" && replayAria.scrub.label === "Replay position" && replayAria.exitHidden,
+      replayAria,
+    );
+    check("replay bar: the slider's spoken value names the clock time and the touch", /^\d{2}:\d{2}:\d{2}, touch \d+ of 3: .+/.test(replayAria.scrub.valuetext ?? ""), replayAria.scrub.valuetext);
+    await dark.evaluate(`document.querySelector(".replay-scrub").focus()`);
+    await press(dark, "ArrowLeft", "ArrowLeft", 37);
+    await dark.until(`document.querySelector("[data-testid=replay]").dataset.engaged === "true"`, "ArrowLeft to engage the replay");
+    const seeked = await dark.evaluate(`(() => { const scrub = document.querySelector(".replay-scrub"); return { value: scrub.value, valuetext: scrub.getAttribute("aria-valuetext"), exitHidden: document.querySelector(".replay-exit").hidden }; })()`);
+    check("replay bar keyboard: ArrowLeft steps to the previous touch, engages the replay and shows its exit", seeked.value !== replayAria.scrub.max && seeked.value !== replayAria.scrub.value && seeked.valuetext !== replayAria.scrub.valuetext && !seeked.exitHidden, seeked);
+    await press(dark, "End", "End", 35);
+    const atEnd = await dark.until(`(() => { const scrub = document.querySelector(".replay-scrub"); return scrub.value === scrub.max ? { value: scrub.value, valuetext: scrub.getAttribute("aria-valuetext") } : null; })()`, "End to return to the last touch");
+    check("replay bar keyboard: End goes back to the end of the timeline", atEnd.valuetext === replayAria.scrub.valuetext, atEnd);
+    await dark.evaluate(`document.querySelector(".replay-play").focus()`);
+    await press(dark, "Enter", "Enter", 13);
+    const playing = await dark.until(
+      `(() => { const root = document.querySelector("[data-testid=replay]"); const label = root.querySelector(".replay-play").getAttribute("aria-label"); const live = document.getElementById("live").textContent; return root.dataset.playing === "true" && label === "Pause the session replay" && live === "Replaying the session at 1×." ? { label, live } : null; })()`,
+      "Enter on play to start the replay and announce it",
+    );
+    check("replay bar keyboard: Enter on play starts it, flips the label to Pause and announces it", playing.label === "Pause the session replay" && playing.live === "Replaying the session at 1×.", playing);
+    await press(dark, "Enter", "Enter", 13);
+    const paused = await dark.until(
+      `(() => { const root = document.querySelector("[data-testid=replay]"); const label = root.querySelector(".replay-play").getAttribute("aria-label"); const live = document.getElementById("live").textContent; return root.dataset.playing === "false" && label === "Play the session replay" && live === "Replay paused." ? { label, live } : null; })()`,
+      "Enter on play to pause the replay and announce it",
+    );
+    check("replay bar keyboard: Enter again pauses it and announces it", paused.label === "Play the session replay" && paused.live === "Replay paused.", paused);
+    await dark.evaluate(`document.querySelector(".replay-exit").focus()`);
+    await press(dark, "Enter", "Enter", 13);
+    const exited = await dark.until(`(() => { const live = document.getElementById("live").textContent; return live.startsWith("Replay closed") ? { engaged: document.querySelector("[data-testid=replay]").dataset.engaged, exitHidden: document.querySelector(".replay-exit").hidden, focus: document.activeElement?.className ?? null, live } : null; })()`, "Enter on Exit to leave the replay");
+    check("replay bar keyboard: Enter on Exit leaves the replay, announces it and hands focus to Play", exited.engaged === "false" && exited.exitHidden && exited.focus === "replay-play" && exited.live === "Replay closed; the map shows the recap and live changes again.", exited);
 
     // Open the list: two sessions, the current one marked aria-current, each a named button.
     await dark.evaluate(`document.querySelector(".sessions-toggle").click()`);
@@ -431,6 +499,29 @@ try {
     check("panel: a mouse click on a file row opens the panel with focus inside it", clickedPath === "README.md" && panelFocus === "panel-close", panelFocus);
     check("panel: closing returns focus to the clicked list row", afterClose.inList && afterClose.path === "README.md", afterClose);
 
+    // Escape with a filter active and the panel open: the dialog closes first and focus returns to
+    // its row (the filter stays); the next Escape clears the filter and announces it.
+    await dark.evaluate(`(() => { const input = document.getElementById("search"); input.focus(); input.value = "short"; input.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+    await dark.until(`document.querySelectorAll("#list .list-row").length === 1 && /^1 match/.test(document.getElementById("stats").textContent)`, "the short search");
+    await mouseClick(dark, "#list .list-row");
+    await dark.until(`document.getElementById("panel").hidden === false`, "the panel with a filter active");
+    const filteredPath = await dark.evaluate(`document.querySelector("#list .list-row").dataset.path`);
+    await press(dark, "Escape", "Escape", 27);
+    const escDialog = await dark.until(
+      `(() => {
+        if (document.getElementById("panel").hidden !== true) return null;
+        return { panelHidden: true, search: document.getElementById("search").value, focusPath: document.activeElement?.dataset?.path ?? null, inList: document.activeElement instanceof Element && document.activeElement.closest("#list") !== null, stats: document.getElementById("stats").textContent };
+      })()`,
+      "Escape to close the panel before the filter",
+    );
+    check("Escape with a filter active: the details dialog closes first and focus returns to its row", escDialog.panelHidden && escDialog.search === "short" && escDialog.inList && escDialog.focusPath === filteredPath && /^1 match/.test(escDialog.stats), escDialog);
+    await press(dark, "Escape", "Escape", 27);
+    const escClear = await dark.until(
+      `(() => { const live = document.getElementById("live").textContent; if (live !== "Filters cleared.") return null; return { search: document.getElementById("search").value, focus: document.activeElement?.id ?? null, live, stats: document.getElementById("stats").textContent }; })()`,
+      "the next Escape to clear the filter",
+    );
+    check("Escape again: the filter clears, the live region says so and focus goes to the stage", escClear.search === "" && escClear.focus === "stage" && escClear.live === "Filters cleared." && !/matches? ·/.test(escClear.stats), escClear);
+
     // Long text: open the file with the 100-character unbroken name; the panel and page must not scroll sideways.
     await dark.evaluate(`(() => { const input = document.getElementById("search"); input.value = "aaaa"; input.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
     await dark.until(`document.querySelectorAll("#list .list-row").length === 1`, "the long-named file row");
@@ -495,6 +586,8 @@ try {
     })()`);
     check("legend: a Python chip exists at the root", Boolean(chip), chip);
     await light.until(`document.querySelectorAll("#list .list-row").length === 1 && document.querySelector("#list .list-row").dataset.path === "py/tool.py"`, "the Python-only list");
+    const pythonLive = await light.until(`(() => { const live = document.getElementById("live").textContent; return /^Showing only Python: /.test(live) ? live : null; })()`, "the Python filter announcement");
+    check("filter: the live region announces what the language chip left on screen", pythonLive === "Showing only Python: 1 file matches.", pythonLive);
 
     // Save that filter, open the same origin at src/ (which has no Python): the saved language filter
     // meets a folder without that language: the message must name the language, not call it empty.

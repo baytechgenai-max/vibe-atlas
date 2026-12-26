@@ -123,6 +123,9 @@ html, body {
   width: 130px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 7px;
   background: var(--bg); color: var(--text); font: inherit;
 }
+/* The browser's default placeholder grey is 4.1:1 on the dark input (4.6:1 on white);
+   --muted is 6.3:1 dark and 5.9:1 light. */
+#search::placeholder { color: var(--muted); opacity: 1; }
 
 .icon {
   border: 1px solid var(--border); background: none; color: var(--text); border-radius: 7px;
@@ -152,7 +155,7 @@ html, body {
 .live-status[data-health="retrying"] .live-dot { background: #ffb020; }
 .live-status[data-health="connecting"] .live-dot { background: none; border: 1.5px solid var(--muted); }
 
-button:focus-visible, input:focus-visible, select:focus-visible, .preview:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible, .preview:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .stage { position: relative; flex: 1 1 auto; min-height: 0; }
 .view { position: absolute; inset: 0; }

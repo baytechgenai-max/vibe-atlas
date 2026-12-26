@@ -19,8 +19,8 @@
  * you trust it"): the steps' tool calls are written as a Claude Code transcript
  * (`infra/web-demo/transcript.mjs`) and the real recap code (`backend/src/session-recap.ts`,
  * `session-review.ts`, `recap-export.ts`) runs on it here, at build time. The checklist is the
- * very section `recap --export` writes. Under bun the TypeScript is imported as is; under Node it
- * is bundled first with the backend's esbuild.
+ * very section `recap --export` writes, its heading nested as an h3 under the recap's h2. Under
+ * bun the TypeScript is imported as is; under Node it is bundled first with the backend's esbuild.
  *
  * Output: `index.html` (everything inline) and `_headers` (CSP for Cloudflare Pages). The build
  * fails if the output holds an absolute local path, loads anything from the network, or the
@@ -169,8 +169,13 @@ recap.review = recapCode.reviewOf(recap);
 // Paths as a shared recap writes them; the home folder given here is never on this page.
 const recapHome = "/nonexistent-home";
 const exported = recapCode.exportHtml(recap, null, { home: recapHome, now: recapStart });
-/** One section of the `recap --export` page, verbatim. */
-const exportSection = (id) => new RegExp(`<section aria-labelledby="${id}">[\\s\\S]*?</section>`).exec(exported)?.[0] ?? "";
+/** One section of the `recap --export` page, verbatim except its heading level (see below). */
+const exportSection = (id) => {
+  const section = new RegExp(`<section aria-labelledby="${id}">[\\s\\S]*?</section>`).exec(exported)?.[0] ?? "";
+  // The export page's sections are h2s under its h1; in the demo they sit under the recap's own
+  // h2 (#demo-recap-title), so they are h3s: h2, then h3s only, never back up to an h2.
+  return section.replace(/<(\/?)h2\b/g, "<$1h3");
+};
 const checklistHtml = exportSection("h-review");
 if (!checklistHtml || recap.review.items.length === 0) fail("the recap of the demo session has no \"Before you trust it\" checklist");
 const flagsHtml = exportSection("h-flags");
@@ -281,7 +286,10 @@ const head = `
       background: rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 2px 8px; overflow-wrap: anywhere; }
     .demo-pill button, .demo-pill a { font: inherit; color: #9db8ff; background: none; border: 0; padding: 0;
       cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
-    .demo-pill .demo-close { flex: none; margin-left: auto; text-decoration: none; color: #aab3c2; font-size: 16px; line-height: 1; }
+    /* Standalone controls in the box are at least 24 px square on a desktop (WCAG 2.5.8). */
+    .demo-pill button { min-height: 24px; }
+    .demo-pill .demo-close { flex: none; margin-left: auto; text-decoration: none; color: #aab3c2; font-size: 16px; line-height: 1;
+      min-width: 24px; display: inline-flex; align-items: center; justify-content: center; }
     /* The intro strip sits above the map and takes its height from the view: the page becomes a
        column (strip, then the view filling the rest), so hiding the strip gives the map the room. */
     html > body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
@@ -319,7 +327,8 @@ const head = `
     .demo-recap .rc-head { flex: none; display: flex; align-items: flex-start; gap: 10px; padding: 12px 10px 10px 14px; border-bottom: 1px solid var(--border); }
     .demo-recap .rc-head .demo-tag { margin-top: 2px; }
     .demo-recap h2 { flex: 1; margin: 0; font-size: 14.5px; line-height: 1.35; font-weight: 700; outline: none; }
-    .demo-recap h3, .demo-recap h2#h-review, .demo-recap h2#h-flags { font-size: 13px; font-weight: 700; margin: 14px 0 6px; }
+    /* Every section of the recap is an h3 under the recap's h2, including the export's sections. */
+    .demo-recap h3 { font-size: 13px; font-weight: 700; margin: 14px 0 6px; }
     .demo-recap .rc-close { flex: none; width: 30px; height: 30px; margin: -4px -2px 0 0; border: 0; border-radius: 8px; background: none;
       color: var(--muted); font: 20px/1 ui-sans-serif, system-ui, sans-serif; cursor: pointer; }
     .demo-recap .rc-close:hover, .demo-recap .rc-close:focus-visible { color: var(--text); background: var(--bg); }
@@ -448,50 +457,89 @@ ${replaySource}
     // The intro stays hidden once a visitor closes it (best effort: storage may be off).
     var intro = document.getElementById("demo-intro");
     try { if (intro && localStorage.getItem("atlas-demo-intro") === "hidden") intro.hidden = true; } catch (e) {}
+    // Focus never drops to the page body when the control that had it disappears: hand it to the map.
+    function focusMap() {
+      var back = document.getElementById("map") || document.getElementById("stage");
+      if (back) back.focus();
+    }
     var introClose = document.getElementById("demo-intro-close");
     if (introClose) introClose.addEventListener("click", function () {
       intro.hidden = true;
       try { localStorage.setItem("atlas-demo-intro", "hidden"); } catch (e) {}
+      focusMap();
     });
     var close = document.getElementById("demo-close");
-    if (close) close.addEventListener("click", function () { document.getElementById("demo-pill").hidden = true; });
+    if (close) close.addEventListener("click", function () {
+      document.getElementById("demo-pill").hidden = true;
+      focusMap();
+    });
     // The recap of the replayed session: opens by itself once the first loop has played (unless
     // the visitor closed it before, or ?recap=off), at once with ?recap=open, and from its buttons.
     var recap = document.getElementById("demo-recap");
     var recapButtons = [document.getElementById("demo-recap-open"), document.getElementById("demo-intro-recap")].filter(Boolean);
-    function setRecap(open, how) {
+    var recapOpener = null;
+    var demoLive = document.getElementById("demo-live");
+    function say(text) { if (demoLive) demoLive.textContent = text; }
+    function setRecap(open, how, opener) {
       if (!recap) return;
+      if (open) recapOpener = opener || null;
       recap.hidden = !open;
       document.body.classList.toggle("recap-open", open);
       recapButtons.forEach(function (b) { b.setAttribute("aria-expanded", open ? "true" : "false"); });
       window.__atlasDemo.recap = open ? how : "closed";
     }
+    // Closes the recap. Focus goes back to the button that opened it (or the box's Recap button
+    // when the recap opened by itself or from a link) only when focus was in the recap or lost;
+    // closing with Escape from elsewhere leaves focus where the person is, and says it closed.
+    function closeRecap(how) {
+      if (!recap || recap.hidden) return;
+      var active = document.activeElement;
+      var lost = !active || active === document.body || recap.contains(active);
+      var opener = recapOpener;
+      recapOpener = null;
+      setRecap(false, how);
+      if (!lost) { say("Recap closed."); return; }
+      var target = opener && opener.isConnected && opener.getClientRects().length > 0 ? opener : recapButtons[0];
+      if (target) target.focus();
+    }
     recapButtons.forEach(function (b) {
       b.addEventListener("click", function () {
-        setRecap(recap.hidden, "button");
-        if (!recap.hidden) document.getElementById("demo-recap-title").focus();
+        if (recap.hidden) {
+          setRecap(true, "button", b);
+          document.getElementById("demo-recap-title").focus();
+        } else {
+          closeRecap("button");
+        }
       });
     });
     var recapClose = document.getElementById("demo-recap-close");
     if (recapClose) recapClose.addEventListener("click", function () {
-      setRecap(false);
+      closeRecap("button");
       try { localStorage.setItem("atlas-demo-recap", "closed"); } catch (e) {}
-      if (recapButtons[0]) recapButtons[0].focus();
     });
-    // Escape closes the recap and stops there: the map's own Escape (deselect, zoom out) must not run too.
-    if (recap) recap.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); recapClose.click(); }
-    });
+    // Escape closes the recap wherever focus is, and stops there: the map's own Escape (clear
+    // filters, deselect, zoom out) must not run too. An open dialog of the view (the settings
+    // popover or the file panel) sits on top of the recap, so Escape closes that first.
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape" || !recap || recap.hidden) return;
+      if (document.querySelector("#settings-popover:not([hidden]), #panel:not([hidden])")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeRecap("escape");
+    }, true);
     var recapParam = params.get("recap");
     var recapClosed = false;
     try { recapClosed = localStorage.getItem("atlas-demo-recap") === "closed"; } catch (e) {}
+    var RECAP_OPENED = "The recap is open: what the agent changed and what to check before you trust it. Press Escape to close it.";
     window.__atlasDemo.recap = "closed";
     window.__atlasDemo.recapAt = 0;
-    if (recapParam === "open" || recapParam === "1") setRecap(true, "link");
+    if (recapParam === "open" || recapParam === "1") { setRecap(true, "link"); say(RECAP_OPENED); }
     else if (!off && recapParam !== "off" && !recapClosed) {
       var wait = Math.max(0, RECAP_AT - (performance.now() - t0));
       window.__atlasDemo.recapAt = Date.now() + wait;
-      setTimeout(function () { if (recap && recap.hidden && window.__atlasDemo.recap === "closed") setRecap(true, "auto"); }, wait);
+      setTimeout(function () {
+        if (recap && recap.hidden && window.__atlasDemo.recap === "closed") { setRecap(true, "auto"); say(RECAP_OPENED); }
+      }, wait);
     }
     show(state().caption);
   });
@@ -527,6 +575,7 @@ const intro = `
 `;
 
 const pill = `
+  <p class="sr-only" id="demo-live" role="status" aria-live="polite"></p>
   <div class="demo-pill" id="demo-pill" role="region" aria-label="About this demo">
     <div class="demo-row">
       <span class="demo-tag">REPLAY</span>

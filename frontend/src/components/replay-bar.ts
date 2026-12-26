@@ -155,7 +155,11 @@ export function createReplayBar(
     play.textContent = next.playing ? "❚❚" : "▶";
     play.setAttribute("aria-label", next.playing ? "Pause the session replay" : "Play the session replay");
     for (const b of speedButtons) b.setAttribute("aria-pressed", String(Number(b.dataset.speed) === next.speed));
+    // Leaving the replay hides its "Live map" button; when that button had focus, hand it to Play
+    // instead of dropping it on <body> as the control disappears.
+    const exitHadFocus = document.activeElement === exit;
     exit.hidden = !next.engaged;
+    if (exitHadFocus && exit.hidden) play.focus();
     const pos = next.engaged ? next.pos : length;
     scrub.value = String(pos);
     time.textContent = clockTime(timeline.start + pos);

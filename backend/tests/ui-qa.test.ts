@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { emptyListMessage, listKeyAction } from "../../frontend/src/views/list/view.ts";
-import { isTypingTarget } from "../../frontend/src/app/keyboard.ts";
+import { escapeStep, isTypingTarget } from "../../frontend/src/app/keyboard.ts";
 
 describe("list view empty state", () => {
   test("an empty folder says it is empty", () => {
@@ -88,6 +88,28 @@ describe("global shortcuts while a form field has focus", () => {
   });
 });
 
+describe("Escape closes the innermost layer first", () => {
+  const base = { popoverOpen: false, panelOpen: false, hasFilters: false, hasCurrentPath: true };
+
+  test("the settings dialog closes before anything under it", () => {
+    expect(escapeStep({ ...base, popoverOpen: true, panelOpen: true, hasFilters: true })).toBe("popover");
+  });
+
+  test("an open details panel (a dialog) closes before an active filter", () => {
+    // Before: Escape cleared the filter, left the panel open and dropped focus on the stage.
+    expect(escapeStep({ ...base, panelOpen: true, hasFilters: true })).toBe("panel");
+  });
+
+  test("then the filters clear, then Escape goes up a folder", () => {
+    expect(escapeStep({ ...base, hasFilters: true })).toBe("filters");
+    expect(escapeStep(base)).toBe("up");
+  });
+
+  test("at the top level with nothing open or filtered, Escape does nothing", () => {
+    expect(escapeStep({ ...base, hasCurrentPath: false })).toBeNull();
+  });
+});
+
 /**
  * Long text has only a browser check (`infra/scripts/ui-check-a11y.mjs` measures scrollWidth); these
  * rules are pinned here too, so a cleanup that drops one is caught by the offline suite.
@@ -116,5 +138,26 @@ describe("long unbroken text wraps (style.css)", () => {
   test("the uncommitted dot has a light-theme shade (amber on white is 2.0:1)", () => {
     const light = rule(':root[data-theme="light"] .list-row.is-dirty .list-name::after');
     expect(light).toContain("#8a5a00");
+  });
+});
+
+describe("view chrome contrast and focus (round 40)", () => {
+  const css = readFileSync(join(import.meta.dir, "..", "..", "frontend", "src", "style.css"), "utf8");
+  const html = readFileSync(join(import.meta.dir, "..", "..", "frontend", "index.html"), "utf8");
+
+  test("the search placeholder uses --muted (browser grey is 4.1:1 on the dark input)", () => {
+    const rule = /#search::placeholder\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toContain("color: var(--muted)");
+    expect(rule).toContain("opacity: 1");
+  });
+
+  test("links get the same 2 px focus ring as buttons, inputs and selects", () => {
+    const focusRule = /(?:^|\n)\s*([^{}\n]*button:focus-visible[^{]*)\{([^}]*)\}/.exec(css);
+    expect(focusRule?.[1]).toContain("a:focus-visible");
+    expect(focusRule?.[2]).toContain("outline: 2px solid var(--accent)");
+  });
+
+  test("the legend/filter bar has an accessible name", () => {
+    expect(html).toMatch(/<footer class="legend" id="legend" aria-label="Legend and filters">/);
   });
 });

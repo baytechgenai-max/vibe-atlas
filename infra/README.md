@@ -30,8 +30,11 @@
   `web-demo/session.json` (pure logic in `web-demo/replay.mjs`). Its CSP sets `connect-src 'none'`.
   The page also shows the session's recap ("Before you trust it" and what changed, by area): the
   steps' `call`s are written as a Claude Code transcript (`web-demo/transcript.mjs`) and the real
-  recap code runs on it at build time; the checklist is the section `recap --export` writes. It
-  opens by itself after the first loop, from the Recap buttons, or at once with `?recap=open`.
+  recap code runs on it at build time; the checklist is the section `recap --export` writes (its
+  heading nested as an h3 under the recap's h2, so headings run h1 → h2 → h3). It
+  opens by itself after the first loop, from the Recap buttons, or at once with `?recap=open`;
+  opening by itself or from a link and closing from elsewhere are announced in `#demo-live`, and
+  Escape closes it from anywhere (after any open view dialog).
   `node infra/scripts/build-web-demo.mjs` writes `web-demo/dist/` (`index.html`, `_headers`) and fails on
   any absolute local path (`web-demo/leaks.mjs`), an external resource, or a session that does not fit
   the snapshot; `backend/tests/web-demo.test.ts` pins all of it. Deploy the folder to Cloudflare Pages as is.
@@ -42,6 +45,15 @@
   headless Chrome and checks the demo: the map draws, the replay reaches the map and moves on, the
   caption follows, a file's embedded preview opens, no console error or CSP violation; saves a
   screenshot (`--shot`).
+- `scripts/web-demo-a11y.mjs --serve infra/web-demo/dist [--cdp port]`: accessibility and keyboard
+  QA of the built demo (starts its own headless Chrome; `CHROME` overrides the binary). axe-core
+  (WCAG 2.0/2.1/2.2 A+AA and best practices) in light, dark and on a 390×844 phone; heading order
+  (h1, the recap's h2, then h3 sections only); the tab order with a visible focus ring on every
+  stop; Escape closing the settings dialog, the details dialog (before an active filter) and the
+  recap (after any view dialog on top of it), with focus returned to the opener; roles and labels
+  for the legend/filter bar, language chips, map, list, dialogs and recap; live-region
+  announcements (map, language filter, recap opening/closing); the search placeholder and theme
+  colours at 4.5:1 in light and dark; no console error or exception.
 - `scripts/ui-check.mjs`: drives the map in headless Chrome over the DevTools protocol. Start the
   page with `vibe-atlas open <dir>`, launch Chrome with `--remote-debugging-port=9333`, then run
   `node infra/scripts/ui-check.mjs "<the printed link>"`. It hovers, clicks, filters, zooms, and
@@ -72,7 +84,10 @@
   keyboard pick keeps focus, Escape returns focus), axe in dark, light and on a 390×844 phone, an
   unbroken 60-character title and 100-character file name wrapping, the list view's ArrowLeft,
   a language-filter empty list, Alt+ArrowLeft in search, the settings dialog's focus, and the
-  light-theme uncommitted dot. Builds its own scratch repo with two Claude Code sessions and
-  starts its own `recap --open` server; only Chrome must be running.
+  light-theme uncommitted dot. Round 40 adds the replay bar (a named region, the speed group, the
+  slider's spoken clock time and touch, ArrowLeft/End/Enter/Exit with focus handed to Play), the
+  Escape ladder with a filter active (the details dialog closes first, then the filter) and the
+  language filter's live-region announcement. Builds its own scratch repo with two Claude Code
+  sessions and starts its own `recap --open` server; only Chrome must be running.
 - `scripts/poll-bytes.mjs <dir>`: bytes per idle poll over MCP and HTTP, with 0, 20 and 200
   highlights.

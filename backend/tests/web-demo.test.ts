@@ -279,8 +279,10 @@ describe.skipIf(!fs.existsSync(UI))("built page (needs `bun run build`)", () => 
     recap.review = reviewOf(recap);
     const exported = exportHtml(recap, null, { home: "/nonexistent-home", now: start });
     const checklist = /<section aria-labelledby="h-review">[\s\S]*?<\/section>/.exec(exported)![0];
-    expect(checklist).toContain("Before you trust it (");
-    expect(panel).toContain(checklist);
+    expect(checklist).toContain("<h2 id=\"h-review\">Before you trust it (");
+    // Embedded under the recap's own h2, the export's section headings are h3s (same content).
+    const nested = checklist.replace(/<(\/?)h2\b/g, "<$1h3");
+    expect(panel).toContain(nested);
     expect((panel.match(/<li><span class="st st-/g) ?? []).length).toBe(recap.review.items.length);
     // What changed, by area, and the commands.
     for (const area of recap.areas) expect(panel).toContain(`<b>${area.area.split("/").pop()}/</b>`);
@@ -294,6 +296,27 @@ describe.skipIf(!fs.existsSync(UI))("built page (needs `bun run build`)", () => 
     const lastStep = session.steps[session.steps.length - 1]!.at;
     expect(html).toContain(`var RECAP_AT = ${Math.min(session.loopMs - 500, lastStep + 1500)};`);
     expect(leaks.findLocalPaths(panel, [ROOT, os.homedir()])).toEqual([]);
+  });
+
+  test("the recap's headings nest in order: its h2 title, then h3 sections only", () => {
+    const html = fs.readFileSync(path.join(out, "index.html"), "utf8");
+    const panel = /<aside class="demo-recap" id="demo-recap"[^>]*>[\s\S]*?<\/aside>/.exec(html)?.[0] ?? "";
+    const levels = [...panel.matchAll(/<h([1-6])\b/g)].map((match) => Number(match[1]));
+    // Title (h2), what changed by area (h3), the export's checklist (h3), look (h3).
+    expect(levels.slice(0, 3)).toEqual([2, 3, 3]);
+    expect(levels.every((level, i) => i === 0 || level === 3)).toBe(true);
+    expect(panel).not.toMatch(/<h2(?! id="demo-recap-title")/);
+  });
+
+  test("the demo chrome announces and closes from the keyboard: live region, document Escape, focus hand-off", () => {
+    const html = fs.readFileSync(path.join(out, "index.html"), "utf8");
+    expect(html).toContain('id="demo-live" role="status" aria-live="polite"');
+    // Escape closes the recap from anywhere, except while a view dialog is open on top of it.
+    expect(html).toContain('if (document.querySelector("#settings-popover:not([hidden]), #panel:not([hidden])")) return;');
+    expect(html).toMatch(/addEventListener\("keydown", function \(e\) \{\s*\n\s*if \(e\.key !== "Escape" \|\| !recap \|\| recap\.hidden\) return;/);
+    // Closing the intro or the replay box hands focus to the map instead of <body>.
+    expect(html).toMatch(/intro\.hidden = true;[\s\S]{0,200}focusMap\(\);/);
+    expect(html).toMatch(/document\.getElementById\("demo-pill"\)\.hidden = true;\s*\n\s*focusMap\(\);/);
   });
 
   test("refuses a session whose calls cannot be recapped", () => {
