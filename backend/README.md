@@ -21,10 +21,11 @@ node <clone>/backend/dist/index.js scan /path/to/project             # text summ
 `--http` refuses every browser origin unless you name it with `--allow-origin <origin>`; allowing
 one turns on a bearer token (printed at start-up, or set with `--token`).
 
-The map is built for MCP Apps hosts through the `ui://` resource; so far it is tested only in our
-own MCP Apps test host (`infra/host-check`), not yet in a real host such as Claude, ChatGPT or
-VS Code. The `dsh` plugin (`dsh-vibe-atlas`, to be published with 0.1.0) registers the same server
-inside DeepSeek Harness.
+The map is built for MCP Apps hosts through the `ui://` resource. It has been run by a robot in two
+open-source hosts (MCP Inspector and Open WebUI; see [`docs/HOST_RUNS.md`](../docs/HOST_RUNS.md))
+and in our own MCP Apps test host (`infra/host-check`), not yet in a real host such as Claude,
+ChatGPT or VS Code. The `dsh` plugin (`dsh-vibe-atlas`, to be published with 0.1.0) registers the
+same server inside DeepSeek Harness, without the view's own two tools (`--no-app-tools`).
 
 ## Tools
 
@@ -33,6 +34,18 @@ inside DeepSeek Harness.
 | `show_atlas` | model | Text summary plus the interactive map |
 | `highlight_files` | model | Mark reading, editing, planned, done, issue |
 | `get_hotspots` | model | Large files that change often |
+| `session_recap` | model | What a supported agent session in this folder touched, with the review checklist |
+| `session_timeline` | model | Day-by-day activity timeline of the folder's sessions across agents |
+| `search_sessions` | model | Find a word across sessions' prompts, edited file paths and commands |
+| `file_history` | model | Who touched a file, and when |
+| `session_stats` | model | Per-agent activity totals for the folder's sessions |
+| `session_digest` | model | What happened across agents in a period: each day's sessions, totals and top files |
+| `agent_overlaps` | model | Files two or more agents worked on in the same period |
+| `compare_folders` | model | Two folders' agent activity side by side |
+| `top_commands` | model | The shell commands the folder's sessions ran most, grouped by program |
+| `compare_agents` | model | Two agents' activity side by side in a folder |
+| `activity_heatmap` | model | When your agents work: sessions by weekday and hour |
+| `projects` | model | Which folders your agents worked in on this machine, ranked |
 | `atlas_data` | view only | Full snapshot or current highlights |
 | `file_preview` | view only | First lines of a file |
 
@@ -48,6 +61,6 @@ inside DeepSeek Harness.
 
 Requires Node 20+ and `git` (without git, the map still works and ranks files by size). The package
 is one self-contained bundle with no runtime dependencies, so once published `npx` fetches a single
-~600 KB tarball.
+~920 KB tarball.
 
 License: MIT.
