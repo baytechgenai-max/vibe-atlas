@@ -310,7 +310,7 @@ describe("commands: CLI", () => {
     expect(() => parseArgs(["commands", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest, report and search.");
     expect(() => parseArgs(["commands", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
     expect(() => parseArgs(["commands", "--all"], {})).toThrow("--prompts and --all apply only to sessions.");
-    expect(() => parseArgs(["agents", "--limit", "5"], {})).toThrow("--limit applies only to sessions, search, files and commands.");
+    expect(() => parseArgs(["agents", "--limit", "5"], {})).toThrow("--limit applies only to sessions, search, files, commands and projects.");
     expect(HELP).toContain("vibe-atlas commands [folder] [--days N] [--agent A] [--limit N] [--json]");
     expect(HELP).toContain("the shell commands the agents ran most in a folder");
   });
