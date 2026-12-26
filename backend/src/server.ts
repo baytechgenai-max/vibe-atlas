@@ -18,6 +18,8 @@ import { buildDigest, DEFAULT_DIGEST_DAYS, digestText } from "./activity-digest.
 import { buildOverlaps, DEFAULT_MIN_AGENTS, DEFAULT_OVERLAPS_DAYS, overlapsText } from "./activity-overlaps.ts";
 import { buildCompareFolders, compareFoldersText, DEFAULT_COMPARE_FOLDERS_DAYS, expandFolderInput } from "./activity-compare-folders.ts";
 import { buildCommands, commandsText, DEFAULT_COMMANDS_DAYS, DEFAULT_COMMANDS_LIMIT } from "./activity-commands.ts";
+import { buildCompareAgents, compareAgentsText, DEFAULT_COMPARE_AGENTS_DAYS, resolveAgentName } from "./activity-compare-agents.ts";
+import { scrub } from "./recap-export.ts";
 import { gitRunner } from "./recap-run.ts";
 import { reviewOf } from "./session-review.ts";
 import { FLAG_DIRTY } from "./types.ts";
@@ -80,7 +82,7 @@ function notModified(fields: { root: string; rev: string } & Record<string, unkn
  *
  * Model-facing tools: `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap`,
  * `session_timeline`, `search_sessions`, `file_history`, `session_stats`, `session_digest`,
- * `agent_overlaps`, `compare_folders`, `top_commands`.
+ * `agent_overlaps`, `compare_folders`, `compare_agents`, `top_commands`.
  * App-only tools (called by the UI, hidden from the model): `atlas_data`, `file_preview`; left out
  * with `noAppTools` (`--no-app-tools`).
  */
@@ -640,6 +642,55 @@ export function createServer(deps: ServerDeps): McpServer {
         const list = await listSessions(roots, { agent: chosen, limit: Infinity, sessions, commandLines: true });
         const result = buildCommands(list.rows, { agent: chosen, days: windowDays, now, limit: limit ?? DEFAULT_COMMANDS_LIMIT, home: os.homedir() });
         return { content: [{ type: "text", text: commandsText(result, path.basename(root)) }] };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "compare_agents",
+    {
+      title: "Compare two agents' activity",
+      description:
+        "Compare two agents' activity side by side in a folder over a period (default the last 30 days), across the Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI and Devin CLI sessions recorded for this folder: " +
+        "for each agent its sessions, prompts, files edited, commands, active days, tool calls, average session length and top files (up to 5, by sessions then edits); then the differences (A - B and which agent is larger for each metric) and the files edited by both agents (the shared files, with sessions in each). " +
+        "Takes `a` and `b` as agent ids (claude-code, codex, gemini, ...) or names (Claude Code, Codex, ...); an unknown agent is an error listing the valid ones. An agent with no sessions in the period is shown as zeros. " +
+        "Text-only; counts, agent names and file paths only, never prompts, titles, command lines or file contents; the home folder is written ~. Use it to see which of two agents did more work in a project, what each edited most and where they both worked.",
+      inputSchema: z.object({
+        path: z.string().max(MAX_PATH).optional().describe(PATH_DESCRIPTION),
+        a: z
+          .string()
+          .min(1)
+          .max(64)
+          .refine((v) => v.trim() !== "", "the agent cannot be blank")
+          .describe("First agent (A): an agent id like claude-code, codex, gemini, or its name like Claude Code."),
+        b: z
+          .string()
+          .min(1)
+          .max(64)
+          .refine((v) => v.trim() !== "", "the agent cannot be blank")
+          .describe("Second agent (B): an agent id like claude-code, codex, gemini, or its name like Claude Code."),
+        days: z.number().int().min(1).max(36500).optional().describe(`How many days back the period covers (default ${DEFAULT_COMPARE_AGENTS_DAYS}).`),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ path, a, b, days }): Promise<CallToolResult> => {
+      try {
+        const agentA = resolveAgentName(a, "A");
+        const agentB = resolveAgentName(b, "B");
+        const root = await store.resolveDir(path);
+        const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
+        const home = os.homedir();
+        const windowDays = days ?? DEFAULT_COMPARE_AGENTS_DAYS;
+        const now = Date.now();
+        const cutoff = now - windowDays * 86_400_000;
+        const found = await findSessions(roots, "auto");
+        // Sessions whose last write is before the window cannot have been running inside it.
+        const sessions = found.filter((s) => s.modified >= cutoff);
+        const list = await listSessions(roots, { agent: "auto", limit: Infinity, sessions, promptCounts: true, fileEdits: true });
+        const comparison = buildCompareAgents(root, list.rows, agentA, agentB, { days: windowDays, now, home });
+        return { content: [{ type: "text", text: compareAgentsText(comparison, scrub(root, home)) }] };
       } catch (error) {
         return failure(error);
       }

@@ -23,6 +23,7 @@
  *   vibe-atlas overlaps [dir]  files two or more agents worked on in the same period (--days, --min-agents, --json)
  *   vibe-atlas compare <A> <B> compare two sessions of a folder side by side (--folder, --json)
  *   vibe-atlas compare-folders <A> <B>  compare two folders' agent activity side by side (--days, --json)
+ *   vibe-atlas compare-agents <A> <B> [folder]  compare two agents' activity side by side in a folder (--days, --json)
  *   vibe-atlas agents [--json] which agents Vibe Atlas reads are on this machine: sessions found
  *                              (all folders), newest session time, and whether setup --write has a
  *                              config entry for each (counts, times and labels only)
@@ -58,10 +59,11 @@ import { buildDigest, DEFAULT_DIGEST_DAYS, digestHtml, digestMarkdown, digestTex
 import { buildReport, DEFAULT_REPORT_DAYS, reportHtml, reportMarkdown } from "./activity-report.ts";
 import { buildOverlaps, DEFAULT_OVERLAPS_DAYS, DEFAULT_MIN_AGENTS, overlapsText } from "./activity-overlaps.ts";
 import { buildCompareFolders, compareFoldersText, DEFAULT_COMPARE_FOLDERS_DAYS, expandFolderInput } from "./activity-compare-folders.ts";
+import { buildCompareAgents, compareAgentsText, DEFAULT_COMPARE_AGENTS_DAYS, resolveAgentName } from "./activity-compare-agents.ts";
 import { compareSides, compareText, loadCompareSide } from "./session-compare.ts";
 import { agentsText, buildAgentsReport } from "./agent-list.ts";
 import { buildDoctorReport, doctorText, showHome } from "./doctor.ts";
-import { exportHtml } from "./recap-export.ts";
+import { exportHtml, scrub } from "./recap-export.ts";
 import { exportMarkdown } from "./recap-markdown.ts";
 import { gitRunner, runRecap, type RecapRun } from "./recap-run.ts";
 import { AtlasStore } from "./store.ts";
@@ -231,6 +233,31 @@ async function main(): Promise<void> {
     const [a, b] = await Promise.all([read(rootA), read(rootB)]);
     const result = buildCompareFolders(a, b, { days, now, home });
     process.stdout.write(args.json ? `${JSON.stringify(result)}\n` : `${compareFoldersText(result)}\n`);
+    return;
+  }
+
+  // `compare-agents <A> <B> [folder]` reads one folder's sessions only: no scan, no git, no map.
+  // An unknown agent or a missing folder is an error; no sessions in the period is zeros.
+  if (args.command === "compare-agents") {
+    const home = os.homedir();
+    const agentA = resolveAgentName(args.compareAgents![0], "A");
+    const agentB = resolveAgentName(args.compareAgents![1], "B");
+    const shown = args.dir ?? args.root;
+    const folder = path.resolve(expandFolderInput(shown, home));
+    const stat = await fs.stat(folder).catch(() => null);
+    if (!stat) throw new Error(`Folder not found: ${showHome(folder, home)}. Check the path in vibe-atlas compare-agents <A> <B> [folder].`);
+    if (!stat.isDirectory()) throw new Error(`Not a folder: ${showHome(folder, home)}.`);
+    const days = args.days ?? DEFAULT_COMPARE_AGENTS_DAYS;
+    const now = Date.now();
+    const cutoff = now - days * 86_400_000;
+    const real = await fs.realpath(folder).catch(() => folder);
+    const roots = [...new Set([folder, real])];
+    const found = await findSessions(roots, "auto");
+    // Sessions whose last write is before the window cannot have been running inside it.
+    const sessions = found.filter((s) => s.modified >= cutoff);
+    const list = await listSessions(roots, { agent: "auto", limit: Infinity, sessions, promptCounts: true, fileEdits: true });
+    const result = buildCompareAgents(folder, list.rows, agentA, agentB, { days, now, home });
+    process.stdout.write(args.json ? `${JSON.stringify(result)}\n` : `${compareAgentsText(result, scrub(folder, home))}\n`);
     return;
   }
 

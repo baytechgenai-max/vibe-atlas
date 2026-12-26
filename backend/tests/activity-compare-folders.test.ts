@@ -369,7 +369,7 @@ describe("compare-folders: CLI", () => {
     expect(() => parseArgs(["compare-folders", "alpha", "beta", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest and report.");
     expect(() => parseArgs(["compare-folders", "alpha", "beta", "--limit", "5"], {})).toThrow("--limit applies only to sessions, search, files and commands.");
     expect(() => parseArgs(["compare-folders", "alpha", "beta", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
-    expect(() => parseArgs(["agents", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, digest, files, report, overlaps, compare-folders and commands.");
+    expect(() => parseArgs(["agents", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, digest, files, report, overlaps, compare-folders, commands and compare-agents.");
     expect(() => parseArgs(["agents", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-folders and file-history (name the folder with --folder <dir>).");
     expect(HELP).toContain("vibe-atlas compare-folders <A> <B> [--days N] [--json]");
     expect(HELP).toContain("compare two folders' agent activity side by side");

@@ -307,7 +307,7 @@ describe("overlaps: CLI", () => {
     expect(() => parseArgs(["overlaps", "--open"], {})).toThrow("--open applies only to recap and sessions.");
     expect(() => parseArgs(["overlaps", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest and report.");
     expect(() => parseArgs(["overlaps", "a", "b"], {})).toThrow("unexpected argument b.");
-    expect(() => parseArgs(["agents", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, digest, files, report, overlaps, compare-folders and commands.");
+    expect(() => parseArgs(["agents", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, digest, files, report, overlaps, compare-folders, commands and compare-agents.");
     expect(HELP).toContain("vibe-atlas overlaps [dir]");
     expect(HELP).toContain("--min-agents 2-10");
   });
