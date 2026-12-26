@@ -262,6 +262,14 @@ describe("doctor: broken entries and formats", () => {
     expect(row("deepcode")).toMatchObject({ state: "ok", detail: null, fix: null });
   });
 
+  test("a ~\\... command or argument is checked like ~/... (Windows paths with a backslash)", () => {
+    const f = fresh("paths-tilde-backslash");
+    write(path.join(f.home, ".claude.json"), JSON.stringify({ mcpServers: { "vibe-atlas": { type: "stdio", command: "~\\no-such-bin\\node.exe", args: [SCRIPT, "--stdio"] } } }));
+    const row = reportFor(f)("claude-code");
+    expect(row.state).toBe("broken-entry");
+    expect(row.detail).toMatch(/^command ~[/\\]no-such-bin[/\\]node\.exe does not exist$/);
+  });
+
   test("TOML, TOML arrays (Vibe, Reasonix), Goose YAML and Continue YAML are parsed; malformed ones are broken", () => {
     const f = fresh("formats");
     const input = setupInput(SCRIPT, f.project, f.env);
@@ -354,5 +362,16 @@ describe("doctor: all ok", () => {
     expect(text).toContain("Data folder: ~/proj (exists).");
     expect(text).not.toContain("vibe-atlas setup --write");
     expect(text).not.toContain("What is wrong:");
+  });
+});
+
+describe("showHome: Windows paths on any host", () => {
+  test("home written ~ with forward slashes, either slash, case-insensitively", () => {
+    expect(showHome("C:\\Users\\Ana\\proj\\mcp.json", "C:\\Users\\Ana")).toBe("~/proj/mcp.json");
+    expect(showHome("c:/users/ana/proj/mcp.json", "C:\\Users\\Ana")).toBe("~/proj/mcp.json");
+    expect(showHome("C:\\Users\\Ana", "C:\\Users\\Ana")).toBe("~");
+    expect(showHome("C:\\Users\\AnaX\\a.json", "C:\\Users\\Ana")).toBe("C:/Users/AnaX/a.json");
+    expect(showHome("D:\\work\\a.json", "C:\\Users\\Ana")).toBe("D:/work/a.json");
+    if (process.platform !== "win32") expect(showHome("/Users/ana/proj/mcp.json", "/Users/ana")).toBe("~/proj/mcp.json");
   });
 });

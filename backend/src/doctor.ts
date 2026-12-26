@@ -67,7 +67,11 @@ export interface DoctorOptions {
 /** A path with the home folder written `~` (raw or resolved, so a symlinked home such as macOS's /var still matches). */
 export function showHome(file: string, home: string): string {
   const trim = (p: string) => p.replace(/[\\/]+$/, "");
-  const homes = new Set([trim(path.resolve(home))]);
+  const windows = (p: string) => /^[A-Za-z]:[\\/]/.test(p) || p.startsWith("\\\\");
+  // Shown with forward slashes on every platform (Windows path.join gives backslashes), so the
+  // table and the fix lines read the same in a bug report from any OS.
+  const shown = (p: string) => (windows(p) || process.platform === "win32" ? p.replace(/\\/g, "/") : p.split(path.sep).join("/"));
+  const homes = new Set([trim(windows(home) ? home : path.resolve(home))]);
   try {
     homes.add(trim(fs.realpathSync(home)));
   } catch {
@@ -79,13 +83,15 @@ export function showHome(file: string, home: string): string {
   } catch {
     // a missing path (or one not made yet): compare it as written
   }
-  // Shown with forward slashes on every platform (Windows path.join gives backslashes), so the
-  // table and the fix lines read the same in a bug report from any OS.
-  const shown = (p: string) => p.split(path.sep).join("/");
+  // Windows paths compare without case (and with either slash), as Windows does.
+  const win = windows(file) || windows(home) || process.platform === "win32";
+  const same = (p: string) => (win ? shown(p).toLowerCase() : p);
   for (const h of homes) {
     for (const f of files) {
-      if (f === h) return "~";
-      if (f.startsWith(h + path.sep)) return `~${shown(f.slice(h.length))}`;
+      const key = same(f);
+      const keyHome = same(h);
+      if (key === keyHome) return "~";
+      if (key.startsWith(`${keyHome}/`)) return `~/${shown(f).slice(shown(h).length + 1)}`;
     }
   }
   return shown(file);
@@ -93,7 +99,7 @@ export function showHome(file: string, home: string): string {
 
 function looksLikePath(value: string): boolean {
   if (value === "" || value.startsWith("-")) return false;
-  return value.startsWith("/") || value === "~" || value.startsWith("~/") || value.startsWith("./") || value.startsWith("../") || /^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\");
+  return value.startsWith("/") || value === "~" || value.startsWith("~/") || value.startsWith("~\\") || value.startsWith("./") || value.startsWith("../") || /^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\");
 }
 
 function expandHome(value: string, home: string): string {
