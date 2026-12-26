@@ -192,11 +192,7 @@ describe("activity timeline", () => {
     expect(parseArgs(["timeline", "--agent", "claude"], {}).agent).toBe("claude-code");
     expect(() => parseArgs(["timeline", "--days", "0"], {})).toThrow(UsageError);
     expect(() => parseArgs(["timeline", "--days", "x"], {})).toThrow("--days needs a whole number of days (1 or more).");
-<<<<<<< HEAD
-    expect(() => parseArgs(["sessions", "--days", "2"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, weekly and projects.");
-=======
-    expect(() => parseArgs(["sessions", "--days", "2"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, agent-report and projects.");
->>>>>>> 8c58ca5 (agent-report: one agent's habits in a folder (top files, commands, risky commands))
+    expect(() => parseArgs(["sessions", "--days", "2"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, weekly, agent-report and projects.");
     expect(() => parseArgs(["timeline", "--agent", "nope"], {})).toThrow(UsageError);
     expect(() => parseArgs(["timeline", "--open"], {})).toThrow("--open applies only to recap and sessions.");
   });
@@ -426,7 +422,7 @@ describe("timeline as a file: Markdown and HTML", () => {
     expect(() => parseArgs(["timeline", "--html"], {})).toThrow("--html needs a file name, such as timeline.html.");
     expect(() => parseArgs(["timeline", "--md"], {})).toThrow("--md needs a file name, such as timeline.md.");
     expect(() => parseArgs(["digest", "some/dir", "--html"], {})).toThrow("--html needs a file name, such as digest.html.");
-    expect(() => parseArgs(["stats", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest, report, search and timeline.");
+    expect(() => parseArgs(["stats", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest, report, search, timeline and weekly.");
     expect(HELP).toContain("vibe-atlas timeline [dir]");
     expect(HELP).toContain("(--days N, --agent ..., --json, --html <file>,");
     expect(HELP).toContain("--md <file>). --html writes one self-contained HTML file");

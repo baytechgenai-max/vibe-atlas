@@ -610,14 +610,14 @@ describe("weekly: CLI", () => {
     expect(() => parseArgs(["weekly", "--html", "a.html", "--json"], {})).toThrow("--json, --html and --md each write the weekly summary; use one.");
     expect(() => parseArgs(["weekly", "--md", "a.md", "--json"], {})).toThrow("--json, --html and --md each write the weekly summary; use one.");
     expect(() => parseArgs(["weekly", "--open"], {})).toThrow("--open applies only to recap and sessions.");
-    expect(() => parseArgs(["weekly", "--limit", "5"], {})).toThrow("--limit applies only to sessions, search, files, commands and projects.");
-    expect(() => parseArgs(["weekly", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-folders and file-history (name the folder with --folder <dir>).");
+    expect(() => parseArgs(["weekly", "--limit", "5"], {})).toThrow("--limit applies only to sessions, search, files, commands, projects and agent-report.");
+    expect(() => parseArgs(["weekly", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-sessions, compare-folders and file-history (name the folder with --folder <dir>).");
     expect(() => parseArgs(["weekly", "--min-agents", "2"], {})).toThrow("--min-agents applies only to overlaps.");
     expect(() => parseArgs(["weekly", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
     expect(() => parseArgs(["weekly", "--all"], {})).toThrow("--prompts and --all apply only to sessions.");
-    expect(() => parseArgs(["scan", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, weekly and projects.");
+    expect(() => parseArgs(["scan", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, weekly, agent-report and projects.");
     expect(() => parseArgs(["scan", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands, weekly and projects.");
-    expect(() => parseArgs(["scan", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest, report, search and weekly.");
+    expect(() => parseArgs(["scan", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest, report, search, timeline and weekly.");
     expect(HELP).toContain("vibe-atlas weekly [dir]");
     expect(HELP).toContain("this week at a glance");
   });

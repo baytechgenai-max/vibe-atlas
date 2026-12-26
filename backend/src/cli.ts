@@ -924,6 +924,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   }
   if (options.command === "timeline" && options.json && (options.htmlFile !== undefined || options.mdFile !== undefined)) {
     throw new UsageError("--json, --html and --md each write the timeline; use one.");
+  }
   if (options.command === "weekly" && options.json && (options.htmlFile !== undefined || options.mdFile !== undefined)) {
     throw new UsageError("--json, --html and --md each write the weekly summary; use one.");
   }

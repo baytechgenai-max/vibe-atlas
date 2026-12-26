@@ -362,13 +362,8 @@ describe("heatmap: CLI", () => {
     expect(() => parseArgs(["heatmap", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-sessions, compare-folders and file-history (name the folder with --folder <dir>).");
     expect(() => parseArgs(["heatmap", "--min-agents", "2"], {})).toThrow("--min-agents applies only to overlaps.");
     expect(() => parseArgs(["heatmap", "--open"], {})).toThrow("--open applies only to recap and sessions.");
-<<<<<<< HEAD
     expect(() => parseArgs(["heatmap", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest, report, search, timeline and weekly.");
-    expect(() => parseArgs(["heatmap", "--limit", "5"], {})).toThrow("--limit applies only to sessions, search, files, commands and projects.");
-=======
-    expect(() => parseArgs(["heatmap", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest, report and search.");
     expect(() => parseArgs(["heatmap", "--limit", "5"], {})).toThrow("--limit applies only to sessions, search, files, commands, projects and agent-report.");
->>>>>>> 8c58ca5 (agent-report: one agent's habits in a folder (top files, commands, risky commands))
     expect(() => parseArgs(["heatmap", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
     expect(HELP).toContain("vibe-atlas heatmap [dir]");
     expect(HELP).toContain("when your agents work");

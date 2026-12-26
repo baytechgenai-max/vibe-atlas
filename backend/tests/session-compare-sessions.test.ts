@@ -386,8 +386,8 @@ describe("compare-sessions: CLI", () => {
     expect(() => parseArgs(["compare-sessions", "1"], {})).toThrow(UsageError);
     expect(() => parseArgs(["compare-sessions", "1", "2", "3"], {})).toThrow("unexpected argument 3.");
     expect(() => parseArgs(["compare-sessions", "", "2"], {})).toThrow("compare-sessions needs two sessions");
-    expect(() => parseArgs(["compare-sessions", "1", "2", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents and projects.");
-    expect(() => parseArgs(["compare-sessions", "1", "2", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands and projects.");
+    expect(() => parseArgs(["compare-sessions", "1", "2", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, weekly, agent-report and projects.");
+    expect(() => parseArgs(["compare-sessions", "1", "2", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands, weekly and projects.");
     expect(() => parseArgs(["compare-sessions", "1", "2", "--open"], {})).toThrow("--open applies only to recap and sessions.");
     expect(() => parseArgs(["sessions", ".", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-sessions, compare-folders and file-history");
     expect(HELP).toContain("vibe-atlas compare-sessions <A> <B> [--folder <dir>] [--json]");

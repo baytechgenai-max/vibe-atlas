@@ -226,7 +226,7 @@ describe("CLI QA: missing values, unknown options, conflicting flags", () => {
       [["setup", "--write", "vscode", "--vscode-file", "root", "--global"], /Use one\./],
       [["setup", "--write", "claude-code", "--global"], /--global is for cursor/],
       [["setup", "--yes", "claude-code"], /--yes, --global, --vscode-file and --editor go with setup --write/],
-      [["recap", "--export", "x.html", "--html", "y.html"], /--html and --md apply only to export, digest, report and search\./],
+      [["recap", "--export", "x.html", "--html", "y.html"], /--html and --md apply only to export, digest, report, search, timeline and weekly\./],
       [["sessions", "--folder", "."], /--folder applies only to/],
       [["scan", "--agent", "codex"], /--agent applies only to/],
       [["scan", "--days", "2"], /--days applies only to/],
