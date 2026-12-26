@@ -107,6 +107,20 @@ describe("mdCode padding: a code span that begins and ends with a space keeps it
     expect(codeSpanText(mdCode("\nfoo\n"))).toBe(" foo ");
   });
 
+  test("a tab, NBSP or ideographic space between the edge spaces is content: GFM still strips the U+0020 edges, so it pads", () => {
+    // GFM's "not all spaces" test is about U+0020 only. A tab/NBSP/ideographic space is not one,
+    // so "` \t `" loses its edge spaces when rendered unless the span is padded.
+    for (const text of [" \t ", " \u00a0 ", " \u3000 ", " \ufeff ", " \t| "]) {
+      expect(codeSpanText(mdCodeInline(text)), JSON.stringify(text)).toBe(text);
+      expect(codeSpanText(mdCode(text)), JSON.stringify(text)).toBe(text.replace(/\|/g, "\\|"));
+    }
+    expect(mdCode(" \t ")).toBe("`  \t  `");
+    expect(mdCodeInline(" \u00a0 ")).toBe("`  \u00a0  `");
+    // Still no padding when the content is all U+0020 spaces: GFM leaves those alone.
+    expect(mdCode("   ")).toBe("`   `");
+    expect(mdCodeInline("  ")).toBe("`  `");
+  });
+
   test("GFM's code-span rule gives back every hostile text unchanged", () => {
     const samples = [" a ", "  a  ", " a", "a ", " ", "  ", "`", "``", " a` ", " `a` ", "src/a`b.ts", "src/``double`` `tick`.ts", "```", "x", "\n a \n"];
     for (const text of samples) {

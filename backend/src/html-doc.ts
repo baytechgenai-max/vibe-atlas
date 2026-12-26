@@ -29,11 +29,13 @@ function mdCodeSpan(clean: string): string {
   // A backtick string as long as the fence would close the span early (`a``b` must not sit in a
   // two-backtick span): fence with one more backtick than the longest run in the text, and pad
   // with spaces when the fence is longer than one, the text starts or ends with a backtick, or it
-  // both starts and ends with a space (not all spaces): GFM strips one leading and trailing space
-  // when both are there and the content is not all spaces, so the padding is what keeps them.
+  // both starts and ends with a space (not all U+0020 spaces): GFM strips one leading and trailing
+  // space when both are there and the content is not all spaces, so the padding is what keeps
+  // them. "All spaces" is about U+0020 only: a tab, NBSP or ideographic space is content, so
+  // " \t " is still stripped by GFM and needs the padding (String#trim would call it empty).
   const longest = Math.max(0, ...(clean.match(/`+/g) ?? []).map((run) => run.length));
   const fence = "`".repeat(longest + 1);
-  const spacedEdges = clean.startsWith(" ") && clean.endsWith(" ") && clean.trim() !== "";
+  const spacedEdges = clean.startsWith(" ") && clean.endsWith(" ") && /[^ ]/.test(clean);
   const pad = fence.length > 1 || clean.startsWith("`") || clean.endsWith("`") || spacedEdges ? " " : "";
   return `${fence}${pad}${clean}${pad}${fence}`;
 }
