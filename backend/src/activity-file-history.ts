@@ -100,7 +100,9 @@ export interface FileQuery {
 /**
  * Normalizes a file query against `root`: `~/` is expanded, an absolute path inside the folder is
  * made relative, `./` and repeated slashes are dropped. An absolute path outside the folder is
- * marked `outside` (nothing in the folder can match it).
+ * marked `outside` (nothing in the folder can match it). POSIX paths and Windows paths (a drive
+ * letter or a UNC share, with `\` or `/`) work on every platform; Windows paths compare without
+ * case, as Windows does.
  */
 export function normalizeFileQuery(query: string, root: string, home = os.homedir()): FileQuery {
   const given = query.trim();
@@ -110,9 +112,15 @@ export function normalizeFileQuery(query: string, root: string, home = os.homedi
   const dirOnly = q.endsWith("/") && q !== "/";
   const rootPosix = root.replace(/\\/g, "/").replace(/\/+$/, "");
   let outside = false;
-  if (q.startsWith("/")) {
-    if (q === rootPosix || q === `${rootPosix}/`) q = "";
-    else if (q.startsWith(`${rootPosix}/`)) q = q.slice(rootPosix.length + 1);
+  // Absolute paths: POSIX (`/x`), Windows drives (`C:/x`) and UNC shares (`//server/share/x`).
+  // Windows paths compare case-insensitively and with either slash, as Windows does.
+  const windows = (p: string) => /^[A-Za-z]:\//.test(p) || p.startsWith("//");
+  if (q.startsWith("/") || /^[A-Za-z]:\//.test(q)) {
+    const fold = windows(q) || windows(rootPosix) ? (s: string) => s.toLowerCase() : (s: string) => s;
+    const qf = fold(q);
+    const rf = fold(rootPosix);
+    if (qf === rf || qf === `${rf}/`) q = "";
+    else if (qf.startsWith(`${rf}/`)) q = q.slice(rootPosix.length + 1);
     else outside = true;
   }
   q = q.replace(/^(\.\/)+/, "").replace(/\/+/g, "/");

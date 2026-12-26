@@ -146,6 +146,33 @@ describe("file-history matching", () => {
     // ./ and repeated slashes are dropped.
     expect(matchesFile("src/api/a.ts", q("./src//api/a.ts"))).toBe(true);
   });
+
+  test("Windows paths: drive letters, backslashes, UNC and ~, compared case-insensitively", () => {
+    const win = (s: string, root: string, home = "C:\\Users\\Ana") => normalizeFileQuery(s, root, home);
+    // An absolute path inside the folder is relative, with either slash and any case on the drive.
+    expect(win("C:\\proj\\src\\api\\a.ts", "C:\\proj")).toMatchObject({ relative: "src/api/a.ts", outside: false, dirOnly: false });
+    expect(matchesFile("src/api/a.ts", win("C:\\proj\\src\\api\\a.ts", "C:\\proj"))).toBe(true);
+    expect(win("c:/PROJ/src/api/a.ts", "C:\\Proj")).toMatchObject({ relative: "src/api/a.ts", outside: false });
+    expect(matchesFile("src/api/a.ts", win("c:/PROJ/src/api/a.ts", "C:\\Proj"))).toBe(true);
+    expect(win("C:\\proj\\", "C:\\proj")).toMatchObject({ relative: "", dirOnly: true, outside: false });
+    expect(matchesFile("src/api/a.ts", win("C:\\proj\\", "C:\\proj"))).toBe(true);
+    // Outside the folder: another folder or another drive.
+    expect(win("C:\\other\\a.ts", "C:\\proj")).toMatchObject({ outside: true });
+    expect(win("D:\\proj\\src\\api\\a.ts", "C:\\proj")).toMatchObject({ outside: true });
+    expect(win("C:\\other\\", "C:\\proj")).toMatchObject({ outside: true });
+    expect(win("D:/proj/src/api/a.ts", "C:\\proj")).toMatchObject({ outside: true });
+    expect(matchesFile("src/api/a.ts", win("D:\\proj\\src\\api\\a.ts", "C:\\proj"))).toBe(false);
+    // ~ expanded against a Windows home, then made relative to the folder.
+    expect(win("~\\proj\\src\\api\\a.ts", "C:\\Users\\Ana\\proj")).toMatchObject({ relative: "src/api/a.ts", outside: false });
+    expect(matchesFile("src/api/a.ts", win("~\\proj\\src\\api\\a.ts", "C:\\Users\\Ana\\proj"))).toBe(true);
+    expect(win("~\\elsewhere\\a.ts", "C:\\Users\\Ana\\proj")).toMatchObject({ outside: true });
+    // UNC folders.
+    expect(win("\\\\srv\\share\\proj\\src\\api\\a.ts", "\\\\srv\\share\\proj")).toMatchObject({ relative: "src/api/a.ts", outside: false });
+    expect(win("\\\\other\\share\\a.ts", "\\\\srv\\share\\proj")).toMatchObject({ outside: true });
+    // A Windows absolute path is not inside a POSIX folder, and the other way round.
+    expect(win("C:\\proj\\src\\api\\a.ts", "/repo")).toMatchObject({ outside: true });
+    expect(normalizeFileQuery("/other/a.ts", "C:\\proj", "C:\\Users\\Ana")).toMatchObject({ outside: true });
+  });
 });
 
 describe("file history", () => {
@@ -378,6 +405,14 @@ describe("file-history CLI", () => {
     for (const marker of ["SECRET_FILE_CONTENT", "COMMAND_MARKER", "npm test"]) expect(raw).not.toContain(marker);
     // Only `root` (the folder, as in the timeline and digest) names the folder's absolute path.
     expect(JSON.stringify(out.sessions)).not.toContain(tmp);
+  });
+
+  test("an absolute path inside the folder (a drive letter on Windows) matches like a relative one", () => {
+    const abs = path.join(REPO, "src", "api", "a.ts");
+    const out = JSON.parse(cli(["file-history", abs, "--folder", REPO, "--json"])) as { total: number; path: string; sessions: { id: string }[] };
+    expect(out.total).toBe(3);
+    expect(out.sessions.map((s) => s.id)).toEqual([A, C, B]);
+    expect(out.path.endsWith("src/api/a.ts") || out.path.endsWith("src\\api\\a.ts")).toBe(true);
   });
 
   test("--agent and directory prefix filter; unknown path exits 0 with a clear message", () => {
