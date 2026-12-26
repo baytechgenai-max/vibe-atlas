@@ -21,6 +21,7 @@ import { buildOverlaps, DEFAULT_MIN_AGENTS, DEFAULT_OVERLAPS_DAYS, overlapsText 
 import { buildCompareFolders, compareFoldersText, DEFAULT_COMPARE_FOLDERS_DAYS, expandFolderInput } from "./activity-compare-folders.ts";
 import { buildCommands, commandsText, DEFAULT_COMMANDS_DAYS, DEFAULT_COMMANDS_LIMIT } from "./activity-commands.ts";
 import { buildCompareAgents, compareAgentsText, DEFAULT_COMPARE_AGENTS_DAYS, resolveAgentName } from "./activity-compare-agents.ts";
+import { DEFAULT_PROJECTS_DAYS, DEFAULT_PROJECTS_LIMIT, MAX_PROJECTS_LIMIT, MIN_PROJECTS_LIMIT, projectsForMachine, projectsText } from "./activity-projects.ts";
 import { scrub } from "./recap-export.ts";
 import { gitRunner } from "./recap-run.ts";
 import { reviewOf } from "./session-review.ts";
@@ -84,7 +85,7 @@ function notModified(fields: { root: string; rev: string } & Record<string, unkn
  *
  * Model-facing tools: `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap`,
  * `session_timeline`, `search_sessions`, `file_history`, `session_stats`, `session_digest`,
- * `agent_overlaps`, `compare_folders`, `activity_heatmap`, `top_commands`, `compare_agents`.
+ * `agent_overlaps`, `compare_folders`, `activity_heatmap`, `projects`, `top_commands`, `compare_agents`.
  * App-only tools (called by the UI, hidden from the model): `atlas_data`, `file_preview`; left out
  * with `noAppTools` (`--no-app-tools`).
  */
@@ -729,7 +730,36 @@ export function createServer(deps: ServerDeps): McpServer {
         const sessions = found.filter((s) => s.modified >= cutoff);
         const list = await listSessions(roots, { agent: chosen, limit: Infinity, sessions });
         const heatmap = buildHeatmap(list.rows, { agent: chosen, days: windowDays, now });
-        return { content: [{ type: "text", text: heatmapText(heatmap, basename(root)) }] };      } catch (error) {
+        return { content: [{ type: "text", text: heatmapText(heatmap, basename(root)) }] };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "projects",
+    {
+      title: "Folders your agents worked in, ranked",
+      description:
+        "Which folders your agents worked in on this machine, ranked, over a period (default the last 30 days): every folder with sessions from the Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI and Devin CLI sessions recorded anywhere on this machine, with its sessions, prompts, files edited, commands, last activity (relative) and agents seen (with session counts). " +
+        "Ranked by sessions, then last activity; `limit` (1-100, default 20) caps the list and `agent` keeps one agent's sessions. Cursor's transcripts do not name their folder and Aider's history has no list of repositories, so neither is counted here. " +
+        "Text-only; counts, agent names and folder paths only, never prompts, titles, command lines or file contents; the home folder is written ~. Use it to see which projects got the most agent work on this machine.",
+      inputSchema: z.object({
+        days: z.number().int().min(1).max(36500).optional().describe(`How many days back the period covers (default ${DEFAULT_PROJECTS_DAYS}).`),
+        agent: z
+          .enum(["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "aider", "zed", "continue", "vscode", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "janus", "reasonix", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "qoder", "qodercn", "droid", "devin"])
+          .optional()
+          .describe("Only this agent's sessions. Default: every agent's."),
+        limit: z.number().int().min(MIN_PROJECTS_LIMIT).max(MAX_PROJECTS_LIMIT).optional().describe(`How many folders to list (1-100, default ${DEFAULT_PROJECTS_LIMIT}).`),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ days, agent, limit }): Promise<CallToolResult> => {
+      try {
+        const report = await projectsForMachine({ days: days ?? DEFAULT_PROJECTS_DAYS, agent: agent ?? "auto", limit: limit ?? DEFAULT_PROJECTS_LIMIT });
+        return { content: [{ type: "text", text: projectsText(report) }] };
+      } catch (error) {
         return failure(error);
       }
     },

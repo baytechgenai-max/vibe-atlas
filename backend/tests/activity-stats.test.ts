@@ -252,8 +252,8 @@ describe("activity stats", () => {
     expect(() => parseArgs(["stats", "--days", "0"], {})).toThrow(UsageError);
     expect(() => parseArgs(["stats", "--days", "x"], {})).toThrow("--days needs a whole number of days (1 or more).");
     expect(() => parseArgs(["stats", "--agent", "nope"], {})).toThrow(UsageError);
-    expect(() => parseArgs(["sessions", "--days", "2"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands and compare-agents.");
-    expect(() => parseArgs(["scan", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history and commands.");
+    expect(() => parseArgs(["sessions", "--days", "2"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents and projects.");
+    expect(() => parseArgs(["scan", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands and projects.");
     expect(() => parseArgs(["stats", "--open"], {})).toThrow("--open applies only to recap and sessions.");
     expect(() => parseArgs(["stats", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
   });

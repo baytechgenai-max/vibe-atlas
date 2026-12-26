@@ -303,11 +303,11 @@ describe("overlaps: CLI", () => {
     expect(() => parseArgs(["overlaps", "--min-agents"], {})).toThrow("--min-agents needs a whole number from 2 to 10.");
     expect(() => parseArgs(["files", "--min-agents", "2"], {})).toThrow("--min-agents applies only to overlaps.");
     expect(() => parseArgs(["agents", "--min-agents", "2"], {})).toThrow("--min-agents applies only to overlaps.");
-    expect(() => parseArgs(["overlaps", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history and commands.");
+    expect(() => parseArgs(["overlaps", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands and projects.");
     expect(() => parseArgs(["overlaps", "--open"], {})).toThrow("--open applies only to recap and sessions.");
     expect(() => parseArgs(["overlaps", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest and report.");
     expect(() => parseArgs(["overlaps", "a", "b"], {})).toThrow("unexpected argument b.");
-    expect(() => parseArgs(["agents", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands and compare-agents.");
+    expect(() => parseArgs(["agents", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents and projects.");
     expect(HELP).toContain("vibe-atlas overlaps [dir]");
     expect(HELP).toContain("--min-agents 2-10");
   });

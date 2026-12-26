@@ -28,6 +28,9 @@
  *   vibe-atlas agents [--json] which agents Vibe Atlas reads are on this machine: sessions found
  *                              (all folders), newest session time, and whether setup --write has a
  *                              config entry for each (counts, times and labels only)
+ *   vibe-atlas projects [--days N] [--agent A] [--limit N] [--json]
+ *                              which folders your agents worked in, ranked: every folder with
+ *                              sessions on this machine (--days, --agent, --limit, --json)
  *   vibe-atlas doctor [dir]    is my setup healthy? Each agent's config file: exists, parses, has
  *                              a vibe-atlas entry that points at something that exists; the data
  *                              folder exists. Read-only (--json: { ok, issues, agents })
@@ -64,6 +67,7 @@ import { buildCompareFolders, compareFoldersText, DEFAULT_COMPARE_FOLDERS_DAYS, 
 import { buildCompareAgents, compareAgentsText, DEFAULT_COMPARE_AGENTS_DAYS, resolveAgentName } from "./activity-compare-agents.ts";
 import { compareSides, compareText, loadCompareSide } from "./session-compare.ts";
 import { agentsText, buildAgentsReport } from "./agent-list.ts";
+import { DEFAULT_PROJECTS_DAYS, DEFAULT_PROJECTS_LIMIT, projectsForMachine, projectsText } from "./activity-projects.ts";
 import { buildDoctorReport, doctorText, showHome } from "./doctor.ts";
 import { exportHtml, scrub } from "./recap-export.ts";
 import { exportMarkdown } from "./recap-markdown.ts";
@@ -204,6 +208,13 @@ async function main(): Promise<void> {
   if (args.command === "agents") {
     const report = await buildAgentsReport();
     process.stdout.write(args.json ? `${JSON.stringify(report)}\n` : `${agentsText(report)}\n`);
+    return;
+  }
+
+  // `projects` walks every folder's sessions on this machine: no scan, no git, no map.
+  if (args.command === "projects") {
+    const report = await projectsForMachine({ days: args.days ?? DEFAULT_PROJECTS_DAYS, agent: args.agent ?? "auto", limit: args.limit ?? DEFAULT_PROJECTS_LIMIT });
+    process.stdout.write(args.json ? `${JSON.stringify(report)}\n` : `${projectsText(report)}\n`);
     return;
   }
 

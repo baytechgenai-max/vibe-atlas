@@ -3,7 +3,7 @@
  */
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "heatmap" | "files" | "file-history" | "commands" | "overlaps" | "export" | "digest" | "report" | "compare" | "compare-folders" | "compare-agents" | "agents" | "doctor" | "setup";
+  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "heatmap" | "files" | "file-history" | "commands" | "overlaps" | "export" | "digest" | "report" | "compare" | "compare-folders" | "compare-agents" | "agents" | "projects" | "doctor" | "setup";
   /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). `export`: the same, or undefined for the folder's activity overview. */
   session?: string;
   /** `compare <A> <B>`: the two sessions to compare (numbers from `sessions`, ids, id prefixes or transcript paths). */
@@ -30,9 +30,9 @@ export interface CliOptions {
   markdown?: boolean;
   /** `sessions --prompts`: show each session's first prompt (masked, shortened). Off by default. */
   prompts?: boolean;
-  /** `sessions --limit <n>` / `--all` (Infinity): how many rows; `search`: how many hits; `files` / `commands`: how many rows (files, programs). */
+  /** `sessions --limit <n>` / `--all` (Infinity): how many rows; `search`: how many hits; `files` / `commands` / `projects`: how many rows (files, programs, folders). */
   limit?: number;
-  /** `timeline` / `stats` / `heatmap` / `files` / `commands` / `digest` / `report` / `overlaps` / `compare-folders` / `compare-agents` `--days <n>`: only sessions that were running in the last N days (default for `digest`: 7; for `heatmap`, `report`, `overlaps`, `compare-folders`, `commands` and `compare-agents`: 30). */
+  /** `timeline` / `stats` / `heatmap` / `files` / `commands` / `digest` / `report` / `overlaps` / `compare-folders` / `compare-agents` / `projects` `--days <n>`: only sessions that were running in the last N days (default for `digest`: 7; for `heatmap`, `report`, `overlaps`, `compare-folders`, `commands`, `compare-agents` and `projects`: 30). */
   days?: number;
   /** `overlaps --min-agents <n>`: only files touched by at least N different agents (2-10, default 2). */
   minAgents?: number;
@@ -246,6 +246,16 @@ Usage:
                                   or no). Text: an aligned table with a total row; --json for
                                   scripts. Counts, times and labels only: no titles, prompts or
                                   file paths
+  vibe-atlas projects [--days N] [--agent A] [--limit N] [--json]
+                                  which folders your agents worked in, ranked: every folder with
+                                  sessions on this machine over the last N days (default 30; no
+                                  folder argument) with its sessions, prompts, files edited,
+                                  commands, last activity (relative) and agents seen (with session
+                                  counts), ranked by sessions then last activity. --agent <name>
+                                  one agent's sessions, --limit <n> (1-100, default 20), --json
+                                  for scripts. Counts, agent names and folder paths only: no
+                                  prompts, titles, command lines or file contents; secrets masked;
+                                  the home folder is written ~
   vibe-atlas doctor [dir] [--json]
                                   is my setup healthy? For every agent setup --write configures,
                                   checks the config file(s) setup would edit: does it exist, does
@@ -722,6 +732,10 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   } else if (command === "agents") {
     options.command = command;
     if (positional.length > 1) throw new UsageError(`unexpected argument ${positional[1]}.`);
+  } else if (command === "projects") {
+    // `projects [--days N] [--agent A] [--limit N] [--json]`: every folder on this machine, no folder argument.
+    options.command = command;
+    if (positional.length > 1) throw new UsageError(`unexpected argument ${positional[1]}.`);
   } else if (command === "doctor") {
     // `doctor [dir] [--json]`: the data folder checked (default: the current directory).
     options.command = command;
@@ -809,11 +823,11 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   if (options.openMap && options.command !== "recap" && !listing) {
     throw new UsageError("--open applies only to recap and sessions.");
   }
-  if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline" && options.command !== "search" && options.command !== "stats" && options.command !== "heatmap" && options.command !== "files" && options.command !== "file-history" && options.command !== "commands" && options.command !== "export" && options.command !== "digest" && options.command !== "report" && !listing) {
-    throw new UsageError("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history and commands.");
+  if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline" && options.command !== "search" && options.command !== "stats" && options.command !== "heatmap" && options.command !== "files" && options.command !== "file-history" && options.command !== "commands" && options.command !== "export" && options.command !== "digest" && options.command !== "report" && options.command !== "projects" && !listing) {
+    throw new UsageError("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands and projects.");
   }
-  if (options.days !== undefined && options.command !== "timeline" && options.command !== "stats" && options.command !== "heatmap" && options.command !== "files" && options.command !== "commands" && options.command !== "digest" && options.command !== "report" && options.command !== "overlaps" && options.command !== "compare-folders" && options.command !== "compare-agents") {
-    throw new UsageError("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands and compare-agents.");
+  if (options.days !== undefined && options.command !== "timeline" && options.command !== "stats" && options.command !== "heatmap" && options.command !== "files" && options.command !== "commands" && options.command !== "digest" && options.command !== "report" && options.command !== "overlaps" && options.command !== "compare-folders" && options.command !== "compare-agents" && options.command !== "projects") {
+    throw new UsageError("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents and projects.");
   }
   if (options.minAgents !== undefined && options.command !== "overlaps") {
     throw new UsageError("--min-agents applies only to overlaps.");
@@ -826,17 +840,21 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   if (options.command === "compare-folders" && options.days === undefined) options.days = 30;
   if (options.command === "commands" && options.days === undefined) options.days = 30;
   if (options.command === "compare-agents" && options.days === undefined) options.days = 30;
+  if (options.command === "projects" && options.days === undefined) options.days = 30;
   if (options.folder !== undefined && options.command !== "search" && options.command !== "export" && options.command !== "compare" && options.command !== "compare-folders" && options.command !== "file-history") {
     throw new UsageError("--folder applies only to search, export, compare, compare-folders and file-history (name the folder with --folder <dir>).");
   }
   if ((options.prompts || options.all) && !listing) {
     throw new UsageError("--prompts and --all apply only to sessions.");
   }
-  if (options.limit !== undefined && options.command !== "search" && options.command !== "files" && options.command !== "commands" && !listing) {
-    throw new UsageError("--limit applies only to sessions, search, files and commands.");
+  if (options.limit !== undefined && options.command !== "search" && options.command !== "files" && options.command !== "commands" && options.command !== "projects" && !listing) {
+    throw new UsageError("--limit applies only to sessions, search, files, commands and projects.");
   }
   if (options.command === "commands" && options.limit !== undefined && options.limit > 100) {
     throw new UsageError("--limit for commands goes from 1 to 100 (default 20).");
+  }
+  if (options.command === "projects" && options.limit !== undefined && options.limit > 100) {
+    throw new UsageError("--limit for projects needs a whole number from 1 to 100.");
   }
   if (options.git && options.agent) {
     throw new UsageError("--agent picks whose transcripts to read; --git and --since read git. Use one or the other.");
@@ -864,6 +882,6 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   // `scan` and `export` exit at once, so there is nothing to watch.
   // `recap --open` serves the map like `open`; a plain recap prints and exits.
   const serves = options.command === "open" || ((options.command === "recap" || listing) && options.openMap);
-  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || options.command === "doctor" || options.command === "heatmap" || options.command === "files" || options.command === "file-history" || options.command === "commands" || options.command === "report" || options.command === "overlaps" || options.command === "compare-folders" || options.command === "compare-agents" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
+  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || options.command === "doctor" || options.command === "heatmap" || options.command === "files" || options.command === "file-history" || options.command === "commands" || options.command === "report" || options.command === "overlaps" || options.command === "compare-folders" || options.command === "compare-agents" || options.command === "projects" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
   return options;
 }

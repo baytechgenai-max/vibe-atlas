@@ -152,6 +152,15 @@ export async function findSessions(dirs: readonly string[], agent: AgentChoice =
 const ALL_FOLDERS = 1_000_000;
 
 /**
+ * Every folder `agent` recorded a session in anywhere on this machine, newest first: the
+ * machine-wide walk (`newestSessionFolders`, with no cap) that `findAllSessions` and `projects`
+ * both start from.
+ */
+export async function findAllSessionFolders(agent: Agent, env: Record<string, string | undefined> = process.env): Promise<{ dir: string; agent: Agent; modified: number }[]> {
+  return newestSessionFolders(agent, env, ALL_FOLDERS);
+}
+
+/**
  * Every session `agent` recorded anywhere on this machine (all folders), newest first: the
  * machine-wide walk `search` uses (`newestSessionFolders`, with no cap) then `findSessions`.
  * Cursor's project folders cannot be named back from their file names, so its own reader lists
@@ -160,7 +169,7 @@ const ALL_FOLDERS = 1_000_000;
  */
 export async function findAllSessions(agent: Agent, env: Record<string, string | undefined> = process.env): Promise<SessionFile[]> {
   if (agent === "cursor") return findAllCursorSessions(env);
-  const dirs = (await newestSessionFolders(agent, env, ALL_FOLDERS)).map((f) => f.dir);
+  const dirs = (await findAllSessionFolders(agent, env)).map((f) => f.dir);
   if (dirs.length === 0) return [];
   return findSessions([...new Set(dirs)], agent, env);
 }
