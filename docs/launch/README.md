@@ -14,7 +14,8 @@ draft to edit in your own voice.
 | [demo-clip.md](demo-clip.md) | Shot list and script for the ≤15 s clip from a real session (D4 item 2) |
 
 Shared facts every post may use (verified 2026-12-15 against `main` at `29d7ec5`, CI run
-49380909734; tool list, Windows and the local test count refreshed 2026-12-27; source in brackets):
+49380909734; refreshed 2026-12-27 against `main` at `2f35548` and CI run 52009267349 — tool
+list, Windows, bundle size and test counts; source in brackets):
 
 - Live demo, no install: https://vibe-atlas.pages.dev/ (deployed 2026-12-15; the real view
   replaying a scripted session on `anomalyco/opencode`, formerly `sst/opencode`, then showing its recap; nothing leaves the page).
@@ -35,16 +36,20 @@ Shared facts every post may use (verified 2026-12-15 against `main` at `29d7ec5`
 - Speed: a 20,000-file repository scans in about 0.3 s warm; `facebook/react` (7,284 files, an
   earlier clone) in about 0.5 s (STATUS.md). The fresh clone used for the demo clip on
   2026-12-15 (`7e9ed6e`) has 7,324 files (`logs/2026-12-15-visible-pulse.md`).
-- The UI is one file of about 350 KB (about 100 KB gzip; 340.6 kB / 97.4 kB in CI on 2026-12-20,
-  352.8 kB / 100.9 kB with `build:node`) with nothing loaded from the network. The browser view binds to 127.0.0.1 and needs a
+- The UI is one file of about 350 KB (Vite's report 2026-12-27: 343.68 kB, 98.43 kB gzip, the
+  shipped `ui://` file 335.6 KB; earlier 340.6 kB / 97.4 kB in CI on 2026-12-20, 352.8 kB / 100.9 kB
+  with `build:node`) with nothing loaded from the network. The browser view binds to 127.0.0.1 and needs a
   per-process token.
-- Tests: CI on `main` (2026-12-20): 854 pass / 1 skip (53 files) on Ubuntu and macOS, Node 20 and 24, and on
-  Windows (Node 24); the quick start followed on a fresh Ubuntu runner; locally on macOS
-  (2026-12-27): 2,317 pass / 2 skip / 0 fail across 122 files (2,319 tests). Browser and
-  inline-host checks run on macOS only (the CI badge on the README shows the latest run).
-- Windows: the full unit and end-to-end suite passes in CI on `windows-latest`, and so do the
-  release rehearsal (`pack-check.mjs`) and the install straight from GitHub (since 2026-12-20); the
-  browser checks, the inline-host checks and a real Windows desktop have not been run.
+- Tests: CI on `main` (2026-12-27, run 52009267349 at `2f35548`, 123 files, all green): Ubuntu and
+  macOS on Node 20 and 24, 2,345 pass / 2 skip (Ubuntu) and 2,346 pass / 1 skip (macOS), and
+  Windows (Node 24) 2,316 pass / 33 skip, 0 fail in each; the quick start followed on a fresh
+  Ubuntu runner; locally on macOS (2026-12-27): 2,346 pass / 1 skip / 0 fail across 123 files
+  (2,347 tests). Browser and inline-host checks run on macOS only (the CI badge on the README
+  shows the latest run).
+- Windows: the full unit and end-to-end suite passes in CI on `windows-latest` (Node 24; 2,316
+  pass / 33 skip, 0 fail), and so do the release rehearsal (`pack-check.mjs`, 21/21) and the
+  install straight from GitHub (since 2026-12-20); the browser checks, the inline-host checks and
+  a real Windows desktop have not been run.
 - MIT license. No telemetry.
 
 Do not claim (not verified yet):
