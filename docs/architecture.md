@@ -34,6 +34,7 @@ server.ts               MCP tools: show_atlas, highlight_files, get_hotspots, se
                  app/stage.ts               mounts the selected view, repaints, Export → Save
                  app/poll.ts + poll-policy  poll loop; cadence, idle easing, backoff, pause threshold
                  app/chrome.ts + chrome-plan  what redraws for a state change (the plan is pure, tested)
+                 app/live-text.ts           the live region's wording: language filter announcements (pure, tested)
                  views/treemap | views/list  swappable renderers behind core/view.ts
                  components/*               chrome pieces, each a small factory with no app imports
 ```
