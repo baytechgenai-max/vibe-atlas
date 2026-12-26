@@ -35,21 +35,52 @@ export interface ExportOptions {
 export function scrub(text: string, home = os.homedir()): string {
   let out = text;
   // The home folder as a whole path segment: with home `/Users/bob`, `/Users/bobby/x` is another
-  // user's folder (the rule below writes it `~/x`), not `~by/x`.
+  // user's folder (the rule below writes it `~/x`), not `~by/x`. A home written `/Users/bob` must
+  // not cut into a Windows path's drive: `C:/Users/bob/x` is left for the drive-letter rule below
+  // (so it reads `~/x`, not `C:~/x`), which is why a match right after `X:` is skipped here.
   const sep = /[\\/]+$/.exec(home)?.[0] ?? "";
   const bare = sep ? home.slice(0, -sep.length) : home;
   if (bare.length > 1) {
     const escaped = bare.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     // Followed by a separator, the end, or a character no path segment here holds.
-    out = out.replace(new RegExp(`${escaped}(?=$|[\\\\/\\s"'\`<>|:;,()\\[\\]{}])`, "g"), "~");
+    out = out.replace(new RegExp(`(?<![A-Za-z]:)${escaped}(?=$|[\\\\/\\s"'\`<>|:;,()\\[\\]{}])`, "g"), "~");
   }
   out = out
-    .replace(/(^|[\s"'(=:])[A-Za-z]:[\\/]Users[\\/][^\\/\s"']+/gi, "$1~")
+    // `/` or `\` before the drive covers file URLs (`file:///C:/Users/...`) and device paths.
+    .replace(/(^|[\s"'(=:/\\])[A-Za-z]:[\\/]Users[\\/][^\\/\s"']+/gi, "$1~")
     .replace(/(^|[\s"'(=:])\/(?:Users|home)\/[^/\s"']+/g, "$1~")
     .replace(/^\/root(?=\/|$)/, "~");
   // Secrets are masked in each path segment on its own: across the slashes, the rule for long
   // opaque strings would take a whole ordinary path (`/tmp/build-1234/x/y.txt`) for a key.
   return out.split(/([\\/])/).map((part) => (part === "/" || part === "\\" ? part : redactSecrets(part))).join("");
+}
+
+/** A Windows path: a drive letter (`C:\` or `C:/`) or a UNC share (`\\server\share`). */
+const WINDOWS_ABS = /^(?:[A-Za-z]:[\\/]|\\\\)/;
+
+/** An absolute path as written: POSIX `/...`, Windows `C:\...` or `C:/...`, UNC `\\...`. */
+const absoluteShared = (p: string): boolean => p.startsWith("/") || WINDOWS_ABS.test(p);
+
+/** The drive (`C:`) or UNC share (`\\server\share`, `//server/share`) a Windows path starts with, or undefined. */
+function windowsTop(file: string): string | undefined {
+  return /^(?:[A-Za-z]:|(?:\\\\|\/\/)[^\\/]+[\\/][^\\/]+)/.exec(file)?.[0];
+}
+
+/**
+ * A path outside the folder as a shared file shows it: relative to the folder (`../other/x`), a
+ * home folder as `~`, secrets masked. A Windows path on another drive or UNC share has no
+ * relative form: its drive or share is named in angle brackets (`<D:>/work/x`), never the
+ * absolute path. Windows paths compare as Windows does, on any host.
+ */
+export function sharedOutsidePath(root: string, file: string, home = os.homedir()): string {
+  // A file in the home folder is already shareable as `~/...` (or `~\...`): keep that form.
+  const p = scrub(file, home);
+  if (!absoluteShared(p)) return p;
+  const win = WINDOWS_ABS.test(root) || WINDOWS_ABS.test(file);
+  const rel = win ? path.win32.relative(root, file) : path.relative(root, file);
+  if (!absoluteShared(rel)) return scrub(rel, home);
+  const top = windowsTop(file);
+  return scrub(top ? `<${top}>${file.slice(top.length)}` : file.replace(/^[\\/]+/, ""), home);
 }
 
 export const AGENT: Record<Recap["source"], string> = { "claude-code": "Claude Code", codex: "Codex", "open-interpreter": "Open Interpreter", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", mimocode: "MiMo Code", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose", qwen: "Qwen Code", kimi: "Kimi CLI", crush: "Crush", openhands: "OpenHands", codewhale: "Codewhale", omp: "oh-my-pi", forge: "Forge", pi: "pi", janus: "Janus", reasonix: "Reasonix", freehand: "FreeHand", deepcode: "Deep Code CLI", vibe: "Mistral Vibe", "amazon-q": "Amazon Q CLI", codebuff: "Codebuff", jcode: "jcode", qoder: "Qoder CLI", qodercn: "Qoder CLI CN", droid: "Factory Droid CLI", devin: "Devin CLI", git: "Git" };
@@ -64,7 +95,7 @@ export function sharedPaths(recap: Recap, home = os.homedir()): Map<string, stri
   for (const f of [...recap.edited, ...(recap.byCommands?.files ?? [])]) out.set(f.path, scrub(f.path, home));
   for (const f of recap.outside) {
     const p = scrub(f.path, home);
-    out.set(f.path, path.isAbsolute(p) || /^[A-Za-z]:[\\/]/.test(p) ? scrub(path.relative(recap.root, f.path), home) : p);
+    out.set(f.path, absoluteShared(p) ? sharedOutsidePath(recap.root, f.path, home) : p);
   }
   return out;
 }
@@ -211,8 +242,8 @@ export function exportHtml(recap: Recap, timeline: SessionTimeline | null, optio
   // Outside the folder: in a home folder as `~/...`, anywhere else relative to the folder
   // (`../other/x`), so no absolute path leaves the machine.
   const outside = files(recap.outside, home).map((f, i) => {
-    if (!path.isAbsolute(f.p) && !/^[A-Za-z]:[\\/]/.test(f.p)) return f;
-    return { ...f, p: scrub(path.relative(recap.root, recap.outside[i]!.path), home) };
+    if (!absoluteShared(f.p)) return f;
+    return { ...f, p: sharedOutsidePath(recap.root, recap.outside[i]!.path, home) };
   });
   const byCommands = files(recap.byCommands?.files ?? [], home, (f) => [
     f.committed ? "committed" : "",

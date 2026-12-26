@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { exportHtml, scrub } from "../src/recap-export.ts";
+import { exportHtml, scrub, sharedOutsidePath, sharedPaths } from "../src/recap-export.ts";
 import { exportMarkdown } from "../src/recap-markdown.ts";
 import { buildRecap, parseClaudeTranscript } from "../src/session-recap.ts";
 import { sessionTimeline } from "../src/session-timeline.ts";
@@ -180,6 +180,49 @@ describe("scrub: path boundaries", () => {
     expect(scrub("/srv/bob2/x", "/srv/bob")).toBe("/srv/bob2/x");
     expect(scrub("/srv/bob/x", "/srv/bob")).toBe("~/x");
     expect(scrub("C:\\Users\\bob\\x", "C:\\Users\\bob")).toBe("~\\x");
+  });
+
+  test("Windows paths: either slash, case-insensitive, the drive kept whole (not `C:~/x`)", () => {
+    // A POSIX home written `/Users/bob` must not cut into `C:/Users/bob/x`: the drive rule reads it `~/x`.
+    expect(scrub("C:/Users/bob/x", "/Users/bob")).toBe("~/x");
+    expect(scrub("C:/Users/bob", "/Users/bob")).toBe("~");
+    expect(scrub("d:/Users/bob/x", "/Users/bob")).toBe("~/x");
+    expect(scrub("C:\\Users\\bob\\x", "C:/Users/bob")).toBe("~\\x");
+    // A home inside `/Users` (the usual home) or one written with either slash is still home.
+    expect(scrub("C:/Users/bob/projects/x", "C:/Users/bob/projects")).toBe("~/x");
+    expect(scrub("C:\\Users\\bob\\projects\\x", "C:\\Users\\bob\\projects")).toBe("~\\x");
+    expect(scrub("/Users/bob/projects/x", "/Users/bob/projects")).toBe("~/x");
+    // File URLs keep their prefix; another drive's home is still written `~`.
+    expect(scrub("file:///C:/Users/bob/a.ts", "/nohome")).toBe("file:///~/a.ts");
+    expect(scrub("D:\\Users\\bob\\a.ts", "C:\\Users\\bob")).toBe("~\\a.ts");
+  });
+});
+
+describe("outside paths in shared files: Windows drives on any host", () => {
+  test("sharedOutsidePath: relative on the same drive, the drive named on another, ~ in the home folder", () => {
+    expect(sharedOutsidePath("C:\\proj", "C:\\other\\notes.md", "/Users/me")).toBe("..\\other\\notes.md");
+    expect(sharedOutsidePath("C:\\proj", "C:\\Users\\me\\notes.md", "C:\\Users\\me")).toBe("~\\notes.md");
+    expect(sharedOutsidePath("C:\\proj", "D:\\work\\notes.md", "/Users/me")).toBe("<D:>\\work\\notes.md");
+    expect(sharedOutsidePath("C:/proj", "D:/work/notes.md", "/Users/me")).toBe("<D:>/work/notes.md");
+    expect(sharedOutsidePath("C:\\proj", "\\\\srv\\share\\x.md", "/Users/me")).toBe("<\\\\srv\\share>\\x.md");
+    expect(sharedOutsidePath("C:/proj", "//srv/share/x.md", "/Users/me")).toBe("<//srv/share>/x.md");
+    expect(sharedOutsidePath("/Users/me/proj", "/srv/shared/x.yml", "/Users/me")).toBe("../../../srv/shared/x.yml");
+    expect(sharedOutsidePath("/Users/me/proj", "/Users/me/notes.txt", "/Users/me")).toBe("~/notes.txt");
+  });
+
+  test("a file on another Windows drive is named by drive, never as an absolute path, in Markdown and HTML", () => {
+    const odd = buildRecap(
+      { id: "x", toolCalls: 1, subagents: 0, touches: [{ tool: "Edit", kind: "edit", paths: ["D:/work/notes.md"], added: 1, removed: 0 }] },
+      ["C:/proj"],
+    );
+    expect(odd.outside.map((f) => f.path)).toEqual(["D:/work/notes.md"]);
+    expect(sharedPaths(odd, "/Users/me").get("D:/work/notes.md")).toBe("<D:>/work/notes.md");
+    const md = exportMarkdown(odd, { home: "/Users/me" });
+    expect(md).toContain("<D:>/work/notes.md");
+    expect(md).not.toContain("D:/work/notes.md");
+    const html = exportHtml(odd, null, { home: "/Users/me" });
+    expect(html).toContain("&lt;D:&gt;/work/notes.md");
+    expect(html).not.toContain("D:/work/notes.md");
   });
 });
 
