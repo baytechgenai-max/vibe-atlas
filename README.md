@@ -48,7 +48,7 @@ node backend/dist/index.js setup ../my-project # the line that adds it to your a
 
 <a id="no-clone-straight-from-github"></a>**No clone: straight from GitHub.** npm installs from the repository itself: it clones it,
 builds the server once (the first run takes about 15 s; later runs about 2 s) and keeps only the
-bundle (3.4 MB, no dependencies). Node 20+ and git, nothing else, in your project:
+bundle (3.9 MB, no dependencies). Node 20+ and git, nothing else, in your project:
 
 ```sh
 npx -y github:baytechgenai-max/vibe-atlas#main open .    # the map: open the link it prints
@@ -77,7 +77,7 @@ map's link, and the agent can mark the files it reads, edits and plans. It chang
 own; [Let your agent draw on the map](#let-your-agent-draw-on-the-map-mcp) says what the agent gets.
 
 <a id="setup-write"></a>**Or let it write the entry.** `setup --write <agent> [dir]` adds Vibe Atlas
-to one agent's config: `claude-code`, `codex`, `open-interpreter`, `cursor`, `gemini`, `opencode`, `mimocode`, `copilot`, `cline`, `roo`, `kilo`, `zed`, `continue`, `goose`, `qwen`, `kimi`, `crush`, `openhands`, `codewhale`, `omp`, `forge`, `pi`, `janus`, `freehand`, `deepcode`, `vibe`, `amazon-q`, `codebuff`, `jcode`, `qoder`, `qodercn`, `droid`, `devin`, `claude-desktop` or `vscode` (and `aider`, which has no MCP client: it writes nothing and says so). It first prints the change as
+to one agent's config: `claude-code`, `codex`, `open-interpreter`, `cursor`, `gemini`, `opencode`, `mimocode`, `copilot`, `cline`, `roo`, `kilo`, `zed`, `continue`, `goose`, `qwen`, `kimi`, `crush`, `openhands`, `codewhale`, `omp`, `forge`, `pi`, `janus`, `reasonix`, `freehand`, `deepcode`, `vibe`, `amazon-q`, `codebuff`, `jcode`, `qoder`, `qodercn`, `droid`, `devin`, `claude-desktop` or `vscode` (and `aider`, which has no MCP client: it writes nothing and says so). It first prints the change as
 a diff of that file and asks (`--yes` skips the question; without a terminal it writes nothing
 unless `--yes` is given), copies the file to `<file>.vibe-atlas-<time>.bak`, and changes only the
 `vibe-atlas` entry: other servers, comments and indentation stay as they were. Run again, it says
@@ -163,7 +163,7 @@ stdio server start (the first workspace folder as the working directory, the PAT
 `core/config/yaml/loadYaml.ts`, `core/config/loadLocalAssistants.ts`, `core/context/mcp/MCPConnection.ts`, `core/tools/callTool.ts`, `gui/src/pages/gui/ToolCallDiv/MCPAppRenderer.tsx`,
 `packages/config-yaml/src/schemas`), Continue not run. `cn` loads `~/.continue/config.yaml` (`extensions/cli/src/configLoader.ts`) and I found no read of the `mcpServers` folders there.
 
-After a session, from the clone (`recap` and `sessions` read Claude Code's and Codex's transcripts):
+After a session, from the clone (`recap` and `sessions` read the supported agents' own transcripts):
 
 ```sh
 node backend/dist/index.js recap ../my-project          # what the last session did, and what to check
@@ -335,7 +335,7 @@ How it works, the options and the limits: [`docs/live-mode.md`](docs/live-mode.m
 
 ## Browse, replay and share what your agent sessions did (sessions, recap)
 
-`sessions` lists every Claude Code and Codex session recorded for a folder; `recap` says what one
+`sessions` lists every agent session recorded for a folder; `recap` says what one
 of them touched, `--open` replays it on the map, and `--export` turns it into one HTML file you
 can attach to a pull request or a ticket. All of it is read after the fact from the agents' own
 transcripts: no hook, and nothing has to have been running during the session.
@@ -389,7 +389,7 @@ started, how long it ran, which agent, files edited and how many of them new, fi
 commands changed (from git), flags worth a look, and a title.
 
 - **Private by default.** The title is the agent's own (a Claude Code `/rename`, else its AI
-  title; Codex's thread name; Open Interpreter's thread name (its `session_index.jsonl`); Gemini CLI's session summary; OpenCode's session title; MiMo Code's session title; Copilot CLI's session name; Cline 4.x's session title; Kilo 7's session title; Continue's session title; Qwen Code's title (its /rename or the one its model writes); Kimi CLI's title from its `state.json` (its /title or the one its web UI writes); Crush's session title (the one its model writes); OpenHands's Agent Canvas title from `meta.json`, else the CLI's first prompt; Deep Code CLI's session title from its `sessions-index.json` `summary`; jcode's custom title, bookmark label or generated title; Qoder CLI's custom title, else its AI title, else its summary; Qoder CLI CN's custom title, else its AI title, else its summary; Factory Droid CLI's `session_start` title (its own when set by hand, else the generated one); Devin CLI's session title (the one its model writes, else the first prompt); Reasonix's `custom_title`, else its `topic_title`, else its preview; Codewhale's session title from its `metadata.title` (its custom name or the one its model writes; a fresh session's `New Session` is skipped); oh-my-pi's title from its title slot, header or last title change (its own name when you set one, else the one its model writes); Forge's conversation title (the one its model writes); pi's session name (its `/name` or `--name`); FreeHand's `session.json` title, else its first prompt; Mistral Vibe's title from its `meta.json` (its `/rename` or the one it writes); Amazon Q's first prompt (one conversation per folder, so no title is kept); Codebuff's generated title from `chat-title.txt`, else the first prompt; Cline 3.x, Roo Code, the earlier Kilo Code, Aider and Zed have none; Goose's is its session name, which you can set yourself; VS Code Copilot Chat's is the session's own title when it has one) or made from the edits ("5 files edited in src"), **not your
+  title; Codex's thread name; Open Interpreter's thread name (its `session_index.jsonl`); Gemini CLI's session summary; OpenCode's session title; MiMo Code's session title; Copilot CLI's session name; Cline 4.x's session title; Kilo 7's session title; Continue's session title; Qwen Code's title (its /rename or the one its model writes); Kimi CLI's title from its `state.json` (its /title or the one its web UI writes); Crush's session title (the one its model writes); OpenHands's Agent Canvas title from `meta.json`, else the CLI's first prompt; Deep Code CLI's session title from its `sessions-index.json` `summary`; jcode's custom title, bookmark label or generated title; Qoder CLI's custom title, else its AI title, else its summary; Qoder CLI CN's custom title, else its AI title, else its summary; Factory Droid CLI's `session_start` title (its own when set by hand, else the generated one); Devin CLI's session title (the one its model writes, else the first prompt); Reasonix's `custom_title`, else its `topic_title`, else its preview; Codewhale's session title from its `metadata.title` (its custom name or the one its model writes; a fresh session's `New Session` is skipped); oh-my-pi's title from its title slot, header or last title change (its own name when you set one, else the one its model writes); Forge's conversation title (the one its model writes); pi's session name (its `/name` or `--name`); Janus's session name (the pi engine's `/name` or `--name`); FreeHand's `session.json` title, else its first prompt; Mistral Vibe's title from its `meta.json` (its `/rename` or the one it writes); Amazon Q's first prompt (one conversation per folder, so no title is kept); Codebuff's generated title from `chat-title.txt`, else the first prompt; Cline 3.x, Roo Code, the earlier Kilo Code, Aider and Zed have none; Goose's is its session name, which you can set yourself; VS Code Copilot Chat's is the session's own title when it has one) or made from the edits ("5 files edited in src"), **not your
   prompt**. An agent's title is its summary of the session, so it can paraphrase what you asked
   (it is masked for secrets and cut to 60 characters). `--prompts` adds each session's first
   prompt, shortened to 80 characters with secrets masked, for your own terminal. The export below
@@ -404,7 +404,7 @@ commands changed (from git), flags worth a look, and a title.
   commands changed (the timeline's "files changed") and `commands` is shell commands run; no prompt
   text or command lines, and with no sessions the header row alone. `--limit <n>` (default 20) or
   `--all`; `--csv` applies to `sessions` only and goes with neither `--json` nor `--prompts`;
-  `--agent claude|codex|open-interpreter|cursor|gemini|opencode|mimocode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|janus|freehand|deepcode|vibe|amazon-q|codebuff|jcode|qoder|qodercn|droid|devin`.
+  `--agent claude|codex|open-interpreter|cursor|gemini|opencode|mimocode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|janus|reasonix|freehand|deepcode|vibe|amazon-q|codebuff|jcode|qoder|qodercn|droid|devin`.
 - **Pick one** by its number (`recap 3`, `recap <dir> 3`, `--session 3`) or an id prefix
   (`recap <dir> 1111aaaa`). A folder named only with digits: write `./3`.
 - **Search across sessions.** `vibe-atlas search auth` finds the session where you worked on it.
@@ -1698,9 +1698,9 @@ A diff view (Claude Code's `/diff`, `git diff`) shows the changed lines in the r
 adds what a diff leaves out: whether the tests ran and passed after the last edit, tests weakened
 or left alone, edits outside the folder, risky commands, secret, CI and dependency files flagged,
 sub-agents' edits, the files the agent's **shell commands** changed, a replay timeline, and
-**Codex**, **Open Interpreter**, **Cursor**, **Gemini CLI**, **OpenCode**, **MiMo Code**, **GitHub Copilot CLI**, **Cline**, **Roo Code**, **Kilo Code**, **Aider**, **Zed**, **Continue**, **GitHub Copilot Chat in VS Code**, **Goose**, **Qwen Code**, **Kimi CLI**, **Crush**, **OpenHands**, **Codewhale**, **oh-my-pi**, **Forge**, **pi**, **FreeHand**, **Deep Code CLI**, **Mistral Vibe**, **Amazon Q CLI**, **Codebuff**, **jcode**, **Qoder CLI**, **Qoder CLI CN**, **Factory Droid CLI** and **Devin CLI** sessions as well as Claude Code's.
+**Codex**, **Open Interpreter**, **Cursor**, **Gemini CLI**, **OpenCode**, **MiMo Code**, **GitHub Copilot CLI**, **Cline**, **Roo Code**, **Kilo Code**, **Aider**, **Zed**, **Continue**, **GitHub Copilot Chat in VS Code**, **Goose**, **Qwen Code**, **Kimi CLI**, **Crush**, **OpenHands**, **Codewhale**, **oh-my-pi**, **Forge**, **pi**, **Janus**, **Reasonix**, **FreeHand**, **Deep Code CLI**, **Mistral Vibe**, **Amazon Q CLI**, **Codebuff**, **jcode**, **Qoder CLI**, **Qoder CLI CN**, **Factory Droid CLI** and **Devin CLI** sessions as well as Claude Code's.
 
-Which agents `recap` reads (the newest session in the folder; `--agent claude|codex|open-interpreter|cursor|gemini|opencode|mimocode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|janus|freehand|deepcode|vibe|amazon-q|codebuff|jcode|qoder|qodercn|droid|devin` picks one):
+Which agents `recap` reads (the newest session in the folder; `--agent claude|codex|open-interpreter|cursor|gemini|opencode|mimocode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|janus|reasonix|freehand|deepcode|vibe|amazon-q|codebuff|jcode|qoder|qodercn|droid|devin` picks one):
 
 | Agent | Where its sessions are | What `recap` knows |
 |---|---|---|
@@ -1736,6 +1736,7 @@ Which agents `recap` reads (the newest session in the folder; `--agent claude|co
 | oh-my-pi (`omp`, a fork of pi) | `~/.omp/agent/sessions/<encoded folder>/<time>_<session id>.jsonl` (`$PI_CODING_AGENT_DIR/sessions`, `$PI_CONFIG_DIR` renames `~/.omp`, a named profile uses `~/.omp/profiles/<name>/agent/sessions`, `$XDG_DATA_HOME/omp/sessions` once migrated), sub-agents' transcripts at `<session stem>/<agent id>.jsonl` read with their parent | edits (`edit`, `write`, `ast_edit`; line counts from the line-numbered diff in the result's `details.diff`, else from `old_string` / `new_string`, `oldText` / `newText` or the written content; a created/deleted file from `details.op` / `perFileResults`), reads (`read`), searches (`grep`, `glob`, `ast_grep`), commands with the exit code from `details.exitCode` or the `[exit code N]` notice (a timeout, a background job's run, a result-less call unknown), test summaries, each call's time |
 | Forge (tailcallhq/forgecode, formerly antinomyhq/forge, a Rust pair programmer) | `~/.forge/.forge.db` (`$FORGE_CONFIG/.forge.db` moves the base folder; `~/forge/.forge.db` when that older folder exists): one SQLite file for every project, so a conversation is found by the folder its system prompt names (`<current_working_directory>`); sub-agent conversations (the `task` tool and dynamic agent tools, named by their result) are read with their parent | edits (`write`, `patch`, `multi_patch`, `remove`, `undo`; line counts from Forge's own diff in the result, else from the call; new files marked when Forge says `file_created`), reads (`read`), searches (`fs_search`, `sem_search`), commands (`shell`) with the exit code from its `<shell_output exit_code>` (a permission refusal never ran; a timeout; a process killed by a signal or a call with no result unknown), test summaries; the conversation record keeps no time for each step, so there is no replay |
 | pi (earendil-works' open-source terminal agent, `pi`) | `~/.pi/agent/sessions/--<folder>--/<timestamp>_<session id>.jsonl` (`<folder>` is the working folder's path with its leading `/` and every `/`, `\` and `:` as `-`; `$PI_CODING_AGENT_DIR` moves `~/.pi/agent`, `$PI_CODING_AGENT_SESSION_DIR` or the `sessionDir` setting names another folder, whose files are matched by the header `cwd`) | edits (`edit`, `write`; line counts from pi's unified patch stored with the result, else from the call), reads (`read`), searches (`grep`, `find`, `ls`), commands (`bash`, `powershell`; the exit code from pi's `Command exited with code N` line, timeouts, aborts and signals marked unknown; `!` commands the person ran), times from the messages |
+| Janus (janus-sh/Janus: the `janus` terminal agent, a wrapper around the pi engine 1.6.1) | the pi engine's sessions: `~/.janus/agent/sessions/--<folder>--/<timestamp>_<session id>.jsonl` (`$JANUS_HOME` moves `~/.janus`, `$JANUS_CODING_AGENT_DIR` moves `~/.janus/agent`, `$JANUS_CODING_AGENT_SESSION_DIR` or the `sessionDir` setting names another folder, whose files are matched by the header `cwd`) | as for pi: edits (`edit`, `write`; line counts from the engine's unified patch stored with the result, else from the call), reads (`read`), searches (`grep`, `find`, `ls`), commands (`bash`, `powershell`; the exit code from `Command exited with code N`, timeouts, aborts and signals marked unknown), `/tree` branches included and a `/fork` counted once; the title is the engine's `session_info` name |
 | Mistral Vibe (Mistral AI's open-source agent, the `vibe` CLI) | `<VIBE_HOME>/logs/session/session_<YYYYMMDD_HHMMSS>_<session id's first 8>/messages.jsonl` with its `meta.json` beside it (`$VIBE_HOME`, default `~/.vibe`; `session_logging.save_dir` in `<VIBE_HOME>/config.toml` moves it, `session_prefix` renames the folders); the session's working folder from `meta.json` (where it moved from too) | edits (`edit`, `write_file`; line counts from the call's old and new text, a new file when the file was empty before, a failed edit changed nothing; whether `write_file` made a new file is not recorded), reads (`read_file`), searches (`grep`), commands with the exit code from `bash`'s result (`CapturedShellResult.exit_code`, or the managed shell's `ExperimentalBashResult`: `timed_out`, `killed`; a skipped command never ran, a cancelled or running one unknown, one with no result unknown), test summaries; `task` sub-agents are counted as calls only. No message carries a time: the touches keep their order and the session's span is `meta.json`'s `start_time` / `end_time`, so there is no replay |
 
 | Amazon Q CLI (AWS's open-source terminal agent, `q`) | `<data local dir>/amazon-q/data.sqlite3` (SQLite: `~/Library/Application Support/amazon-q` on macOS, `~/.local/share/amazon-q` on Linux, `%LOCALAPPDATA%\amazon-q` on Windows), the conversation whose key is the project folder (`conversations.key`) | edits (`fs_write`: `create`, `str_replace`, `insert`, `append`; line counts from the call; a `create` that replaced a file is not told apart from a new one), reads (`fs_read` Line, Image), searches (`fs_read` Directory, Search), commands (`execute_bash`, `execute_cmd` on Windows) with the exit code in the result's JSON (an Error result never ran: declined, failed validation, could not start), each call's time (the request's end) |
@@ -2092,7 +2093,9 @@ of band, so a 5,000-file repository costs about the same context as a 50-file on
 The server also starts the browser page and puts its link in every `show_atlas` reply, so in a
 terminal agent you ask "show me the atlas" and open the link. `--no-companion` turns the page off.
 Add `--live` after `--stdio` to have that page pulse changed files too (live mode is on by default
-only in `vibe-atlas open`).
+only in `vibe-atlas open`). `--no-app-tools` leaves out the map view's own tools (`atlas_data`,
+`file_preview`) for hosts that render no MCP App views and offer every tool to the model, such as
+core DeepSeek Harness.
 
 **Not on npm yet.** Today, from a clone, `node <clone>/backend/dist/index.js setup <your project>`
 prints every line below with your paths filled in (see [Run it on your repo](#run-it-on-your-repo)).
@@ -2339,8 +2342,8 @@ touches the MCP SDK; source modules stay under 250 lines) are enforced by
 ## Verification
 
 Everything below runs on macOS against the built artifacts. CI also runs the unit and end-to-end
-suite on Ubuntu and macOS (Node 20 and 24) and Windows (Node 24), the release rehearsal on Ubuntu
-and macOS, and the quick start on Ubuntu; the browser and inline-host checks run on a local Mac only. Current pass counts and
+suite on Ubuntu and macOS (Node 20 and 24) and Windows (Node 24), the release rehearsal on Ubuntu,
+macOS and Windows, and the quick start on Ubuntu; the browser and inline-host checks run on a local Mac only. Current pass counts and
 dates are in [STATUS.md](STATUS.md); this table says what each check covers.
 
 | Surface | How it was verified |
@@ -2364,9 +2367,9 @@ Known gaps: a Codex model session with Vibe Atlas, the Cursor editor and Claude 
 (Claude, ChatGPT, VS Code) have not been run with Vibe Atlas yet; the inline-host and
 `_meta`-stripping checks run against our own harness. Core DeepSeek Harness does not render MCP App
 views (community host plugins add that), so inside plain `dsh` the map opens in a browser. On
-Windows, the full unit and end-to-end suite passes in CI (`windows-latest`, Node 24); the browser
-checks, the inline-host checks, the release rehearsal and a real Windows desktop have not been
-run.
+Windows, the full unit and end-to-end suite passes in CI (`windows-latest`, Node 24), and so do
+the release rehearsal and the install straight from GitHub; the browser checks, the inline-host
+checks and a real Windows desktop have not been run.
 
 ## Development
 
