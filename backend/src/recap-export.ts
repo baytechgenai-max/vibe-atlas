@@ -77,7 +77,7 @@ export function sharedOutsidePath(root: string, file: string, home = os.homedir(
   const p = scrub(file, home);
   if (!absoluteShared(p)) return p;
   const win = WINDOWS_ABS.test(root) || WINDOWS_ABS.test(file);
-  const rel = win ? path.win32.relative(root, file) : path.relative(root, file);
+  const rel = win ? path.win32.relative(root, file) : path.posix.relative(root, file);
   if (!absoluteShared(rel)) return scrub(rel, home);
   const top = windowsTop(file);
   return scrub(top ? `<${top}>${file.slice(top.length)}` : file.replace(/^[\\/]+/, ""), home);

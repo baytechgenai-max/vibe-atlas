@@ -1389,7 +1389,9 @@ export function tilde(file: string, home = os.homedir()): string {
   const f = norm(file);
   const h = norm(bare);
   if (f === h) return "~";
-  if (f.startsWith(h + (win ? "\\" : path.sep))) return `~${file.slice(bare.length)}`;
+  // A boundary is either slash, so `/Users/a/x` works on any host (Windows real paths fold to `\`).
+  const after = f.startsWith(h) ? f.slice(h.length) : "";
+  if (win ? after.startsWith("\\") : after.startsWith("/")) return `~${file.slice(bare.length)}`;
   return file;
 }
 
