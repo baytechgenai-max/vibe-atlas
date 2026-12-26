@@ -45,6 +45,10 @@ function isolatedEnv(home: string): Record<string, string> {
   };
 }
 
+// The CLI writes the home folder as ~, any user's (on Windows the temp dir is under one).
+const HOME_DIR = os.homedir().replace(/[\\/]+$/, "");
+const shown = (p: string) => (p === HOME_DIR ? "~" : p.startsWith(HOME_DIR + path.sep) ? "~" + p.slice(HOME_DIR.length) : p);
+
 const CLI = path.join(import.meta.dir, "..", "src", "index.ts");
 function runCli(args: string[], opts: { env?: Record<string, string>; cwd?: string } = {}) {
   return spawnSync(process.execPath, [CLI, ...args], {
@@ -226,7 +230,7 @@ describe("compare-sessions: scratch folders and ids", () => {
     // --folder picks the one in that folder.
     const picked = runCli(["compare-sessions", "dup-0001", "solo-0001", "--folder", aRepo, "--json"], { env });
     expect(picked.status).toBe(0);
-    expect(JSON.parse(picked.stdout).a.folder).toBe(aRepo);
+    expect(JSON.parse(picked.stdout).a.folder).toBe(shown(aRepo));
   });
 
   test("an ambiguous prefix lists each match's folder so it can be told apart", () => {
