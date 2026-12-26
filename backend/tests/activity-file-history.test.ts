@@ -360,16 +360,11 @@ describe("file-history CLI", () => {
     expect(() => parseArgs(["file-history"], {})).toThrow(UsageError);
     expect(() => parseArgs(["file-history", "  "], {})).toThrow(/file-history needs a file path/);
     expect(() => parseArgs(["file-history", "a.ts", "b.ts"], {})).toThrow(/unexpected argument b\.ts/);
-<<<<<<< HEAD
-    expect(() => parseArgs(["file-history", "a.ts", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, weekly and projects.");
-    expect(() => parseArgs(["file-history", "a.ts", "--limit", "5"], {})).toThrow("--limit applies only to sessions, search, files, commands and projects.");
-=======
-    expect(() => parseArgs(["file-history", "a.ts", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, agent-report and projects.");
+    expect(() => parseArgs(["file-history", "a.ts", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, weekly, agent-report and projects.");
     expect(() => parseArgs(["file-history", "a.ts", "--limit", "5"], {})).toThrow("--limit applies only to sessions, search, files, commands, projects and agent-report.");
->>>>>>> 8c58ca5 (agent-report: one agent's habits in a folder (top files, commands, risky commands))
     expect(() => parseArgs(["file-history", "a.ts", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
     expect(() => parseArgs(["scan", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands, weekly and projects.");
-    expect(() => parseArgs(["agents", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-folders and file-history (name the folder with --folder <dir>).");
+    expect(() => parseArgs(["agents", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-sessions, compare-folders and file-history (name the folder with --folder <dir>).");
   });
 
   test("text output: both agents' sessions in order, oldest first; no secrets or absolute paths", () => {

@@ -240,7 +240,7 @@ describe("projects: parsing and help", () => {
     expect(() => parseArgs(["projects", "--limit", String(MAX_PROJECTS_LIMIT + 1)], {})).toThrow("--limit for projects needs a whole number from 1 to 100.");
     expect(() => parseArgs(["projects", "--limit", "0"], {})).toThrow("--limit needs a whole number (1 or more).");
     expect(() => parseArgs(["projects", "some/dir"], {})).toThrow("unexpected argument some/dir.");
-    expect(() => parseArgs(["projects", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-folders and file-history (name the folder with --folder <dir>).");
+    expect(() => parseArgs(["projects", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-sessions, compare-folders and file-history (name the folder with --folder <dir>).");
     expect(() => parseArgs(["projects", "--days", "0"], {})).toThrow("--days needs a whole number of days (1 or more).");
     expect(() => parseArgs(["projects", "--agent", "nope"], {})).toThrow(UsageError);
     expect(() => parseArgs(["projects", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
@@ -526,7 +526,7 @@ describe("projects: CLI", () => {
     expect(positional.stderr).toContain("vibe-atlas: unexpected argument some/dir.");
     const folder = spawnSync(process.execPath, [CLI, "projects", "--folder", "."], { env: ENV, encoding: "utf8", cwd: tmp });
     expect(folder.status).toBe(2);
-    expect(folder.stderr).toContain("--folder applies only to search, export, compare, compare-folders and file-history");
+    expect(folder.stderr).toContain("--folder applies only to search, export, compare, compare-sessions, compare-folders and file-history");
   }, 120_000);
 });
 

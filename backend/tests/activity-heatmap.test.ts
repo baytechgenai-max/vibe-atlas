@@ -359,7 +359,7 @@ describe("heatmap: CLI", () => {
     expect(() => parseArgs(["heatmap", "--days", "0"], {})).toThrow("--days needs a whole number of days (1 or more).");
     expect(() => parseArgs(["heatmap", "--days", "x"], {})).toThrow(UsageError);
     expect(() => parseArgs(["heatmap", "--agent", "bogus"], {})).toThrow("--agent needs claude, codex");
-    expect(() => parseArgs(["heatmap", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-folders and file-history (name the folder with --folder <dir>).");
+    expect(() => parseArgs(["heatmap", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-sessions, compare-folders and file-history (name the folder with --folder <dir>).");
     expect(() => parseArgs(["heatmap", "--min-agents", "2"], {})).toThrow("--min-agents applies only to overlaps.");
     expect(() => parseArgs(["heatmap", "--open"], {})).toThrow("--open applies only to recap and sessions.");
 <<<<<<< HEAD

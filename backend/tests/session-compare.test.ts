@@ -400,7 +400,7 @@ describe("compare: CLI", () => {
     expect(() => parseArgs(["compare", "1", "2", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands and projects.");
 >>>>>>> 8c58ca5 (agent-report: one agent's habits in a folder (top files, commands, risky commands))
     expect(() => parseArgs(["compare", "1", "2", "--open"], {})).toThrow("--open applies only to recap and sessions.");
-    expect(() => parseArgs(["sessions", ".", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-folders and file-history");
+    expect(() => parseArgs(["sessions", ".", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-sessions, compare-folders and file-history");
     expect(HELP).toContain("vibe-atlas compare <A> <B> [--folder <dir>] [--json]");
     expect(HELP).toContain("one can continue the other (same agent and folder)");
   });
