@@ -219,7 +219,8 @@ paths, counts, flags and times, secrets masked. `vibe-atlas export latest --html
 writes one session's recap, or with no session the folder's activity overview (agents, sessions,
 files edited, hotspots), as Markdown or a script-free HTML file to open. `vibe-atlas search auth` finds the session where you
 worked on it: a word across the recorded prompts, the file paths the edits changed and the commands,
-ranked by matches and then newest, in any agent or one folder. `vibe-atlas files . --days 7` ranks
+ranked by matches and then newest, in any agent or one folder; `--html search.html` or
+`--md search.md` saves the ranked hits as a file to share. `vibe-atlas files . --days 7` ranks
 the files agents edited most across the folder's sessions: edits, sessions that touched each and
 the path. `vibe-atlas file-history src/api/a.ts` says who touched a file and when: every session
 across agents that edited it, read it or changed it by a command, oldest first, with the prompts
@@ -329,6 +330,8 @@ transcripts: no hook, and nothing has to have been running during the session.
 node <clone>/backend/dist/index.js sessions .               # npx -y vibe-atlas sessions . after the 0.1.0 npm release
 node <clone>/backend/dist/index.js search auth              # which session was about auth? (any agent, this machine)
 node <clone>/backend/dist/index.js search "login token" --folder . --agent codex   # one folder, one agent
+node <clone>/backend/dist/index.js search auth --html search.html   # the ranked hits as one page to share
+node <clone>/backend/dist/index.js search auth --md search.md       # the same as Markdown
 node <clone>/backend/dist/index.js recap . 2                # what session #2 touched
 node <clone>/backend/dist/index.js recap . 2 --open         # on the map, with a replay timeline and the session list
 node <clone>/backend/dist/index.js recap . 2 --export recap.html   # one self-contained file to share
@@ -382,11 +385,16 @@ commands changed (from git), flags worth a look, and a title.
   case-insensitive substring; words separated by spaces must all appear. Hits are ranked by how
   many items matched, then newest; each names the session id, agent, title and time, the kind
   (`prompt`, `file` or `command`), the matching text with a short snippet, and the count.
-  `--limit <n>` (default 20), `--json`, `--agent <name>`. Secrets are masked, and the model's
+  `--limit <n>` (default 20), `--json`, `--agent <name>`. `--html search.html` or `--md search.md`
+  saves the ranked hits as a file to share: the query, folder, period (the span of the hits shown)
+  and one row per hit with time, agent, session id, kind, matches, title and the masked matching
+  snippet; the HTML page is self-contained (inline CSS, no scripts, loads nothing, print-friendly)
+  and the home folder is written `~`. Secrets are masked, and the model's
   reasoning, tool outputs and file bodies are never searched: only what a recap keeps. Machine-wide
   it skips transcripts over 25 MB and says how many (`--folder` reads one folder's, however large);
   it can only look where a reader names a session's folder, so Cursor's transcripts (which do not)
   and Aider's history (one per repository, with no list) are searched with `--folder <dir>`.
+  [Below](#search-across-sessions-search).
 - **Browse them on the map:** `recap --open` and `sessions --open` show a session bar above the
   replay timeline: the session on the map, and "All sessions" to pick another; its edits become
   the map's marks and its touches the timeline. The list is read only when you open it, and
@@ -420,6 +428,39 @@ commands changed (from git), flags worth a look, and a title.
   216 sessions (61 MB) listed in 0.2 s (20 rows) and 0.9 s (all); 11 sessions (792 MB with
   sub-agents) in 1.5 s; 20 sessions (2.4 GB) in about 10 s (4.7 s of CPU; the rest is reading
   the disk). Files changed by commands come from one pass over git for all rows.
+
+### Search across sessions (`search`)
+
+`search` looks for a word in what each session's reader already keeps: its recorded prompt (its
+first, the one `sessions --prompts` shows), every file path an edit changed, and every command
+line — never reasoning, tool outputs or file bodies. A word is a case-insensitive substring;
+words separated by spaces must all appear. `--folder <dir>` searches every session recorded for
+one folder; without it, the newest 25 sessions of every agent on this machine are read.
+`--agent <a>` keeps one agent, `--limit <n>` the best N hits (default 20). Hits are ranked by how
+many items matched, then newest. Secrets are masked in the matching text, title and snippet.
+
+`--html <file>` writes the ranked results as one self-contained page you can share (inline CSS,
+no scripts, no external requests, every value escaped, print-friendly); `--md <file>` writes the
+same as Markdown. The document has the query, folder, period (the span of the hits shown), agent
+filter and counts, then one row per hit: time, agent, session id, kind, matches, title and the
+masked matching snippet. `--json` prints the same data for scripts; give one of `--html`, `--md`
+and `--json`.
+
+```sh
+node <clone>/backend/dist/index.js search auth
+node <clone>/backend/dist/index.js search auth --html search.html   # the ranked hits as one page to share
+node <clone>/backend/dist/index.js search auth --md search.md       # the same as Markdown
+node <clone>/backend/dist/index.js search "login token" --folder . --agent codex --json
+```
+
+The HTML page loads nothing: CSS inline and allowed by SHA-256 hash in a Content-Security-Policy
+(`default-src 'none'`), no script tag and no URL, every value escaped (a file named
+`src/<script>alert(1).ts` is written `src/&lt;script&gt;alert(1).ts`), and a print stylesheet. The
+folder, titles and snippets pass `scrub`: tokens and keys masked, the home folder written `~`.
+`--html` and `--md` write a `Wrote <file> (... KB)` note and cannot be combined with `--json`
+(`--json, --html and --md each write the search results; use one.`). A search with no hits still
+writes its message to the file (`No prompt, file path or command in <n> sessions ... matched
+"<query>".`), with no hits table.
 
 ### Activity timeline across agents (`timeline`)
 

@@ -13,9 +13,18 @@
  * A hit is one session and one kind (`prompt`, `file` or `command`): what matched, a snippet
  * around the first match, and how many items of that kind matched. Hits are ranked by that count,
  * then newest. Loading reuses `loadForRow` from `session-list.ts`, the light parse `sessions` uses.
+ *
+ * The same ranked hits can be written as a file to share (`vibe-atlas search <query> --html
+ * <file>` or `--md <file>`): {@link searchHtml} is one self-contained page (inline CSS, no
+ * scripts, nothing loaded, every value escaped, print-friendly — the digest's page shell) and
+ * {@link searchMarkdown} is Markdown. Both render the data {@link searchSessions} already built:
+ * no extra queries. Titles, snippets and the folder pass {@link scrub} (secrets masked, the home
+ * folder written `~`).
  */
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
+import { agentLabel, DIGEST_STYLE, escHtml, htmlDocument, mdCell, mdCode, pluralCount } from "./activity-digest.ts";
 import { buildRecap, redactSecrets, type Agent, type ParsedSession, type Recap, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
 import { codexTitles, editsTitle, loadForRow, shortText, TITLE_MAX } from "./session-list.ts";
 import { scrub } from "./recap-export.ts";
@@ -339,4 +348,147 @@ export function searchText(result: SearchResult): string {
   out.push("");
   out.push("Only prompts, edited file paths and commands are searched; secrets are masked. Recap one: vibe-atlas recap <folder> <#>.");
   return out.join("\n");
+}
+
+// ---------------------------------------------------------------------------------------------
+// A file to share: the ranked hits as Markdown or one self-contained HTML page
+
+/** How the search document is rendered (`--md <file>`, `--html <file>`). */
+export interface SearchDocOptions {
+  /** Vibe Atlas version, for the footer. */
+  version?: string;
+  /** The home folder to write as `~` (default: this user's). */
+  home?: string;
+  /** When the file was made (Unix ms; default now). */
+  now?: number;
+}
+
+/** One self-contained page: the digest's inline stylesheet plus the search metadata and snippet cells. */
+export const SEARCH_STYLE = `${DIGEST_STYLE}
+.meta th{width:8.5em;white-space:nowrap;border-top:1px solid var(--line)}.meta tr:first-child th,.meta tr:first-child td{border-top:0}
+.snippet{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em;word-break:break-word}
+`;
+
+const localDay = (ms: number): string => clock(ms).slice(0, 10);
+
+function searchWho(result: SearchResult): string {
+  return result.agent === "auto" ? "" : ` for ${agentLabel(result.agent)}`;
+}
+
+function searchFolder(result: SearchResult, home: string): string {
+  return result.folder ? scrub(result.folder, home) : "all folders on this machine";
+}
+
+function searchTitle(result: SearchResult, folder: string): string {
+  return `Search for "${result.query}" in ${folder}${searchWho(result)}`;
+}
+
+/** The span of the hits shown, as local days: one day, `A to B`, or `none` when nothing matched. */
+function searchPeriod(result: SearchResult): string {
+  if (result.hits.length === 0) return "none";
+  let first = Infinity;
+  let last = -Infinity;
+  for (const hit of result.hits) {
+    const at = hit.start ?? hit.modified;
+    if (at < first) first = at;
+    if (at > last) last = at;
+  }
+  const from = localDay(first);
+  const to = localDay(last);
+  return from === to ? from : `${from} to ${to}`;
+}
+
+function searchScope(result: SearchResult): string {
+  const bits = [`${pluralCount(result.total, "hit")} in ${pluralCount(result.matched, "session")}`, `${pluralCount(result.sessions, "session")} searched`];
+  if (result.hits.length < result.total) bits.push(`showing the best ${result.hits.length} of ${result.total} hits`);
+  if (result.skipped) bits.push(`skipped ${pluralCount(result.skipped, "transcript")} larger than ${Math.round(MAX_SESSION_BYTES / 1024 / 1024)} MB`);
+  return bits.join(" · ");
+}
+
+function searchEmpty(result: SearchResult, folder: string): string {
+  const where = result.folder
+    ? `${pluralCount(result.sessions, "session")} recorded for ${folder}`
+    : `${pluralCount(result.sessions, "session")} on this machine`;
+  const who = result.agent === "auto" ? "" : ` (${agentLabel(result.agent)} only)`;
+  return `No prompt, file path or command in ${where}${who} matched ${JSON.stringify(result.query)}.`;
+}
+
+function searchFooter(options: SearchDocOptions, html: boolean): string {
+  const date = new Date(options.now ?? Date.now()).toISOString().slice(0, 10);
+  const made = html
+    ? `Made with <code>vibe-atlas search</code>${options.version ? ` ${escHtml(options.version)}` : ""} on ${date}.`
+    : `Made with \`vibe-atlas search\`${options.version ? ` ${options.version}` : ""} on ${date}.`;
+  const privacy = "Only recorded prompts, edited file paths and commands are searched; secrets are masked; the home folder written `~`.";
+  if (!html) return `${made} ${privacy}`;
+  return `${made} ${privacy.replace("`~`", "<code>~</code>")} This file loads nothing and runs no scripts.`;
+}
+
+/**
+ * The search as a Markdown document (`vibe-atlas search <query> --md <file>`): the query, folder,
+ * period and scope, then a table of the ranked hits (time, agent, session, kind, matches, title
+ * and the masked matching snippet), or the no-results message when nothing matched.
+ */
+export function searchMarkdown(result: SearchResult, options: SearchDocOptions = {}): string {
+  const home = options.home ?? os.homedir();
+  const folder = searchFolder(result, home);
+  const title = searchTitle(result, folder);
+  const out: string[] = [`# ${mdCell(title)}`, ""];
+  out.push(`- **Query:** ${mdCode(result.query)}`);
+  out.push(`- **Folder:** ${result.folder ? mdCode(folder) : mdCell(folder)}`);
+  out.push(`- **Period:** ${mdCell(searchPeriod(result))}`);
+  out.push(`- **Agent:** ${result.agent === "auto" ? "all agents" : mdCell(agentLabel(result.agent))}`);
+  out.push(`- **Hits:** ${mdCell(searchScope(result))}`, "");
+  if (result.total === 0) {
+    out.push(mdCell(searchEmpty(result, folder)), "");
+  } else {
+    out.push("## Hits", "", "| # | Time | Agent | Session | Kind | Matches | Title | Snippet |", "|--:|---|---|---|---|--:|---|---|");
+    result.hits.forEach((hit, i) => {
+      const titleText = scrub(hit.title, home);
+      const snippetText = scrub(hit.snippet, home);
+      out.push(
+        `| ${i + 1} | ${mdCell(clock(hit.start ?? hit.modified))} | ${mdCell(agentLabel(hit.agent))} | ${mdCode(hit.session)} | ${hit.kind} | ${hit.matches} | ${mdCell(titleText)} | ${mdCell(snippetText)} |`,
+      );
+    });
+    out.push("");
+  }
+  out.push("---", "", searchFooter(options, false));
+  return `${out.join("\n")}\n`;
+}
+
+/**
+ * The search as one self-contained, script-free, print-friendly HTML page (`vibe-atlas search
+ * <query> --html <file>`): title, the query/folder/period/scope table, then the ranked hits
+ * table, or the no-results message when nothing matched. Uses the digest's page shell: inline
+ * CSS allowed by SHA-256 hash in a CSP (`default-src 'none'`), no scripts, links, images or URLs,
+ * every value escaped.
+ */
+export function searchHtml(result: SearchResult, options: SearchDocOptions = {}): string {
+  const home = options.home ?? os.homedir();
+  const folder = searchFolder(result, home);
+  const title = searchTitle(result, folder);
+  const body: string[] = [`<h1>${escHtml(title)}</h1>`];
+  const meta: [string, string][] = [
+    ["Query", `<code>${escHtml(result.query)}</code>`],
+    ["Folder", result.folder ? `<code>${escHtml(folder)}</code>` : escHtml(folder)],
+    ["Period", escHtml(searchPeriod(result))],
+    ["Agent", result.agent === "auto" ? "all agents" : escHtml(agentLabel(result.agent))],
+    ["Hits", escHtml(searchScope(result))],
+  ];
+  body.push(`<table class="meta"><tbody>\n${meta.map(([key, value]) => `<tr><th>${escHtml(key)}</th><td>${value}</td></tr>`).join("\n")}\n</tbody></table>`);
+  if (result.total === 0) {
+    body.push(`<p class="empty">${escHtml(searchEmpty(result, folder))}</p>`);
+  } else {
+    const rows = result.hits
+      .map((hit, i) => {
+        const titleText = scrub(hit.title, home);
+        const snippetText = scrub(hit.snippet, home);
+        return `<tr><td class="num">${i + 1}</td><td>${escHtml(clock(hit.start ?? hit.modified))}</td><td>${escHtml(agentLabel(hit.agent))}</td><td class="path">${escHtml(hit.session)}</td><td>${escHtml(hit.kind)}</td><td class="num">${hit.matches}</td><td>${escHtml(titleText)}</td><td class="snippet">${escHtml(snippetText)}</td></tr>`;
+      })
+      .join("\n");
+    body.push(
+      `<section aria-labelledby="h-hits"><h2 id="h-hits">Hits</h2><table><thead><tr><th class="num">#</th><th>Time</th><th>Agent</th><th>Session</th><th>Kind</th><th class="num">Matches</th><th>Title</th><th>Snippet</th></tr></thead><tbody>\n${rows}\n</tbody></table></section>`,
+    );
+  }
+  body.push(`<p class="note">${escHtml("Only recorded prompts, edited file paths and commands are searched; secrets are masked and the home folder is written ~.")}</p>`);
+  return htmlDocument(title, body, searchFooter(options, true), { version: options.version, style: SEARCH_STYLE });
 }

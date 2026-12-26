@@ -9,7 +9,8 @@
  *   vibe-atlas recap [dir] [n] what a Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI or Devin CLI session there touched (--open: on the map;
  *                              --export: one HTML file to share)
  *   vibe-atlas sessions [dir]  the folder's agent sessions, newest first (--open: browse them on the map)
- *   vibe-atlas search <query>  find a word across the sessions on this machine (--folder: one folder's)
+ *   vibe-atlas search <query>  find a word across the sessions on this machine (--folder: one folder's;
+ *                              --html, --md: the ranked hits as a file to share)
  *   vibe-atlas export [session-id|latest] [--folder <dir>]  a session's recap or the folder's
  *                              activity overview as Markdown, one HTML file (--html) or JSON (--json)
  *   vibe-atlas files [dir]     the files agents edited most in the folder (--days, --agent, --limit, --json)
@@ -53,7 +54,7 @@ import { ago, AGENT_LABELS, findSessions, nearestSessionFolder, newestSessionFol
 import { replayLine } from "./session-timeline.ts";
 import { codexTitles, listSessions, sessionRow, sessionsText, type SessionList, type SessionRow } from "./session-list.ts";
 import { buildTimeline, timelineText } from "./activity-timeline.ts";
-import { searchSessions, searchText } from "./session-search.ts";
+import { searchHtml, searchMarkdown, searchSessions, searchText } from "./session-search.ts";
 import { buildStats, statsText } from "./activity-stats.ts";
 import { buildHeatmap, DEFAULT_HEATMAP_DAYS, heatmapText } from "./activity-heatmap.ts";
 import { buildFiles, filesText } from "./activity-files.ts";
@@ -200,6 +201,18 @@ async function main(): Promise<void> {
       ...(args.folder !== undefined ? { folder: path.resolve(args.folder) } : {}),
       ...(args.limit !== undefined ? { limit: args.limit } : {}),
     });
+    if (args.htmlFile !== undefined || args.mdFile !== undefined) {
+      // The same ranked hits as a file to share: a self-contained HTML page, or Markdown.
+      const target = path.resolve((args.htmlFile ?? args.mdFile)!);
+      const html = args.htmlFile !== undefined;
+      const body = html ? searchHtml(result, { version: VERSION }) : searchMarkdown(result, { version: VERSION });
+      await fs.writeFile(target, body);
+      const kind = html ? "one self-contained HTML file (inline CSS, no scripts, loads nothing)" : "Markdown";
+      process.stdout.write(
+        `Wrote ${target} (${Math.max(1, Math.round(body.length / 1024))} KB): the search results as ${kind}. Ranked hits with agent, session, time, title and the masked matching snippet; secrets masked; the home folder written ~.\n`,
+      );
+      return;
+    }
     process.stdout.write(args.json ? `${JSON.stringify(result)}\n` : `${searchText(result)}\n`);
     return;
   }

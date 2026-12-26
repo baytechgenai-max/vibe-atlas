@@ -1,9 +1,19 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { searchSessions, searchText, searchTokens, countMatches } from "../src/session-search.ts";
+import { HELP, parseArgs } from "../src/cli.ts";
+import {
+  searchHtml,
+  searchMarkdown,
+  searchSessions,
+  searchText,
+  searchTokens,
+  countMatches,
+  type SearchResult,
+} from "../src/session-search.ts";
 import { createServer } from "../src/server.ts";
 import { AtlasStore } from "../src/store.ts";
 import { removeTempDir } from "./support/tmp.ts";
@@ -19,6 +29,9 @@ const OTHER = path.join(tmp, "other");
 const CONFIG = path.join(tmp, "claude");
 const CODEX = path.join(tmp, "codex");
 const ENV = { CLAUDE_CONFIG_DIR: CONFIG, CODEX_HOME: CODEX };
+/** An empty home for the CLI runs, so no other agent's real sessions can be read. */
+const EMPTY_HOME = path.join(tmp, "empty-home");
+fs.mkdirSync(EMPTY_HOME, { recursive: true });
 const FOLDER = path.join(CONFIG, "projects", REPO.replace(/[^A-Za-z0-9]/g, "-"));
 fs.mkdirSync(FOLDER, { recursive: true });
 fs.mkdirSync(REPO, { recursive: true });
@@ -262,5 +275,272 @@ describe("search_sessions (MCP)", () => {
       if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
       else process.env.CLAUDE_CONFIG_DIR = previous;
     }
+  }, 30_000);
+});
+
+describe("search as a file: Markdown and HTML", () => {
+  const NOW = Date.UTC(2026, 11, 26, 12, 0, 0);
+  const CLI = path.join(import.meta.dir, "..", "src", "index.ts");
+  const CLI_ENV = { ...process.env, CLAUDE_CONFIG_DIR: CONFIG, CODEX_HOME: CODEX, HOME: EMPTY_HOME };
+  const localDay = (ms: number): string => {
+    const d = new Date(ms);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+  const localStamp = (ms: number): string => `${localDay(ms)} ${new Date(ms).toTimeString().slice(0, 5)}`;
+  const periodOf = (result: SearchResult): string => {
+    const times = result.hits.map((h) => h.start ?? h.modified);
+    const from = localDay(Math.min(...times));
+    const to = localDay(Math.max(...times));
+    return from === to ? from : `${from} to ${to}`;
+  };
+
+  test("Markdown and HTML carry the query, folder, period, scope and each ranked hit", async () => {
+    const result = await searchSessions({ query: "login", folder: REPO, env: ENV });
+    const period = periodOf(result);
+    expect(period).toMatch(/^\d{4}-\d{2}-\d{2}( to \d{4}-\d{2}-\d{2})?$/);
+
+    const md = searchMarkdown(result, { version: "9.9.9", home: "/Users/me", now: NOW });
+    expect(md.endsWith("\n")).toBe(true);
+    expect(md.startsWith('# Search for "login" in ')).toBe(true);
+    expect(md).toContain("- **Query:** `login`");
+    expect(md).toContain(`- **Folder:** \`${REPO}\``);
+    expect(md).toContain(`- **Period:** ${period}`);
+    expect(md).toContain("- **Agent:** all agents");
+    expect(md).toContain("- **Hits:** 4 hits in 2 sessions · 3 sessions searched");
+    expect(md).toContain("## Hits");
+    expect(md).toContain("| # | Time | Agent | Session | Kind | Matches | Title | Snippet |");
+    // Ranked order: Codex prompt and file first, then the older Claude Code session.
+    const first = result.hits[0]!;
+    expect(md).toContain(`| 1 | ${localStamp(first.start ?? first.modified)} | Codex | \`${CODEX_ID}\` | prompt | 1 |`);
+    expect(md.indexOf(CODEX_ID)).toBeLessThan(md.indexOf("aaaa1111-login"));
+    expect(md).toContain("refactor the LOGIN screen");
+    expect(md).toContain("| file | 1 |");
+    // The masked matching snippet: the secret is gone in both the text and the snippet.
+    expect(md).toContain("API\\_KEY=\\*\\*\\*");
+    expect(md).not.toContain("sk-live");
+    expect(md).not.toContain("supersecret123456");
+    expect(md).toContain("Made with `vibe-atlas search` 9.9.9 on 2026-12-26.");
+    expect(md).toContain("Only recorded prompts, edited file paths and commands are searched");
+
+    const html = searchHtml(result, { version: "9.9.9", home: "/Users/me", now: NOW });
+    expect(html.startsWith("<!doctype html>")).toBe(true);
+    expect(html).toContain(`<title>Search for &quot;login&quot; in ${REPO}</title>`);
+    expect(html).toContain(`<h1>Search for &quot;login&quot; in ${REPO}</h1>`);
+    expect(html).toContain("<tr><th>Query</th><td><code>login</code></td></tr>");
+    expect(html).toContain(`<tr><th>Folder</th><td><code>${REPO}</code></td></tr>`);
+    expect(html).toContain(`<tr><th>Period</th><td>${period}</td></tr>`);
+    expect(html).toContain("<tr><th>Agent</th><td>all agents</td></tr>");
+    expect(html).toContain("<tr><th>Hits</th><td>4 hits in 2 sessions · 3 sessions searched</td></tr>");
+    expect(html).toContain('<h2 id="h-hits">Hits</h2>');
+    expect(html).toContain("<th>Time</th><th>Agent</th><th>Session</th><th>Kind</th><th class=\"num\">Matches</th><th>Title</th><th>Snippet</th>");
+    expect(html).toContain(`<tr><td class="num">1</td><td>${localStamp(first.start ?? first.modified)}</td><td>Codex</td><td class="path">${CODEX_ID}</td><td>prompt</td><td class="num">1</td>`);
+    expect(html).toContain("refactor the LOGIN screen");
+    expect(html).toContain("API_KEY=***");
+    expect(html).not.toContain("sk-live");
+    expect(html).not.toContain("supersecret123456");
+    expect(html).toContain("Made with <code>vibe-atlas search</code> 9.9.9 on 2026-12-26.");
+    expect(html).toContain("This file loads nothing and runs no scripts.");
+    // Self-contained: CSP allows only the inline stylesheet by hash; nothing external, no scripts.
+    expect(html).toContain("default-src 'none'; style-src 'sha256-");
+    expect(html).toContain("base-uri 'none'");
+    expect(html).toContain('<meta name="referrer" content="no-referrer">');
+    expect(html).not.toMatch(/https?:\/\//i);
+    expect(html).not.toContain("<link");
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("src=");
+    expect(html).not.toContain("url(");
+    expect(html).not.toContain("@import");
+    expect(html).toContain("@media print");
+    expect(html).toContain("@page{margin:16mm}");
+    expect(html).toContain("break-inside:avoid");
+  });
+
+  test("HTML and Markdown escape markup, write the home folder as ~ and mask secrets", () => {
+    const evil: SearchResult = {
+      query: "a<b",
+      agent: "auto",
+      folder: "/Users/me/proj/<script>alert(1)</script>",
+      sessions: 1,
+      matched: 1,
+      total: 1,
+      ms: 1,
+      hits: [
+        {
+          session: "s-1",
+          agent: "claude-code",
+          title: "Fix <script>alert(1)</script> & <b>x</b>",
+          modified: new Date(2026, 11, 20, 10, 0).getTime(),
+          kind: "prompt",
+          text: "t",
+          snippet: "use <img src=x onerror=alert(1)> at /Users/me/secret/a.ts token ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+          matches: 1,
+        },
+      ],
+    };
+    const html = searchHtml(evil, { version: "1.0.0", home: "/Users/me", now: NOW });
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("</script");
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<b>x</b>");
+    expect(html).toContain("Fix &lt;script&gt;alert(1)&lt;/script&gt; &amp; &lt;b&gt;x&lt;/b&gt;");
+    expect(html).toContain("~/proj/&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).toContain("use &lt;img src=x onerror=alert(1)&gt; at ~/secret/a.ts");
+    expect(html).not.toContain("/Users/me");
+    expect(html).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123456789");
+
+    const md = searchMarkdown(evil, { version: "1.0.0", home: "/Users/me", now: NOW });
+    expect(md).toContain("\\~/proj/\\<script\\>alert(1)\\</script\\>");
+    // Raw markup is escaped everywhere except inside the folder's inline code span.
+    expect(md.split("\n").filter((line) => line.includes("<script>"))).toEqual(["- **Folder:** `~/proj/<script>alert(1)</script>`"]);
+    expect(md).toContain("Fix \\<script\\>alert(1)\\</script\\> & \\<b\\>x\\</b\\>");
+    expect(md).toContain("use \\<img src=x onerror=alert(1)\\> at \\~/secret/a.ts");
+    expect(md).not.toContain("/Users/me");
+    expect(md).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123456789");
+    expect(md).toContain("~/secret/a.ts");
+  });
+
+  test("no results: the message goes in the file, no hits table; agent filter and --limit noted", async () => {
+    const none = await searchSessions({ query: "zzyzx", folder: REPO, env: ENV });
+    const md = searchMarkdown(none, { version: "9.9.9", home: "/Users/me", now: NOW });
+    expect(md).toContain("- **Period:** none");
+    expect(md).toContain("- **Hits:** 0 hits in 0 sessions · 3 sessions searched");
+    expect(md).toContain(`No prompt, file path or command in 3 sessions recorded for ${REPO.replace(/[_]/g, "\\_")} matched "zzyzx".`);
+    expect(md).not.toContain("## Hits");
+    expect(md).not.toContain("| # | Time |");
+    expect(md).toContain("Made with `vibe-atlas search`");
+
+    const html = searchHtml(none, { version: "9.9.9", home: "/Users/me", now: NOW });
+    expect(html).toContain('<p class="empty">No prompt, file path or command in 3 sessions recorded for ');
+    expect(html).toContain("matched &quot;zzyzx&quot;.</p>");
+    expect(html).not.toContain('id="h-hits"');
+    expect(html).not.toContain("<th>Time</th>");
+
+    const cursor = await searchSessions({ query: "login", folder: REPO, agent: "cursor", env: ENV });
+    expect(searchHtml(cursor, { home: "/Users/me", now: NOW })).toContain("(Cursor only)");
+    expect(searchMarkdown(cursor, { home: "/Users/me", now: NOW })).toContain("- **Agent:** Cursor");
+
+    const limited = await searchSessions({ query: "login", folder: REPO, env: ENV, limit: 2 });
+    expect(searchMarkdown(limited, { home: "/Users/me", now: NOW })).toContain("- **Hits:** 4 hits in 2 sessions · 3 sessions searched · showing the best 2 of 4 hits");
+    expect(searchHtml(limited, { home: "/Users/me", now: NOW })).toContain("showing the best 2 of 4 hits");
+  });
+
+  test("CLI flags: search --html / --md, conflicts, file-name examples and help", () => {
+    expect(parseArgs(["search", "login", "--folder", ".", "--agent", "codex", "--limit", "5", "--html", "s.html"], {})).toMatchObject({
+      command: "search",
+      query: "login",
+      folder: ".",
+      agent: "codex",
+      limit: 5,
+      htmlFile: "s.html",
+      live: false,
+    });
+    expect(parseArgs(["search", "login", "--md", "s.md"], {})).toMatchObject({ command: "search", mdFile: "s.md" });
+    const jsonOnly = parseArgs(["search", "login", "--json"], {});
+    expect(jsonOnly).toMatchObject({ command: "search", query: "login", json: true });
+    expect(jsonOnly.htmlFile).toBeUndefined();
+    expect(jsonOnly.mdFile).toBeUndefined();
+    expect(() => parseArgs(["search", "login", "--html", "a.html", "--md", "a.md"], {})).toThrow("give one of --html and --md, once.");
+    expect(() => parseArgs(["search", "login", "--html", "a.html", "--json"], {})).toThrow("--json, --html and --md each write the search results; use one.");
+    expect(() => parseArgs(["search", "login", "--md", "a.md", "--json"], {})).toThrow("--json, --html and --md each write the search results; use one.");
+    expect(() => parseArgs(["search", "login", "--html"], {})).toThrow("--html needs a file name, such as search.html.");
+    expect(() => parseArgs(["search", "login", "--md"], {})).toThrow("--md needs a file name, such as search.md.");
+    expect(() => parseArgs(["digest", "some/dir", "--html"], {})).toThrow("--html needs a file name, such as digest.html.");
+    expect(() => parseArgs(["agents", "--html", "x.html"], {})).toThrow("--html and --md apply only to export, digest, report and search.");
+    expect(HELP).toContain("vibe-atlas search <query>");
+    expect(HELP).toContain("--html <file> or --md <file>");
+    expect(HELP).toContain("save the ranked results as one");
+    expect(HELP).toContain("the home folder is written ~");
+  });
+
+  test("CLI: search --md and --html write the ranked hits; --json still works", () => {
+    const outHtml = path.join(tmp, "search-out.html");
+    const outMd = path.join(tmp, "search-out.md");
+    const note = execFileSync(process.execPath, [CLI, "search", "login", "--folder", REPO, "--html", outHtml], { env: CLI_ENV, encoding: "utf8" });
+    expect(note).toContain(`Wrote ${outHtml}`);
+    expect(note).toContain("one self-contained HTML file");
+    expect(note).toContain("the home folder written ~");
+    const html = fs.readFileSync(outHtml, "utf8");
+    expect(html).toContain("Search for &quot;login&quot; in ");
+    expect(html).toContain("<tr><th>Query</th><td><code>login</code></td></tr>");
+    expect(html).toContain("refactor the LOGIN screen");
+    expect(html).toContain(CODEX_ID);
+    expect(html).toContain("aaaa1111-login");
+    expect(html).toContain("Codex");
+    expect(html).toContain("Claude Code");
+    expect(html).toContain("API_KEY=***");
+    expect(html).not.toContain("<script");
+    expect(html).not.toMatch(/https?:\/\//i);
+    expect(html).not.toContain("sk-live");
+    expect(html).not.toContain("supersecret123456");
+
+    const noteMd = execFileSync(process.execPath, [CLI, "search", "login", "--folder", REPO, "--md", outMd], { env: CLI_ENV, encoding: "utf8" });
+    expect(noteMd).toContain(`Wrote ${outMd}`);
+    expect(noteMd).toContain("as Markdown");
+    const md = fs.readFileSync(outMd, "utf8");
+    expect(md).toContain('# Search for "login" in ');
+    expect(md).toContain("- **Query:** `login`");
+    expect(md).toContain("## Hits");
+    expect(md).toContain("refactor the LOGIN screen");
+    expect(md).toContain(CODEX_ID);
+    expect(md).toContain("aaaa1111-login");
+    expect(md).not.toContain("sk-live");
+    expect(md).not.toContain("supersecret123456");
+
+    // --json keeps printing the ranked hits; it cannot come along with --html or --md.
+    const json = JSON.parse(execFileSync(process.execPath, [CLI, "search", "login", "--folder", REPO, "--json", "--limit", "1"], { env: CLI_ENV, encoding: "utf8" }));
+    expect(json).toMatchObject({ query: "login", sessions: 3, matched: 2, total: 4 });
+    expect(json.hits).toHaveLength(1);
+    const bad = spawnSync(process.execPath, [CLI, "search", "login", "--folder", REPO, "--html", path.join(tmp, "bad.html"), "--json"], { env: CLI_ENV, encoding: "utf8" });
+    expect(bad.status).not.toBe(0);
+    expect(bad.stderr).toContain("--json, --html and --md each write the search results; use one.");
+    expect(fs.existsSync(path.join(tmp, "bad.html"))).toBe(false);
+  }, 30_000);
+
+  test("CLI: no results writes the message to the --html and --md files", () => {
+    const outHtml = path.join(tmp, "search-empty.html");
+    const outMd = path.join(tmp, "search-empty.md");
+    execFileSync(process.execPath, [CLI, "search", "zzyzx", "--folder", REPO, "--html", outHtml], { env: CLI_ENV, encoding: "utf8" });
+    execFileSync(process.execPath, [CLI, "search", "zzyzx", "--folder", REPO, "--md", outMd], { env: CLI_ENV, encoding: "utf8" });
+    const html = fs.readFileSync(outHtml, "utf8");
+    expect(html).toContain("No prompt, file path or command in 3 sessions recorded for ");
+    expect(html).toContain("matched &quot;zzyzx&quot;.</p>");
+    expect(html).not.toContain('id="h-hits"');
+    const md = fs.readFileSync(outMd, "utf8");
+    expect(md).toContain('matched "zzyzx".');
+    expect(md).not.toContain("## Hits");
+  }, 30_000);
+
+  test("CLI: a <script> in a session's folder, prompt and file path is escaped in the written files", () => {
+    const repo = path.join(tmp, "xss-<script>");
+    const config = path.join(tmp, "xss-claude");
+    const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(tmp, "xss-codex"), HOME: EMPTY_HOME };
+    fs.mkdirSync(repo, { recursive: true });
+    const folder = path.join(config, "projects", repo.replace(/[^A-Za-z0-9]/g, "-"));
+    fs.mkdirSync(folder, { recursive: true });
+    const sid = "cccc3333-xss";
+    const lines = [
+      JSON.stringify({ type: "user", cwd: repo, sessionId: sid, timestamp: "2026-12-22T10:00:00.000Z", message: { role: "user", content: "fix <script>alert(1)</script> login" } }),
+      JSON.stringify({ cwd: repo, sessionId: sid, timestamp: "2026-12-22T10:01:00.000Z", type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "t9", name: "Edit", input: { file_path: path.join(repo, "src/<img src=x>/login.ts") } }] } }),
+      JSON.stringify({ cwd: repo, sessionId: sid, timestamp: "2026-12-22T10:01:00.000Z", type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t9", content: "ok" }] }, toolUseResult: { structuredPatch: [{ lines: ["+a", "-b"] }] } }),
+    ];
+    fs.writeFileSync(path.join(folder, `${sid}.jsonl`), lines.join("\n") + "\n");
+    const outHtml = path.join(tmp, "xss-search.html");
+    const outMd = path.join(tmp, "xss-search.md");
+    execFileSync(process.execPath, [CLI, "search", "login", "--folder", repo, "--html", outHtml], { env, encoding: "utf8" });
+    execFileSync(process.execPath, [CLI, "search", "login", "--folder", repo, "--md", outMd], { env, encoding: "utf8" });
+
+    const html = fs.readFileSync(outHtml, "utf8");
+    expect(html).toContain("xss-&lt;script&gt;");
+    expect(html).toContain("fix &lt;script&gt;alert(1)&lt;/script&gt; login");
+    expect(html).toContain("src/&lt;img src=x&gt;/login.ts");
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("<img");
+    expect(html).not.toMatch(/https?:\/\//i);
+
+    const md = fs.readFileSync(outMd, "utf8");
+    expect(md).toContain("xss-\\<script\\>");
+    expect(md).toContain("fix \\<script\\>alert(1)\\</script\\> login");
+    expect(md).toContain("src/\\<img src=x\\>/login.ts");
   }, 30_000);
 });

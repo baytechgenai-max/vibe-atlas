@@ -424,8 +424,8 @@ describe("CLI flags: export [session-id|latest] [--folder DIR] [--agent A] [--ht
     expect(() => parseArgs(["export", "--md"], {})).toThrow("--md needs a file name");
     expect(() => parseArgs(["export", "a", "b"], {})).toThrow("unexpected argument b");
     expect(() => parseArgs(["export", "latest", "--session", "x"], {})).toThrow("give the session once");
-    expect(() => parseArgs(["recap", "--html", "x.html"], {})).toThrow("--html and --md apply only to export, digest and report.");
-    expect(() => parseArgs(["sessions", "--md", "x.md"], {})).toThrow("--html and --md apply only to export, digest and report.");
+    expect(() => parseArgs(["recap", "--html", "x.html"], {})).toThrow("--html and --md apply only to export, digest, report and search.");
+    expect(() => parseArgs(["sessions", "--md", "x.md"], {})).toThrow("--html and --md apply only to export, digest, report and search.");
     expect(() => parseArgs(["export", "--export", "x.html"], {})).toThrow("apply only to recap");
     expect(() => parseArgs(["export", "--markdown"], {})).toThrow("apply only to recap");
     expect(() => parseArgs(["export", "--git"], {})).toThrow("apply only to recap");

@@ -22,9 +22,9 @@ export interface CliOptions {
   all?: boolean;
   /** `recap --export <file>`: also write the recap as one self-contained HTML file (`.md`: GitHub Markdown). */
   exportFile?: string;
-  /** `export --html <file>` / `digest --html <file>` / `report --html <file>`: write the document as one self-contained HTML file (inline CSS, no scripts, loads nothing). */
+  /** `export --html <file>` / `digest --html <file>` / `report --html <file>` / `search --html <file>`: write the document as one self-contained HTML file (inline CSS, no scripts, loads nothing). */
   htmlFile?: string;
-  /** `export --md <file>` / `digest --md <file>` / `report --md <file>`: write the document as Markdown (for export and report, Markdown to stdout is the default). */
+  /** `export --md <file>` / `digest --md <file>` / `report --md <file>` / `search --md <file>`: write the document as Markdown (for export and report, Markdown to stdout is the default). */
   mdFile?: string;
   /** `recap --markdown`: print the review as GitHub Markdown (for a pull request) instead of the text recap. */
   markdown?: boolean;
@@ -126,7 +126,13 @@ Usage:
                                   file bodies. Hits are ranked by matches, then newest: session
                                   id, agent, title and time, kind (prompt | file | command), the
                                   matching text with a short snippet, and how many matches.
-                                  --limit <n> (default 20), --json, --agent <name>, --folder <dir>
+                                  --limit <n> (default 20), --json, --agent <name>, --folder <dir>,
+                                  --html <file> or --md <file> to save the ranked results as one
+                                  file to share (query, folder, period and one row per hit with
+                                  agent, session, time, title and the masked matching snippet;
+                                  --html is one self-contained page: inline CSS, no scripts, loads
+                                  nothing; the home folder is written ~); --json still prints the
+                                  same data (one of --html, --md and --json)
   vibe-atlas stats [dir]          per-agent activity totals for a folder: sessions, prompts, files
                                   changed, commands, active days, first and last activity and
                                   average session length, with a totals line and the busiest agent
@@ -551,7 +557,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--html":
       case "--md": {
         const value = argv[++i];
-        const example = argv[0] === "digest" ? "digest" : argv[0] === "report" ? "report" : "export";
+        const example = argv[0] === "digest" ? "digest" : argv[0] === "report" ? "report" : argv[0] === "search" ? "search" : "export";
         if (!value || value.startsWith("--")) throw new UsageError(`${arg} needs a file name, such as ${example}.${arg === "--html" ? "html" : "md"}.`);
         if (arg === "--html") options.htmlFile = value;
         else options.mdFile = value;
@@ -752,7 +758,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   } else if (command === "search") {
     options.command = command;
     const rest = positional.slice(1);
-    if (rest.length === 0) throw new UsageError("search needs a word to look for: vibe-atlas search <query> [--folder <dir>] [--agent <name>] [--limit <n>] [--json].");
+    if (rest.length === 0) throw new UsageError("search needs a word to look for: vibe-atlas search <query> [--folder <dir>] [--agent <name>] [--limit <n>] [--html <file>|--md <file>] [--json].");
     if (rest.length > 1) throw new UsageError(`unexpected argument ${rest[1]}.`);
     if (rest[0]!.trim() === "") throw new UsageError("search needs a word to look for.");
     options.query = rest[0];
@@ -805,17 +811,20 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   } else if ((options.session !== undefined || options.git || options.exportFile !== undefined || options.markdown) && options.command !== "recap") {
     throw new UsageError("--session, --git, --since, --base, --head, --export and --markdown apply only to recap.");
   }
-  if ((options.htmlFile !== undefined || options.mdFile !== undefined) && options.command !== "export" && options.command !== "digest" && options.command !== "report") {
-    throw new UsageError("--html and --md apply only to export, digest and report.");
+  if ((options.htmlFile !== undefined || options.mdFile !== undefined) && options.command !== "export" && options.command !== "digest" && options.command !== "report" && options.command !== "search") {
+    throw new UsageError("--html and --md apply only to export, digest, report and search.");
   }
   if (options.htmlFile !== undefined && options.mdFile !== undefined) throw new UsageError("give one of --html and --md, once.");
-  // `export --json` still prints the document after writing the file; the digest's and the
-  // report's files are the whole output, so --json cannot come along.
+  // `export --json` still prints the document after writing the file; the digest's, the
+  // report's and the search's files are the whole output, so --json cannot come along.
   if (options.command === "digest" && options.json && (options.htmlFile !== undefined || options.mdFile !== undefined)) {
     throw new UsageError("--json, --html and --md each write the digest; use one.");
   }
   if (options.command === "report" && options.json && (options.htmlFile !== undefined || options.mdFile !== undefined)) {
     throw new UsageError("--json, --html and --md each write the report; use one.");
+  }
+  if (options.command === "search" && options.json && (options.htmlFile !== undefined || options.mdFile !== undefined)) {
+    throw new UsageError("--json, --html and --md each write the search results; use one.");
   }
   if (options.head !== undefined && options.base === undefined) throw new UsageError("--head needs --base: the pull request's commits are base..head.");
   if (options.base !== undefined && options.since !== undefined) throw new UsageError("--base reads a range of commits and --since a time window; use one.");

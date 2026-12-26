@@ -373,8 +373,14 @@ footer{margin-top:18pt}
 
 export const sha256 = (text: string): string => `'sha256-${createHash("sha256").update(text, "utf8").digest("base64")}'`;
 
-function digestHtmlPage(title: string, body: string[], options: DigestRenderOptions, digest: ActivityDigest): string {
-  const csp = `default-src 'none'; style-src ${sha256(DIGEST_STYLE)}; base-uri 'none'; form-action 'none'`;
+/**
+ * One self-contained page shell shared by the documents that ship a `--html <file>` (digest,
+ * report, search): inline CSS only (`style`, the digest's by default) allowed by its SHA-256 hash
+ * in a Content-Security-Policy that blocks everything else; no scripts, links, images or URLs.
+ */
+export function htmlDocument(title: string, body: string[], footer: string, options: { version?: string; style?: string } = {}): string {
+  const style = options.style ?? DIGEST_STYLE;
+  const csp = `default-src 'none'; style-src ${sha256(style)}; base-uri 'none'; form-action 'none'`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -384,16 +390,20 @@ function digestHtmlPage(title: string, body: string[], options: DigestRenderOpti
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="vibe-atlas${options.version ? ` ${escHtml(options.version)}` : ""}">
 <title>${escHtml(title)}</title>
-<style>${DIGEST_STYLE}</style>
+<style>${style}</style>
 </head>
 <body>
 <main>
 ${body.filter(Boolean).join("\n")}
-<footer>${digestFooter(options.version, digest, true)}</footer>
+<footer>${footer}</footer>
 </main>
 </body>
 </html>
 `;
+}
+
+function digestHtmlPage(title: string, body: string[], options: DigestRenderOptions, digest: ActivityDigest): string {
+  return htmlDocument(title, body, digestFooter(options.version, digest, true), { version: options.version, style: DIGEST_STYLE });
 }
 
 /**
