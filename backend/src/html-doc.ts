@@ -23,18 +23,33 @@ export function mdCell(text: string): string {
   return text.replace(/\s*[\r\n]+\s*/g, " ").replace(/[\\`*_[\]<>|#~]/g, (c) => `\\${c}`);
 }
 
-/** A path as inline code, safe in a table cell (GFM needs `\|` even inside code). */
-export function mdCode(text: string): string {
-  const clean = text.replace(/\s*[\r\n]+\s*/g, " ").replace(/\|/g, "\\|");
+/** One inline code span for `clean` (already on one line): a fence longer than every backtick run, padded as GFM expects. */
+function mdCodeSpan(clean: string): string {
   if (clean === "") return "` `"; // an empty code span, not two stray backticks
   // A backtick string as long as the fence would close the span early (`a``b` must not sit in a
   // two-backtick span): fence with one more backtick than the longest run in the text, and pad
-  // with spaces when the fence is longer than one (or the text starts or ends with a backtick),
-  // as GFM strips one leading and trailing space when both are there.
+  // with spaces when the fence is longer than one, the text starts or ends with a backtick, or it
+  // both starts and ends with a space (not all spaces): GFM strips one leading and trailing space
+  // when both are there and the content is not all spaces, so the padding is what keeps them.
   const longest = Math.max(0, ...(clean.match(/`+/g) ?? []).map((run) => run.length));
   const fence = "`".repeat(longest + 1);
-  const pad = fence.length > 1 || clean.startsWith("`") || clean.endsWith("`") ? " " : "";
+  const spacedEdges = clean.startsWith(" ") && clean.endsWith(" ") && clean.trim() !== "";
+  const pad = fence.length > 1 || clean.startsWith("`") || clean.endsWith("`") || spacedEdges ? " " : "";
   return `${fence}${pad}${clean}${pad}${fence}`;
+}
+
+/** A path as inline code, safe in a table cell (GFM needs `\|` even inside code). */
+export function mdCode(text: string): string {
+  return mdCodeSpan(text.replace(/\s*[\r\n]+\s*/g, " ").replace(/\|/g, "\\|"));
+}
+
+/**
+ * A path as inline code outside a table (a paragraph or bullet): a pipe needs no escape there,
+ * and GFM only removes the `\|` escape inside table cells, so escaping it here would show a
+ * backslash before every pipe.
+ */
+export function mdCodeInline(text: string): string {
+  return mdCodeSpan(text.replace(/\s*[\r\n]+\s*/g, " "));
 }
 
 // One self-contained page: inline CSS only, allowed by SHA-256 hash in a Content-Security-Policy

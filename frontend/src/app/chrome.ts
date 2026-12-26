@@ -10,7 +10,6 @@ import type { SettingsControl } from "./controller.ts";
 import { breadcrumbChain, languageIndexOf, shownHighlights, subtreeStats } from "./selectors.ts";
 import { noticeLines, planChrome } from "./chrome-plan.ts";
 import { describeHit } from "./describe.ts";
-import { num } from "../core/format.ts";
 import type { PollPlan } from "./poll-policy.ts";
 import { healthText, liveAction } from "../core/live-health.ts";
 import { scanNotes } from "../../../backend/src/scan-notes.ts";
@@ -27,6 +26,7 @@ import { el, withPreservedFocus } from "./dom.ts";
 import { createHover } from "./hover.ts";
 import { createPanelHost } from "./panel-host.ts";
 import { wireToolbar } from "./toolbar.ts";
+import { languageFilterAnnouncement } from "./live-text.ts";
 
 export interface ChromeActions {
   zoom(path: string): void;
@@ -86,14 +86,8 @@ export function createChrome(deps: ChromeDeps): Chrome {
     onLanguage(name) {
       settings.patch({ filters: { query: settings.get().filters.query, language: name } }, "user");
       // Settings apply synchronously; the rebuilt chips carry aria-pressed, and the live region
-      // says what the filter left on screen ("1 file matches").
-      if (!name) {
-        deps.announce("Showing all files.");
-        return;
-      }
-      const matches = subtreeStats(store.get()).matches;
-      const count = matches === 0 ? "no files match" : `${num(matches)} ${matches === 1 ? "file matches" : "files match"}`;
-      deps.announce(`Showing only ${name}: ${count}.`);
+      // says what the filter left on screen ("1 file matches", or the search query still applied).
+      deps.announce(languageFilterAnnouncement(name, settings.get().filters.query, subtreeStats(store.get()).matches));
     },
     onFocus: actions.focusPath,
   });

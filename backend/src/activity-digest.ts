@@ -24,7 +24,7 @@ import os from "node:os";
 import path from "node:path";
 import { buildStats, type AgentStats, type StatsTotals } from "./activity-stats.ts";
 import { intervalOf, localDay, timeRange } from "./activity-timeline.ts";
-import { agentLabel, DIGEST_STYLE, escHtml, htmlDocument, mdCell, mdCode, pluralCount } from "./html-doc.ts";
+import { agentLabel, DIGEST_STYLE, escHtml, htmlDocument, mdCell, mdCode, mdCodeInline, pluralCount } from "./html-doc.ts";
 import { scrub } from "./recap-export.ts";
 import { AGENT_SHORT } from "./session-list.ts";
 import type { Agent } from "./session-recap.ts";
@@ -32,7 +32,7 @@ import type { SessionRow } from "./types.ts";
 
 // The page shell and escaping helpers live in `html-doc.ts`; re-exported here so the documents
 // that already import them from the digest (report, search) keep one import site.
-export { agentLabel, DIGEST_STYLE, escHtml, htmlDocument, mdCell, mdCode, pluralCount, sha256 } from "./html-doc.ts";
+export { agentLabel, DIGEST_STYLE, escHtml, htmlDocument, mdCell, mdCode, mdCodeInline, pluralCount, sha256 } from "./html-doc.ts";
 
 export type DigestAgent = SessionRow["agent"];
 
@@ -313,7 +313,7 @@ export function digestMarkdown(digest: ActivityDigest, folderName?: string, opti
         out.push(`| ${mdCell(timeRange(s))} | ${mdCell(agentLabel(s.agent))} | ${prompts} | ${s.filesChanged} | ${s.commands} | ${mdCell(scrub(s.title, home))} |`);
       }
       out.push("");
-      out.push(`Files touched: ${day.files.length > 0 ? day.files.map((f) => mdCode(scrub(f, home))).join(", ") : "-"}`, "");
+      out.push(`Files touched: ${day.files.length > 0 ? day.files.map((f) => mdCodeInline(scrub(f, home))).join(", ") : "-"}`, "");
     }
     out.push("## Totals by agent", "", "| Agent | Sessions | Prompts | Files changed | Commands | Active days |", "|---|--:|--:|--:|--:|--:|");
     for (const a of digest.agents) {

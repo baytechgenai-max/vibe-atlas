@@ -108,6 +108,33 @@ describe("Escape closes the innermost layer first", () => {
   test("at the top level with nothing open or filtered, Escape does nothing", () => {
     expect(escapeStep({ ...base, hasCurrentPath: false })).toBeNull();
   });
+
+  test("all 16 combinations of settings dialog, details panel, filter and folder follow the ladder (round 41)", () => {
+    // The innermost layer wins: popover > panel > filters > up; null only when nothing is open.
+    for (const popoverOpen of [false, true]) {
+      for (const panelOpen of [false, true]) {
+        for (const hasFilters of [false, true]) {
+          for (const hasCurrentPath of [false, true]) {
+            const state = { popoverOpen, panelOpen, hasFilters, hasCurrentPath };
+            const want = popoverOpen ? "popover" : panelOpen ? "panel" : hasFilters ? "filters" : hasCurrentPath ? "up" : null;
+            expect(escapeStep(state), JSON.stringify(state)).toBe(want);
+          }
+        }
+      }
+    }
+    // The stacks a keyboard user meets, spelled out: settings on top of a panel and a filter,
+    // then the panel, then the filter, then the folder above.
+    const stack = { popoverOpen: true, panelOpen: true, hasFilters: true, hasCurrentPath: true };
+    expect(escapeStep(stack)).toBe("popover");
+    expect(escapeStep({ ...stack, popoverOpen: false })).toBe("panel");
+    expect(escapeStep({ ...stack, popoverOpen: false, panelOpen: false })).toBe("filters");
+    expect(escapeStep({ ...stack, popoverOpen: false, panelOpen: false, hasFilters: false })).toBe("up");
+    expect(escapeStep({ ...stack, popoverOpen: false, panelOpen: false, hasFilters: false, hasCurrentPath: false })).toBeNull();
+    // A panel at the root with no filter still closes before anything else (and never "up").
+    expect(escapeStep({ popoverOpen: false, panelOpen: true, hasFilters: false, hasCurrentPath: false })).toBe("panel");
+    // A filter at the root clears before any zoom-out attempt.
+    expect(escapeStep({ popoverOpen: false, panelOpen: false, hasFilters: true, hasCurrentPath: false })).toBe("filters");
+  });
 });
 
 /**

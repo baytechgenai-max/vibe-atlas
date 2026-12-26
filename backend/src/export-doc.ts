@@ -22,6 +22,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AgentStats, ActivityStats, StatsAgent, StatsTotals } from "./activity-stats.ts";
 import { intervalOf } from "./activity-timeline.ts";
+import { mdCell, mdCode, mdCodeInline } from "./html-doc.ts";
 import { AGENT, scrub, sharedPaths, sharedReview, STATUS_WORDS } from "./recap-export.ts";
 import { reviewCounts, type ReviewStatus } from "./session-review.ts";
 import { commitsText, CONTINUE_LIMITS, CURSOR_LIMITS, type Agent, type Recap, type RecapFile } from "./session-recap.ts";
@@ -217,18 +218,6 @@ function duration(ms: number): string {
   if (minutes < 1) return "under a minute";
   if (minutes < 60) return `${minutes} min`;
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
-
-/** Text safe in a Markdown table cell or heading: no newline, HTML and emphasis characters escaped. */
-function mdCell(text: string): string {
-  return text.replace(/\s*\n\s*/g, " ").replace(/[\\`*_[\]<>|#~]/g, (c) => `\\${c}`);
-}
-
-/** A path as inline code, safe in a table cell (GFM needs `\|` even inside code). */
-function mdCode(text: string): string {
-  const clean = text.replace(/\s*\n\s*/g, " ").replace(/\|/g, "\\|");
-  const fence = clean.includes("`") ? "``" : "`";
-  return `${fence}${fence === "``" ? " " : ""}${clean}${fence === "``" ? " " : ""}${fence}`;
 }
 
 function folderOf(root: string, home: string): string {
@@ -468,7 +457,7 @@ function sessionMarkdown(doc: SessionExport, options: RenderOptions): string {
   if (doc.worthALook.length > 0) {
     out.push(`## Worth a look (${doc.worthALook.length})`, "");
     for (const f of doc.worthALook) {
-      out.push(f.kind === "file" ? `- ${mdCode(f.path ?? "")} (${mdCell(f.reason)})` : `- ${plural(f.count ?? 1, "command")}: ${mdCell(f.reason)}`);
+      out.push(f.kind === "file" ? `- ${mdCodeInline(f.path ?? "")} (${mdCell(f.reason)})` : `- ${plural(f.count ?? 1, "command")}: ${mdCell(f.reason)}`);
     }
     out.push("");
   }

@@ -24,7 +24,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { agentLabel, DIGEST_STYLE, escHtml, htmlDocument, mdCell, mdCode, pluralCount } from "./activity-digest.ts";
+import { agentLabel, DIGEST_STYLE, escHtml, htmlDocument, mdCell, mdCode, mdCodeInline, pluralCount } from "./activity-digest.ts";
 import { buildRecap, redactSecrets, type Agent, type ParsedSession, type Recap, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
 import { codexTitles, editsTitle, loadForRow, shortText, sliceText, TITLE_MAX } from "./session-list.ts";
 import { scrub } from "./recap-export.ts";
@@ -449,8 +449,8 @@ export function searchMarkdown(result: SearchResult, options: SearchDocOptions =
   const folder = searchFolder(result, home);
   const title = searchTitle(result, folder);
   const out: string[] = [`# ${mdCell(title)}`, ""];
-  out.push(`- **Query:** ${mdCode(result.query)}`);
-  out.push(`- **Folder:** ${result.folder ? mdCode(folder) : mdCell(folder)}`);
+  out.push(`- **Query:** ${mdCodeInline(result.query)}`);
+  out.push(`- **Folder:** ${result.folder ? mdCodeInline(folder) : mdCell(folder)}`);
   out.push(`- **Period:** ${mdCell(searchPeriod(result))}`);
   out.push(`- **Agent:** ${result.agent === "auto" ? "all agents" : mdCell(agentLabel(result.agent))}`);
   out.push(`- **Hits:** ${mdCell(searchScope(result))}`, "");

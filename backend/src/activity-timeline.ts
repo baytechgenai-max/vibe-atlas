@@ -21,7 +21,7 @@
  */
 import os from "node:os";
 import path from "node:path";
-import { agentLabel, DIGEST_STYLE, escHtml, htmlDocument, mdCell, mdCode, pluralCount } from "./html-doc.ts";
+import { agentLabel, DIGEST_STYLE, escHtml, htmlDocument, mdCell, mdCodeInline, pluralCount } from "./html-doc.ts";
 import { scrub } from "./recap-export.ts";
 import { AGENT_SHORT } from "./session-list.ts";
 import type { Agent } from "./session-recap.ts";
@@ -322,7 +322,7 @@ export function timelineMarkdown(timeline: ActivityTimeline, folderName?: string
       }
       out.push("");
       const files = day.files ?? [];
-      out.push(`Files touched: ${files.length > 0 ? files.map((f) => mdCode(scrub(f, home))).join(", ") : "-"}`, "");
+      out.push(`Files touched: ${files.length > 0 ? files.map((f) => mdCodeInline(scrub(f, home))).join(", ") : "-"}`, "");
     }
     out.push(mdCell(TIMELINE_NOTE_FILES), "", mdCell(TIMELINE_NOTE_OVERLAP), "");
   }

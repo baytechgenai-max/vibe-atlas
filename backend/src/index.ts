@@ -301,7 +301,9 @@ async function main(): Promise<void> {
       let real = await fs.realpath(base).catch(() => base);
       let roots = [...new Set([base, real])];
       let found = await findSessions(roots, "auto");
-      if (found.length === 0 && !isSessionPath(refA) && !isSessionPath(refB)) {
+      // Only two transcript paths can do without a folder's session list; an id (or a number, or
+      // latest) beside a path still needs the nearest folder above with sessions.
+      if (found.length === 0 && !(isSessionPath(refA) && isSessionPath(refB))) {
         const above = await nearestSessionFolder(base, "auto");
         if (above) {
           process.stderr.write(`No session was started in ${path.basename(base)}; using the nearest folder above with sessions: ${above}\n`);
