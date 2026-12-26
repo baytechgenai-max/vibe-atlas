@@ -246,9 +246,9 @@ describe("projects: parsing and help", () => {
     expect(() => parseArgs(["projects", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
     expect(() => parseArgs(["projects", "--open"], {})).toThrow("--open applies only to recap and sessions.");
     expect(() => parseArgs(["projects", "--min-agents", "2"], {})).toThrow("--min-agents applies only to overlaps.");
-    expect(() => parseArgs(["projects", "--html", "x.html"], {})).toThrow("--html and --md apply only to export, digest, report, search and timeline.");
+    expect(() => parseArgs(["projects", "--html", "x.html"], {})).toThrow("--html and --md apply only to export, digest, report, search, timeline and weekly.");
     expect(() => parseArgs(["projects", "--session", "x"], {})).toThrow(UsageError);
-    expect(() => parseArgs(["agents", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands and projects.");
+    expect(() => parseArgs(["agents", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands, weekly and projects.");
     expect(parseArgs(["agents"], {}).command).toBe("agents");
     expect(HELP).toContain("vibe-atlas projects [--days N] [--agent A] [--limit N] [--json]");
     expect(HELP).toContain("which folders your agents worked in, ranked");

@@ -4,7 +4,7 @@
 import { parseSince } from "./session-recap.ts";
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "heatmap" | "files" | "file-history" | "commands" | "overlaps" | "export" | "digest" | "report" | "compare" | "compare-folders" | "compare-agents" | "agents" | "projects" | "doctor" | "setup";
+  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "heatmap" | "files" | "file-history" | "commands" | "overlaps" | "export" | "digest" | "report" | "weekly" | "compare" | "compare-folders" | "compare-agents" | "agents" | "projects" | "doctor" | "setup";
   /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). `export`: the same, or undefined for the folder's activity overview. */
   session?: string;
   /** `compare <A> <B>`: the two sessions to compare (numbers from `sessions`, ids, id prefixes or transcript paths). */
@@ -23,9 +23,9 @@ export interface CliOptions {
   all?: boolean;
   /** `recap --export <file>`: also write the recap as one self-contained HTML file (`.md`: GitHub Markdown). */
   exportFile?: string;
-  /** `export --html <file>` / `digest --html <file>` / `report --html <file>` / `search --html <file>` / `timeline --html <file>`: write the document as one self-contained HTML file (inline CSS, no scripts, loads nothing). */
+  /** `export --html <file>` / `digest --html <file>` / `report --html <file>` / `search --html <file>` / `timeline --html <file>` / `weekly --html <file>`: write the document as one self-contained HTML file (inline CSS, no scripts, loads nothing). */
   htmlFile?: string;
-  /** `export --md <file>` / `digest --md <file>` / `report --md <file>` / `search --md <file>` / `timeline --md <file>`: write the document as Markdown (for export and report, Markdown to stdout is the default). */
+  /** `export --md <file>` / `digest --md <file>` / `report --md <file>` / `search --md <file>` / `timeline --md <file>` / `weekly --md <file>`: write the document as Markdown (for export and report, Markdown to stdout is the default). */
   mdFile?: string;
   /** `recap --markdown`: print the review as GitHub Markdown (for a pull request) instead of the text recap. */
   markdown?: boolean;
@@ -33,7 +33,7 @@ export interface CliOptions {
   prompts?: boolean;
   /** `sessions --limit <n>` / `--all` (Infinity): how many rows; `search`: how many hits; `files` / `commands` / `projects`: how many rows (files, programs, folders). */
   limit?: number;
-  /** `timeline` / `stats` / `heatmap` / `files` / `commands` / `digest` / `report` / `overlaps` / `compare-folders` / `compare-agents` / `projects` `--days <n>`: only sessions that were running in the last N days (default for `digest`: 7; for `heatmap`, `report`, `overlaps`, `compare-folders`, `commands`, `compare-agents` and `projects`: 30). */
+  /** `timeline` / `stats` / `heatmap` / `files` / `commands` / `digest` / `report` / `weekly` / `overlaps` / `compare-folders` / `compare-agents` / `projects` `--days <n>`: only sessions that were running in the last N days (default for `digest` and `weekly`: 7; for `heatmap`, `report`, `overlaps`, `compare-folders`, `commands`, `compare-agents` and `projects`: 30). */
   days?: number;
   /** `overlaps --min-agents <n>`: only files touched by at least N different agents (2-10, default 2). */
   minAgents?: number;
@@ -197,6 +197,16 @@ Usage:
                                   and --json). Counts, times, titles and file paths only: no
                                   prompts, file contents or command lines; secrets masked; the
                                   home folder written ~
+  vibe-atlas weekly [dir]         this week at a glance (the last 7 days, or --days N): sessions
+                                  per day, agents seen, files touched, the top commands and the
+                                  week's highlights (busiest day, weekday and hour, busiest
+                                  agent, top command and file, longest session); --days N,
+                                  --agent ..., --json; --html <file> or --md <file> writes the
+                                  summary as one self-contained page to open (inline CSS, no
+                                  scripts, loads nothing, print-friendly) or as Markdown.
+                                  Counts, times, file paths, program names and masked examples
+                                  only: no prompts, titles, file contents or other command lines;
+                                  secrets masked; the home folder written ~
   vibe-atlas overlaps [dir]       files two or more agents worked on in the same period (default
                                   the last 30 days): for each file touched by at least 2 different
                                   agents (--min-agents 2-10), the agents, each agent's session
@@ -585,7 +595,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--md": {
         const value = argv[++i];
         const command = positional[0] ?? argv[0];
-        const example = command === "digest" ? "digest" : command === "report" ? "report" : command === "search" ? "search" : command === "timeline" ? "timeline" : "export";
+        const example = command === "digest" ? "digest" : command === "report" ? "report" : command === "search" ? "search" : command === "timeline" ? "timeline" : command === "weekly" ? "weekly" : "export";
         if (!value || value.startsWith("--")) throw new UsageError(`${arg} needs a file name, such as ${example}.${arg === "--html" ? "html" : "md"}.`);
         if (arg === "--html") options.htmlFile = value;
         else options.mdFile = value;
@@ -764,7 +774,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       options.session = rest[0];
     }
     options.dir = options.folder;
-  } else if (command === "scan" || command === "open" || command === "sessions" || command === "timeline" || command === "stats" || command === "heatmap" || command === "files" || command === "commands" || command === "digest" || command === "report" || command === "overlaps" || command === "setup") {
+  } else if (command === "scan" || command === "open" || command === "sessions" || command === "timeline" || command === "stats" || command === "heatmap" || command === "files" || command === "commands" || command === "digest" || command === "report" || command === "weekly" || command === "overlaps" || command === "setup") {
     options.command = command;
     options.dir = positional[1];
     if (positional.length > 2) throw new UsageError(`unexpected argument ${positional[2]}.`);
@@ -844,8 +854,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   } else if ((options.session !== undefined || options.git || options.exportFile !== undefined || options.markdown) && options.command !== "recap") {
     throw new UsageError("--session, --git, --since, --base, --head, --export and --markdown apply only to recap.");
   }
-  if ((options.htmlFile !== undefined || options.mdFile !== undefined) && options.command !== "export" && options.command !== "digest" && options.command !== "report" && options.command !== "search" && options.command !== "timeline") {
-    throw new UsageError("--html and --md apply only to export, digest, report, search and timeline.");
+  if ((options.htmlFile !== undefined || options.mdFile !== undefined) && options.command !== "export" && options.command !== "digest" && options.command !== "report" && options.command !== "search" && options.command !== "timeline" && options.command !== "weekly") {
+    throw new UsageError("--html and --md apply only to export, digest, report, search, timeline and weekly.");
   }
   if (options.htmlFile !== undefined && options.mdFile !== undefined) throw new UsageError("give one of --html and --md, once.");
   // `export --json` still prints the document after writing the file; the digest's, the
@@ -861,6 +871,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   }
   if (options.command === "timeline" && options.json && (options.htmlFile !== undefined || options.mdFile !== undefined)) {
     throw new UsageError("--json, --html and --md each write the timeline; use one.");
+  if (options.command === "weekly" && options.json && (options.htmlFile !== undefined || options.mdFile !== undefined)) {
+    throw new UsageError("--json, --html and --md each write the weekly summary; use one.");
   }
   if (options.head !== undefined && options.base === undefined) throw new UsageError("--head needs --base: the pull request's commits are base..head.");
   if (options.base !== undefined && options.since !== undefined) throw new UsageError("--base reads a range of commits and --since a time window; use one.");
@@ -868,17 +880,18 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   if (options.openMap && options.command !== "recap" && !listing) {
     throw new UsageError("--open applies only to recap and sessions.");
   }
-  if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline" && options.command !== "search" && options.command !== "stats" && options.command !== "heatmap" && options.command !== "files" && options.command !== "file-history" && options.command !== "commands" && options.command !== "export" && options.command !== "digest" && options.command !== "report" && options.command !== "projects" && !listing) {
-    throw new UsageError("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands and projects.");
+  if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline" && options.command !== "search" && options.command !== "stats" && options.command !== "heatmap" && options.command !== "files" && options.command !== "file-history" && options.command !== "commands" && options.command !== "export" && options.command !== "digest" && options.command !== "report" && options.command !== "weekly" && options.command !== "projects" && !listing) {
+    throw new UsageError("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands, weekly and projects.");
   }
-  if (options.days !== undefined && options.command !== "timeline" && options.command !== "stats" && options.command !== "heatmap" && options.command !== "files" && options.command !== "commands" && options.command !== "digest" && options.command !== "report" && options.command !== "overlaps" && options.command !== "compare-folders" && options.command !== "compare-agents" && options.command !== "projects") {
-    throw new UsageError("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents and projects.");
+  if (options.days !== undefined && options.command !== "timeline" && options.command !== "stats" && options.command !== "heatmap" && options.command !== "files" && options.command !== "commands" && options.command !== "digest" && options.command !== "report" && options.command !== "overlaps" && options.command !== "compare-folders" && options.command !== "compare-agents" && options.command !== "weekly" && options.command !== "projects") {
+    throw new UsageError("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, weekly and projects.");
   }
   if (options.minAgents !== undefined && options.command !== "overlaps") {
     throw new UsageError("--min-agents applies only to overlaps.");
   }
   // The digest is a period report: seven days unless --days says otherwise; the report: thirty.
   if (options.command === "digest" && options.days === undefined) options.days = 7;
+  if (options.command === "weekly" && options.days === undefined) options.days = 7;
   if (options.command === "report" && options.days === undefined) options.days = 30;
   if (options.command === "heatmap" && options.days === undefined) options.days = 30;
   if (options.command === "overlaps" && options.days === undefined) options.days = 30;
@@ -928,6 +941,6 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   // `scan` and `export` exit at once, so there is nothing to watch.
   // `recap --open` serves the map like `open`; a plain recap prints and exits.
   const serves = options.command === "open" || ((options.command === "recap" || listing) && options.openMap);
-  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || options.command === "doctor" || options.command === "heatmap" || options.command === "files" || options.command === "file-history" || options.command === "commands" || options.command === "report" || options.command === "overlaps" || options.command === "compare-folders" || options.command === "compare-agents" || options.command === "projects" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
+  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || options.command === "doctor" || options.command === "heatmap" || options.command === "files" || options.command === "file-history" || options.command === "commands" || options.command === "report" || options.command === "overlaps" || options.command === "weekly" || options.command === "compare-folders" || options.command === "compare-agents" || options.command === "projects" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
   return options;
 }

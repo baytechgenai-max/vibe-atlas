@@ -192,7 +192,7 @@ describe("activity timeline", () => {
     expect(parseArgs(["timeline", "--agent", "claude"], {}).agent).toBe("claude-code");
     expect(() => parseArgs(["timeline", "--days", "0"], {})).toThrow(UsageError);
     expect(() => parseArgs(["timeline", "--days", "x"], {})).toThrow("--days needs a whole number of days (1 or more).");
-    expect(() => parseArgs(["sessions", "--days", "2"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents and projects.");
+    expect(() => parseArgs(["sessions", "--days", "2"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, weekly and projects.");
     expect(() => parseArgs(["timeline", "--agent", "nope"], {})).toThrow(UsageError);
     expect(() => parseArgs(["timeline", "--open"], {})).toThrow("--open applies only to recap and sessions.");
   });

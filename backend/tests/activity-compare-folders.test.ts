@@ -365,13 +365,13 @@ describe("compare-folders: CLI", () => {
     expect(() => parseArgs(["compare-folders", "alpha", "beta", "gamma"], {})).toThrow("unexpected argument gamma.");
     expect(() => parseArgs(["compare-folders", "alpha", "beta", "--days", "0"], {})).toThrow("--days needs a whole number of days (1 or more).");
     expect(() => parseArgs(["compare-folders", "alpha", "beta", "--days", "x"], {})).toThrow(UsageError);
-    expect(() => parseArgs(["compare-folders", "alpha", "beta", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands and projects.");
+    expect(() => parseArgs(["compare-folders", "alpha", "beta", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands, weekly and projects.");
     expect(() => parseArgs(["compare-folders", "alpha", "beta", "--min-agents", "2"], {})).toThrow("--min-agents applies only to overlaps.");
     expect(() => parseArgs(["compare-folders", "alpha", "beta", "--open"], {})).toThrow("--open applies only to recap and sessions.");
-    expect(() => parseArgs(["compare-folders", "alpha", "beta", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest, report, search and timeline.");
+    expect(() => parseArgs(["compare-folders", "alpha", "beta", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest, report, search, timeline and weekly.");
     expect(() => parseArgs(["compare-folders", "alpha", "beta", "--limit", "5"], {})).toThrow("--limit applies only to sessions, search, files, commands and projects.");
     expect(() => parseArgs(["compare-folders", "alpha", "beta", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
-    expect(() => parseArgs(["agents", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents and projects.");
+    expect(() => parseArgs(["agents", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, weekly and projects.");
     expect(() => parseArgs(["agents", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-folders and file-history (name the folder with --folder <dir>).");
     expect(HELP).toContain("vibe-atlas compare-folders <A> <B> [--days N] [--json]");
     expect(HELP).toContain("compare two folders' agent activity side by side");

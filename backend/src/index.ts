@@ -21,6 +21,8 @@
  *                              (--days, --agent, --limit, --json)
  *   vibe-atlas digest [dir]    what happened across agents in a period as text, JSON or a file (--html, --md)
  *   vibe-atlas report [dir]    one folder report: stats, timeline, top files and sessions (--html, --md, --json)
+ *   vibe-atlas weekly [dir]    this week at a glance: sessions per day, agents seen, files touched,
+ *                              top commands and highlights (--days, --agent, --html, --md, --json)
  *   vibe-atlas overlaps [dir]  files two or more agents worked on in the same period (--days, --min-agents, --json)
  *   vibe-atlas heatmap [dir]   when your agents work: sessions by weekday and hour over a period (--days, --agent, --json)
  *   vibe-atlas compare <A> <B> compare two sessions of a folder side by side (--folder, --json)
@@ -63,6 +65,7 @@ import { buildCommands, commandsText, DEFAULT_COMMANDS_DAYS } from "./activity-c
 import { buildOverviewExport, buildSessionExport, exportHtmlDoc, exportMarkdownDoc, type ExportDoc } from "./export-doc.ts";
 import { buildDigest, DEFAULT_DIGEST_DAYS, digestHtml, digestMarkdown, digestText } from "./activity-digest.ts";
 import { buildReport, DEFAULT_REPORT_DAYS, reportHtml, reportMarkdown } from "./activity-report.ts";
+import { buildWeekly, DEFAULT_WEEKLY_DAYS, weeklyHtml, weeklyMarkdown, weeklyText } from "./activity-weekly.ts";
 import { buildOverlaps, DEFAULT_OVERLAPS_DAYS, DEFAULT_MIN_AGENTS, overlapsText } from "./activity-overlaps.ts";
 import { buildCompareFolders, compareFoldersText, DEFAULT_COMPARE_FOLDERS_DAYS, expandFolderInput } from "./activity-compare-folders.ts";
 import { buildCompareAgents, compareAgentsText, DEFAULT_COMPARE_AGENTS_DAYS, resolveAgentName } from "./activity-compare-agents.ts";
@@ -592,6 +595,46 @@ async function main(): Promise<void> {
       return;
     }
     process.stdout.write(args.json ? `${JSON.stringify(digest)}\n` : `${digestText(digest, path.basename(store.base))}\n`);
+    return;
+  }
+
+  if (args.command === "weekly") {
+    // This week at a glance: sessions per day, agents seen, files touched, top commands and
+    // highlights. The folder's sessions are read once with their paths and command lines.
+    const roots = [...new Set([base, store.base])];
+    const agent = args.agent ?? "auto";
+    const days = args.days ?? DEFAULT_WEEKLY_DAYS;
+    const now = Date.now();
+    const cutoff = now - days * 86_400_000;
+    const found = await findSessions(roots, agent);
+    // Sessions whose last write is before the window cannot have been running inside it.
+    const sessions = found.filter((s) => s.modified >= cutoff);
+    const runGit = gitRunner(store.base);
+    const isRepo = (await runGit(["rev-parse", "--is-inside-work-tree"]).catch(() => "")).trim() === "true";
+    const list = await listSessions(roots, {
+      agent,
+      limit: Infinity,
+      sessions,
+      promptCounts: true,
+      paths: true,
+      commandLines: true,
+      ...(isRepo ? { git: runGit } : { noGitReason: "this folder is not a git repository, and only git can show them." }),
+    });
+    const weekly = buildWeekly(store.base, list.rows, { agent, days, now, home: os.homedir() });
+    const folder = path.basename(store.base) || store.base;
+    if (args.htmlFile !== undefined || args.mdFile !== undefined) {
+      // The same summary as one file the owner can open: a self-contained HTML page, or Markdown.
+      const target = path.resolve((args.htmlFile ?? args.mdFile)!);
+      const html = args.htmlFile !== undefined;
+      const body = html ? weeklyHtml(weekly, folder, { version: VERSION }) : weeklyMarkdown(weekly, folder, { version: VERSION });
+      await fs.writeFile(target, body);
+      const kind = html ? "one self-contained HTML file (inline CSS, no scripts, loads nothing)" : "Markdown";
+      process.stdout.write(
+        `Wrote ${target} (${Math.max(1, Math.round(body.length / 1024))} KB): the weekly activity summary as ${kind}. Counts, times, file paths, program names and masked examples only; no prompts, titles, file contents or other command lines; tokens and keys masked.\n`,
+      );
+      return;
+    }
+    process.stdout.write(args.json ? `${JSON.stringify(weekly)}\n` : `${weeklyText(weekly, folder)}\n`);
     return;
   }
 

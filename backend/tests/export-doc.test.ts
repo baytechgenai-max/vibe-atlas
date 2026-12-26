@@ -424,12 +424,12 @@ describe("CLI flags: export [session-id|latest] [--folder DIR] [--agent A] [--ht
     expect(() => parseArgs(["export", "--md"], {})).toThrow("--md needs a file name");
     expect(() => parseArgs(["export", "a", "b"], {})).toThrow("unexpected argument b");
     expect(() => parseArgs(["export", "latest", "--session", "x"], {})).toThrow("give the session once");
-    expect(() => parseArgs(["recap", "--html", "x.html"], {})).toThrow("--html and --md apply only to export, digest, report, search and timeline.");
-    expect(() => parseArgs(["sessions", "--md", "x.md"], {})).toThrow("--html and --md apply only to export, digest, report, search and timeline.");
+    expect(() => parseArgs(["recap", "--html", "x.html"], {})).toThrow("--html and --md apply only to export, digest, report, search, timeline and weekly.");
+    expect(() => parseArgs(["sessions", "--md", "x.md"], {})).toThrow("--html and --md apply only to export, digest, report, search, timeline and weekly.");
     expect(() => parseArgs(["export", "--export", "x.html"], {})).toThrow("apply only to recap");
     expect(() => parseArgs(["export", "--markdown"], {})).toThrow("apply only to recap");
     expect(() => parseArgs(["export", "--git"], {})).toThrow("apply only to recap");
-    expect(() => parseArgs(["export", "--days", "2"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents and projects.");
+    expect(() => parseArgs(["export", "--days", "2"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, weekly and projects.");
     expect(() => parseArgs(["export", "--open"], {})).toThrow("--open applies only to recap and sessions.");
     expect(() => parseArgs(["export", "--limit", "3"], {})).toThrow("--limit applies only to sessions, search, files, commands and projects.");
     expect(() => parseArgs(["export", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
