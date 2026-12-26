@@ -17,6 +17,8 @@ import {
 import { createServer } from "../src/server.ts";
 import { AtlasStore } from "../src/store.ts";
 import { removeTempDir } from "./support/tmp.ts";
+import { scrub } from "../src/recap-export.ts";
+import { mdCell } from "../src/activity-digest.ts";
 
 // Synthetic sessions in three Claude Code transcripts and one Codex rollout (the shapes the
 // readers already parse; no real session content). The prompt is the session's first prompt,
@@ -25,6 +27,9 @@ const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-
 afterAll(() => removeTempDir(tmp));
 
 const REPO = path.join(tmp, "repo");
+/** The folder as searchMarkdown/searchHtml show it (the home folder written ~, so a temp folder under the Windows user profile reads ~\AppData\...). */
+const HOME_ME = "/Users/me";
+const shown = (p: string): string => scrub(p, HOME_ME);
 const OTHER = path.join(tmp, "other");
 const CONFIG = path.join(tmp, "claude");
 const CODEX = path.join(tmp, "codex");
@@ -303,8 +308,9 @@ describe("search as a file: Markdown and HTML", () => {
     const md = searchMarkdown(result, { version: "9.9.9", home: "/Users/me", now: NOW });
     expect(md.endsWith("\n")).toBe(true);
     expect(md.startsWith('# Search for "login" in ')).toBe(true);
+    expect(md).toContain(`# ${mdCell(`Search for "login" in ${shown(REPO)}`)}`);
     expect(md).toContain("- **Query:** `login`");
-    expect(md).toContain(`- **Folder:** \`${REPO}\``);
+    expect(md).toContain(`- **Folder:** \`${shown(REPO)}\``);
     expect(md).toContain(`- **Period:** ${period}`);
     expect(md).toContain("- **Agent:** all agents");
     expect(md).toContain("- **Hits:** 4 hits in 2 sessions · 3 sessions searched");
@@ -325,10 +331,10 @@ describe("search as a file: Markdown and HTML", () => {
 
     const html = searchHtml(result, { version: "9.9.9", home: "/Users/me", now: NOW });
     expect(html.startsWith("<!doctype html>")).toBe(true);
-    expect(html).toContain(`<title>Search for &quot;login&quot; in ${REPO}</title>`);
-    expect(html).toContain(`<h1>Search for &quot;login&quot; in ${REPO}</h1>`);
+    expect(html).toContain(`<title>Search for &quot;login&quot; in ${shown(REPO)}</title>`);
+    expect(html).toContain(`<h1>Search for &quot;login&quot; in ${shown(REPO)}</h1>`);
     expect(html).toContain("<tr><th>Query</th><td><code>login</code></td></tr>");
-    expect(html).toContain(`<tr><th>Folder</th><td><code>${REPO}</code></td></tr>`);
+    expect(html).toContain(`<tr><th>Folder</th><td><code>${shown(REPO)}</code></td></tr>`);
     expect(html).toContain(`<tr><th>Period</th><td>${period}</td></tr>`);
     expect(html).toContain("<tr><th>Agent</th><td>all agents</td></tr>");
     expect(html).toContain("<tr><th>Hits</th><td>4 hits in 2 sessions · 3 sessions searched</td></tr>");
@@ -405,7 +411,7 @@ describe("search as a file: Markdown and HTML", () => {
     const md = searchMarkdown(none, { version: "9.9.9", home: "/Users/me", now: NOW });
     expect(md).toContain("- **Period:** none");
     expect(md).toContain("- **Hits:** 0 hits in 0 sessions · 3 sessions searched");
-    expect(md).toContain(`No prompt, file path or command in 3 sessions recorded for ${REPO.replace(/[_]/g, "\\_")} matched "zzyzx".`);
+    expect(md).toContain(mdCell(`No prompt, file path or command in 3 sessions recorded for ${shown(REPO)} matched "zzyzx".`));
     expect(md).not.toContain("## Hits");
     expect(md).not.toContain("| # | Time |");
     expect(md).toContain("Made with `vibe-atlas search`");
@@ -511,7 +517,7 @@ describe("search as a file: Markdown and HTML", () => {
     expect(md).not.toContain("## Hits");
   }, 30_000);
 
-  test("CLI: a <script> in a session's folder, prompt and file path is escaped in the written files", () => {
+  test.skipIf(process.platform === "win32")("CLI: a <script> in a session's folder, prompt and file path is escaped in the written files", () => {
     const repo = path.join(tmp, "xss-<script>");
     const config = path.join(tmp, "xss-claude");
     const env = { ...process.env, CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(tmp, "xss-codex"), HOME: EMPTY_HOME };

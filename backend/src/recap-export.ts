@@ -44,8 +44,8 @@ export function scrub(text: string, home = os.homedir()): string {
     out = out.replace(new RegExp(`${escaped}(?=$|[\\\\/\\s"'\`<>|:;,()\\[\\]{}])`, "g"), "~");
   }
   out = out
-    .replace(/(^|[\s"'(=:])\/(?:Users|home)\/[^/\s"']+/g, "$1~")
     .replace(/(^|[\s"'(=:])[A-Za-z]:[\\/]Users[\\/][^\\/\s"']+/gi, "$1~")
+    .replace(/(^|[\s"'(=:])\/(?:Users|home)\/[^/\s"']+/g, "$1~")
     .replace(/^\/root(?=\/|$)/, "~");
   // Secrets are masked in each path segment on its own: across the slashes, the rule for long
   // opaque strings would take a whole ordinary path (`/tmp/build-1234/x/y.txt`) for a key.
