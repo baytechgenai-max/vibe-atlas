@@ -74,11 +74,14 @@ const ENV_PREFIX = /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s]*)(?:\s+|
 
 /**
  * The command's first word (the program name): leading `NAME=value` environment assignments are
- * skipped, so `API_KEY=... npm test` is `npm`. Undefined when nothing is left.
+ * skipped, so `API_KEY=... npm test` is `npm`. A quoted path is one word (a program path with
+ * spaces, as Windows installs them: `"C:\Program Files\nodejs\node.exe" script.js`). Undefined
+ * when nothing is left.
  */
 export function commandProgram(command: string): string | undefined {
   const rest = command.trim().replace(ENV_PREFIX, "");
-  const word = rest.split(/\s+/)[0];
+  const quoted = /^(?:"([^"]*)"|'([^']*)')(?=\s|$)/.exec(rest);
+  const word = quoted ? (quoted[1] ?? quoted[2]) : rest.split(/\s+/)[0];
   return word ? word : undefined;
 }
 

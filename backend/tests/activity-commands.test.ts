@@ -238,11 +238,22 @@ describe("commands engine", () => {
     expect(commandProgram("   ")).toBeUndefined();
   });
 
+  test("commandProgram: a quoted program path is one word (Windows program paths have spaces)", () => {
+    expect(commandProgram('"C:\\Program Files\\nodejs\\node.exe" script.js')).toBe("C:\\Program Files\\nodejs\\node.exe");
+    expect(commandProgram('"/Applications/My App/bin/tool" --flag')).toBe("/Applications/My App/bin/tool");
+    expect(commandProgram("'my tool' serve")).toBe("my tool");
+    expect(commandProgram('FOO=1 "C:\\x y\\tool.exe" a')).toBe("C:\\x y\\tool.exe");
+    expect(commandProgram('"" x')).toBeUndefined();
+    expect(commandProgram('"unclosed path x')).toBe('"unclosed');
+  });
+
   test("maskCommandLine: secrets masked in the whole line, home written ~", () => {
     expect(maskCommandLine(`curl -H 'Authorization: Bearer abcdefgh12345678' /Users/me/x`, "/Users/me")).toBe("curl -H 'Authorization: *** ***' ~/x");
     expect(maskCommandLine("cat /Users/me/notes", "/Users/me")).toBe("cat ~/notes");
     expect(maskCommandLine("npm   test\n--watch", "/Users/me")).toBe("npm test --watch");
     expect(maskCommandLine("curl https://user:hunter2@example.com/a", "/Users/me")).toBe("curl https://user:***@example.com/a");
+    expect(maskCommandLine('"C:\\Users\\ana\\bin\\tool.exe" --flag', "C:\\Users\\ana")).toBe('"~\\bin\\tool.exe" --flag');
+    expect(maskCommandLine('"C:/Users/ana/bin/tool.exe" --flag', "/Users/ana")).toBe('"~/bin/tool.exe" --flag');
   });
 
   test("a row's already-masked command lines (from listSessions) give the same result", () => {
