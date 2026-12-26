@@ -72,7 +72,7 @@ import path from "node:path";
 import { patchOpsIn } from "./codex-session.ts";
 import { unifiedDiffLines } from "./gemini-session.ts";
 import { testSignals, testSummary } from "./session-checks.ts";
-import { runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { runResult, stripBom, textDiffCounts, validTime, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 import { NO_SQLITE_READER, sqliteQuery, sqliteReader, sqliteTables, type Row } from "./sqlite-read.ts";
 
 /**
@@ -131,7 +131,7 @@ const arr = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 function parseJson(value: unknown): Record<string, unknown> {
   if (typeof value !== "string") return obj(value);
   try {
-    return obj(JSON.parse(value));
+    return obj(JSON.parse(stripBom(value)));
   } catch {
     return {};
   }
@@ -191,6 +191,7 @@ export class OpenCodeSession {
   }
 
   span(ms: number | undefined): void {
+    ms = validTime(ms);
     if (ms === undefined) return;
     this.session.start = this.session.start === undefined ? ms : Math.min(this.session.start, ms);
     this.session.end = this.session.end === undefined ? ms : Math.max(this.session.end, ms);
@@ -208,6 +209,7 @@ export class OpenCodeSession {
   private prompt(words: string, at: number | undefined): void {
     const text = words.trim();
     if (text === "") return;
+    at = validTime(at);
     this.span(at);
     if (at !== undefined && (this.session.firstPrompt === undefined || at < this.session.firstPrompt)) this.session.firstPrompt = at;
     // A slash command is the person acting, not a prompt to show.
@@ -218,12 +220,14 @@ export class OpenCodeSession {
   }
 
   private push(touch: Touch, at: number | undefined): void {
+    at = validTime(at);
     if (at !== undefined) touch.at = at;
     this.session.touches.push(touch);
   }
 
   private called(at: number | undefined): void {
     this.session.toolCalls++;
+    at = validTime(at);
     this.span(at);
     if (at !== undefined && (this.session.firstCall === undefined || at < this.session.firstCall)) this.session.firstCall = at;
   }
@@ -529,7 +533,7 @@ async function sessionsInDb(file: string, dirs: readonly string[], env: Record<s
     for (const r of rows) {
       const id = str(r.id);
       if (!id) continue;
-      out.push({ id, file, modified: num(r.time_updated) ?? num(r.time_created) ?? 0, agent: flavor.agent, cwd: String(r.directory), layout, ...(str(r.title) ? { title: String(r.title) } : {}) });
+      out.push({ id, file, modified: validTime(num(r.time_updated) ?? num(r.time_created)) ?? 0, agent: flavor.agent, cwd: String(r.directory), layout, ...(str(r.title) ? { title: String(r.title) } : {}) });
     }
   }
   return out;
@@ -549,7 +553,7 @@ async function sessionsInFiles(dirs: readonly string[], env: Record<string, stri
       if (!dir || str(info.parentID) || !dirs.some((d) => samePath(path.resolve(dir), d))) continue;
       const stat = await fs.stat(file).catch(() => null);
       const time = obj(info.time);
-      out.push({ id: str(info.id) ?? name.slice(0, -5), file, modified: num(time.updated) ?? stat?.mtimeMs ?? 0, agent: flavor.agent, cwd: dir, layout: "json", ...(str(info.title) ? { title: String(info.title) } : {}) });
+      out.push({ id: str(info.id) ?? name.slice(0, -5), file, modified: validTime(num(time.updated)) ?? stat?.mtimeMs ?? 0, agent: flavor.agent, cwd: dir, layout: "json", ...(str(info.title) ? { title: String(info.title) } : {}) });
     }
   }
   return out;

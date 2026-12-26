@@ -68,7 +68,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { testSignals } from "./session-checks.ts";
-import { forEachLine, runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLine, runResult, stripBom, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** Why a command's outcome is unknown when Mistral Vibe cancelled it before it finished. */
 export const VIBE_CANCELLED = "Mistral Vibe cancelled the command before it finished";
@@ -323,7 +323,7 @@ export class VibeSession {
 /** Parses a whole `messages.jsonl` held in memory (tests, small files). */
 export function parseVibeSession(text: string, cwd: string, into?: ParsedSession, meta?: TranscriptMeta): ParsedSession {
   const parser = new VibeSession(cwd, into, meta);
-  for (const line of text.split("\n")) parser.line(line);
+  for (const line of stripBom(text).split("\n")) parser.line(line);
   return parser.finish();
 }
 
@@ -411,7 +411,7 @@ async function sessionPrefix(env: Env, platform: NodeJS.Platform, cwd: string): 
 /** A session folder's `meta.json`, or nothing when it is missing or not a JSON object. */
 async function readMeta(sessionDir: string): Promise<Record<string, unknown> | undefined> {
   try {
-    const data: unknown = JSON.parse(await fs.readFile(path.join(sessionDir, "meta.json"), "utf8"));
+    const data: unknown = JSON.parse(stripBom(await fs.readFile(path.join(sessionDir, "meta.json"), "utf8")));
     return data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : undefined;
   } catch {
     return undefined;
@@ -489,7 +489,7 @@ export async function isVibeSession(file: string): Promise<boolean> {
     handle = await fs.open(file, "r");
     const buffer = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const first = buffer.toString("utf8", 0, bytesRead).split("\n").find((l) => l.trim() !== "");
+    const first = stripBom(buffer.toString("utf8", 0, bytesRead)).split("\n").find((l) => l.trim() !== "");
     if (!first) return false;
     let r: Record<string, unknown>;
     try {

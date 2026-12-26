@@ -55,7 +55,7 @@ import os from "node:os";
 import path from "node:path";
 import { unifiedDiffLines } from "./gemini-session.ts";
 import { testSignals } from "./session-checks.ts";
-import { runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { runResult, stripBom, textDiffCounts, validTime, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 import { NO_SQLITE_READER, sqliteQuery, sqliteReader, type Row } from "./sqlite-read.ts";
 
 /** Why a command's outcome is unknown when its call has no result. */
@@ -81,7 +81,7 @@ function withSignals(touch: Touch, added: readonly string[], removed: readonly s
 
 /** A time Goose wrote: seconds or milliseconds since the epoch (a value above 10^10 is milliseconds), or text (`YYYY-MM-DD HH:MM:SS` is UTC; RFC 3339 has its zone). */
 export function gooseTime(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) return value > 10_000_000_000 ? value : value * 1000;
+  if (typeof value === "number" && Number.isFinite(value)) return validTime(value > 10_000_000_000 ? value : value * 1000);
   if (typeof value !== "string" || value.trim() === "") return undefined;
   const text = value.trim();
   if (/^\d+$/.test(text)) return gooseTime(Number(text));
@@ -97,7 +97,7 @@ export function gooseTime(value: unknown): number | undefined {
     const digits = zone.slice(1).replace(":", "");
     ms -= sign * (Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2) || "0")) * 60_000;
   }
-  return Number.isFinite(ms) ? ms : undefined;
+  return Number.isFinite(ms) ? validTime(ms) : undefined;
 }
 
 /** The text of a tool result's `content`: its text blocks (images and resources set aside). */
@@ -486,7 +486,7 @@ async function firstLine(file: string): Promise<string | undefined> {
       total += bytesRead;
       if (total > 4_000_000) return undefined;
     }
-    return Buffer.concat(chunks).toString("utf8").replace(/\r$/, "");
+    return stripBom(Buffer.concat(chunks).toString("utf8")).replace(/\r$/, "");
   } finally {
     await handle.close();
   }
@@ -608,7 +608,7 @@ async function messageRows(db: string, id: string, env: Record<string, string | 
 
 /** A legacy session file: the metadata line, then a message a line (`metadata` optional). */
 async function legacyMessages(file: string): Promise<{ head: Record<string, unknown>; messages: GooseMessage[] }> {
-  const text = await fs.readFile(file, "utf8");
+  const text = stripBom(await fs.readFile(file, "utf8"));
   const lines = text.split("\n").filter((l) => l.trim() !== "");
   let head: Record<string, unknown> = {};
   const messages: GooseMessage[] = [];

@@ -76,7 +76,7 @@ import os from "node:os";
 import path from "node:path";
 import { patchOpsIn, type PatchOp } from "./codex-session.ts";
 import { testSignals } from "./session-checks.ts";
-import { forEachLine, runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLine, runResult, stripBom, textDiffCounts, validTime, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 import { NO_SQLITE_READER, sqliteQuery, sqliteReader, sqliteTables, type Row } from "./sqlite-read.ts";
 
 type Env = Record<string, string | undefined>;
@@ -87,7 +87,7 @@ const str = (value: unknown): string | undefined => (typeof value === "string" &
 
 /** A time in Unix ms from seconds (the stores' `at` / `created_at`), ms, or an ISO string. */
 function msOf(value: unknown, unit: "s" | "ms" = "s"): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) return unit === "s" ? value * 1000 : value;
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) return validTime(unit === "s" ? value * 1000 : value);
   if (typeof value === "string" && value.trim() !== "") {
     const parsed = Date.parse(value);
     return Number.isFinite(parsed) ? parsed : undefined;
@@ -492,7 +492,7 @@ export const DEVIN_NO_RESULT = "Devin CLI's session has the call but no result (
 export function parseDevinLog(text: string, fallbackCwd: string, into?: ParsedSession, meta?: TranscriptMeta, header: { workingDirectory?: string; title?: string; subagentHeads?: number[] } = {}): ParsedSession {
   const parser = new DevinSession(fallbackCwd, into, meta);
   parser.header(header);
-  for (const line of text.split("\n")) parser.line(line);
+  for (const line of stripBom(text).split("\n")) parser.line(line);
   const parsed = parser.finish();
   parsed.agent ??= "devin";
   return parsed;
@@ -555,7 +555,7 @@ interface MetaFile {
 
 async function readMeta(dir: string): Promise<MetaFile | undefined> {
   try {
-    const parsed = JSON.parse(await fs.readFile(path.join(dir, "meta.json"), "utf8"));
+    const parsed = JSON.parse(stripBom(await fs.readFile(path.join(dir, "meta.json"), "utf8")));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
     const m = parsed as MetaFile;
     return typeof m.id === "string" && typeof m.working_directory === "string" ? m : undefined;

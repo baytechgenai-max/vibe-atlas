@@ -38,7 +38,7 @@ import { findQoderSessions, isQoderSession, loadQoderSession, newestQoderFolders
 import { findQodercnSessions, isQodercnSession, loadQodercnSession, newestQodercnFolders } from "./qodercn-session.ts";
 import { findDroidSessions, isDroidSession, loadDroidSession, newestDroidFolders } from "./droid-session.ts";
 import { findDevinSessions, isDevinSession, loadDevinSession, newestDevinFolders } from "./devin-session.ts";
-import { claudeConfigDir, findClaudeSessions, loadClaudeSession, type Agent, type GitRunner, type ParsedSession, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
+import { claudeConfigDir, findClaudeSessions, loadClaudeSession, sanitizeTimes, type Agent, type GitRunner, type ParsedSession, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
 
 /** `auto`: every agent's sessions for the folder, newest first. */
 export type AgentChoice = Agent | "auto";
@@ -253,7 +253,7 @@ export async function loadSession(session: SessionFile, fallbackCwd: string, met
   parsed.agent = agent;
   // Aider names its commits: git, when the repository has them, gives exact line counts and times.
   if (agent === "aider" && git) await aiderGitDetails(parsed, parsed.cwd ?? fallbackCwd, git).catch(() => false);
-  return parsed;
+  return sanitizeTimes(parsed);
 }
 
 /**

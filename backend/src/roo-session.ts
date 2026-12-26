@@ -80,7 +80,7 @@ import path from "node:path";
 import { patchOpsIn } from "./codex-session.ts";
 import { findOpenCodeSessions, KILO_FLAVOR, loadOpenCodeSession, newestOpenCodeFolders } from "./opencode-session.ts";
 import { testSignals } from "./session-checks.ts";
-import { runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { runResult, stripBom, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** Which product's task folders these are: Roo Code, or Kilo Code's earlier extension. */
 export type RooFamily = "roo" | "kilo";
@@ -591,7 +591,7 @@ export function parseRooSession(apiJson: string, cwd: string, uiJson?: string, i
   const parser = new RooSession(family, cwd, into, meta);
   const parse = (text: string): unknown => {
     try {
-      return JSON.parse(text);
+      return JSON.parse(stripBom(text));
     } catch {
       return [];
     }
@@ -650,7 +650,7 @@ async function readHead(file: string, bytes: number): Promise<string> {
     try {
       const buffer = Buffer.alloc(bytes);
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-      return buffer.toString("utf8", 0, bytesRead);
+      return stripBom(buffer.toString("utf8", 0, bytesRead));
     } finally {
       await handle.close();
     }
@@ -693,7 +693,7 @@ async function readJson(file: string): Promise<unknown> {
   const stat = await fs.stat(file).catch(() => null);
   if (!stat?.isFile() || stat.size > 512 * 1024 * 1024) return undefined;
   try {
-    return JSON.parse(await fs.readFile(file, "utf8"));
+    return JSON.parse(stripBom(await fs.readFile(file, "utf8")));
   } catch {
     return undefined;
   }

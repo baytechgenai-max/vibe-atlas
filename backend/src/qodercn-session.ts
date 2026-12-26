@@ -76,7 +76,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { loadClaudeSession, type ParsedSession, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
+import { loadClaudeSession, stripBom, type ParsedSession, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -202,13 +202,13 @@ async function looksLikeTranscript(file: string): Promise<boolean> {
     for (;;) {
       const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
       if (bytesRead === 0) {
-        if (carry.length > 0) return check(carry.toString("utf8")) === "message";
+        if (carry.length > 0) return check(stripBom(carry.toString("utf8"))) === "message";
         return false;
       }
       total += bytesRead;
       let data: Buffer = carry.length > 0 ? Buffer.concat([carry, chunk.subarray(0, bytesRead)]) : chunk.subarray(0, bytesRead);
       for (let nl = data.indexOf(10); nl !== -1; nl = data.indexOf(10)) {
-        const line = data.subarray(0, nl).toString("utf8");
+        const line = (lines === 0 ? stripBom(data.subarray(0, nl).toString("utf8")) : data.subarray(0, nl).toString("utf8"));
         data = data.subarray(nl + 1);
         if (++lines > HEAD_LINES) return false;
         const kind = check(line);
@@ -286,7 +286,7 @@ async function transcriptCwd(file: string): Promise<string | undefined> {
     handle = await fs.open(file, "r");
     const buffer = Buffer.alloc(256 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const m = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(buffer.toString("utf8", 0, bytesRead));
+    const m = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(stripBom(buffer.toString("utf8", 0, bytesRead)));
     return m ? (JSON.parse(`"${m[1]}"`) as string) : undefined;
   } catch {
     return undefined;

@@ -44,7 +44,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { testSignals } from "./session-checks.ts";
-import { runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { runResult, textDiffCounts, validTime, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 import { NO_SQLITE_READER, sqliteQuery, sqliteReader, type Row } from "./sqlite-read.ts";
 
 /** Why a command's outcome is unknown when its call has no result. */
@@ -84,7 +84,7 @@ function setSignals(touch: Touch, added: readonly string[], removed: readonly st
 export function amazonQTime(value: unknown): number | undefined {
   if (typeof value === "number" && Number.isFinite(value)) {
     if (value <= 0) return undefined;
-    return value > 100_000_000_000 ? Math.round(value) : Math.round(value * 1000);
+    return validTime(value > 100_000_000_000 ? Math.round(value) : Math.round(value * 1000));
   }
   if (typeof value !== "string" || value.trim() === "") return undefined;
   const text = value.trim();
@@ -99,9 +99,9 @@ export function amazonQTime(value: unknown): number | undefined {
   if (zone && zone.toUpperCase() !== "Z") {
     const sign = zone.startsWith("-") ? -1 : 1;
     const digits = zone.slice(1).replace(":", "");
-    return ms - sign * (Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2) || "0")) * 60_000;
+    return validTime(ms - sign * (Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2) || "0")) * 60_000);
   }
-  return ms;
+  return validTime(ms);
 }
 
 // ---------------------------------------------------------------------------------------------

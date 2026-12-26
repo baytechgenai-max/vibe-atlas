@@ -82,7 +82,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { testSignals } from "./session-checks.ts";
-import { forEachLine, runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLine, runResult, stripBom, textDiffCounts, validTime, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 import { scanToml, tomlString, type TomlStatement } from "./setup-write.ts";
 
 /** Why a command's outcome is unknown when Reasonix cancelled it before it finished. */
@@ -245,7 +245,7 @@ async function isCleanupPending(file: string): Promise<boolean> {
 
 async function readMeta(file: string): Promise<Record<string, unknown> | undefined> {
   try {
-    const data: unknown = JSON.parse(await fs.readFile(metaPathOf(file), "utf8"));
+    const data: unknown = JSON.parse(stripBom(await fs.readFile(metaPathOf(file), "utf8")));
     return data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : undefined;
   } catch {
     return undefined;
@@ -302,7 +302,7 @@ export async function isReasonixSession(file: string, env: Env = process.env): P
     handle = await fs.open(file, "r");
     const buffer = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const first = buffer.toString("utf8", 0, bytesRead).split("\n").find((l) => l.trim() !== "");
+    const first = stripBom(buffer.toString("utf8", 0, bytesRead)).split("\n").find((l) => l.trim() !== "");
     if (first !== undefined) {
       let r: Record<string, unknown> | undefined;
       try {
@@ -376,7 +376,7 @@ export async function newestReasonixFolders(env: Env = process.env, max = 6): Pr
   // Desktop-registered projects.
   let roots: string[] = [];
   try {
-    const doc = obj(JSON.parse(await fs.readFile(path.join(homeDir, "desktop-projects.json"), "utf8")));
+    const doc = obj(JSON.parse(stripBom(await fs.readFile(path.join(homeDir, "desktop-projects.json"), "utf8"))));
     roots = (Array.isArray(doc.projects) ? doc.projects : []).map((p) => str(obj(p).root)).filter((r): r is string => r !== undefined);
   } catch {
     roots = [];
@@ -689,7 +689,7 @@ export class ReasonixSession {
     if (r.role === "system") return true;
     // Host display records (interrupted partial streams, decision receipts) never ran and are never a prompt.
     if (r.local_only === true) return true;
-    const at = finite(r.createdAt);
+    const at = validTime(finite(r.createdAt));
     this.span(at);
     if (r.role === "user") {
       if (r.host_authored === true) return true;
@@ -924,7 +924,7 @@ export class ReasonixSession {
 /** Parses a whole transcript held in memory (tests, small files). */
 export function parseReasonixSession(text: string, cwd: string, into?: ParsedSession, meta?: TranscriptMeta): ParsedSession {
   const parser = new ReasonixSession(cwd, into, meta);
-  for (const line of text.split("\n")) parser.line(line);
+  for (const line of stripBom(text).split("\n")) parser.line(line);
   return parser.finish();
 }
 
@@ -1152,7 +1152,7 @@ async function probeEventLog(file: string): Promise<{ schema?: number; type?: st
     handle = await fs.open(file, "r");
     const buffer = Buffer.alloc(4096);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const prefix = buffer.toString("utf8", 0, bytesRead);
+    const prefix = stripBom(buffer.toString("utf8", 0, bytesRead));
     const start = prefix.search(/\S/);
     if (start < 0 || prefix[start] !== "{") return {}; // the first record must be an object (Go's header probe)
     const end = firstJsonObjectEnd(prefix, start);

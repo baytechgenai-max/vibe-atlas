@@ -49,7 +49,7 @@ import os from "node:os";
 import path from "node:path";
 import { patchOpsIn } from "./codex-session.ts";
 import { testSignals } from "./session-checks.ts";
-import { forEachLine, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLine, stripBom, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** Why a Cursor command's outcome is unknown (shown in the checklist as "unknown: ..."). */
 export const CURSOR_NO_RESULT = "Cursor's transcript records the command, not its output or exit code";
@@ -232,7 +232,7 @@ export class CursorTranscript {
 /** Parses a whole transcript held in memory (tests, small files). */
 export function parseCursorTranscript(text: string, cwd: string, into?: ParsedSession, meta?: TranscriptMeta): ParsedSession {
   const parser = new CursorTranscript(cwd, into, meta);
-  for (const line of text.split("\n")) parser.line(line);
+  for (const line of stripBom(text).split("\n")) parser.line(line);
   return parser.session;
 }
 
@@ -274,11 +274,17 @@ export async function isCursorTranscript(file: string): Promise<boolean> {
     handle = await fs.open(file, "r");
     const buffer = Buffer.alloc(256 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const text = buffer.toString("utf8", 0, bytesRead);
+    const text = stripBom(buffer.toString("utf8", 0, bytesRead));
     const newline = text.indexOf("\n");
-    const entry = JSON.parse(newline >= 0 ? text.slice(0, newline) : text) as Record<string, unknown>;
-    if (entry?.type === "turn_ended") return true;
-    return entry?.type === undefined && (entry?.role === "user" || entry?.role === "assistant") && !!entry.message && typeof entry.message === "object";
+    try {
+      const entry = JSON.parse(newline >= 0 ? text.slice(0, newline) : text) as Record<string, unknown>;
+      if (entry?.type === "turn_ended") return true;
+      return entry?.type === undefined && (entry?.role === "user" || entry?.role === "assistant") && !!entry.message && typeof entry.message === "object";
+    } catch {
+      // A first line longer than the read prefix (a huge pasted message or attached context) is cut
+      // short: its opening still tells a Cursor transcript (`{ "role": "user" | "assistant", "message": { ...`).
+      return newline < 0 && bytesRead === buffer.length && /^\s*\{\s*"role"\s*:\s*"(?:user|assistant)"\s*,\s*"message"\s*:\s*\{/.test(text);
+    }
   } catch {
     return false;
   } finally {

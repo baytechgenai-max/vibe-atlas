@@ -75,7 +75,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { testSignals } from "./session-checks.ts";
-import { forEachLine, runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLine, runResult, stripBom, textDiffCounts, validTime, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** Why a command's outcome is unknown when its result never came. */
 export const OMP_NO_RESULT = "oh-my-pi's session file has the call but no result (the session ended while it ran)";
@@ -96,7 +96,7 @@ const AUTOMATIC_FORK = new Set(["rewind", "edit", "retry"]);
 const COPIED_FORK = new Set(["fork", "btw", "rewind", "edit", "retry"]);
 
 function time(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) return Math.round(value);
+  if (typeof value === "number" && Number.isFinite(value)) return validTime(Math.round(value));
   if (typeof value !== "string") return undefined;
   const ms = Date.parse(value);
   return Number.isFinite(ms) ? ms : undefined;
@@ -544,7 +544,7 @@ export function freeformPaths(input: string): string[] {
 /** Parses a whole omp session file held in memory (tests, small files). */
 export function parseOmpSession(text: string, cwd: string, into?: ParsedSession, meta?: TranscriptMeta, options?: { skipIds?: ReadonlySet<string>; forkedAt?: string | null }): ParsedSession {
   const parser = new OmpSession(cwd, into, meta, options);
-  for (const line of text.split("\n")) parser.line(line);
+  for (const line of stripBom(text).split("\n")) parser.line(line);
   if ((parser as unknown as { sawHeader: boolean }).sawHeader === false) return parser.session;
   return parser.finish();
 }
@@ -628,7 +628,7 @@ async function readHeader(file: string): Promise<{ header: Record<string, unknow
     handle = await fs.open(file, "r");
     const buffer = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const lines = buffer.toString("utf8", 0, bytesRead).split("\n");
+    const lines = stripBom(buffer.toString("utf8", 0, bytesRead)).split("\n");
     let slot: { title: string; source?: string } | undefined;
     for (let i = 0; i < lines.length && i < 4; i++) {
       const line = lines[i]!.trim();

@@ -57,7 +57,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { unifiedDiffLines } from "./gemini-session.ts";
 import { testSignals } from "./session-checks.ts";
-import { runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { runResult, stripBom, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 import { NO_SQLITE_READER, sqliteQuery, sqliteReader, type Row } from "./sqlite-read.ts";
 
 /** Why the touches carry no real times. */
@@ -540,7 +540,7 @@ export function decodeThread(dataType: string, hex: string | undefined): unknown
     }
   } else if (dataType !== "json") return undefined;
   try {
-    return JSON.parse(text.toString("utf8"));
+    return JSON.parse(stripBom(text.toString("utf8")));
   } catch {
     warnOnce("a Zed thread is not JSON; it is skipped.");
     return undefined;

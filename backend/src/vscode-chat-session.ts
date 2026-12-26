@@ -77,7 +77,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { testSignals } from "./session-checks.ts";
-import { runResult, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { runResult, stripBom, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** Why the touches carry no real times. */
 export const VSCODE_UNTIMED = "VS Code's chat record times only each request, not its steps (the steps here carry no time of their own), so its edits have no times to replay.";
@@ -130,7 +130,7 @@ export function replayLog(text: string): unknown {
     }
     return at;
   };
-  for (const line of text.split("\n")) {
+  for (const line of stripBom(text).split("\n")) {
     if (line.trim() === "") continue;
     let entry: Record<string, unknown>;
     try {
@@ -566,7 +566,7 @@ function plainJson(text: string): string {
 export async function workspaceFolders(storageDir: string): Promise<string[]> {
   let meta: Record<string, unknown>;
   try {
-    meta = obj(JSON.parse(await fs.readFile(path.join(storageDir, "workspace.json"), "utf8")));
+    meta = obj(JSON.parse(stripBom(await fs.readFile(path.join(storageDir, "workspace.json"), "utf8"))));
   } catch {
     return [];
   }
@@ -580,7 +580,7 @@ export async function workspaceFolders(storageDir: string): Promise<string[]> {
   if (!configPath) return [];
   const base = path.dirname(configPath);
   try {
-    const parsed = obj(JSON.parse(plainJson(await fs.readFile(configPath, "utf8"))));
+    const parsed = obj(JSON.parse(plainJson(stripBom(await fs.readFile(configPath, "utf8")))));
     const out: string[] = [];
     for (const f of arr(parsed.folders)) {
       const o = obj(f);
@@ -689,7 +689,7 @@ export async function isVsCodeChatFile(file: string): Promise<boolean> {
   try {
     const head = Buffer.alloc(4096);
     const { bytesRead } = await handle.read(head, 0, 4096, 0);
-    const text = head.toString("utf8", 0, bytesRead);
+    const text = stripBom(head.toString("utf8", 0, bytesRead));
     if (ext === ".jsonl") return /^\s*\{\s*"kind"\s*:\s*0\s*,\s*"v"\s*:\s*\{/.test(text);
     return /^\s*\{/.test(text) && /"(requests|sessionId|creationDate)"\s*:/.test(text);
   } catch {
@@ -724,7 +724,7 @@ export async function loadVsCodeSession(session: SessionFile, fallbackCwd: strin
   const text = await fs.readFile(file, "utf8").catch(() => "");
   let data: unknown;
   try {
-    data = file.endsWith(".jsonl") ? replayLog(text) : JSON.parse(text);
+    data = file.endsWith(".jsonl") ? replayLog(text) : JSON.parse(stripBom(text));
   } catch {
     warnOnce("a VS Code chat session file is not JSON; it is skipped.");
     return empty(roots[0]!);

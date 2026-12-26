@@ -76,7 +76,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { checksIn, testSignals, testSummary } from "./session-checks.ts";
-import { runResult, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { runResult, stripBom, validTime, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** Why a command's outcome is unknown when the chat has the call but no result. */
 export const CODEBUFF_NO_RESULT = "Codebuff's saved chat has the call but no result (the chat ended while it ran)";
@@ -276,11 +276,12 @@ export function readRunState(value: unknown): CodebuffRunState {
   out.projectRoot = str(fileContext.projectRoot);
   out.cwd = str(fileContext.cwd);
   const main = obj(sessionState.mainAgentState);
-  if (typeof main.lastActivityAt === "number" && Number.isFinite(main.lastActivityAt)) out.lastActivityAt = main.lastActivityAt;
+  const lastActivityAt = validTime(typeof main.lastActivityAt === "number" ? main.lastActivityAt : undefined);
+  if (lastActivityAt !== undefined) out.lastActivityAt = lastActivityAt;
   for (const raw of arr(main.messageHistory)) {
     const message = obj(raw);
     const role = str(message.role);
-    const sentAt = typeof message.sentAt === "number" && Number.isFinite(message.sentAt) ? message.sentAt : undefined;
+    const sentAt = validTime(typeof message.sentAt === "number" ? message.sentAt : undefined);
     if (role === "user") {
       if (sentAt === undefined) continue;
       const text = messageText(message).trim();
@@ -332,15 +333,19 @@ export class CodebuffSession {
     this.session.agent = "codebuff";
     this.session.cwd = this.cwd;
     this.timed = this.state.times.length > 0;
-    if (!this.timed && options.baseTime !== undefined) {
-      this.session.start = options.baseTime;
-      this.session.firstPrompt = options.baseTime;
+    const baseTime = validTime(options.baseTime);
+    if (!this.timed && baseTime !== undefined) {
+      this.session.start = baseTime;
+      this.session.firstPrompt = baseTime;
     }
-    this.cursor = (this.timed ? Math.min(...this.state.times) : options.baseTime ?? 0) - 1;
+    this.cursor = (this.timed ? Math.min(...this.state.times) : baseTime ?? 0) - 1;
   }
 
-  /** Marks a time on the session's span. */
+  /** Marks a time on the session's span (a time no `Date` can represent is ignored). */
   private span(ms: number): void {
+    const at = validTime(ms);
+    if (at === undefined) return;
+    ms = at;
     this.session.start = this.session.start === undefined ? ms : Math.min(this.session.start, ms);
     this.session.end = this.session.end === undefined ? ms : Math.max(this.session.end, ms);
   }
@@ -709,7 +714,7 @@ function looksLikeChatMessages(value: unknown): value is unknown[] {
 
 async function readJson(file: string): Promise<unknown> {
   try {
-    return JSON.parse(await fs.readFile(file, "utf8"));
+    return JSON.parse(stripBom(await fs.readFile(file, "utf8")));
   } catch {
     return undefined;
   }

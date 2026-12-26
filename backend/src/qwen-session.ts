@@ -74,7 +74,7 @@ import path from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { GeminiSession, geminiProjectHash, geminiResultText, geminiShellEnd, headSessionId, readGeminiInto, unifiedDiffLines } from "./gemini-session.ts";
 import { testSignals, testSummary } from "./session-checks.ts";
-import { forEachLine, runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLine, runResult, stripBom, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 import { blankJsonComments } from "./setup-write.ts";
 
 /** Why a command's outcome is unknown when Qwen Code kept its result without an exit code. */
@@ -419,7 +419,7 @@ function setSignals(touch: Touch, added: readonly string[], removed: readonly st
 /** Parses a whole `.jsonl` session held in memory (tests, small files). */
 export function parseQwenSession(text: string, cwd: string, into?: ParsedSession, meta?: TranscriptMeta): ParsedSession {
   const parser = new QwenSession(cwd, into, meta);
-  for (const line of text.split("\n")) parser.line(line);
+  for (const line of stripBom(text).split("\n")) parser.line(line);
   return parser.finish();
 }
 
@@ -491,7 +491,7 @@ async function headCwd(file: string): Promise<string | undefined> {
     handle = await fs.open(file, "r");
     const buffer = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const m = /"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(buffer.toString("utf8", 0, bytesRead));
+    const m = /"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(stripBom(buffer.toString("utf8", 0, bytesRead)));
     return m ? (JSON.parse(`"${m[1]}"`) as string) : undefined;
   } catch {
     return undefined;
@@ -512,7 +512,7 @@ export async function isQwenSession(file: string): Promise<boolean> {
     handle = await fs.open(file, "r");
     const buffer = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const text = buffer.toString("utf8", 0, bytesRead);
+    const text = stripBom(buffer.toString("utf8", 0, bytesRead));
     if (/"sessionId"\s*:/.test(text) && /"projectHash"\s*:/.test(text)) return /"type"\s*:\s*"qwen"/.test(text);
     const lines = text.split("\n");
     if (bytesRead === buffer.length) lines.pop();

@@ -72,7 +72,7 @@ import path from "node:path";
 import { patchOpsIn } from "./codex-session.ts";
 import { unifiedDiffLines } from "./gemini-session.ts";
 import { testSignals } from "./session-checks.ts";
-import { forEachLineBytes, runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLineBytes, runResult, stripBom, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** Why a command's outcome is unknown when the log has its call and no result. */
 export const COPILOT_NO_RESULT = "Copilot CLI's log has the call but no result (the session ended while it ran)";
@@ -525,7 +525,7 @@ function resultText(done: Record<string, unknown>): string {
 /** Parses a whole session log held in memory (tests, small files). */
 export function parseCopilotSession(text: string, cwd: string, into?: ParsedSession, meta?: TranscriptMeta): ParsedSession {
   const parser = new CopilotSession(cwd, into, meta);
-  for (const line of text.split("\n")) parser.line(line);
+  for (const line of stripBom(text).split("\n")) parser.line(line);
   return parser.finish();
 }
 
@@ -575,7 +575,7 @@ async function firstEvent(file: string): Promise<Record<string, unknown> | undef
     handle = await fs.open(file, "r");
     const buffer = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const text = buffer.toString("utf8", 0, bytesRead);
+    const text = stripBom(buffer.toString("utf8", 0, bytesRead));
     const newline = text.indexOf("\n");
     return obj(JSON.parse(newline >= 0 ? text.slice(0, newline) : text));
   } catch {

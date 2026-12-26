@@ -44,7 +44,7 @@ import os from "node:os";
 import path from "node:path";
 import { JANUS_ABORTED, JANUS_NO_EXIT, JANUS_NO_RESULT, PiSession, entryIds, parsePiSession, readHeader } from "./pi-session.ts";
 export { JANUS_ABORTED, JANUS_NO_EXIT, JANUS_NO_RESULT, parsePiSession };
-import { forEachLine, type ParsedSession, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLine, stripBom, type ParsedSession, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -101,7 +101,7 @@ export function janusDefaultSessionDir(cwd: string, env: Env = process.env, plat
 
 async function readJson(file: string): Promise<Record<string, unknown> | undefined> {
   try {
-    return obj(JSON.parse(await fs.readFile(file, "utf8")));
+    return obj(JSON.parse(stripBom(await fs.readFile(file, "utf8"))));
   } catch {
     return undefined;
   }

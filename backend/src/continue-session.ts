@@ -59,7 +59,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { unifiedDiffLines } from "./gemini-session.ts";
 import { testSignals } from "./session-checks.ts";
-import { runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { runResult, stripBom, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** Why a Continue session has no replay. */
 export const CONTINUE_UNTIMED = "Continue's session record keeps no time for each step (only when the session was created and last saved), so its edits have no times to replay.";
@@ -428,7 +428,7 @@ async function readIndex(dir: string): Promise<Map<string, IndexEntry>> {
   const out = new Map<string, IndexEntry>();
   let list: unknown;
   try {
-    list = JSON.parse(await fs.readFile(path.join(dir, "sessions.json"), "utf8"));
+    list = JSON.parse(stripBom(await fs.readFile(path.join(dir, "sessions.json"), "utf8")));
   } catch {
     return out;
   }
@@ -449,7 +449,7 @@ async function head(file: string): Promise<string | undefined> {
   try {
     const buffer = Buffer.alloc(16 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    return buffer.toString("utf8", 0, bytesRead);
+    return stripBom(buffer.toString("utf8", 0, bytesRead));
   } catch {
     return undefined;
   } finally {
@@ -530,7 +530,7 @@ export async function loadContinueSession(session: SessionFile, fallbackCwd: str
   const empty = (cwd: string): ParsedSession => ({ id: session.id, agent: "continue", cwd, toolCalls: 0, subagents: 0, touches: [], untimed: CONTINUE_UNTIMED, ...(session.modified > 0 ? { end: session.modified } : {}) });
   let data: Record<string, unknown>;
   try {
-    data = obj(JSON.parse(await fs.readFile(session.file, "utf8")));
+    data = obj(JSON.parse(stripBom(await fs.readFile(session.file, "utf8"))));
   } catch {
     return empty(session.cwd ?? fallbackCwd);
   }

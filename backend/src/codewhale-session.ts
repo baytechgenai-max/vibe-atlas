@@ -66,7 +66,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { testSignals, testSummary, checksIn } from "./session-checks.ts";
-import { forEachLine, runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLine, runResult, stripBom, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** Why a command's outcome is unknown when its result is missing. */
 export const CODEWHALE_NO_RESULT = "Codewhale's session has the call but no result (the session ended while it ran)";
@@ -817,7 +817,7 @@ async function readMetadata(file: string): Promise<{ metadata: Record<string, un
     for (;;) {
       const buffer = Buffer.alloc(target);
       const { bytesRead } = await handle.read(buffer, 0, target, 0);
-      text = buffer.toString("utf8", 0, bytesRead);
+      text = stripBom(buffer.toString("utf8", 0, bytesRead));
       const sv = /^\s*\{\s*"schema_version"\s*:\s*(\d+)/.exec(text);
       const schemaVersion = sv ? Number(sv[1]) : undefined;
       if (schemaVersion !== undefined && schemaVersion > 2) return undefined;
@@ -926,8 +926,8 @@ export async function isCodewhaleSession(file: string): Promise<boolean> {
     handle = await fs.open(file, "r");
     const buffer = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const text = buffer.toString("utf8", 0, bytesRead);
-    return /^\uFEFF?\s*\{\s*"schema_version"\s*:\s*\d+\s*,\s*"metadata"\s*:\s*\{/.test(text) && /"workspace"\s*:/.test(text) && /"id"\s*:/.test(text);
+    const text = stripBom(buffer.toString("utf8", 0, bytesRead));
+    return /^\s*\{\s*"schema_version"\s*:\s*\d+\s*,\s*"metadata"\s*:\s*\{/.test(text) && /"workspace"\s*:/.test(text) && /"id"\s*:/.test(text);
   } catch {
     return false;
   } finally {
@@ -972,7 +972,7 @@ export async function loadCodewhaleSession(session: SessionFile, fallbackCwd: st
   const empty = (): ParsedSession => ({ id: session.id, agent: "codewhale", cwd: session.cwd ?? fallbackCwd, toolCalls: 0, subagents: 0, touches: [], ...(session.modified > 0 ? { end: session.modified } : {}) });
   let root: Record<string, unknown>;
   try {
-    root = obj(JSON.parse(await fs.readFile(session.file, "utf8")));
+    root = obj(JSON.parse(stripBom(await fs.readFile(session.file, "utf8"))));
   } catch {
     return empty();
   }

@@ -56,7 +56,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { patchOpsIn } from "./codex-session.ts";
 import { addSignals, testSignals, type TestSignals } from "./session-checks.ts";
-import { forEachLine, parseNumstat, textDiffCounts, type GitRunner, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLine, parseNumstat, stripBom, textDiffCounts, type GitRunner, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** The default name of the chat history file (`--chat-history-file`). */
 export const AIDER_HISTORY = ".aider.chat.history.md";
@@ -463,7 +463,7 @@ export interface AiderSessionInfo {
 /** The sections in a history file's text (tests, small files), oldest first. */
 export function parseAiderHistory(text: string, cwd: string): AiderSessionInfo[] {
   const reader = sectionReader(cwd);
-  for (const line of text.split("\n")) reader.line(line);
+  for (const line of stripBom(text).split("\n")) reader.line(line);
   return reader.finish();
 }
 
@@ -552,7 +552,7 @@ export async function isAiderHistory(file: string): Promise<boolean> {
     handle = await fs.open(file, "r");
     const buf = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buf, 0, buf.length, 0);
-    return buf.subarray(0, bytesRead).toString("utf8").split(/\r?\n/).some((l) => HEADER.test(l));
+    return stripBom(buf.subarray(0, bytesRead).toString("utf8")).split(/\r?\n/).some((l) => HEADER.test(l));
   } catch {
     return false;
   } finally {

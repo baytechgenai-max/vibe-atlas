@@ -45,6 +45,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { NO_SQLITE_READER, sqliteQuery, sqliteReader, sqliteTables, type Row } from "./sqlite-read.ts";
+import { stripBom } from "./session-recap.ts";
 
 const samePath = (a: string, b: string) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
 const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
@@ -154,7 +155,7 @@ async function manifestRows(dir: string, known: ReadonlySet<string>): Promise<Sd
 
 function parseJson(raw: string): unknown {
   try {
-    return JSON.parse(raw);
+    return JSON.parse(stripBom(raw));
   } catch {
     return undefined;
   }

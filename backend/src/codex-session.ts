@@ -50,7 +50,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { forEachLineBytes, runResult, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLineBytes, runResult, stripBom, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 import { exitCodeIn, testSignals, type TestSignals } from "./session-checks.ts";
 
 /** One file operation of an `apply_patch` envelope. */
@@ -585,7 +585,7 @@ export class CodexTranscript {
 /** Parses a whole rollout held in memory (tests, small files). */
 export function parseCodexTranscript(text: string, fallbackCwd: string, into?: ParsedSession, agent: CodexLikeAgent = "codex"): ParsedSession {
   const parser = new CodexTranscript(fallbackCwd, into, undefined, agent);
-  for (const line of text.split("\n")) parser.line(line);
+  for (const line of stripBom(text).split("\n")) parser.line(line);
   return parser.finish();
 }
 
@@ -639,7 +639,7 @@ export async function readCodexHead(file: string): Promise<Head | null> {
       total += bytesRead;
       if (newline >= 0) break;
     }
-    const entry = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { type?: unknown; payload?: Record<string, unknown> };
+    const entry = JSON.parse(stripBom(Buffer.concat(chunks).toString("utf8"))) as { type?: unknown; payload?: Record<string, unknown> };
     if (entry?.type !== "session_meta" || !entry.payload) return null;
     return { id: str(entry.payload.id), cwd: str(entry.payload.cwd), parent: str(entry.payload.parent_thread_id) };
   } catch {

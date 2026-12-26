@@ -483,7 +483,7 @@ export class ClaudeTranscript {
  */
 export function parseClaudeTranscript(text: string, fallbackCwd: string, into?: ParsedSession, options: ParseOptions = {}): ParsedSession {
   const parser = new ClaudeTranscript(fallbackCwd, into, options);
-  for (const line of text.split("\n")) parser.line(line);
+  for (const line of stripBom(text).split("\n")) parser.line(line);
   return parser.session;
 }
 
@@ -992,7 +992,7 @@ async function isJcodeFile(file: string): Promise<boolean> {
     handle = await fs.open(snapshot, "r");
     const buffer = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const head = buffer.toString("utf8", 0, bytesRead);
+    const head = stripBom(buffer.toString("utf8", 0, bytesRead));
     return /^\s*\{\s*"id"\s*:\s*"/.test(head) && /"created_at"\s*:\s*"/.test(head) && /"updated_at"\s*:\s*"/.test(head) && /"messages"\s*:\s*\[/.test(head);
   } catch {
     return false;
@@ -1004,7 +1004,7 @@ async function isJcodeFile(file: string): Promise<boolean> {
 async function isFreeHandFolder(dir: string): Promise<boolean> {
   let info: Record<string, unknown>;
   try {
-    const data = JSON.parse(await fs.readFile(path.join(dir, "session.json"), "utf8"));
+    const data = JSON.parse(stripBom(await fs.readFile(path.join(dir, "session.json"), "utf8")));
     if (!data || typeof data !== "object" || Array.isArray(data)) return false;
     info = data as Record<string, unknown>;
   } catch {
@@ -1103,30 +1103,64 @@ export async function pickSession(
 }
 
 /**
+ * Text without a leading UTF-8 byte order mark: a file saved by an editor on Windows can start
+ * with one, and `JSON.parse` refuses it (the whole first line of a transcript would be lost).
+ */
+export const stripBom = (text: string): string => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+
+/**
+ * A timestamp as JavaScript ms, or undefined when it is not a time a `Date` can represent
+ * (±8.64e15 ms; beyond that `toISOString` throws "Invalid Date"). For numeric timestamps read
+ * from a transcript, which can hold anything.
+ */
+export const validTime = (ms: number | undefined): number | undefined => (ms !== undefined && Number.isFinite(ms) && Math.abs(ms) <= 8.64e15 ? ms : undefined);
+
+/** Drops times a `Date` cannot represent from a parsed session (a malformed numeric timestamp in a transcript). */
+export function sanitizeTimes(session: ParsedSession): ParsedSession {
+  if (session.start !== undefined && validTime(session.start) === undefined) delete session.start;
+  if (session.end !== undefined && validTime(session.end) === undefined) delete session.end;
+  if (session.firstPrompt !== undefined && validTime(session.firstPrompt) === undefined) delete session.firstPrompt;
+  if (session.firstCall !== undefined && validTime(session.firstCall) === undefined) delete session.firstCall;
+  for (const touch of session.touches) if (touch.at !== undefined && validTime(touch.at) === undefined) delete touch.at;
+  return session;
+}
+
+const BOM_BYTES = Buffer.from([0xef, 0xbb, 0xbf]);
+
+/**
  * Calls `onLine` with the bytes of every line of a file (no newline), streaming it in 1 MiB
  * chunks: transcripts reach hundreds of MB, and a line can be several MB on its own (a long file
  * read). Lines are not decoded here: most of a transcript is never needed as text, and turning
  * gigabytes into strings is most of the cost of reading it. A line is only valid during the call.
+ * A UTF-8 byte order mark at the start of the file is dropped from the first line.
  */
 export async function forEachLineBytes(file: string, onLine: (line: Buffer) => void): Promise<void> {
   const stream = createReadStream(file, { highWaterMark: 1 << 20 });
   let parts: Buffer[] = [];
+  let first = true;
+  const emit = (line: Buffer) => {
+    if (first) {
+      first = false;
+      if (line.length >= BOM_BYTES.length && line.compare(BOM_BYTES, 0, 3, 0, 3) === 0) line = line.subarray(3);
+    }
+    onLine(line);
+  };
   for await (const chunk of stream as AsyncIterable<Buffer>) {
     let newline = chunk.indexOf(10);
     if (newline < 0) {
       parts.push(chunk);
       continue;
     }
-    onLine(parts.length > 0 ? Buffer.concat([...parts, chunk.subarray(0, newline)]) : chunk.subarray(0, newline));
+    emit(parts.length > 0 ? Buffer.concat([...parts, chunk.subarray(0, newline)]) : chunk.subarray(0, newline));
     parts = [];
     let from = newline + 1;
     while ((newline = chunk.indexOf(10, from)) >= 0) {
-      onLine(chunk.subarray(from, newline));
+      emit(chunk.subarray(from, newline));
       from = newline + 1;
     }
     if (from < chunk.length) parts.push(chunk.subarray(from));
   }
-  if (parts.length > 0) onLine(Buffer.concat(parts));
+  if (parts.length > 0) emit(Buffer.concat(parts));
 }
 
 /** Calls `onLine` for every line of a file, as text (UTF-8; a trailing `\r` kept). */

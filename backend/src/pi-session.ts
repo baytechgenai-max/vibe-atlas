@@ -76,7 +76,7 @@ import os from "node:os";
 import path from "node:path";
 import { unifiedDiffLines } from "./gemini-session.ts";
 import { testSignals } from "./session-checks.ts";
-import { forEachLine, runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLine, runResult, stripBom, textDiffCounts, validTime, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** Why a command's outcome is unknown when its result never came. */
 export const PI_NO_RESULT = "pi's session file has the call but no result (the session ended while it ran)";
@@ -177,7 +177,7 @@ export interface PiOptions {
 }
 
 function time(entry: Record<string, unknown>, message?: Record<string, unknown>): number | undefined {
-  const ms = finite(message?.timestamp);
+  const ms = validTime(finite(message?.timestamp));
   if (ms !== undefined) return ms;
   const iso = str(entry.timestamp);
   if (!iso) return undefined;
@@ -437,7 +437,7 @@ export class PiSession {
 /** Parses a whole pi session file held in memory (tests, small files). */
 export function parsePiSession(text: string, cwd: string, into?: ParsedSession, meta?: TranscriptMeta, options?: PiOptions): ParsedSession {
   const parser = new PiSession(cwd, into, meta, options);
-  for (const line of text.split("\n")) parser.line(line);
+  for (const line of stripBom(text).split("\n")) parser.line(line);
   return parser.finish();
 }
 
@@ -485,7 +485,7 @@ export function piDefaultSessionDir(cwd: string, env: Env = process.env, platfor
 
 async function readJson(file: string): Promise<Record<string, unknown> | undefined> {
   try {
-    return obj(JSON.parse(await fs.readFile(file, "utf8")));
+    return obj(JSON.parse(stripBom(await fs.readFile(file, "utf8"))));
   } catch {
     return undefined;
   }
@@ -536,7 +536,7 @@ export async function readHeader(file: string): Promise<Header | undefined> {
     const buffer = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
     if (bytesRead === 0) return undefined;
-    const text = buffer.toString("utf8", 0, bytesRead);
+    const text = stripBom(buffer.toString("utf8", 0, bytesRead));
     const newline = text.indexOf("\n");
     if (newline < 0 && bytesRead === buffer.length) return undefined;
     return headerOf(newline >= 0 ? text.slice(0, newline) : text);

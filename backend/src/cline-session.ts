@@ -69,7 +69,7 @@ import path from "node:path";
 import { isSdkMessagesFile, isoMs, readSdkSession, sdkSessions } from "./cline-sdk-store.ts";
 import { patchOpsIn } from "./codex-session.ts";
 import { testSignals } from "./session-checks.ts";
-import { runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { runResult, stripBom, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** Why a command's outcome is unknown when the record has its call and no result. */
 export const CLINE_NO_RESULT = "Cline's record has the call but no result (the task stopped while it ran)";
@@ -672,7 +672,7 @@ export function parseClineSession(apiJson: string, cwd: string, uiJson?: string,
   const parser = new ClineSession(cwd, into, meta);
   const parse = (text: string): unknown => {
     try {
-      return JSON.parse(text);
+      return JSON.parse(stripBom(text));
     } catch {
       return [];
     }
@@ -729,7 +729,7 @@ export async function isClineTaskFile(file: string): Promise<boolean> {
     try {
       const buffer = Buffer.alloc(4096);
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-      return /^\s*\[\s*\{\s*"role"\s*:/.test(buffer.toString("utf8", 0, bytesRead));
+      return /^\s*\[\s*\{\s*"role"\s*:/.test(stripBom(buffer.toString("utf8", 0, bytesRead)));
     } finally {
       await handle.close();
     }
@@ -746,7 +746,7 @@ async function taskCwd(apiFile: string, history: Map<string, string>, id: string
       const buffer = Buffer.alloc(128 * 1024);
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
       // The text is JSON: a Windows path's backslashes are doubled in it.
-      const text = buffer.toString("utf8", 0, bytesRead).replaceAll("\\\\", "\\");
+      const text = stripBom(buffer.toString("utf8", 0, bytesRead)).replaceAll("\\\\", "\\");
       const cwd = clineCwd(text);
       if (cwd) return cwd;
     } finally {
@@ -761,7 +761,7 @@ async function taskCwd(apiFile: string, history: Map<string, string>, id: string
 async function historyCwds(store: string): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   try {
-    for (const item of arr(JSON.parse(await fs.readFile(path.join(store, "state", "taskHistory.json"), "utf8")))) {
+    for (const item of arr(JSON.parse(stripBom(await fs.readFile(path.join(store, "state", "taskHistory.json"), "utf8"))))) {
       const given = obj(item);
       const id = str(given.id);
       const cwd = str(given.cwdOnTaskInitialization);
@@ -831,7 +831,7 @@ async function readJson(file: string): Promise<unknown> {
   const stat = await fs.stat(file).catch(() => null);
   if (!stat?.isFile() || stat.size > 512 * 1024 * 1024) return undefined;
   try {
-    return JSON.parse(await fs.readFile(file, "utf8"));
+    return JSON.parse(stripBom(await fs.readFile(file, "utf8")));
   } catch {
     return undefined;
   }

@@ -56,7 +56,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { checksIn, testSignals, testSummary } from "./session-checks.ts";
-import { forEachLine, runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLine, runResult, stripBom, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** Why a command's outcome is unknown when the log holds its call but no result (the session ended while it ran). */
 export const DEEPCODE_NO_RESULT = "Deep Code's log has the call but no result (the session ended while it ran)";
@@ -345,7 +345,7 @@ export class DeepCodeSession {
 /** Parses a whole Deep Code JSONL held in memory (tests, small files). */
 export function parseDeepCodeSession(text: string, cwd: string, into?: ParsedSession, meta?: TranscriptMeta): ParsedSession {
   const parser = new DeepCodeSession(cwd, into, meta);
-  for (const line of text.split("\n")) parser.line(line);
+  for (const line of stripBom(text).split("\n")) parser.line(line);
   return parser.finish();
 }
 
@@ -419,8 +419,7 @@ async function hasMessage(file: string): Promise<boolean> {
     handle = await fs.open(file, "r");
     const buffer = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    return buffer
-      .toString("utf8", 0, bytesRead)
+    return stripBom(buffer.toString("utf8", 0, bytesRead))
       .split("\n")
       .some((line) => {
         if (line.trim() === "" || !line.trimStart().startsWith("{")) return false;
@@ -487,7 +486,7 @@ export async function isDeepCodeSession(file: string): Promise<boolean> {
     handle = await fs.open(file, "r");
     const buffer = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const first = buffer.toString("utf8", 0, bytesRead).split("\n").find((l) => l.trim() !== "");
+    const first = stripBom(buffer.toString("utf8", 0, bytesRead)).split("\n").find((l) => l.trim() !== "");
     if (!first) return false;
     const r = obj(JSON.parse(first));
     return (

@@ -62,7 +62,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { testSignals, testSummary } from "./session-checks.ts";
-import { forEachLine, runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLine, runResult, stripBom, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** Why a command's outcome is unknown when Gemini CLI kept its output without the closing lines. */
 export const GEMINI_NO_EXIT = "Gemini CLI kept the command's output without its exit code (summarized or condensed)";
@@ -468,6 +468,7 @@ export class GeminiSession {
 export function parseGeminiSession(text: string, cwd: string, into?: ParsedSession, meta?: TranscriptMeta): ParsedSession {
   const parser = new GeminiSession(cwd, into, meta);
   let parsed = 0;
+  text = stripBom(text);
   for (const line of text.split("\n")) if (parser.line(line)) parsed++;
   if (parsed === 0) {
     try {
@@ -534,7 +535,7 @@ export async function headSessionId(file: string): Promise<string | undefined> {
     handle = await fs.open(file, "r");
     const buffer = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const m = /"sessionId"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(buffer.toString("utf8", 0, bytesRead));
+    const m = /"sessionId"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(stripBom(buffer.toString("utf8", 0, bytesRead)));
     return m ? (JSON.parse(`"${m[1]}"`) as string) : undefined;
   } catch {
     return undefined;
@@ -553,7 +554,7 @@ export async function isGeminiSession(file: string): Promise<boolean> {
     handle = await fs.open(file, "r");
     const buffer = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const text = buffer.toString("utf8", 0, bytesRead);
+    const text = stripBom(buffer.toString("utf8", 0, bytesRead));
     const newline = text.indexOf("\n");
     try {
       const first = JSON.parse(newline >= 0 ? text.slice(0, newline) : text) as Record<string, unknown>;
@@ -632,7 +633,7 @@ export async function readGeminiInto(parser: GeminiSession, file: string): Promi
   if (parsed > 0) return;
   // An old session: one JSON object over many lines.
   try {
-    const whole = JSON.parse(await fs.readFile(file, "utf8")) as unknown;
+    const whole = JSON.parse(stripBom(await fs.readFile(file, "utf8"))) as unknown;
     if (whole && typeof whole === "object" && !Array.isArray(whole)) parser.record(whole as Record<string, unknown>);
   } catch {
     // not a session file

@@ -76,7 +76,7 @@ import os from "node:os";
 import path from "node:path";
 import { parsePatch, type PatchOp } from "./codex-session.ts";
 import { testSignals } from "./session-checks.ts";
-import { forEachLine, runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLine, runResult, stripBom, textDiffCounts, validTime, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 import { sqliteQuery, type Row } from "./sqlite-read.ts";
 
 /** Why a command's outcome is unknown when the log holds its call but no result (the session ended while it ran). */
@@ -479,7 +479,7 @@ export function parseJcodeSession(text: string, cwd: string, into?: ParsedSessio
   const parser = new JcodeSession(cwd, into, meta);
   let value: unknown;
   try {
-    value = JSON.parse(text);
+    value = JSON.parse(stripBom(text));
   } catch {
     value = {};
   }
@@ -538,8 +538,8 @@ async function readIndex(env: Env): Promise<IndexEntry[] | undefined> {
   for (const row of rows) {
     const id = str(row.session_id);
     if (!id) continue;
-    const updated = typeof row.updated_at_ms === "number" ? row.updated_at_ms : undefined;
-    const active = typeof row.last_active_at_ms === "number" ? row.last_active_at_ms : undefined;
+    const updated = validTime(typeof row.updated_at_ms === "number" ? row.updated_at_ms : undefined);
+    const active = validTime(typeof row.last_active_at_ms === "number" ? row.last_active_at_ms : undefined);
     out.push({
       id,
       workingDir: str(row.working_dir),
@@ -553,7 +553,7 @@ async function readIndex(env: Env): Promise<IndexEntry[] | undefined> {
 
 async function readJson(file: string): Promise<Record<string, unknown> | undefined> {
   try {
-    const value = JSON.parse(await fs.readFile(file, "utf8"));
+    const value = JSON.parse(stripBom(await fs.readFile(file, "utf8")));
     return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
   } catch {
     return undefined;
@@ -682,7 +682,7 @@ export async function isJcodeSession(file: string): Promise<boolean> {
     handle = await fs.open(snapshotPath, "r");
     const buffer = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const head = buffer.toString("utf8", 0, bytesRead);
+    const head = stripBom(buffer.toString("utf8", 0, bytesRead));
     // serde writes the fields in struct order: id, parent_id, title, custom_title, created_at, updated_at, messages...
     if (!/^\s*\{\s*"id"\s*:\s*"/.test(head)) return false;
     if (!/"created_at"\s*:\s*"/.test(head) || !/"updated_at"\s*:\s*"/.test(head)) return false;

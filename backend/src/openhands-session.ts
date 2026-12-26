@@ -70,7 +70,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { testSignals } from "./session-checks.ts";
-import { runResult, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { runResult, stripBom, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** Why a command's outcome is unknown when the conversation holds its call but no result. */
 export const OPENHANDS_NO_RESULT = "OpenHands's event log has the call but no result (the conversation ended while it ran)";
@@ -537,7 +537,7 @@ export function openhandsConversationDirs(env: Env = process.env, platform: Node
 /** Reads and parses a JSON file, or undefined. */
 async function readJson(file: string): Promise<unknown> {
   try {
-    return JSON.parse(await fs.readFile(file, "utf8"));
+    return JSON.parse(stripBom(await fs.readFile(file, "utf8")));
   } catch {
     return undefined;
   }

@@ -68,7 +68,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { testSignals } from "./session-checks.ts";
-import { forEachLine, runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLine, runResult, stripBom, textDiffCounts, validTime, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** Why a command's outcome is unknown when Kimi CLI hit an error running it. */
 export const KIMI_RUN_ERROR = "Kimi CLI reported an error while running the command, without an exit code";
@@ -204,7 +204,7 @@ export class KimiSession {
     if (r.type === "metadata") return false;
     const message = obj(r.message);
     if (typeof message.type !== "string") return false;
-    const at = typeof r.timestamp === "number" && Number.isFinite(r.timestamp) ? Math.round(r.timestamp * 1000) : undefined;
+    const at = validTime(typeof r.timestamp === "number" && Number.isFinite(r.timestamp) ? Math.round(r.timestamp * 1000) : undefined);
     // Copied by /fork or /undo from the session it came from: it ran there.
     if (this.options.copiedUntil !== undefined && at !== undefined && at <= this.options.copiedUntil) return true;
     this.message(message.type, obj(message.payload), at, "");
@@ -430,7 +430,7 @@ function setSignals(touch: Touch, added: readonly string[], removed: readonly st
 /** Parses a whole `wire.jsonl` held in memory (tests, small files). */
 export function parseKimiSession(text: string, cwd: string, into?: ParsedSession, meta?: TranscriptMeta, options?: KimiOptions): ParsedSession {
   const parser = new KimiSession(cwd, into, meta, options);
-  for (const line of text.split("\n")) parser.line(line);
+  for (const line of stripBom(text).split("\n")) parser.line(line);
   return parser.finish();
 }
 
@@ -464,7 +464,7 @@ const MD5 = /^[0-9a-f]{32}$/;
 /** A session folder's `state.json` (title, fork marks), or nothing. */
 async function readState(sessionDir: string): Promise<Record<string, unknown>> {
   try {
-    return obj(JSON.parse(await fs.readFile(path.join(sessionDir, "state.json"), "utf8")));
+    return obj(JSON.parse(stripBom(await fs.readFile(path.join(sessionDir, "state.json"), "utf8"))));
   } catch {
     return {};
   }
@@ -477,7 +477,7 @@ async function hasMessages(file: string): Promise<boolean> {
     handle = await fs.open(file, "r");
     const buffer = Buffer.alloc(4096);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const text = buffer.toString("utf8", 0, bytesRead);
+    const text = stripBom(buffer.toString("utf8", 0, bytesRead));
     return text.split("\n").some((l) => l.trim() !== "" && !/^\s*\{\s*"type"\s*:\s*"metadata"/.test(l));
   } catch {
     return false;
@@ -496,7 +496,7 @@ export async function isKimiSession(file: string): Promise<boolean> {
     handle = await fs.open(file, "r");
     const buffer = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const first = buffer.toString("utf8", 0, bytesRead).split("\n").find((l) => l.trim() !== "");
+    const first = stripBom(buffer.toString("utf8", 0, bytesRead)).split("\n").find((l) => l.trim() !== "");
     if (!first) return false;
     let r: Record<string, unknown>;
     try {
@@ -541,7 +541,7 @@ export async function findKimiSessions(dirs: readonly string[], env: Env = proce
 async function workDirs(share: string): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   try {
-    const data = obj(JSON.parse(await fs.readFile(path.join(share, "kimi.json"), "utf8")));
+    const data = obj(JSON.parse(stripBom(await fs.readFile(path.join(share, "kimi.json"), "utf8"))));
     for (const wd of Array.isArray(data.work_dirs) ? data.work_dirs.map(obj) : []) {
       const dir = str(wd.path);
       if (dir && (wd.kaos === undefined || wd.kaos === "local")) out.set(kimiFolderName(dir), dir);

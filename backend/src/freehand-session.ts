@@ -44,7 +44,7 @@ import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { checksIn, testSummary } from "./session-checks.ts";
-import { forEachLine, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLine, stripBom, validTime, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** Why a command's outcome is unknown when the journal has the call but no result. */
 export const FREEHAND_NO_RESULT = "FreeHand's journal has the call but no result (the session was interrupted or ended while it ran)";
@@ -72,7 +72,7 @@ export function userText(text: string): string {
 
 /** A timestamp (Unix seconds, as journal records keep it) in Unix ms. */
 function tsMs(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) ? Math.round(value * 1000) : undefined;
+  return typeof value === "number" && Number.isFinite(value) ? validTime(Math.round(value * 1000)) : undefined;
 }
 
 /** A tool call's arguments, from its JSON string (journal) or object (Anthropic transcripts). */
@@ -412,7 +412,7 @@ export function journalOutput(fileText: string | undefined, command: string): st
 /** Parses a whole `log/journal.jsonl` held in memory (tests, small files). */
 export function parseFreeHandJournal(text: string, cwd: string, into?: ParsedSession, meta?: TranscriptMeta, options?: FreeHandOptions): ParsedSession {
   const records: unknown[] = [];
-  for (const line of text.split("\n")) {
+  for (const line of stripBom(text).split("\n")) {
     if (!line.trim()) continue;
     try {
       records.push(JSON.parse(line));
@@ -460,7 +460,7 @@ export function freehandHome(env: Env = process.env, platform: NodeJS.Platform =
 /** Reads and parses a JSON file, or undefined. */
 async function readJson(file: string): Promise<unknown> {
   try {
-    return JSON.parse(await fs.readFile(file, "utf8"));
+    return JSON.parse(stripBom(await fs.readFile(file, "utf8")));
   } catch {
     return undefined;
   }
@@ -613,7 +613,7 @@ async function firstJsonLine(file: string): Promise<unknown> {
   try {
     const buffer = Buffer.alloc(64 * 1024);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const line = buffer.toString("utf8", 0, bytesRead).split("\n").find((l) => l.trim() !== "");
+    const line = stripBom(buffer.toString("utf8", 0, bytesRead)).split("\n").find((l) => l.trim() !== "");
     if (!line) return undefined;
     try {
       return JSON.parse(line);

@@ -77,7 +77,7 @@ import os from "node:os";
 import path from "node:path";
 import { patchOpsIn, type PatchOp } from "./codex-session.ts";
 import { testSignals } from "./session-checks.ts";
-import { forEachLine, runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLine, runResult, stripBom, textDiffCounts, validTime, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -87,7 +87,7 @@ const str = (value: unknown): string | undefined => (typeof value === "string" &
 
 /** A time in Unix ms: Factory's `createdAt` / `updatedAt` are numbers; an ISO string is taken too. */
 function msOf(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) return validTime(value);
   if (typeof value === "string" && value.trim() !== "") {
     const parsed = Date.parse(value);
     return Number.isFinite(parsed) ? parsed : undefined;
@@ -454,7 +454,7 @@ export const DROID_NO_RESULT = "Factory Droid's transcript has the call but no r
 /** Parses a whole Factory Droid transcript held in memory (tests, small files). */
 export function parseDroidTranscript(text: string, fallbackCwd: string, into?: ParsedSession, meta?: TranscriptMeta): ParsedSession {
   const parser = new DroidSession(fallbackCwd, into, meta);
-  for (const line of text.split("\n")) parser.line(line);
+  for (const line of stripBom(text).split("\n")) parser.line(line);
   const parsed = parser.finish();
   parsed.agent ??= "droid";
   return parsed;
@@ -513,7 +513,7 @@ async function readStart(file: string): Promise<Record<string, unknown> | undefi
     const buffer = Buffer.alloc(FIRST_LINE_MAX);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
     if (bytesRead === 0) return undefined;
-    const text = buffer.toString("utf8", 0, bytesRead);
+    const text = stripBom(buffer.toString("utf8", 0, bytesRead));
     const nl = text.indexOf("\n");
     const first = (nl >= 0 ? text.slice(0, nl) : nl < 0 && bytesRead < FIRST_LINE_MAX ? text : "").trim();
     if (first === "" || first[0] !== "{") return undefined;

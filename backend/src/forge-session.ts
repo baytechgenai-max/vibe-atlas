@@ -48,7 +48,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { testSignals } from "./session-checks.ts";
-import { runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { runResult, textDiffCounts, validTime, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 import { NO_SQLITE_READER, sqliteQuery, sqliteReader, type Row } from "./sqlite-read.ts";
 
 /** Why a command's outcome is unknown when its call has no result. */
@@ -81,7 +81,7 @@ const unescapeXml = (text: string): string => text.replace(/&lt;/g, "<").replace
 
 /** A SQLite timestamp (`YYYY-MM-DD HH:MM:SS`, UTC), an ISO timestamp or Unix seconds/milliseconds, as milliseconds. */
 export function forgeTime(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) return value > 10_000_000_000 ? value : value * 1000;
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) return validTime(value > 10_000_000_000 ? value : value * 1000);
   if (typeof value !== "string") return undefined;
   const text = value.trim();
   if (text === "") return undefined;
@@ -89,7 +89,7 @@ export function forgeTime(value: unknown): number | undefined {
   // Diesel writes a UTC NaiveDateTime as `YYYY-MM-DD HH:MM:SS` with no zone; SQLite's CURRENT_TIMESTAMP the same.
   const naive = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$/.exec(text);
   const ms = Date.parse(naive ? `${naive[1]}T${naive[2]}Z` : text);
-  return Number.isFinite(ms) && ms > 0 ? ms : undefined;
+  return Number.isFinite(ms) && ms > 0 ? validTime(ms) : undefined;
 }
 
 /** Keeps the start and the end of a long output: a test summary closes it. */

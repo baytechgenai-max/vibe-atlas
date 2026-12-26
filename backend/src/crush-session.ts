@@ -62,7 +62,7 @@ import path from "node:path";
 import { unifiedDiffLines } from "./gemini-session.ts";
 import { blockLines } from "./kimi-session.ts";
 import { testSignals } from "./session-checks.ts";
-import { runResult, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { runResult, stripBom, textDiffCounts, validTime, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 import { NO_SQLITE_READER, sqliteQuery, sqliteReader, type Row } from "./sqlite-read.ts";
 
 /** Why a command's outcome is unknown when its call has no result. */
@@ -95,7 +95,7 @@ function parseJson(value: unknown): unknown {
 export function crushTime(value: unknown): number | undefined {
   const n = num(typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : value);
   if (n === undefined || n <= 0) return undefined;
-  return n > 10_000_000_000 ? n : n * 1000;
+  return validTime(n > 10_000_000_000 ? n : n * 1000);
 }
 
 /** Keeps the start and the end of a long output: the verdict and a test summary close it. */
@@ -458,7 +458,7 @@ export function crushGlobalConfigDir(env: Env = process.env, platform: NodeJS.Pl
 
 async function readJson(file: string): Promise<Record<string, unknown> | undefined> {
   try {
-    return obj(JSON.parse(await fs.readFile(file, "utf8")));
+    return obj(JSON.parse(stripBom(await fs.readFile(file, "utf8"))));
   } catch {
     return undefined;
   }
