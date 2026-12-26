@@ -195,7 +195,9 @@ async function openTab(targetUrl, width = 1280, height = 800) {
 
 /** A key through Chrome's input pipeline, so it reaches the focused element like a real one. */
 async function press(tab, key, code, vk, modifiers = 0) {
-  const base = { key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers };
+  // Enter needs its character: a button's default click fires only for a key event that carries one.
+  const text = key === "Enter" ? "\r" : undefined;
+  const base = { key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers, ...(text ? { text } : {}) };
   await tab.send("Input.dispatchKeyEvent", { type: "keyDown", ...base });
   await tab.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
 }
@@ -344,13 +346,14 @@ try {
       return {
         expanded: toggle.getAttribute("aria-expanded"),
         controlsResolves: Boolean(toggle.getAttribute("aria-controls") && document.getElementById(toggle.getAttribute("aria-controls")) === document.querySelector(".sessions-review")),
+        focusable: document.querySelector(".sessions-review").tabIndex === 0,
         statuses: items.map((li) => li.querySelector(".review-status")?.textContent ?? ""),
         checks: items.every((li) => (li.querySelector("b")?.textContent ?? "").length > 0 && (li.querySelector(".review-detail")?.textContent ?? "").length > 0),
         longNameInDetail: items.some((li) => (li.querySelector(".review-detail")?.textContent ?? "").includes("a".repeat(60))),
         pageOverflow: document.documentElement.scrollWidth > innerWidth,
       };
     })()`);
-    check("review: opens as a disclosure whose list has a status in words and an answer per item", review.expanded === "true" && review.controlsResolves && review.checks && review.statuses.length >= 3 && review.statuses.every((s) => ["Look", "OK", "Unknown", "Note"].includes(s)), { statuses: review.statuses, checks: review.checks });
+    check("review: opens as a disclosure whose list has a status in words and an answer per item", review.expanded === "true" && review.controlsResolves && review.focusable && review.checks && review.statuses.length >= 3 && review.statuses.every((s) => ["Look", "OK", "Unknown", "Note"].includes(s)), { statuses: review.statuses, checks: review.checks, focusable: review.focusable });
     check("review: the weakened-test item quotes the long unbroken test file name", review.longNameInDetail);
     check("review: the long detail wraps at 1280 px (no page overflow)", !review.pageOverflow);
 
@@ -362,9 +365,10 @@ try {
       reviewExpanded: document.querySelector(".sessions-review-toggle").getAttribute("aria-expanded"),
       reviewHidden: document.querySelector(".sessions-review").hidden,
       listHidden: document.querySelector(".sessions-list").hidden,
+      focusOnToggle: document.activeElement?.classList.contains("sessions-review-toggle") === true,
       focus: document.activeElement?.className ?? document.activeElement?.tagName,
     })`);
-    check("Escape closes only the review checklist and focuses its toggle", afterReviewEscape.reviewExpanded === "false" && afterReviewEscape.reviewHidden && afterReviewEscape.focus === "sessions-review-toggle", afterReviewEscape);
+    check("Escape closes only the review checklist and focuses its toggle", afterReviewEscape.reviewExpanded === "false" && afterReviewEscape.reviewHidden && afterReviewEscape.focusOnToggle, afterReviewEscape);
 
     // --- List view: keyboard, dirty row, click-to-panel focus, empty filter states, long panel ---
     await dark.evaluate(`document.querySelector("[data-view=list]").click()`);
@@ -461,6 +465,9 @@ try {
     await press(dark, "Escape", "Escape", 27);
     const afterPopoverEscape = await dark.evaluate(`({ hidden: document.getElementById("settings-popover").hidden, expanded: document.getElementById("settings").getAttribute("aria-expanded"), focus: document.activeElement?.id ?? null, crumbs: document.getElementById("crumbs").textContent })`);
     check("settings popover: Escape closes it and puts focus back on the settings button", afterPopoverEscape.hidden && afterPopoverEscape.expanded === "false" && afterPopoverEscape.focus === "settings" && afterPopoverEscape.crumbs === rootCrumbs, afterPopoverEscape);
+    // Typing in the search box persists the settings (theme dark, from the URL layer), and stored
+    // settings outrank the URL: clear them so the light tab starts from its own link.
+    await dark.evaluate(`localStorage.clear()`);
   } finally {
     allProblems.push(...dark.problems.map((p) => `[dark] ${p}`));
     await dark.close();

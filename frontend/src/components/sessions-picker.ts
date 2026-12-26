@@ -102,6 +102,9 @@ export function createSessionsPicker(host: HTMLElement, before: Element | null, 
   reviewList.className = "sessions-review";
   reviewList.id = `sessions-review-${Math.random().toString(36).slice(2, 8)}`;
   reviewList.hidden = true;
+  // The list scrolls (34vh) and holds no focusable items, so make the scroll region itself a tab
+  // stop (axe: scrollable-region-focusable); arrow keys and Page Down scroll it.
+  reviewList.tabIndex = 0;
   reviewToggle.setAttribute("aria-controls", reviewList.id);
   row.append(label, current, reviewToggle, toggle);
   root.append(row, reviewList, list, note);
