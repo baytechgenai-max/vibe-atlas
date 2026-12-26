@@ -109,7 +109,7 @@ Usage:
                                   the last code edit, did tests change or get weakened, sensitive
                                   files, risky commands; then files edited and created, lines,
                                   files its shell commands changed (from git), edits outside the
-                                  folder (--agent claude|codex|open-interpreter|cursor|gemini|opencode|mimocode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|janus|freehand|deepcode|vibe|amazon-q|codebuff|jcode|qoder|qodercn|droid|devin, --session <id|file>, --json,
+                                  folder (--agent claude|codex|open-interpreter|cursor|gemini|opencode|mimocode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|janus|reasonix|freehand|deepcode|vibe|amazon-q|codebuff|jcode|qoder|qodercn|droid|devin, --session <id|file>, --json,
                                   --open to mark them on the map). Run in a subfolder, it uses the
                                   nearest folder above that has sessions; with none, it names the
                                   folders of the newest sessions on this machine
@@ -121,7 +121,7 @@ Usage:
                                   --csv (the table as RFC 4180 CSV for a spreadsheet: id, agent,
                                   title, started, ended, prompts, files, commands; times in UTC,
                                   quotes doubled, CRLF line ends; never prompt text or command
-                                  lines), --agent claude|codex|open-interpreter|cursor|gemini|opencode|mimocode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|janus|freehand|deepcode|vibe|amazon-q|codebuff|jcode|qoder|qodercn|droid|devin, --open to browse them on the map
+                                  lines), --agent claude|codex|open-interpreter|cursor|gemini|opencode|mimocode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|janus|reasonix|freehand|deepcode|vibe|amazon-q|codebuff|jcode|qoder|qodercn|droid|devin, --open to browse them on the map
   vibe-atlas timeline [dir]       every agent session recorded for a folder as a day-by-day activity
                                   timeline, oldest first: time range, agent, title, prompts, files
                                   changed, commands, and a marker when a session overlapped another
@@ -341,7 +341,7 @@ Usage:
                                   --markdown for the job summary or a comment
   vibe-atlas setup [dir]          print the lines that add Vibe Atlas to Claude Code, Codex, Open Interpreter, Cursor,
                                   Gemini CLI, OpenCode, MiMo Code, GitHub Copilot CLI, Cline, Roo Code, Kilo Code, Zed,
-                                  Continue, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Factory Droid CLI, Devin CLI, Claude Desktop and VS Code, with this machine's paths filled in
+                                  Continue, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI, Devin CLI, Claude Desktop and VS Code, with this machine's paths filled in
                                   (changes nothing)
   vibe-atlas setup --write <agent> [dir]
                                   add Vibe Atlas to one agent's config (claude-code, codex, open-interpreter, cursor,

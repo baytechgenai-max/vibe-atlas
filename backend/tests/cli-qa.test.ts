@@ -11,7 +11,8 @@ import path from "node:path";
 import { buildTimeline, timelineText } from "../src/activity-timeline.ts";
 import { buildDigest, digestHtml, digestMarkdown, digestText } from "../src/activity-digest.ts";
 import { buildReport, reportHtml, reportMarkdown } from "../src/activity-report.ts";
-import { parseArgs, UsageError } from "../src/cli.ts";
+import { HELP, parseArgs, UsageError } from "../src/cli.ts";
+import { AGENT_LABELS } from "../src/sessions.ts";
 import type { SessionRow } from "../src/types.ts";
 
 function usageError(argv: string[], pattern?: RegExp): void {
@@ -675,4 +676,27 @@ describe("CLI QA: export exits on its own", () => {
     expect(overview.stderr).not.toContain("ready on stdio");
     expect(JSON.parse(overview.stdout)).toMatchObject({ kind: "overview" });
   }, 60_000);
+});
+
+describe("CLI QA: HELP's agent lists name every agent the parser takes", () => {
+  const pipeLists = [...HELP.matchAll(/--agent (claude\|[a-z|-]+)/g)].map((m) => (m[1] ?? "").split("|"));
+
+  test("the recap and sessions --agent lists: every id parseArgs accepts is listed and every listed id parses", () => {
+    expect(pipeLists.length).toBe(2);
+    for (const list of pipeLists) {
+      for (const id of Object.keys(AGENT_LABELS)) {
+        if (id === "auto") continue;
+        expect(list, `${id} missing from --agent list`).toContain(id === "claude-code" ? "claude" : id);
+      }
+      for (const id of list) {
+        const options = parseArgs(["sessions", "--agent", id], {});
+        expect(String(options.agent), `--agent ${id} is in HELP but parseArgs rejects it`).toBe(id === "claude" ? "claude-code" : id);
+      }
+    }
+  });
+
+  test("the setup line names Qoder CLI and Qoder CLI CN, which setup prints", () => {
+    const setupLine = HELP.slice(HELP.indexOf("vibe-atlas setup [dir]"), HELP.indexOf("vibe-atlas setup --write"));
+    expect(setupLine).toContain("Qoder CLI, Qoder CLI CN, Factory Droid CLI, Devin CLI");
+  });
 });
