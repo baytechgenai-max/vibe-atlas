@@ -115,10 +115,10 @@ function normalizePath(file: string): string {
   return file.replace(/\\/g, "/").replace(/^\.\//, "");
 }
 
-/** Expands a leading `~/` (or `~`) to the home folder; anything else is returned as written. */
+/** Expands a leading `~/` or `~\` (or `~`) to the home folder; either slash splits it, on any host. */
 export function expandFolderInput(input: string, home: string): string {
   if (input === "~") return home;
-  if (input.startsWith("~/") || input.startsWith("~\\")) return path.join(home, input.slice(2));
+  if (input.startsWith("~/") || input.startsWith("~\\")) return path.join(home, ...input.slice(2).split(/[/\\]+/).filter(Boolean));
   return input;
 }
 

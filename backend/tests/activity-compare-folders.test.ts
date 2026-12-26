@@ -309,6 +309,8 @@ describe("compare-folders engine", () => {
     expect(expandFolderInput("~", "/Users/me")).toBe("/Users/me");
     expect(expandFolderInput("~/projects/web", "/Users/me")).toBe(path.join("/Users/me", "projects", "web"));
     expect(expandFolderInput("~/projects/web", "/Users/me/")).toBe(path.join("/Users/me", "projects", "web"));
+    expect(expandFolderInput("~\\projects\\web", "/Users/me")).toBe(path.join("/Users/me", "projects", "web"));
+    expect(expandFolderInput("~\\", "/Users/me")).toBe(path.join("/Users/me"));
     expect(expandFolderInput("./web", "/Users/me")).toBe("./web");
     expect(expandFolderInput("/abs/web", "/Users/me")).toBe("/abs/web");
   });

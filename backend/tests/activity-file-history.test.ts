@@ -156,6 +156,8 @@ describe("file-history matching", () => {
     expect(matchesFile("src/api/a.ts", win("c:/PROJ/src/api/a.ts", "C:\\Proj"))).toBe(true);
     expect(win("C:\\proj\\", "C:\\proj")).toMatchObject({ relative: "", dirOnly: true, outside: false });
     expect(matchesFile("src/api/a.ts", win("C:\\proj\\", "C:\\proj"))).toBe(true);
+    expect(matchesFile("src/api/a.ts", win("C:\\proj\\src\\api\\", "C:\\proj"))).toBe(true);
+    expect(matchesFile("src/apix.ts", win("C:\\proj\\src\\api", "C:\\proj"))).toBe(false);
     // Outside the folder: another folder or another drive.
     expect(win("C:\\other\\a.ts", "C:\\proj")).toMatchObject({ outside: true });
     expect(win("D:\\proj\\src\\api\\a.ts", "C:\\proj")).toMatchObject({ outside: true });
