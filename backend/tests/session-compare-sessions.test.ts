@@ -595,5 +595,5 @@ describe("compare-sessions: CLI", () => {
     const empty = spawnSync(process.execPath, [CLI, "compare-sessions", A_ID, B_ID, "--folder", NONE], { env: ENV, encoding: "utf8" });
     expect(empty.status).toBe(1);
     expect(empty.stderr).toContain("session found for");
-  });
+  }, 30_000); // eleven CLI runs: 5 s is not enough on a slow Windows or Intel Mac runner
 });
