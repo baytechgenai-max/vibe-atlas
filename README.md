@@ -402,7 +402,8 @@ commands changed (from git), flags worth a look, and a title.
   session's checklist (below), without command lines.
 - **Share one:** `recap --export recap.html` writes one HTML file with the recap and a playable
   replay timeline: paths relative to the folder (a home folder written `~`, anything else outside
-  it relative to the folder), line counts, flags and times. No prompt, no title, no file content,
+  it relative to the folder, or on Windows another drive or UNC share named `<D:>/...`), line
+  counts, flags and times. No prompt, no title, no file content,
   no command line (a risky command is named by what it does: "1 command: force push"), secrets
   masked. The file loads nothing: CSS and script inline, a Content-Security-Policy that allows
   only those (by hash) and no connection, so it opens the same from disk, a chat or an artifact
@@ -733,7 +734,8 @@ file named `src/<script>alert(1).ts` is written `src/&lt;script&gt;alert(1).ts`)
 stylesheet (white page, 16 mm margin, rows kept whole).
 
 Privacy is the recap exports': paths inside the folder relative, a home folder `~`, anywhere
-else relative to the folder; counts, flags, reasons and times. Never a prompt, a title the agent
+else relative to the folder (a Windows path on another drive or UNC share as `<D:>/...`); counts,
+flags, reasons and times. Never a prompt, a title the agent
 gave the session, a line of a file, a tool output, a command line or a search pattern; secrets
 masked and the home folder written `~` in every string, JSON included. A risky command is named
 by what it does ("1 command: force push"), never by its command line.
