@@ -36,7 +36,7 @@ Each post is under 280 characters.
 
 **4/7**
 
-> Walked away while it ran? `vibe-atlas recap` reads the transcript (Claude Code or Codex) and asks
+> Walked away while it ran? `vibe-atlas recap` reads the transcript (Claude Code, Codex, Cursor + 33 more) and asks
 > what /diff can't: did tests pass after the last edit, was a test skipped to get there, did it
 > touch CI, deps or .env, force-push, rm -rf? Evidence per line, no score.
 
@@ -49,9 +49,9 @@ Each post is under 280 characters.
 
 **6/7** (with `docs/assets/atlas-inline-host.png`)
 
-> It's also built as an MCP App, so a host that supports MCP Apps can show it inline in the chat;
-> so far tested in our own host, MCP Inspector and Open WebUI (not yet Claude, ChatGPT or VS Code). One ~350 KB HTML file, nothing loaded from the network;
-> the local page is loopback-only with a token.
+> It's an MCP App too: a host that supports MCP Apps can show the map inline in the chat; tested
+> in our own host, MCP Inspector and Open WebUI (not yet Claude, ChatGPT or VS Code). One
+> ~350 KB HTML file, no network; the local page is loopback-only with a token.
 
 **7/7**
 

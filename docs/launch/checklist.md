@@ -21,8 +21,9 @@ the full list is in [owner-actions.md](owner-actions.md).
       Then the Claude Code MCP line from the README. Time it; it should take under a minute.
 - [ ] **A4. Release blockers (owner).** Reserve the npm names `vibe-atlas` and `dsh-vibe-atlas`
       (or one scope) before the repository goes public: the README and these drafts name them, and
-      an unregistered name can be claimed by anyone. The GitHub org name (replaces `GITHUB-ORG-TBD` in both
-      `package.json` files, `mcpName` and `infra/registry/server.json`), and the npm side: names
+      an unregistered name can be claimed by anyone. Done 2026-12-20: the GitHub org is named
+      (`baytechgenai-max`) and both `package.json` files, `mcpName` and `infra/registry/server.json`
+      point there. Left, the npm side: names
       `vibe-atlas` and `dsh-vibe-atlas` still free (`npm view vibe-atlas` → 404), trusted publisher
       and 2FA set up as listed in the header of `.github/workflows/release.yml`.
 

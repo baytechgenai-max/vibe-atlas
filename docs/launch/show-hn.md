@@ -46,7 +46,7 @@ This note is not part of the comment.]
 > Cursor, Codex, Aider, or a person) without the agent knowing it exists.
 >
 > If you walked away while it ran, `vibe-atlas recap .` reads the agent's own session transcript
-> afterwards (Claude Code or Codex) and starts with a checklist before you trust the work: did the
+> afterwards (Claude Code, Codex, Cursor, Gemini CLI and 32 other agents: 36 in all) and starts with a checklist before you trust the work: did the
 > last test run pass after the last code edit (from the test runner's summary or an exit code that
 > is really the test's, else "unknown" and why), did tests change with the code or get weakened (a
 > `.skip` added, assertions removed), did it touch CI, dependencies, `.env` or its own CLAUDE.md,
@@ -60,8 +60,9 @@ This note is not part of the comment.]
 > ranks large files that change often. The model only ever sees a summary of a few hundred tokens;
 > the map goes to the view out of band, so a 5,000-file repo costs no more context than a 50-file
 > one. (200 highlights: about 700 tokens instead of about 21k, estimated.) It is also an MCP App,
-> so a host that supports MCP Apps can show the same map inline in the chat; so far we have tested
-> that only in our own AppBridge test host, not yet in Claude, ChatGPT or VS Code.
+> so a host that supports MCP Apps can show the same map inline in the chat; so far it has run in
+> our own AppBridge test host and, driven by a robot, in MCP Inspector and Open WebUI — not yet
+> in Claude, ChatGPT or VS Code.
 >
 > Some details that took the most work:
 >
@@ -74,8 +75,8 @@ This note is not part of the comment.]
 >   network, with a list view and axe at 0 violations for screen readers.
 >
 > What's not done: on Windows the test suite passes in CI, but the browser checks haven't run there
-> and nobody has used it on a real Windows desktop. The inline view has been tested only in our
-> own minimal MCP Apps host <D4 RESULT: only if the owner's real-host run showed it rendering,
+> and nobody has used it on a real Windows desktop. The inline view has run in our
+> own minimal MCP Apps host and, by a robot, in MCP Inspector and Open WebUI <D4 RESULT: only if the owner's real-host run showed it rendering,
 > add "and in …" with the hosts it rendered in; otherwise delete this placeholder>. Submodules
 > aren't drawn yet.
 >
@@ -92,13 +93,15 @@ This note is not part of the comment.]
   agent did outside the repo or with its shell (a force push, an `rm -rf`, an `npm install` that
   rewrote the lockfile), or what a Codex session did. `recap` reads that from the transcript.
 - **"Why not a VS Code extension?"** It runs beside any agent, including terminal ones, and the
-  same server is built to render inside MCP Apps hosts (tested so far only in our own test host).
+  same server is built to render inside MCP Apps hosts (our own test host, and by a robot in MCP
+  Inspector and Open WebUI; not yet in Claude, ChatGPT or VS Code).
   An editor extension would tie it to one editor.
 - **"Does it send my code anywhere?"** No. The page is on 127.0.0.1 with a token; there is no
   telemetry; the MCP model only gets a summary (paths of hotspots and highlights, counts).
 - **"Large repos?"** It draws the largest 4,000 files by default and says how many it left out
   (`--max-files` raises it). 63k files scan in about 1 s warm.
 - **"Which agents are supported?"** Live mode works with anything that writes files. MCP works with
-  any MCP client; configs for Claude Code, Cursor and Codex are in the README. Those configs
-  follow each client's MCP docs; the server is tested with a real MCP client over stdio and HTTP,
-  not yet inside each of those clients.
+  any MCP client; configs for Claude Code, Cursor, Codex and 34 more agents are in the README
+  (`setup --write` writes them). The server is tested with a real MCP client over stdio and HTTP,
+  and ran inside Claude Code and the Cursor CLI (`agent-check.mjs`); not yet inside Codex, the
+  Cursor editor or the other clients.

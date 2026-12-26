@@ -37,7 +37,7 @@ describe what actually happened. This note is not part of the post.]
 > link. Every file is a tile sized by lines of code. While Claude Code works, each file it changes pulses on the map. There's an
 > optional PostToolUse hook that labels each pulse with the tool call (Edit, Write...).
 >
-> If you add it as an MCP server (`claude mcp add vibe-atlas -- npx -y vibe-atlas --stdio`
+> If you add it as an MCP server (`claude mcp add --scope user vibe-atlas -- npx -y vibe-atlas --stdio`
 > **[after the 0.1.0 npm release]**), Claude
 > can also mark the files it is reading or planning to touch, and ask for hotspots (large files
 > that change often). The model only sees a summary of a few hundred tokens, so it doesn't eat
