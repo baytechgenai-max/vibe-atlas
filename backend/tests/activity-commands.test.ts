@@ -250,6 +250,10 @@ describe("commands engine", () => {
   test("maskCommandLine: secrets masked in the whole line, home written ~", () => {
     expect(maskCommandLine(`curl -H 'Authorization: Bearer abcdefgh12345678' /Users/me/x`, "/Users/me")).toBe("curl -H 'Authorization: *** ***' ~/x");
     expect(maskCommandLine("cat /Users/me/notes", "/Users/me")).toBe("cat ~/notes");
+    // A deep home folder is 40+ letters and digits across slashes: it must read ~/..., not /***.
+    const deep = "/Users/me/Documents/Projects/example-org/example-app-10k-stars";
+    expect(maskCommandLine(`cd ${deep}/backend && npm test`, deep)).toBe("cd ~/backend && npm test");
+    expect(maskCommandLine(`cat ${deep}/secret.txt`, deep)).toBe("cat ~/secret.txt");
     expect(maskCommandLine("npm   test\n--watch", "/Users/me")).toBe("npm test --watch");
     expect(maskCommandLine("curl https://user:hunter2@example.com/a", "/Users/me")).toBe("curl https://user:***@example.com/a");
     expect(maskCommandLine('"C:\\Users\\ana\\bin\\tool.exe" --flag', "C:\\Users\\ana")).toBe('"~\\bin\\tool.exe" --flag');

@@ -642,7 +642,7 @@ export function createServer(deps: ServerDeps): McpServer {
         const found = await findSessions(roots, chosen);
         // Sessions whose last write is before the window cannot have been running inside it.
         const sessions = found.filter((s) => s.modified >= cutoff);
-        const list = await listSessions(roots, { agent: chosen, limit: Infinity, sessions, commandLines: true });
+        const list = await listSessions(roots, { agent: chosen, limit: Infinity, sessions, commandLines: true, home: os.homedir() });
         const result = buildCommands(list.rows, { agent: chosen, days: windowDays, now, limit: limit ?? DEFAULT_COMMANDS_LIMIT, home: os.homedir() });
         return { content: [{ type: "text", text: commandsText(result, path.basename(root)) }] };
       } catch (error) {

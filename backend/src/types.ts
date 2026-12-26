@@ -212,8 +212,8 @@ export interface SessionRow {
   readOnly?: string[];
   /**
    * The shell command lines the session's run tool calls recorded, in the order run (each
-   * collapsed to one line, secrets masked). Only with `commandLines: true` (the commands
-   * ranking), so the list is unchanged.
+   * collapsed to one line, secrets masked, the home folder written ~). Only with
+   * `commandLines: true` (the commands ranking), so the list is unchanged.
    */
   commandLines?: string[];
   /**

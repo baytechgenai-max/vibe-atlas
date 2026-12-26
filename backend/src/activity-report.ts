@@ -94,6 +94,8 @@ export interface ReportOptions {
   now?: number;
   /** How many top files to keep (default 10). */
   top?: number;
+  /** The home folder to write as `~` in titles and file paths (default: this user's). */
+  home?: string;
 }
 
 const DAY_MS = 86_400_000;
@@ -111,9 +113,10 @@ export function buildReport(root: string, rows: readonly SessionRow[], options: 
   const agent = options.agent ?? "auto";
   const days = options.days ?? DEFAULT_REPORT_DAYS;
   const now = options.now ?? Date.now();
+  const home = options.home ?? os.homedir();
   const stats = buildStats(root, rows, { agent, days, now });
-  const timeline = buildTimeline(root, rows, { agent, days, now });
-  const digest = buildDigest(root, rows, { agent, days, now, ...(options.top !== undefined ? { top: options.top } : {}) });
+  const timeline = buildTimeline(root, rows, { agent, days, now, home });
+  const digest = buildDigest(root, rows, { agent, days, now, home, ...(options.top !== undefined ? { top: options.top } : {}) });
   const sessions: ReportSession[] = digest.days.flatMap((day) =>
     day.sessions.map((s) => ({
       id: s.id,

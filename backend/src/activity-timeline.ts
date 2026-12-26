@@ -9,10 +9,12 @@
  * changed, commands and the folders it edited. A session overlaps another agent's session when
  * their intervals intersect and the agents differ.
  *
- * Privacy is the sessions list's: counts, times, areas and the title; never a prompt, a command
- * line or a file's content.
+ * Privacy is the sessions list's: counts, times, areas and the title (secrets masked, the home
+ * folder written `~`); never a prompt, a command line or a file's content.
  */
+import os from "node:os";
 import path from "node:path";
+import { scrub } from "./recap-export.ts";
 import { AGENT_SHORT } from "./session-list.ts";
 import type { Agent } from "./session-recap.ts";
 import type { SessionRow } from "./types.ts";
@@ -72,6 +74,8 @@ export interface TimelineOptions {
   days?: number;
   /** Unix ms "now" for the days window (tests). */
   now?: number;
+  /** The home folder to write as `~` in titles (default: this user's). */
+  home?: string;
 }
 
 const DAY_MS = 86_400_000;
@@ -106,6 +110,7 @@ export function buildTimeline(root: string, rows: readonly SessionRow[], options
   const agent = options.agent ?? "auto";
   const days = options.days ?? null;
   const now = options.now ?? Date.now();
+  const home = options.home ?? os.homedir();
   const cutoff = days !== null ? now - days * DAY_MS : undefined;
   const kept = rows
     .map((row) => ({ row, ...intervalOf(row) }))
@@ -133,7 +138,7 @@ export function buildTimeline(root: string, rows: readonly SessionRow[], options
       agent: row.agent,
       start,
       end,
-      title: row.title,
+      title: scrub(row.title, home),
       prompts: row.prompts ?? null,
       toolCalls: row.toolCalls,
       filesChanged: row.edited + byCommands,

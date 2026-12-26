@@ -435,7 +435,7 @@ async function main(): Promise<void> {
     const found = await findSessions(roots, agent);
     // Sessions whose last write is before the window cannot have been running inside it.
     const sessions = found.filter((s) => s.modified >= cutoff);
-    const list = await listSessions(roots, { agent, limit: Infinity, sessions, commandLines: true });
+    const list = await listSessions(roots, { agent, limit: Infinity, sessions, commandLines: true, home: os.homedir() });
     const result = buildCommands(list.rows, {
       agent,
       days,

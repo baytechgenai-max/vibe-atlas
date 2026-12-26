@@ -13,10 +13,12 @@
  */
 import os from "node:os";
 import { intervalOf } from "./activity-timeline.ts";
-import { scrub } from "./recap-export.ts";
+import { maskCommandLine } from "./recap-export.ts";
 import { AGENT_SHORT } from "./session-list.ts";
-import { redactSecrets, type Agent } from "./session-recap.ts";
+import type { Agent } from "./session-recap.ts";
 import type { SessionRow } from "./types.ts";
+
+export { maskCommandLine };
 
 /** The period covered when `--days` is not given. */
 export const DEFAULT_COMMANDS_DAYS = 30;
@@ -83,14 +85,6 @@ export function commandProgram(command: string): string | undefined {
   const quoted = /^(?:"([^"]*)"|'([^']*)')(?=\s|$)/.exec(rest);
   const word = quoted ? (quoted[1] ?? quoted[2]) : rest.split(/\s+/)[0];
   return word ? word : undefined;
-}
-
-/**
- * One command line for display: whitespace collapsed, secrets masked in the whole line, the home
- * folder written `~`.
- */
-export function maskCommandLine(command: string, home = os.homedir()): string {
-  return scrub(redactSecrets(command.replace(/\s+/g, " ").trim()), home);
 }
 
 /** The masked line for an example, cut to {@link EXAMPLE_MAX} characters. */

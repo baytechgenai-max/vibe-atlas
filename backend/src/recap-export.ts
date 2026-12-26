@@ -83,6 +83,21 @@ export function sharedOutsidePath(root: string, file: string, home = os.homedir(
   return scrub(top ? `<${top}>${file.slice(top.length)}` : file.replace(/^[\\/]+/, ""), home);
 }
 
+/**
+ * One command line for display: whitespace collapsed, the home folder written `~`, secrets masked
+ * in the whole line.
+ *
+ * Home first: `redactSecrets` treats a long run of letters, digits, `_`, `-`, `+` and `/` as an
+ * opaque key, so a deep home folder (`/Users/me/Documents/.../project-10k/x`) passed through it
+ * whole became `/***` instead of `~/...`. `scrub` replaces the home prefix before any masking,
+ * then `redactSecrets` still sees the whole line (Bearer tokens, `scheme://user:pass@host` URLs
+ * and other secrets that cross a slash).
+ */
+export function maskCommandLine(command: string, home = os.homedir()): string {
+  const line = command.replace(/\s+/g, " ").trim();
+  return scrub(redactSecrets(scrub(line, home)), home);
+}
+
 export const AGENT: Record<Recap["source"], string> = { "claude-code": "Claude Code", codex: "Codex", "open-interpreter": "Open Interpreter", cursor: "Cursor", gemini: "Gemini CLI", opencode: "OpenCode", mimocode: "MiMo Code", copilot: "Copilot CLI", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", aider: "Aider", zed: "Zed", continue: "Continue", vscode: "VS Code Copilot Chat", goose: "Goose", qwen: "Qwen Code", kimi: "Kimi CLI", crush: "Crush", openhands: "OpenHands", codewhale: "Codewhale", omp: "oh-my-pi", forge: "Forge", pi: "pi", janus: "Janus", reasonix: "Reasonix", freehand: "FreeHand", deepcode: "Deep Code CLI", vibe: "Mistral Vibe", "amazon-q": "Amazon Q CLI", codebuff: "Codebuff", jcode: "jcode", qoder: "Qoder CLI", qodercn: "Qoder CLI CN", droid: "Factory Droid CLI", devin: "Devin CLI", git: "Git" };
 
 /**

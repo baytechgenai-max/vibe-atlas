@@ -70,7 +70,7 @@ import { loadCopilotSession } from "./copilot-session.ts";
 import { agentOfFile, findSessions, type AgentChoice } from "./sessions.ts";
 import type { SessionReview, SessionRow } from "./types.ts";
 import { reviewOf } from "./session-review.ts";
-import { scrub } from "./recap-export.ts";
+import { maskCommandLine, scrub } from "./recap-export.ts";
 
 export type { SessionRow };
 
@@ -403,6 +403,8 @@ export interface ListOptions {
   fileReads?: boolean;
   /** Add each row's recorded shell command lines (`commandLines`), for the commands ranking. Off by default, so the sessions output is unchanged. */
   commandLines?: boolean;
+  /** The home folder written as `~` in command lines (default: this user's). */
+  home?: string;
   /** Longest first prompt shown with `prompts` (default {@link PROMPT_MAX}). */
   promptMax?: number;
   /** Runs git in the folder; without it, files changed by commands are not counted. */
@@ -463,9 +465,11 @@ export async function listSessions(roots: readonly string[], options: ListOption
     if (options.paths) row.files = [...new Set([...editedPaths, ...(byCommands?.files ?? [])])].sort();
     if (options.fileReads) row.readOnly = recap.readOnly;
     if (options.commandLines) {
+      // Masked here, with the home folder as `~` before secrets are masked, so the commands
+      // ranking can still show `~/...` for a long path under home (see maskCommandLine).
       row.commandLines = parsed.touches
         .filter((t) => t.kind === "run" && t.command !== undefined && t.command.trim() !== "")
-        .map((t) => redactSecrets(t.command!.replace(/\s+/g, " ").trim()));
+        .map((t) => maskCommandLine(t.command!, options.home));
     }
     if (options.fileEdits) {
       row.fileEdits = recap.edited.map((f) => ({

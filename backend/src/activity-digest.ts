@@ -17,8 +17,8 @@
  * render the data {@link buildDigest} already built: no extra queries.
  *
  * Privacy is the sessions list's: counts, times, titles and file paths only; never prompt text
- * or a command line. Titles and paths pass {@link scrub} in the HTML and Markdown (secrets masked,
- * the home folder written `~`).
+ * or a command line. Titles and paths pass {@link scrub} in the data itself (the text, JSON,
+ * HTML and Markdown all read it): secrets masked, the home folder written `~`.
  */
 import { createHash } from "node:crypto";
 import os from "node:os";
@@ -97,6 +97,8 @@ export interface DigestOptions {
   now?: number;
   /** How many top files to keep (default 10). */
   top?: number;
+  /** The home folder to write as `~` in titles and file paths (default: this user's). */
+  home?: string;
 }
 
 const DAY_MS = 86_400_000;
@@ -117,6 +119,7 @@ export function buildDigest(root: string, rows: readonly SessionRow[], options: 
   const days = options.days ?? DEFAULT_DIGEST_DAYS;
   const now = options.now ?? Date.now();
   const top = options.top ?? DEFAULT_TOP_FILES;
+  const home = options.home ?? os.homedir();
   const cutoff = now - days * DAY_MS;
 
   const kept = rows
@@ -133,13 +136,15 @@ export function buildDigest(root: string, rows: readonly SessionRow[], options: 
   const byDay = new Map<string, DigestSession[]>();
   const fileTouches = new Map<string, { touches: number; agents: Set<DigestAgent> }>();
   for (const { row, start, end } of kept) {
-    const files = [...new Set(row.files ?? [])].sort();
+    // Titles and paths are scrubbed here, once, so the terminal text and --json mask the home
+    // folder and secrets as the HTML and Markdown already did.
+    const files = [...new Set((row.files ?? []).map((f) => scrub(f, home)))].sort();
     const session: DigestSession = {
       id: row.id,
       agent: row.agent,
       start,
       end,
-      title: row.title,
+      title: scrub(row.title, home),
       prompts: row.prompts ?? null,
       filesChanged: row.edited + (row.byCommands ?? 0),
       commands: row.commands,
