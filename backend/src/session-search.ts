@@ -26,7 +26,7 @@ import os from "node:os";
 import path from "node:path";
 import { agentLabel, DIGEST_STYLE, escHtml, htmlDocument, mdCell, mdCode, pluralCount } from "./activity-digest.ts";
 import { buildRecap, redactSecrets, type Agent, type ParsedSession, type Recap, type SessionFile, type TranscriptMeta } from "./session-recap.ts";
-import { codexTitles, editsTitle, loadForRow, shortText, TITLE_MAX } from "./session-list.ts";
+import { codexTitles, editsTitle, loadForRow, shortText, sliceText, TITLE_MAX } from "./session-list.ts";
 import { scrub } from "./recap-export.ts";
 import { AGENT_LABELS, findSessions, newestSessionFolders, type AgentChoice } from "./sessions.ts";
 
@@ -67,6 +67,8 @@ export interface SearchResult {
   total: number;
   /** Machine-wide: transcripts too large to read (see {@link MAX_SESSION_BYTES}); `--folder` reads them. */
   skipped?: number;
+  /** Transcripts that could not be read (removed, unreadable or corrupt); they are skipped. */
+  unreadable?: number;
   /** The best hits, at most `limit`. */
   hits: SearchHit[];
   /** Milliseconds the search took. */
@@ -143,7 +145,7 @@ export function snippetAround(text: string, tokens: readonly string[], max = SNI
   }
   if (at < 0) at = 0;
   const start = Math.max(0, Math.min(at - Math.floor((max - 20) / 2), line.length - max));
-  const body = line.slice(start, start + max - 2);
+  const body = sliceText(line, start, start + max - 2);
   return `${start > 0 ? "…" : ""}${body}${start + body.length < line.length ? "…" : ""}`;
 }
 
@@ -283,12 +285,22 @@ export async function searchSessions(options: SearchOptions): Promise<SearchResu
     if (sessions.some((s) => s.agent === "codex")) for (const [id, name] of await codexTitles(env, "codex")) titles.set(id, name);
     if (sessions.some((s) => s.agent === "open-interpreter")) for (const [id, name] of await codexTitles(env, "open-interpreter")) titles.set(id, name);
   }
-  const loaded = await pool(sessions, CONCURRENCY, async (session) => {
-    const { parsed, meta } = await loadForRow(session, session.cwd ?? options.folder ?? process.cwd(), true);
-    // Paths are shown relative to the session's own folder, as `sessions` and `recap` show them.
-    const recap = buildRecap(parsed, [parsed.cwd ?? session.cwd ?? options.folder ?? process.cwd()]);
-    return { session, parsed, meta, recap };
-  });
+  // One transcript that cannot be read (removed since it was found, unreadable, a corrupt database)
+  // is skipped: the search still reads the others.
+  let unreadable = 0;
+  const loaded = (
+    await pool(sessions, CONCURRENCY, async (session) => {
+      try {
+        const { parsed, meta } = await loadForRow(session, session.cwd ?? options.folder ?? process.cwd(), true);
+        // Paths are shown relative to the session's own folder, as `sessions` and `recap` show them.
+        const recap = buildRecap(parsed, [parsed.cwd ?? session.cwd ?? options.folder ?? process.cwd()]);
+        return { session, parsed, meta, recap };
+      } catch {
+        unreadable++;
+        return undefined;
+      }
+    })
+  ).filter((row): row is NonNullable<typeof row> => row !== undefined);
   const hits: SearchHit[] = [];
   for (const { session, parsed, meta, recap } of loaded) {
     const own = (parsed.agent ?? session.agent) === "codex" || (parsed.agent ?? session.agent) === "open-interpreter" ? titles.get(session.id) : undefined;
@@ -306,8 +318,9 @@ export async function searchSessions(options: SearchOptions): Promise<SearchResu
     query: options.query,
     agent,
     ...(options.folder ? { folder: path.resolve(options.folder) } : {}),
-    sessions: sessions.length,
+    sessions: loaded.length,
     ...(scan.skipped > 0 ? { skipped: scan.skipped } : {}),
+    ...(unreadable > 0 ? { unreadable } : {}),
     matched: new Set(hits.map((hit) => hit.session)).size,
     total: hits.length,
     hits: hits.slice(0, limit),
@@ -328,9 +341,11 @@ export function searchText(result: SearchResult): string {
   const where = result.folder
     ? `${result.sessions} ${plural(result.sessions, "session")} recorded for ${path.basename(result.folder) || result.folder}`
     : `${result.sessions} ${plural(result.sessions, "session")} on this machine`;
-  const skipped = result.skipped
-    ? `\nSkipped ${result.skipped} transcript${result.skipped === 1 ? "" : "s"} larger than ${Math.round(MAX_SESSION_BYTES / 1024 / 1024)} MB; --folder <dir> searches one folder's, however large.`
-    : "";
+  const skipped =
+    (result.skipped
+      ? `\nSkipped ${result.skipped} transcript${result.skipped === 1 ? "" : "s"} larger than ${Math.round(MAX_SESSION_BYTES / 1024 / 1024)} MB; --folder <dir> searches one folder's, however large.`
+      : "") +
+    (result.unreadable ? `\nSkipped ${result.unreadable} transcript${result.unreadable === 1 ? "" : "s"} that could not be read.` : "");
   if (result.total === 0) {
     return `No prompt, file path or command in ${where} matched ${JSON.stringify(result.query)}.\nTry another word, --agent <name>, or --folder <dir> to search every session of one folder.${skipped}`;
   }
@@ -402,6 +417,7 @@ function searchScope(result: SearchResult): string {
   const bits = [`${pluralCount(result.total, "hit")} in ${pluralCount(result.matched, "session")}`, `${pluralCount(result.sessions, "session")} searched`];
   if (result.hits.length < result.total) bits.push(`showing the best ${result.hits.length} of ${result.total} hits`);
   if (result.skipped) bits.push(`skipped ${pluralCount(result.skipped, "transcript")} larger than ${Math.round(MAX_SESSION_BYTES / 1024 / 1024)} MB`);
+  if (result.unreadable) bits.push(`skipped ${pluralCount(result.unreadable, "transcript")} that could not be read`);
   return bits.join(" · ");
 }
 

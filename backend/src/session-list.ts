@@ -25,6 +25,7 @@ import {
   parseNumstat,
   redactSecrets,
   riskOf,
+  sanitizeTimes,
   unquoteGitPath,
   type Agent,
   type GitRunner,
@@ -101,9 +102,11 @@ export interface SessionFileUsage {
 
 export interface SessionList {
   root: string;
-  /** Sessions recorded for the folder in all. */
+  /** Sessions recorded for the folder in all, less those that could not be read. */
   total: number;
   rows: SessionRow[];
+  /** Sessions whose transcript could not be read (removed, unreadable or corrupt); they are skipped. */
+  unreadable?: number;
   /** Per-file totals of the rows' edited files, most lines changed first: only with `files: true`. */
   files?: SessionFileUsage[];
   /** Why files changed by commands are not counted, when they are not. */
@@ -112,10 +115,29 @@ export interface SessionList {
   ms: number;
 }
 
+/**
+ * `text.slice(start, end)`, moved in at a cut that would split a surrogate pair (an emoji, a
+ * character outside the Basic Multilingual Plane): a lone surrogate is not text and shows as U+FFFD.
+ */
+export function sliceText(text: string, start: number, end: number): string {
+  const high = (i: number) => {
+    const c = text.charCodeAt(i);
+    return c >= 0xd800 && c <= 0xdbff;
+  };
+  const low = (i: number) => {
+    const c = text.charCodeAt(i);
+    return c >= 0xdc00 && c <= 0xdfff;
+  };
+  if (start > 0 && start < text.length && low(start) && high(start - 1)) start++;
+  if (end > start && end < text.length && high(end - 1) && low(end)) end--;
+  return text.slice(start, end);
+}
+
 /** Collapses whitespace, masks secrets, shortens to `max` characters (an ellipsis marks the cut). */
 export function shortText(text: string, max: number): string {
   const line = redactSecrets(text.replace(/\s+/g, " ").trim());
-  return line.length <= max ? line : `${line.slice(0, max - 1).trimEnd()}…`;
+  if (line.length <= max) return line;
+  return `${sliceText(line, 0, Math.max(0, max - 1)).trimEnd()}…`;
 }
 
 /** The title made from the edits, for a session whose agent gave it none. */
@@ -227,7 +249,7 @@ export async function loadForRow(session: SessionFile, fallbackCwd: string, want
                                                               ? await loadDevinSession(session, fallbackCwd, meta, true)
                                                               : await loadClaudeSession(session, fallbackCwd, options);
   parsed.agent = agent;
-  return { parsed, meta };
+  return { parsed: sanitizeTimes(parsed), meta };
 }
 
 /**
@@ -407,10 +429,20 @@ export async function listSessions(roots: readonly string[], options: ListOption
   const titles = new Map<string, string>();
   if (picked.some((s) => s.agent === "codex")) for (const [id, name] of await codexTitles(env, "codex")) titles.set(id, name);
   if (picked.some((s) => s.agent === "open-interpreter")) for (const [id, name] of await codexTitles(env, "open-interpreter")) titles.set(id, name);
-  const loaded = await pool(picked, CONCURRENCY, async (session) => {
-    const { parsed, meta } = await loadForRow(session, root, options.prompts === true);
-    return { session, parsed, meta, recap: buildRecap(parsed, roots) };
-  });
+  // One transcript that cannot be read (removed since it was listed, unreadable, a corrupt database)
+  // is skipped: the other sessions are still listed.
+  let unreadable = 0;
+  const loaded = (
+    await pool(picked, CONCURRENCY, async (session) => {
+      try {
+        const { parsed, meta } = await loadForRow(session, root, options.prompts === true);
+        return { session, parsed, meta, recap: buildRecap(parsed, roots) };
+      } catch {
+        unreadable++;
+        return undefined;
+      }
+    })
+  ).filter((row): row is NonNullable<typeof row> => row !== undefined);
   let changes: GitChanges | undefined;
   let byCommandsNote = options.noGitReason;
   if (options.git && loaded.length > 0) {
@@ -476,7 +508,7 @@ export async function listSessions(roots: readonly string[], options: ListOption
     }
     files = [...byPath.values()].sort((a, b) => b.added + b.removed - (a.added + a.removed) || b.edits - a.edits || a.path.localeCompare(b.path));
   }
-  return { root, total: sessions.length, rows, ...(files ? { files } : {}), ...(byCommandsNote ? { byCommandsNote } : {}), ms: Math.round(performance.now() - t0) };
+  return { root, total: sessions.length - unreadable, rows, ...(files ? { files } : {}), ...(byCommandsNote ? { byCommandsNote } : {}), ...(unreadable > 0 ? { unreadable } : {}), ms: Math.round(performance.now() - t0) };
 }
 
 /**
@@ -551,7 +583,10 @@ export function took(ms: number | undefined): string {
 /** The list as a table for a terminal. */
 export function sessionsText(list: SessionList, folderName = path.basename(list.root) || list.root): string {
   const out: string[] = [];
-  if (list.total === 0) return `No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI or Devin CLI session found for ${folderName}.`;
+  if (list.total === 0) {
+    if (list.unreadable) return `${list.unreadable} ${list.unreadable === 1 ? "session" : "sessions"} found for ${folderName} could not be read and ${list.unreadable === 1 ? "was" : "were"} skipped.`;
+    return `No Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI or Devin CLI session found for ${folderName}.`;
+  }
   const shown = list.rows.length;
   out.push(`Sessions in ${folderName}: ${shown === list.total ? list.total : `newest ${shown} of ${list.total}`}, newest first.`);
   out.push("");
@@ -581,6 +616,7 @@ export function sessionsText(list: SessionList, folderName = path.basename(list.
   out.push("");
   if (shown < list.total) out.push(`${list.total - shown} older not shown (--all, or --limit <n>).`);
   if (list.byCommandsNote) out.push(`"by cmds" (files changed by shell commands) is not counted: ${list.byCommandsNote}`);
+  if (list.unreadable) out.push(`${list.unreadable} ${list.unreadable === 1 ? "session" : "sessions"} could not be read and ${list.unreadable === 1 ? "was" : "were"} skipped.`);
   out.push("Titles are the agent's own or made from the edits; --prompts adds each session's first prompt (secrets masked).");
   out.push("Pick one: vibe-atlas recap <#>  (--open for the map and replay, --export recap.html to share)");
   return out.join("\n");
