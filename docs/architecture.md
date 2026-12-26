@@ -19,7 +19,8 @@ AtlasSnapshot           files as tuples: [path, lines, bytes, language, churn, l
    ▼
 server.ts               MCP tools: show_atlas, highlight_files, get_hotspots, session_recap, session_timeline, search_sessions, file_history, session_stats, session_digest, agent_overlaps, compare_folders, activity_heatmap, projects, top_commands, compare_agents (model)
    │                    atlas_data, file_preview (view only) + ui:// resource
-   ├──────────► MCP Apps host renders the ui:// resource (tested: our infra/host-check only)
+   ├──────────► MCP Apps host renders the ui:// resource (our infra/host-check; run by a robot in
+   │              MCP Inspector and Open WebUI, docs/HOST_RUNS.md)
    ├──────────► dsh plugin (code/dsh-plugin) registers the same server in DeepSeek Harness
    └──────────► companion.ts serves the same UI to a browser tab on 127.0.0.1
                         │
@@ -79,8 +80,9 @@ tool carries `_meta.ui.visibility: ["app"]`, so it is hidden from the model.
 ## Why highlights poll
 
 MCP Apps has no server-to-view push channel in the stable spec. The view polls `atlas_data`
-(highlights only) every two seconds in a browser and four seconds inside a host, stops after three
-failures, and pauses while the tab is hidden. A quiet map eases the cadence (2 → 4 → 8 s in a
+(highlights only) every two seconds in a browser and four seconds inside a host; a browser stops
+after three failures, while in a host it stops after the first (the person may have declined) and
+waits for Resume, and it pauses while the tab is hidden. A quiet map eases the cadence (2 → 4 → 8 s in a
 browser, 4 → 8 → 12 s in a host) and any input or pushed result snaps it back. A highlight for a
 file the map has not seen triggers a rescan, so files created mid-session appear.
 
@@ -108,8 +110,9 @@ two ETags.
   symlinks, and checks containment against the workspace root before anything is read.
 - `companion.ts` is the only network listener besides the optional MCP HTTP transport. Both bind to
   `127.0.0.1`; the companion additionally requires a per-process token and a loopback `Host`.
-- The MCP HTTP transport allows CORS because browser-based hosts connect from their own origins; it
-  exposes no credentials that the local machine cannot already read.
+- The MCP HTTP transport sends CORS headers only to the exact origins named with `--allow-origin`
+  (none by default: a request from any other browser origin gets 403). Allowing an origin turns on
+  a bearer token (`--token`, or generated and printed at start-up), required on `/mcp`.
 
 ## Failure behavior
 
@@ -122,7 +125,7 @@ two ETags.
   Unreadable subfolders and files: counted in `totals.unreadable`, left out (folders) or drawn
   without a line count (files), and named in a note above the map and in the model's summary.
 - More files than `--max-files` (4,000): the largest are drawn; `totals.truncated` counts the rest
-  (including paths past the 60,000-candidate ceiling), and the stats line, the note bar and the
+  (including paths past the 250,000-candidate ceiling), and the stats line, the note bar and the
   summary say how to draw more. The wording comes from `scan-notes.ts`, shared by all three.
 - A missing directory: "Directory not found", with the path it looked for.
 - Oversized files: binary sniff on the first 8 KB, otherwise an estimated line count, flagged.

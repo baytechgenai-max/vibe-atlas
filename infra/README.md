@@ -3,10 +3,11 @@
 - `docker/Dockerfile`: a two-stage image. Build from the project root:
   `docker build -f infra/docker/Dockerfile -t vibe-atlas .` Then run it as a stdio MCP server over a
   read-only mount: `docker run -i --rm -v "$PWD:/workspace:ro" vibe-atlas`.
-- `github/workflows/ci.yml`: copy to `.github/workflows/ci.yml` when this becomes its own
-  repository. Typechecks, builds, runs the full test suite and the offline release rehearsal on
-  Linux and macOS, on Node 20 and 24, and runs the test suite on Windows (Node 24); every job is
-  blocking.
+- `.github/workflows/ci.yml` (the enabled workflow; this repository is its own): typechecks, builds,
+  runs the full test suite, the offline release rehearsal and the install straight from GitHub on
+  Linux and macOS, on Node 20 and 24, and the same (except both Node versions: 24 only) on Windows;
+  the README quick start and `mcp-app-check` (against the pinned TripCanvas checker) run on Ubuntu;
+  every job is blocking.
 - The release workflow is enabled at `.github/workflows/release.yml` (moved from here on
   2026-12-20). On a `v<version>` tag it runs every gate and publishes both packages with
   `npm publish --provenance`; its header lists the npm-side setup (first token, then trusted

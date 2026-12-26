@@ -62,7 +62,7 @@ After the 0.1.0 npm release:
 dsh plugin --profile web add dsh-vibe-atlas
 ```
 
-Then the first run downloads the `vibe-atlas` server with `npx`: one ~600 KB package with no
+Then the first run downloads the `vibe-atlas` server with `npx`: one ~930 KB package with no
 dependencies. To map a directory other than the one `dsh` was started in, set `root` (see below).
 
 ## Configure
@@ -208,7 +208,8 @@ the packed server and lists its fifteen model-facing tools (against a stand-in M
 
 In a real `dsh` (2026-12-20, `dsh-check.mjs --plugin`, on 0.2.3-alpha.4 and 0.3.0-rc.4):
 `dsh plugin add` of the plugin folder and of its packed tarball, the server started by the harness,
-the eight tools offered to the model, both map tools run and their results read as text, no inline
+the fifteen tools offered to the model (the view's own two left out by `--no-app-tools`; eight
+existed when the run was made), both map tools run and their results read as text, no inline
 view. The packed tarball with no `command` / `args` stops with "not published on npm yet" as a
 startup warning, and `dsh` keeps running. Earlier, `0.2.2-rc.5` and `0.2.3-alpha.3`: install,
 profile row, server start, tools registered.

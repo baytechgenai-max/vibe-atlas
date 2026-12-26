@@ -61,6 +61,6 @@ same server inside DeepSeek Harness, without the view's own two tools (`--no-app
 
 Requires Node 20+ and `git` (without git, the map still works and ranks files by size). The package
 is one self-contained bundle with no runtime dependencies, so once published `npx` fetches a single
-~920 KB tarball.
+~930 KB tarball.
 
 License: MIT.
