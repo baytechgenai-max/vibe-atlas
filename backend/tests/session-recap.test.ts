@@ -22,6 +22,8 @@ import {
   recapHighlights,
   recapText,
   riskOf,
+  tilde,
+  inside,
 } from "../src/session-recap.ts";
 
 // Resolved, so on Windows it carries the drive letter like the parser's output does.
@@ -526,5 +528,41 @@ describe("line counts without a patch (sub-agent transcripts)", () => {
   test("with no transcript for the folder, the error points at the git recap for any agent", async () => {
     await expect(pickSession([], undefined, ROOT)).rejects.toThrow(/any other agent .*recap --git --since 2h/);
     await expect(pickSession([], undefined, ROOT, "session_recap with from_git: true")).rejects.toThrow(/recap from git instead: session_recap with from_git: true/);
+  });
+});
+
+describe("tilde: the home folder written ~", () => {
+  test("POSIX and Windows paths, either slash, case-insensitive, a whole folder name only", () => {
+    expect(tilde("/Users/ana/proj/a.ts", "/Users/ana")).toBe("~/proj/a.ts");
+    expect(tilde("/Users/ana", "/Users/ana")).toBe("~");
+    expect(tilde("/Users/ana/", "/Users/ana/")).toBe("~/");
+    expect(tilde("/Users/anaX/a.ts", "/Users/ana")).toBe("/Users/anaX/a.ts");
+    expect(tilde("C:\\Users\\ana\\proj\\a.ts", "C:\\Users\\ana")).toBe("~\\proj\\a.ts");
+    expect(tilde("C:\\Users\\ana\\proj", "C:\\Users\\ana\\")).toBe("~\\proj");
+    expect(tilde("C:/Users/ana/proj/a.ts", "C:\\Users\\ana")).toBe("~/proj/a.ts");
+    expect(tilde("c:\\USERS\\ANA\\proj\\a.ts", "C:\\Users\\ana")).toBe("~\\proj\\a.ts");
+    expect(tilde("C:\\Users\\anaX\\a.ts", "C:\\Users\\ana")).toBe("C:\\Users\\anaX\\a.ts");
+    expect(tilde("D:\\Users\\ana\\a.ts", "C:\\Users\\ana")).toBe("D:\\Users\\ana\\a.ts");
+    expect(tilde("\\\\srv\\share\\home\\a.ts", "\\\\srv\\share\\home")).toBe("~\\a.ts");
+  });
+
+  test("buildRecap writes an outside edit in the home folder as ~, even with forward slashes (Windows)", () => {
+    const file = `${os.homedir().replace(/\\/g, "/")}/atlas-qa-notes.txt`;
+    const recap = buildRecap(
+      { id: "h", toolCalls: 1, subagents: 0, touches: [{ tool: "Edit", kind: "edit", paths: [file], added: 1, removed: 0 }] },
+      [path.join(os.tmpdir(), "atlas-qa-elsewhere")],
+    );
+    expect(recap.outside.map((f) => f.path)).toEqual(["~/atlas-qa-notes.txt"]);
+  });
+});
+
+describe("inside: a file in one of the roots", () => {
+  test("a folder whose name starts with .. is inside the folder, not outside (..cache/x is not ../x)", () => {
+    expect(inside(ROOT, [ROOT])).toBe(".");
+    expect(inside(path.join(ROOT, "src", "x.ts"), [ROOT])).toBe("src/x.ts");
+    expect(inside(path.join(ROOT, "..cache", "x.ts"), [ROOT])).toBe("..cache/x.ts");
+    expect(inside(path.join(ROOT, "..cache"), [ROOT])).toBe("..cache");
+    expect(inside(`${ROOT}2/x.ts`, [ROOT])).toBeUndefined();
+    expect(inside(path.dirname(ROOT) + "/x.ts", [ROOT])).toBeUndefined();
   });
 });

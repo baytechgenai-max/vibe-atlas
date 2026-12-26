@@ -1368,13 +1368,29 @@ export function inside(file: string, roots: readonly string[]): string | undefin
   for (const root of roots) {
     const rel = path.relative(root, file);
     if (rel === "") return ".";
-    if (!rel.startsWith("..") && !path.isAbsolute(rel)) return rel.split(path.sep).join("/");
+    // Compare the first segment, not a prefix: `..cache/x` is a folder inside the root (as store.isInside).
+    if (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)) return rel.split(path.sep).join("/");
   }
   return undefined;
 }
 
-function tilde(file: string, home = os.homedir()): string {
-  return home && (file === home || file.startsWith(home + path.sep)) ? `~${file.slice(home.length)}` : file;
+/**
+ * `file` with the home folder written `~`: the home itself is `~`, a file inside it `~/...` (or
+ * `~\...`), keeping `file`'s own separators. Windows paths compare case-insensitively and with
+ * either slash, as Windows does: `C:/Users/ana/x` is inside home `C:\Users\ana`.
+ */
+export function tilde(file: string, home = os.homedir()): string {
+  if (!home) return file;
+  const bare = home.replace(/[\\/]+$/, "");
+  if (!bare) return file;
+  const windows = (p: string) => /^[A-Za-z]:[\\/]/.test(p) || p.startsWith("\\\\");
+  const win = windows(file) || windows(home);
+  const norm = (p: string) => (win ? p.replace(/\//g, "\\").toLowerCase() : p);
+  const f = norm(file);
+  const h = norm(bare);
+  if (f === h) return "~";
+  if (f.startsWith(h + (win ? "\\" : path.sep))) return `~${file.slice(bare.length)}`;
+  return file;
 }
 
 /** The folders every path shares (`a/b` for `a/b/x.ts` and `a/b/c/y.ts`), or "". */
