@@ -104,7 +104,8 @@ function looksLikePath(value: string): boolean {
 
 function expandHome(value: string, home: string): string {
   if (value === "~") return home;
-  if (value.startsWith("~/") || value.startsWith("~\\")) return path.join(home, value.slice(2));
+  // Either slash splits it, so `~\a\b` resolves on any host (Windows path.join handles both too).
+  if (value.startsWith("~/") || value.startsWith("~\\")) return path.join(home, ...value.slice(2).split(/[/\\]+/).filter(Boolean));
   return value;
 }
 
