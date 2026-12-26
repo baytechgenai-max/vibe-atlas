@@ -1,6 +1,7 @@
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import os from "node:os";
+import path from "node:path";
 import { z } from "zod";
 import { highlightReply, highlightReplyText, rankHotspots, summarize, summaryText } from "./insights.ts";
 import { VERSION } from "./version.ts";
@@ -16,6 +17,7 @@ import { buildStats, statsText } from "./activity-stats.ts";
 import { buildDigest, DEFAULT_DIGEST_DAYS, digestText } from "./activity-digest.ts";
 import { buildOverlaps, DEFAULT_MIN_AGENTS, DEFAULT_OVERLAPS_DAYS, overlapsText } from "./activity-overlaps.ts";
 import { buildCompareFolders, compareFoldersText, DEFAULT_COMPARE_FOLDERS_DAYS, expandFolderInput } from "./activity-compare-folders.ts";
+import { buildCommands, commandsText, DEFAULT_COMMANDS_DAYS, DEFAULT_COMMANDS_LIMIT } from "./activity-commands.ts";
 import { gitRunner } from "./recap-run.ts";
 import { reviewOf } from "./session-review.ts";
 import { FLAG_DIRTY } from "./types.ts";
@@ -78,7 +80,7 @@ function notModified(fields: { root: string; rev: string } & Record<string, unkn
  *
  * Model-facing tools: `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap`,
  * `session_timeline`, `search_sessions`, `file_history`, `session_stats`, `session_digest`,
- * `agent_overlaps`, `compare_folders`.
+ * `agent_overlaps`, `compare_folders`, `top_commands`.
  * App-only tools (called by the UI, hidden from the model): `atlas_data`, `file_preview`; left out
  * with `noAppTools` (`--no-app-tools`).
  */
@@ -599,6 +601,45 @@ export function createServer(deps: ServerDeps): McpServer {
         const [left, right] = await Promise.all([read(rootA), read(rootB)]);
         const comparison = buildCompareFolders(left, right, { days: windowDays, now, home });
         return { content: [{ type: "text", text: compareFoldersText(comparison) }] };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "top_commands",
+    {
+      title: "Most-run shell commands across agents",
+      description:
+        "The shell commands the Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI and Devin CLI sessions recorded for this folder ran most over a period (default the last 30 days), grouped by the command's first word (the program name, after leading NAME=value environment assignments): " +
+        "for each program how many times it ran, how many sessions ran it, and one example command line (secrets masked; the home folder written ~). Ranked by count, then program name; `limit` (1-100, default 20) caps the list. " +
+        "Text-only; counts and one masked example per program only, never prompts, titles, file contents or other commands' arguments. Use it to see which tools your agents reach for.",
+      inputSchema: z.object({
+        path: z.string().max(MAX_PATH).optional().describe(PATH_DESCRIPTION),
+        days: z.number().int().min(1).max(36500).optional().describe(`How many days back the period covers (default ${DEFAULT_COMMANDS_DAYS}).`),
+        agent: z
+          .enum(["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "aider", "zed", "continue", "vscode", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "janus", "reasonix", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "qoder", "qodercn", "droid", "devin"])
+          .optional()
+          .describe("Only this agent's sessions. Default: every agent's."),
+        limit: z.number().int().min(1).max(100).optional().describe(`How many programs to list (1-100, default ${DEFAULT_COMMANDS_LIMIT}).`),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ path: dir, days, agent, limit }): Promise<CallToolResult> => {
+      try {
+        const root = await store.resolveDir(dir);
+        const roots = [...new Set([dir && dir !== "." ? dir : store.base, root].filter((r): r is string => !!r))];
+        const chosen = agent ?? "auto";
+        const windowDays = days ?? DEFAULT_COMMANDS_DAYS;
+        const now = Date.now();
+        const cutoff = now - windowDays * 86_400_000;
+        const found = await findSessions(roots, chosen);
+        // Sessions whose last write is before the window cannot have been running inside it.
+        const sessions = found.filter((s) => s.modified >= cutoff);
+        const list = await listSessions(roots, { agent: chosen, limit: Infinity, sessions, commandLines: true });
+        const result = buildCommands(list.rows, { agent: chosen, days: windowDays, now, limit: limit ?? DEFAULT_COMMANDS_LIMIT, home: os.homedir() });
+        return { content: [{ type: "text", text: commandsText(result, path.basename(root)) }] };
       } catch (error) {
         return failure(error);
       }

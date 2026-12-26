@@ -16,6 +16,8 @@
  *   vibe-atlas file-history <path> [--folder <dir>]  who touched a file, and when: every session that
  *                              edited it, read it or changed it by a command, oldest first
  *                              (--agent, --json)
+ *   vibe-atlas commands [dir]  the shell commands agents ran most in the folder, grouped by program
+ *                              (--days, --agent, --limit, --json)
  *   vibe-atlas digest [dir]    what happened across agents in a period as text, JSON or a file (--html, --md)
  *   vibe-atlas report [dir]    one folder report: stats, timeline, top files and sessions (--html, --md, --json)
  *   vibe-atlas overlaps [dir]  files two or more agents worked on in the same period (--days, --min-agents, --json)
@@ -50,6 +52,7 @@ import { searchSessions, searchText } from "./session-search.ts";
 import { buildStats, statsText } from "./activity-stats.ts";
 import { buildFiles, filesText } from "./activity-files.ts";
 import { buildFileHistory, fileHistoryText, PROMPT_SNIPPET_MAX } from "./activity-file-history.ts";
+import { buildCommands, commandsText, DEFAULT_COMMANDS_DAYS } from "./activity-commands.ts";
 import { buildOverviewExport, buildSessionExport, exportHtmlDoc, exportMarkdownDoc, type ExportDoc } from "./export-doc.ts";
 import { buildDigest, DEFAULT_DIGEST_DAYS, digestHtml, digestMarkdown, digestText } from "./activity-digest.ts";
 import { buildReport, DEFAULT_REPORT_DAYS, reportHtml, reportMarkdown } from "./activity-report.ts";
@@ -349,6 +352,28 @@ async function main(): Promise<void> {
       now,
     });
     process.stdout.write(args.json ? `${JSON.stringify(ranking.files)}\n` : `${filesText(ranking, path.basename(store.base))}\n`);
+    return;
+  }
+
+  if (args.command === "commands") {
+    // The shell commands agents ran most: each session's recorded commands, grouped by program.
+    const roots = [...new Set([base, store.base])];
+    const agent = args.agent ?? "auto";
+    const days = args.days ?? DEFAULT_COMMANDS_DAYS;
+    const now = Date.now();
+    const cutoff = now - days * 86_400_000;
+    const found = await findSessions(roots, agent);
+    // Sessions whose last write is before the window cannot have been running inside it.
+    const sessions = found.filter((s) => s.modified >= cutoff);
+    const list = await listSessions(roots, { agent, limit: Infinity, sessions, commandLines: true });
+    const result = buildCommands(list.rows, {
+      agent,
+      days,
+      now,
+      ...(args.limit !== undefined ? { limit: args.limit } : {}),
+      home: os.homedir(),
+    });
+    process.stdout.write(args.json ? `${JSON.stringify(result)}\n` : `${commandsText(result, path.basename(store.base))}\n`);
     return;
   }
 

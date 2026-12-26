@@ -379,6 +379,8 @@ export interface ListOptions {
   fileEdits?: boolean;
   /** Add each row's files read in the folder but never edited (`readOnly`), for file history. Off by default, so the sessions output is unchanged. */
   fileReads?: boolean;
+  /** Add each row's recorded shell command lines (`commandLines`), for the commands ranking. Off by default, so the sessions output is unchanged. */
+  commandLines?: boolean;
   /** Longest first prompt shown with `prompts` (default {@link PROMPT_MAX}). */
   promptMax?: number;
   /** Runs git in the folder; without it, files changed by commands are not counted. */
@@ -428,6 +430,11 @@ export async function listSessions(roots: readonly string[], options: ListOption
     if (options.promptCounts && parsed.prompts !== undefined) row.prompts = parsed.prompts;
     if (options.paths) row.files = [...new Set([...editedPaths, ...(byCommands?.files ?? [])])].sort();
     if (options.fileReads) row.readOnly = recap.readOnly;
+    if (options.commandLines) {
+      row.commandLines = parsed.touches
+        .filter((t) => t.kind === "run" && t.command !== undefined && t.command.trim() !== "")
+        .map((t) => redactSecrets(t.command!.replace(/\s+/g, " ").trim()));
+    }
     if (options.fileEdits) {
       row.fileEdits = recap.edited.map((f) => ({
         path: f.path,

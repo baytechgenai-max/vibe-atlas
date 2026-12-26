@@ -211,6 +211,12 @@ export interface SessionRow {
    */
   readOnly?: string[];
   /**
+   * The shell command lines the session's run tool calls recorded, in the order run (each
+   * collapsed to one line, secrets masked). Only with `commandLines: true` (the commands
+   * ranking), so the list is unchanged.
+   */
+  commandLines?: string[];
+  /**
    * The review checklist of the session on the map (`recap --open`, a pick in the view): only on
    * the row of a session that was recapped in full, never in the list. No command lines.
    */

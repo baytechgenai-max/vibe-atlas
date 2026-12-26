@@ -227,7 +227,9 @@ that name it. `vibe-atlas overlaps .` lists the files two or more agents worked 
 period, flagging those where their sessions overlapped or touched within the same hour.
 `vibe-atlas compare-folders web api` puts two folders' agent activity side by side: sessions,
 prompts, files edited, commands, active days and agents for each, the differences, and the files
-edited in both.
+edited in both. `vibe-atlas commands .` ranks the shell commands your agents ran most in a folder:
+each program, how many times it ran, how many sessions ran it, and one masked example command
+line.
 [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
 
 The [web demo](https://vibe-atlas.pages.dev/) replays a scripted session with the MCP
@@ -334,6 +336,7 @@ node <clone>/backend/dist/index.js digest . --html digest.html   # the period re
 node <clone>/backend/dist/index.js report . --days 30 --html report.html   # one folder report: stats, timeline, top files, sessions
 node <clone>/backend/dist/index.js overlaps . --days 30      # files two or more agents worked on in the same period
 node <clone>/backend/dist/index.js compare-folders web api --days 30   # two folders' agent activity side by side
+node <clone>/backend/dist/index.js commands . --days 30      # the shell commands the agents ran most, grouped by program
 ```
 
 ```text
@@ -918,6 +921,47 @@ are A minus B; `larger` is `"a"`, `"b"` or `null`), and each shared file is `{ p
 sessionsB }`; times are Unix ms. Privacy is the same as `stats`: counts, agent names and file
 paths only — never prompts, titles, command lines or file contents; secrets are masked and the
 home folder is written `~`.
+
+### The shell commands your agents ran most (`commands`)
+
+`commands` answers "which shell commands do my agents reach for?" Over the last N days (30 by
+default) it counts the shell commands the folder's sessions recorded — the run tool calls
+`listSessions` already reads for `search` — and groups them by the command's first word (the
+program name; leading `NAME=value` environment assignments are skipped, so
+`API_KEY=... npm test` counts as `npm`). For each program it shows how many times it ran, how
+many sessions ran it, and one example command line: the most frequent line for that program
+(ties: the one seen first), masked like search's snippets — secrets masked in the whole line and
+the home folder written `~` — and cut to 90 characters. Programs are ranked by count, then name;
+`--limit <n>` lists the top N (1-100, default 20); `--days N` and `--agent <name>` filter the
+window and the agent as `stats` and `files` do; `--json` prints the whole object for scripts.
+
+```sh
+node <clone>/backend/dist/index.js commands . --days 30
+node <clone>/backend/dist/index.js commands . --days 7 --agent codex --limit 5
+node <clone>/backend/dist/index.js commands . --json
+```
+
+```text
+Top commands in web in the last 30 days: 9 commands.
+
+  #  program  count  sessions  example
+  1  npm          4         3  npm test
+  2  git          3         3  git status --short
+  3  bun          1         1  bun test
+  4  ls           1         1  ls -la ~/projects/web
+
+Grouped by the command's first word (the program name, after leading NAME=value assignments); ranked by count, then name.
+Examples are masked: secrets are masked and the home folder is written ~. 4 programs shown.
+```
+
+_(Synthetic sessions, not a real project.)_ A session counts once per program however many times
+it ran it; `count` counts every recorded command. With no commands in the period the command
+prints `No commands in the last N days.` and exits 0. `--json` prints `{ windowDays, from, to,
+agent, total, commands: [{ program, count, sessions, example }] }`, where times are Unix ms and
+`total` is every command counted in the window (including programs past `--limit`). Privacy:
+counts and one masked example per program only — never prompts, titles, file contents or other
+commands' arguments; program names are masked the same way (a script under the home folder shows
+as `~/...`).
 
 ### Compare two sessions (`compare`)
 
@@ -1507,7 +1551,7 @@ Read 46 files (apps 45, (top level) 1), 0 searches, 517 shell commands; 17 reads
 Any agent that speaks [MCP](https://modelcontextprotocol.io) can use the map directly: it opens
 the map (`show_atlas`), marks files as reading, editing, planned, done or issue with a one-line note
 (`highlight_files`), asks where the risky code is (`get_hotspots`), reviews what a Claude Code session
-touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI or Devin CLI), sees when agents worked across the folder's sessions (`session_timeline`, the same report as `vibe-atlas timeline`), finds a word across sessions (`search_sessions`: prompts, edited file paths and commands, secrets masked), sums them per agent (`session_stats`, the same report as `vibe-atlas stats`), gives a period report with the files touched each day (`session_digest`, the same report as `vibe-atlas digest`), lists the files two or more agents worked on in the same period, flagging where their sessions overlapped (`agent_overlaps`, the same report as `vibe-atlas overlaps`), and compares two folders' agent activity side by side (`compare_folders`, the same report as `vibe-atlas compare-folders`). The model gets a summary of
+touched (`session_recap`, the same report as `vibe-atlas recap`, for Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI or Devin CLI), sees when agents worked across the folder's sessions (`session_timeline`, the same report as `vibe-atlas timeline`), finds a word across sessions (`search_sessions`: prompts, edited file paths and commands, secrets masked), sums them per agent (`session_stats`, the same report as `vibe-atlas stats`), gives a period report with the files touched each day (`session_digest`, the same report as `vibe-atlas digest`), lists the files two or more agents worked on in the same period, flagging where their sessions overlapped (`agent_overlaps`, the same report as `vibe-atlas overlaps`), compares two folders' agent activity side by side (`compare_folders`, the same report as `vibe-atlas compare-folders`), and ranks the shell commands the agents ran most, grouped by program (`top_commands`, the same report as `vibe-atlas commands`). The model gets a summary of
 a few hundred tokens once, and a line or two per highlight call; the full map goes to the view out
 of band, so a 5,000-file repository costs about the same context as a 50-file one (about 300 to
 400 tokens either way).
@@ -1619,7 +1663,7 @@ install it from a clone as described in [`code/dsh-plugin/README.md`](code/dsh-p
 dsh plugin --profile web add dsh-vibe-atlas
 ```
 
-This registers the server, so the agent gets `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap`, `session_timeline`, `search_sessions`, `file_history`, `session_stats`, `session_digest`, `agent_overlaps` and `compare_folders`.
+This registers the server, so the agent gets `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap`, `session_timeline`, `search_sessions`, `file_history`, `session_stats`, `session_digest`, `agent_overlaps`, `compare_folders` and `top_commands`.
 Core `dsh` shows tool cards, not MCP App views, so the map opens from the browser link in the tool
 result. To render it inline in the `dsh web` chat, use the community `dsh-mcp-apps` host plugin
 instead and set `allowAppToolCalls: allow` for the server, which lets the view make its own
@@ -1696,6 +1740,7 @@ node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
 | `session_digest` | the model | What happened across agents in a period (default the last 7 days), oldest first: each day's sessions (time range, agent, title, prompt count, files changed, commands) and the files touched that day, totals per agent for the period and the top files; `days` and `agent` filter it. Counts, times, titles and file paths only, never prompt text or command lines |
 | `agent_overlaps` | the model | Files two or more agents worked on in the same period (default the last 30 days), ranked by number of agents then sessions that touched each: per file the agents, their session counts and first/last touch times, and `overlapping` (two agents' sessions that touched the file ran at the same time or within the same hour). `days` and `min_agents` (2-10) filter it. File paths, agent names, counts and times only, never prompts, titles, command lines or file contents |
 | `compare_folders` | the model | Two folders' agent activity side by side over a period (default the last 30 days): per folder its sessions, prompts, files edited, commands, active days and agents seen (with session counts); then the differences (A - B and which folder is larger) and the files edited in both folders (the shared files, with sessions in each). Takes `a` and `b` (relative to the workspace root, absolute, or `~/...`) and optional `days`. A folder that does not exist is an error; a folder with no sessions in the period is shown as zeros. Counts, agent names and file paths only, never prompts, titles, command lines or file contents; the home folder is written `~` |
+| `top_commands` | the model | The shell commands the folder's sessions ran most over a period (default the last 30 days), grouped by the command's first word (the program name, after leading `NAME=value` environment assignments): for each program how many times it ran, how many sessions ran it, and one example command line (secrets masked; the home folder written `~`). Ranked by count, then program name; `days`, `agent` and `limit` (1-100, default 20) filter it. Counts and one masked example per program only, never prompts, titles, file contents or other commands' arguments |
 | `atlas_data` | the view only | Full snapshot or current highlights, with optional rescan |
 | `file_preview` | the view only | First lines of a file for the detail panel |
 
@@ -1764,7 +1809,7 @@ dates are in [STATUS.md](STATUS.md); this table says what each check covers.
 
 | Surface | How it was verified |
 |---|---|
-| MCP over stdio | Real MCP client: lists 13 tools, reads the `ui://` resource, calls every tool, checks path-escape errors; Node 20 and 24 in CI, 22 locally |
+| MCP over stdio | Real MCP client: lists 14 tools, reads the `ui://` resource, calls every tool, checks path-escape errors; Node 20 and 24 in CI, 22 locally |
 | MCP over Streamable HTTP | Real MCP client against `--http --port 0`; cross-origin requests refused by default; an allowed origin gets CORS for that origin only; 401 without the bearer token; foreign `Host` refused |
 | Inline in chat (our test host only) | Minimal MCP Apps host (`infra/host-check`) mounts the view in a sandboxed iframe and delivers the result through the official `AppBridge`; verified with `_meta` stripped too, where the view falls back to `atlas_data`, with two parallel calls, and with the poll cadence timed at the bridge; automated by `infra/scripts/host-check.mjs` |
 | Browser view | Headless Chrome drives hover, click, preview, Escape, color modes, filter, legend filter, zoom, breadcrumb, `/` shortcut, and the PNG export; fails on any console error |
