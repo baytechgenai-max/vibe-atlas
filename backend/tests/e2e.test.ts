@@ -86,7 +86,7 @@ describe("MCP server over stdio", () => {
   test("lists tools with MCP Apps metadata", async () => {
     const { tools } = await client.listTools();
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
-    expect([...byName.keys()].sort()).toEqual(["agent_overlaps", "atlas_data", "compare_agents", "compare_folders", "file_history", "file_preview", "get_hotspots", "highlight_files", "search_sessions", "session_digest", "session_recap", "session_stats", "session_timeline", "show_atlas", "top_commands"]);
+    expect([...byName.keys()].sort()).toEqual(["activity_heatmap", "agent_overlaps", "atlas_data", "compare_agents", "compare_folders", "file_history", "file_preview", "get_hotspots", "highlight_files", "search_sessions", "session_digest", "session_recap", "session_stats", "session_timeline", "show_atlas", "top_commands"]);
     const ui = (name: string) => (byName.get(name)?._meta as { ui?: { resourceUri?: string; visibility?: string[] } } | undefined)?.ui;
     expect(ui("show_atlas")?.resourceUri).toBe(RESOURCE_URI);
     expect(ui("highlight_files")?.resourceUri).toBe(RESOURCE_URI);
@@ -251,7 +251,7 @@ describe("MCP server over Streamable HTTP", () => {
     try {
       const { tools } = await client.listTools();
       expect(tools.map((tool) => tool.name).sort()).toEqual([
-        "agent_overlaps", "atlas_data", "compare_agents", "compare_folders", "file_history", "file_preview", "get_hotspots", "highlight_files", "search_sessions", "session_digest", "session_recap", "session_stats", "session_timeline", "show_atlas", "top_commands",
+        "activity_heatmap", "agent_overlaps", "atlas_data", "compare_agents", "compare_folders", "file_history", "file_preview", "get_hotspots", "highlight_files", "search_sessions", "session_digest", "session_recap", "session_stats", "session_timeline", "show_atlas", "top_commands",
       ]);
       const result = (await client.callTool({ name: "show_atlas", arguments: { color_by: "age" } })) as ToolResult;
       expect(result.isError).toBeFalsy();

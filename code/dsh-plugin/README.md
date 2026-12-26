@@ -6,7 +6,7 @@ A live, git-aware map of your codebase that your agent draws on and highlights w
 
 ## What it does
 
-The plugin registers [Vibe Atlas](../../backend) as an MCP server, so every `dsh` session gets thirteen tools:
+The plugin registers [Vibe Atlas](../../backend) as an MCP server, so every `dsh` session gets fourteen tools:
 
 | Tool | What the agent does with it |
 |---|---|
@@ -23,6 +23,7 @@ The plugin registers [Vibe Atlas](../../backend) as an MCP server, so every `dsh
 | `mcp__vibe-atlas__compare_folders` | Two folders' agent activity side by side over a period (default the last 30 days): sessions, prompts, files edited, commands, active days and agents for each, the differences and the files edited in both |
 | `mcp__vibe-atlas__top_commands` | The shell commands the folder's sessions ran most over a period (default the last 30 days), grouped by program: count, sessions and one masked example each |
 | `mcp__vibe-atlas__compare_agents` | Two agents' activity side by side in a folder over a period (default the last 30 days): sessions, prompts, files edited, commands, active days, tool calls, average session length and top files for each, the differences and the files edited by both |
+| `mcp__vibe-atlas__activity_heatmap` | When your agents work: sessions by weekday (Mon-Sun) and hour of day (00-23) over a period as a 7x24 grid with a scale legend, totals and the busiest hour and weekday |
 
 The agent gets a text summary in its context; the full map is delivered out of band, so a
 2,000-file repository does not spend 2,000 files' worth of tokens.
@@ -30,7 +31,7 @@ The agent gets a text summary in its context; the full map is delivered out of b
 Core `dsh` does not render MCP App views, and its MCP client offers the model every tool a server
 lists, including tools meant for the view only. So the plugin starts the server with
 `--no-app-tools`, which leaves out the view's own two tools (`atlas_data`, `file_preview`). The
-model is offered the thirteen above, about 760 bytes less on every request (measured with dsh
+model is offered the fourteen above, about 760 bytes less on every request (measured with dsh
 0.2.3-alpha.4 and 0.3.0-rc.4). The map opens in a browser through the link in the summary, or
 inline with the `dsh-mcp-apps` host plugin ([below](#inline-in-the-dsh-web-chat-with-dsh-mcp-apps)).
 
@@ -202,7 +203,7 @@ turn runs, which decides what `approve` shows.
 
 The packed plugin is checked offline by `infra/scripts/pack-check.mjs`: its files, that the profile
 row loads `dsh-vibe-atlas` under the id `vibe-atlas`, and that the exact command it registers starts
-the packed server and lists its thirteen model-facing tools (against a stand-in MCP manager).
+the packed server and lists its fourteen model-facing tools (against a stand-in MCP manager).
 
 In a real `dsh` (2026-12-20, `dsh-check.mjs --plugin`, on 0.2.3-alpha.4 and 0.3.0-rc.4):
 `dsh plugin add` of the plugin folder and of its packed tarball, the server started by the harness,

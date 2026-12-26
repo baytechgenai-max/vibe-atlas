@@ -21,6 +21,7 @@
  *   vibe-atlas digest [dir]    what happened across agents in a period as text, JSON or a file (--html, --md)
  *   vibe-atlas report [dir]    one folder report: stats, timeline, top files and sessions (--html, --md, --json)
  *   vibe-atlas overlaps [dir]  files two or more agents worked on in the same period (--days, --min-agents, --json)
+ *   vibe-atlas heatmap [dir]   when your agents work: sessions by weekday and hour over a period (--days, --agent, --json)
  *   vibe-atlas compare <A> <B> compare two sessions of a folder side by side (--folder, --json)
  *   vibe-atlas compare-folders <A> <B>  compare two folders' agent activity side by side (--days, --json)
  *   vibe-atlas compare-agents <A> <B> [folder]  compare two agents' activity side by side in a folder (--days, --json)
@@ -51,6 +52,7 @@ import { codexTitles, listSessions, sessionRow, sessionsText, type SessionList, 
 import { buildTimeline, timelineText } from "./activity-timeline.ts";
 import { searchSessions, searchText } from "./session-search.ts";
 import { buildStats, statsText } from "./activity-stats.ts";
+import { buildHeatmap, DEFAULT_HEATMAP_DAYS, heatmapText } from "./activity-heatmap.ts";
 import { buildFiles, filesText } from "./activity-files.ts";
 import { buildFileHistory, fileHistoryText, PROMPT_SNIPPET_MAX } from "./activity-file-history.ts";
 import { buildCommands, commandsText, DEFAULT_COMMANDS_DAYS } from "./activity-commands.ts";
@@ -354,6 +356,23 @@ async function main(): Promise<void> {
     });
     const stats = buildStats(store.base, list.rows, { agent, ...(args.days !== undefined ? { days: args.days } : {}), now });
     process.stdout.write(args.json ? `${JSON.stringify(stats)}\n` : `${statsText(stats, path.basename(store.base))}\n`);
+    return;
+  }
+
+  if (args.command === "heatmap") {
+    // When the agents work: the folder's sessions read once, then counted by local start weekday
+    // and hour. No git and no new queries: the session scan is the one `stats` reads.
+    const roots = [...new Set([base, store.base])];
+    const agent = args.agent ?? "auto";
+    const days = args.days ?? DEFAULT_HEATMAP_DAYS;
+    const now = Date.now();
+    const cutoff = now - days * 86_400_000;
+    const found = await findSessions(roots, agent);
+    // Sessions whose last write is before the window cannot have been running inside it.
+    const sessions = found.filter((s) => s.modified >= cutoff);
+    const list = await listSessions(roots, { agent, limit: Infinity, sessions });
+    const heatmap = buildHeatmap(list.rows, { agent, days, now });
+    process.stdout.write(args.json ? `${JSON.stringify(heatmap)}\n` : `${heatmapText(heatmap, path.basename(store.base))}\n`);
     return;
   }
 

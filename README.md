@@ -233,6 +233,9 @@ line.
 `vibe-atlas compare-agents claude-code codex` compares two agents in one folder:
 sessions, prompts, files edited, commands, active days, tool calls, average session length and
 top files for each, the differences, and the files both edited.
+`vibe-atlas heatmap . --days 30` shows when your agents work: sessions counted by
+weekday and hour of day as a 7x24 grid with a scale legend, totals per weekday and hour, and the
+busiest hour and weekday.
 [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
 
 The [web demo](https://vibe-atlas.pages.dev/) replays a scripted session with the MCP
@@ -341,6 +344,7 @@ node <clone>/backend/dist/index.js overlaps . --days 30      # files two or more
 node <clone>/backend/dist/index.js compare-folders web api --days 30   # two folders' agent activity side by side
 node <clone>/backend/dist/index.js commands . --days 30      # the shell commands the agents ran most, grouped by program
 node <clone>/backend/dist/index.js compare-agents claude-code codex --days 30   # two agents' activity side by side in a folder
+node <clone>/backend/dist/index.js heatmap . --days 30      # when your agents work: sessions by weekday and hour
 ```
 
 ```text
@@ -483,6 +487,54 @@ prompts are `null` when none of the agents shown count them. An empty folder pri
 `No agent sessions found for <folder>.` (JSON: `total: 0`, `agents: []`, `busiestAgent: null`).
 It carries the same privacy as `sessions` and `timeline`: counts and times only, never a prompt,
 a command line, a file path or a title.
+
+### When your agents work (`heatmap`)
+
+`heatmap` answers when your agents are active: over the last N days (30 by default) it counts the
+folder's sessions by the local weekday (Mon-Sun) and hour of day (00-23) of each session's start,
+as a 7x24 grid with a scale legend (`·` for 0, then four shades by quartile of the busiest cell),
+totals per weekday (the column on the right) and per hour (the row at the bottom), and the
+busiest hour and weekday. `--days N` and `--agent <a>` filter the sessions the same way as
+`timeline` and `stats`, and `--json` prints the same data for scripts. It reuses the existing
+session scan (`listSessions`): no new queries.
+
+```sh
+node <clone>/backend/dist/index.js heatmap . --days 30
+node <clone>/backend/dist/index.js heatmap . --agent codex --days 7 --json
+```
+
+```text
+Activity heatmap in my project in the last 30 days: 18 sessions by weekday and hour (local time).
+
+        00 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20 21 22 23  Total
+  Mon   ·  ·  ·  ·  ·  ·  ·  ·  ·  ▓  █  ·  ·  ·  ░  ·  ·  ·  ·  ·  ·  ·  ·  ·       8
+  Tue   ·  ·  ·  ·  ·  ·  ·  ·  ·  ▒  ·  ▒  ·  ·  ·  ░  ·  ·  ·  ·  ·  ·  ·  ·       5
+  Wed   ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ░  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·       1
+  Thu   ·  ·  ·  ·  ·  ·  ·  ·  ·  ░  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·       1
+  Fri   ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ▒  ·  ·  ·  ·  ·  ·  ·       2
+  Sat   ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·       0
+  Sun   ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ░  ·  ·       1
+  Total  0  0  0  0  0  0  0  0  0  6  5  2  0  0  1  1  2  0  0  0  0  1  0  0     18
+
+Scale: · 0  ░ 1  ▒ 2  ▓ 3  █ 4
+Busiest hour: 09:00 (6 sessions).
+Busiest weekday: Monday (8 sessions).
+Each session counts once at its local start time; sessions running in the last 30 days are counted. Counts and times only; never prompts, titles, file paths or commands.
+```
+
+_(Synthetic sessions, not a real project.)_ The session scan records each session's start and
+end, not its prompts' timestamps, so the unit is sessions: each session counts once, at its local
+start time. A session is kept when it was running inside the window (`[now - days, now]`), the
+same way as `timeline` and `stats`; an empty window prints `No activity in the last N days.` and
+exits 0. Weekdays are Monday first (`0` = Monday ... `6` = Sunday in JSON) and hours are local
+(`0`-`23`). A cell's shade is `0` for none, else `ceil(count * 4 / max)` — the four quartiles of
+the busiest cell — and the legend labels the counts each shade covers. The busiest hour and
+weekday are the largest totals (ties go to the earliest hour or weekday). `--json` prints
+`{ windowDays, from, to, agent, unit, max, cells, totals }`: `agent` is `"auto"` or one agent id,
+`unit` is `"sessions"`, `max` is the busiest cell's count, `cells` lists only non-zero cells as
+`{ weekday, hour, count }` in weekday then hour order, and `totals` is `{ byWeekday: [7],
+byHour: [24], total }`; `from` and `to` are Unix ms. Privacy is the same as `stats`: counts and
+times only — never prompts, titles, file paths or commands.
 
 ### The files agents edited most (`files`)
 
@@ -1739,7 +1791,7 @@ install it from a clone as described in [`code/dsh-plugin/README.md`](code/dsh-p
 dsh plugin --profile web add dsh-vibe-atlas
 ```
 
-This registers the server, so the agent gets `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap`, `session_timeline`, `search_sessions`, `file_history`, `session_stats`, `session_digest`, `agent_overlaps`, `compare_folders`, `compare_agents` and `top_commands`.
+This registers the server, so the agent gets `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap`, `session_timeline`, `search_sessions`, `file_history`, `session_stats`, `session_digest`, `agent_overlaps`, `compare_folders`, `compare_agents`, `activity_heatmap` and `top_commands`.
 Core `dsh` shows tool cards, not MCP App views, so the map opens from the browser link in the tool
 result. To render it inline in the `dsh web` chat, use the community `dsh-mcp-apps` host plugin
 instead and set `allowAppToolCalls: allow` for the server, which lets the view make its own
@@ -1818,6 +1870,7 @@ node <clone>/backend/dist/index.js scan /path/to/project --json # full snapshot
 | `compare_folders` | the model | Two folders' agent activity side by side over a period (default the last 30 days): per folder its sessions, prompts, files edited, commands, active days and agents seen (with session counts); then the differences (A - B and which folder is larger) and the files edited in both folders (the shared files, with sessions in each). Takes `a` and `b` (relative to the workspace root, absolute, or `~/...`) and optional `days`. A folder that does not exist is an error; a folder with no sessions in the period is shown as zeros. Counts, agent names and file paths only, never prompts, titles, command lines or file contents; the home folder is written `~` |
 | `top_commands` | the model | The shell commands the folder's sessions ran most over a period (default the last 30 days), grouped by the command's first word (the program name, after leading `NAME=value` environment assignments): for each program how many times it ran, how many sessions ran it, and one example command line (secrets masked; the home folder written `~`). Ranked by count, then program name; `days`, `agent` and `limit` (1-100, default 20) filter it. Counts and one masked example per program only, never prompts, titles, file contents or other commands' arguments |
 | `compare_agents` | the model | Two agents' activity side by side in a folder over a period (default the last 30 days): per agent its sessions, prompts, files edited, commands, active days, tool calls, average session length and top files (up to 5, by sessions then edits); then the differences (A - B and which agent is larger) and the files edited by both agents (the shared files, with sessions in each). Takes `a` and `b` (agent ids like `claude-code`, `codex`, `gemini`, or names like `Claude Code`; an unknown agent is an error listing the valid ones) and optional `path` and `days`. An agent with no sessions in the period is shown as zeros. Counts, agent names and file paths only, never prompts, titles, command lines or file contents; the home folder is written `~` |
+| `activity_heatmap` | the model | When your agents work: over a period (default the last 30 days) the folder's sessions counted once at each session's local start time by weekday (Mon-Sun) and hour (00-23), as a 7x24 grid with a scale legend (`·` for 0, then four shades by quartile of the busiest cell), totals per weekday and hour, and the busiest hour and weekday; optional `days` and `agent`. Counts and times only, never prompts, titles, file paths or commands |
 | `atlas_data` | the view only | Full snapshot or current highlights, with optional rescan |
 | `file_preview` | the view only | First lines of a file for the detail panel |
 
@@ -1886,7 +1939,7 @@ dates are in [STATUS.md](STATUS.md); this table says what each check covers.
 
 | Surface | How it was verified |
 |---|---|
-| MCP over stdio | Real MCP client: lists 15 tools, reads the `ui://` resource, calls every tool, checks path-escape errors; Node 20 and 24 in CI, 22 locally |
+| MCP over stdio | Real MCP client: lists 16 tools, reads the `ui://` resource, calls every tool, checks path-escape errors; Node 20 and 24 in CI, 22 locally |
 | MCP over Streamable HTTP | Real MCP client against `--http --port 0`; cross-origin requests refused by default; an allowed origin gets CORS for that origin only; 401 without the bearer token; foreign `Host` refused |
 | Inline in chat (our test host only) | Minimal MCP Apps host (`infra/host-check`) mounts the view in a sandboxed iframe and delivers the result through the official `AppBridge`; verified with `_meta` stripped too, where the view falls back to `atlas_data`, with two parallel calls, and with the poll cadence timed at the bridge; automated by `infra/scripts/host-check.mjs` |
 | Browser view | Headless Chrome drives hover, click, preview, Escape, color modes, filter, legend filter, zoom, breadcrumb, `/` shortcut, and the PNG export; fails on any console error |

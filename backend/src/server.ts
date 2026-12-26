@@ -2,6 +2,7 @@ import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@model
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import os from "node:os";
 import path from "node:path";
+import { basename } from "node:path";
 import { z } from "zod";
 import { highlightReply, highlightReplyText, rankHotspots, summarize, summaryText } from "./insights.ts";
 import { VERSION } from "./version.ts";
@@ -14,6 +15,7 @@ import { buildTimeline, timelineText } from "./activity-timeline.ts";
 import { DEFAULT_SEARCH_LIMIT, searchSessions, searchText } from "./session-search.ts";
 import { buildFileHistory, fileHistoryText, PROMPT_SNIPPET_MAX } from "./activity-file-history.ts";
 import { buildStats, statsText } from "./activity-stats.ts";
+import { buildHeatmap, DEFAULT_HEATMAP_DAYS, heatmapText } from "./activity-heatmap.ts";
 import { buildDigest, DEFAULT_DIGEST_DAYS, digestText } from "./activity-digest.ts";
 import { buildOverlaps, DEFAULT_MIN_AGENTS, DEFAULT_OVERLAPS_DAYS, overlapsText } from "./activity-overlaps.ts";
 import { buildCompareFolders, compareFoldersText, DEFAULT_COMPARE_FOLDERS_DAYS, expandFolderInput } from "./activity-compare-folders.ts";
@@ -82,7 +84,7 @@ function notModified(fields: { root: string; rev: string } & Record<string, unkn
  *
  * Model-facing tools: `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap`,
  * `session_timeline`, `search_sessions`, `file_history`, `session_stats`, `session_digest`,
- * `agent_overlaps`, `compare_folders`, `compare_agents`, `top_commands`.
+ * `agent_overlaps`, `compare_folders`, `activity_heatmap`, `top_commands`, `compare_agents`.
  * App-only tools (called by the UI, hidden from the model): `atlas_data`, `file_preview`; left out
  * with `noAppTools` (`--no-app-tools`).
  */
@@ -692,6 +694,42 @@ export function createServer(deps: ServerDeps): McpServer {
         const comparison = buildCompareAgents(root, list.rows, agentA, agentB, { days: windowDays, now, home });
         return { content: [{ type: "text", text: compareAgentsText(comparison, scrub(root, home)) }] };
       } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "activity_heatmap",
+    {
+      title: "When your agents work: activity by weekday and hour",
+      description:
+        "When your agents work: over a period (default the last 30 days), the Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI and Devin CLI sessions recorded for this folder, counted once at each session's local start time by weekday (Mon-Sun) and hour of day (00-23, local time): " +
+        "a 7x24 grid with a scale legend (· for 0, then four shades by quartile of the busiest cell), totals per weekday and hour, and the busiest hour and weekday. " +
+        "Text-only; counts and times only, never prompts, titles, file paths or command lines. Use it to see when agents are most active.",
+      inputSchema: z.object({
+        path: z.string().max(MAX_PATH).optional().describe(PATH_DESCRIPTION),
+        days: z.number().int().min(1).max(36500).optional().describe(`How many days back the period covers (default ${DEFAULT_HEATMAP_DAYS}).`),
+        agent: z
+          .enum(["claude-code", "codex", "open-interpreter", "cursor", "gemini", "opencode", "mimocode", "copilot", "cline", "roo", "kilo", "aider", "zed", "continue", "vscode", "goose", "qwen", "kimi", "crush", "openhands", "codewhale", "omp", "forge", "pi", "janus", "reasonix", "freehand", "deepcode", "vibe", "amazon-q", "codebuff", "jcode", "qoder", "qodercn", "droid", "devin"])
+          .optional()
+          .describe("Only this agent's sessions. Default: every agent's."),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ path, days, agent }): Promise<CallToolResult> => {
+      try {
+        const root = await store.resolveDir(path);
+        const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
+        const chosen = agent ?? "auto";
+        const windowDays = days ?? DEFAULT_HEATMAP_DAYS;
+        const now = Date.now();
+        const cutoff = now - windowDays * 86_400_000;
+        const found = await findSessions(roots, chosen);
+        const sessions = found.filter((s) => s.modified >= cutoff);
+        const list = await listSessions(roots, { agent: chosen, limit: Infinity, sessions });
+        const heatmap = buildHeatmap(list.rows, { agent: chosen, days: windowDays, now });
+        return { content: [{ type: "text", text: heatmapText(heatmap, basename(root)) }] };      } catch (error) {
         return failure(error);
       }
     },
