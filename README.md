@@ -240,6 +240,9 @@ busiest hour and weekday.
 `vibe-atlas timeline . --html timeline.html` writes the day-by-day activity timeline as one
 page to open: each session's time, agent, prompt count, files changed, commands and overlaps,
 and the files touched each day.
+`vibe-atlas weekly .` is the week at a glance: sessions per day, agents seen, files touched, the
+top commands and the week's highlights (busiest day, weekday and hour, busiest agent, top
+command and file, longest session).
 `vibe-atlas projects` ranks every folder your agents worked in on this machine
 over a period: sessions, prompts, files edited, commands, last activity and the agents seen.
 [More below](#browse-replay-and-share-what-your-agent-sessions-did-sessions-recap).
@@ -354,6 +357,8 @@ node <clone>/backend/dist/index.js compare-folders web api --days 30   # two fol
 node <clone>/backend/dist/index.js commands . --days 30      # the shell commands the agents ran most, grouped by program
 node <clone>/backend/dist/index.js compare-agents claude-code codex --days 30   # two agents' activity side by side in a folder
 node <clone>/backend/dist/index.js heatmap . --days 30      # when your agents work: sessions by weekday and hour
+node <clone>/backend/dist/index.js weekly . --days 7         # this week at a glance: per-day sessions, agents, files, top commands, highlights
+node <clone>/backend/dist/index.js weekly . --html weekly.html   # the same week as one page to open
 node <clone>/backend/dist/index.js projects --days 30        # which folders your agents worked in, ranked
 ```
 
@@ -1088,6 +1093,91 @@ agent, total, commands: [{ program, count, sessions, example }] }`, where times 
 counts and one masked example per program only — never prompts, titles, file contents or other
 commands' arguments; program names are masked the same way (a script under the home folder shows
 as `~/...`).
+
+### This week at a glance (`weekly`)
+
+`weekly` answers "how did the week go?" in one screen. Over the last N days (7 by default, or
+`--days N`) it summarizes the folder's sessions without listing a single session: sessions per
+day, the agents seen, the files touched, the top commands and the week's highlights. It reads
+the same sessions as `digest` and `stats` (sessions whose interval intersects the window, grouped
+under the local day they started) and the same shell commands `commands` ranks, so the numbers
+agree with those commands; `--days N`, `--agent <name>` and `--json` work as they do there.
+`--html <file>` writes one self-contained page to open (inline CSS by hash in a
+Content-Security-Policy, no scripts, loads nothing, print-friendly) and `--md <file>` writes
+Markdown; `--json`, `--html` and `--md` each write the whole summary, so give one.
+
+```sh
+node <clone>/backend/dist/index.js weekly . --days 7
+node <clone>/backend/dist/index.js weekly . --agent codex --json
+node <clone>/backend/dist/index.js weekly . --html weekly.html
+```
+
+```text
+Weekly activity in web in the last 7 days: 5 sessions over 3 days by 2 agents.
+
+By day
+  date        day  sessions  agents              prompts  files touched  commands  active
+  2026-12-15  Tue         2  Claude Code, Codex        3              3         2  17 min
+  2026-12-16  Wed         2  Claude Code               1              1         1  10 min
+  2026-12-17  Thu         1  Codex                     1              2         1  5 min
+  Total                   5  2                         5              4         4  32 min
+
+Agents seen
+  agent        sessions  days  prompts  files touched  commands
+  Claude Code         3     2        3              2         3
+  Codex               2     2        2              3         1
+
+Files touched: 4 files
+  sessions  agents              path
+         3  Claude Code, Codex  src/a.ts
+         2  Claude Code         README.md
+         1  Codex               gen/out.ts
+         1  Codex               lib/x.ts
+
+Top commands: 4 commands, top 2 programs
+  #  program  count  sessions  example
+  1  npm          3         2  npm test
+  2  git          1         1  git status
+
+Highlights
+  Busiest day: 2026-12-15 (Tue), 2 sessions.
+  Busiest weekday: Tuesday, 2 sessions.
+  Busiest hour: 10:00, 2 sessions.
+  Busiest agent: Claude Code, 3 sessions.
+  Top command: npm, 3 runs.
+  Top file: src/a.ts, 3 sessions.
+  Longest session: Claude Code, 10 min, "Edited src/a.ts".
+
+Files touched = files edited in the folder plus files its shell commands changed (from git); a file is counted once per day and once in the period's total.
+Prompts are counted where the transcript records them (Claude Code, Codex, Open Interpreter); "-" where the agent's reader does not. Days are local days sessions started on; hours are local time.
+Command examples are masked (secrets masked, the home folder written ~); counts and one example per program, cut to 90 characters.
+```
+
+_(Synthetic sessions, not a real project.)_ **By day** has one row per local day with sessions
+(oldest first) plus a `Total` row: sessions, the agents seen that day, prompts, distinct files
+touched, commands and active time (the sum of the day's session lengths). **Agents seen** is per
+agent, busiest first (sessions, then files changed, commands, agent id): sessions, active days,
+prompts, files touched and commands. **Files touched** is the distinct files edited in the
+folder plus files its shell commands changed (from git), and the ones touched by the most
+sessions (top 5, showing the agents). **Top commands** is the `commands` ranking cut to 5
+programs, with the count and one masked example each. **Highlights** picks the busiest day
+(ties: earliest), busiest weekday and hour of session starts (ties: earliest), the busiest agent,
+the top command and file, and the longest session (ties: earliest start, then id); its title is
+masked. With no sessions in the window the text prints `No agent sessions found for <folder>[ for
+<Agent>] in the last N days.` and exits 0, and the JSON is zeroed with null highlights. `--json`
+prints `{ root, agent, windowDays, from, to, total, days, agents, totals, commandsTotal,
+topCommands, topFiles, highlights, ms }`: each day `{ date, weekday, sessions, agents, prompts,
+filesChanged, filesTouched, commands, activeMs }` (`weekday` 0 = Monday, `prompts` null where no
+reader counts them), each agent `{ agent, sessions, days, prompts, filesChanged, filesTouched,
+commands }`, `totals` `{ sessions, prompts, filesChanged, filesTouched, commands, activeDays,
+totalSessionMs, averageSessionLengthMs, firstActivity, lastActivity }`, `topFiles` `{ path,
+touches, agents }`, `topCommands` `{ program, count, sessions, example }` (the first is
+`highlights.topCommand`), and `highlights` `{ busiestDay, busiestWeekday, busiestHour,
+busiestAgent, topCommand, topFile, longestSession }`. Privacy: counts, times, file paths,
+program names and masked examples only, plus the longest session's title — never a prompt, file
+contents or any other command line; paths, titles and examples are masked at build time (secrets
+masked, the home folder written `~`) so text, JSON, Markdown and HTML all carry the masked
+values; the HTML and Markdown folder name is scrubbed too.
 
 ### Compare two agents (`compare-agents`)
 
