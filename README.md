@@ -2352,6 +2352,7 @@ dates are in [STATUS.md](STATUS.md); this table says what each check covers.
 | Views and settings | A second headless suite switches treemap ↔ list, opens a list row into the panel, toggles density/labels and theme, checks `?ui=list&theme=dark&density=compact`, verifies reduced motion and ARIA/focus invariants, and runs axe-core (WCAG A/AA) over both views |
 | Interaction and phone | Hover dwell, micro tiles, canvas arrow keys, the "small files" keyboard target, live health and conditional polls, and a 390×844 touch phone |
 | First-run states | Empty folder, unreadable folder and files, a file cap, a missing path, no git, no commits: the message, note bar, stats and legend in both views, axe on the note bar, a phone |
+| Accessibility QA (round 39) | `infra/scripts/ui-check-a11y.mjs` (starts its own server on a scratch repo with two Claude Code sessions): the session bar and "Before you trust it" disclosures (`aria-expanded`/`aria-controls`, Escape returns focus), picking a session by keyboard keeps focus on the picked row, axe-core (WCAG A/AA) at 0 serious or critical with the session list and review open in dark, light and a 390×844 phone, a 60-character unbroken session title and a 100-character unbroken file name wrap instead of scrolling, the list view's ArrowLeft (up a folder), a filtered empty list ("No \<Language\> files in this folder.", `role=status`), Alt+ArrowLeft in search not zooming, the settings dialog taking focus on open and returning it on Escape, and the light-theme uncommitted dot |
 | Packaging | `npm pack` of both packages, an offline install of the server tarball, MCP over stdio from the installed bin, and the dsh plugin's registered command (`infra/scripts/pack-check.mjs`) |
 | DeepSeek Harness | `dsh plugin add` into a throwaway profile on `0.2.2-rc.5`; the profile composes the plugin row, the harness starts the server and registers its tools. `0.2.3-alpha.3` accepts and composes the bundle too (2026-12-05, from a dsh checkout; not rerun since) |
 | Large repositories | `infra/scripts/scale-bench.mjs` on shallow clones, 2026-12-20, an M5 Max Mac under heavy load (load average 80 to 240, so slower than an idle machine), medians of 3. From `vibe-atlas open` to a painted map in headless Chrome: `facebook/react` (7,353 files) **0.44 s**, `kubernetes/kubernetes` (32,120) **0.96 s**, `torvalds/linux` (97,399) **1.27 s**; the map data is 58 to 61 KB gzip at each size (4,000 largest files drawn), the browser paints it in about 22 ms and holds under 9 MB of JS heap; idle with the tab open, the server used 0.01 s of CPU in 60 s; a file written on disk pulsed on screen in about 200 ms (180 to 247). Every Linux file drawn (`--max-files 100000`): 6.8 MB of map data (1.1 MB gzip), 2.4 to 3.8 s to the map, a 120 ms paint. Details: `logs/2026-12-20-r7-scale.md` |
@@ -2387,8 +2388,10 @@ bun, run `node infra/scripts/npm-lock.mjs` to regenerate it.
 The browser and host checks live in `infra/scripts/` and drive headless Chrome over the DevTools
 protocol, failing on any console error: `ui-check.mjs` (the map), `ui-check-views.mjs` (views,
 settings, accessibility), `ui-check-interaction.mjs` (interaction and phone),
-`ui-check-states.mjs` (first-run states, starts its own server) and `host-check.mjs` (the real
-`AppBridge` handshake against `infra/host-check/`, a minimal MCP Apps host). `pack-check.mjs` is the
+`ui-check-states.mjs` (first-run states, starts its own server), `ui-check-a11y.mjs` (session bar,
+review checklist, keyboard, long text, themes, empty states; starts its own server) and
+`host-check.mjs` (the real `AppBridge` handshake against `infra/host-check/`, a minimal MCP Apps
+host). `pack-check.mjs` is the
 offline release rehearsal and `poll-bytes.mjs` measures idle poll cost. The exact commands are in
 [STATUS.md](STATUS.md#commands); see also [infra/README.md](infra/README.md) and
 [infra/host-check/README.md](infra/host-check/README.md).

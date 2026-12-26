@@ -67,5 +67,12 @@
 - `scripts/ui-check-states.mjs [cdp-port] [companion-port]`: first-run states in both views (empty
   folder, unreadable folder and files, a file cap, a missing path, no git, no commits). It builds
   its own scratch workspace and starts its own server; only Chrome must be running.
+- `scripts/ui-check-a11y.mjs [cdp-port] [companion-port]`: accessibility, keyboard, long text,
+  themes and empty states: the session bar and "Before you trust it" checklist (disclosures,
+  keyboard pick keeps focus, Escape returns focus), axe in dark, light and on a 390×844 phone, an
+  unbroken 60-character title and 100-character file name wrapping, the list view's ArrowLeft,
+  a language-filter empty list, Alt+ArrowLeft in search, the settings dialog's focus, and the
+  light-theme uncommitted dot. Builds its own scratch repo with two Claude Code sessions and
+  starts its own `recap --open` server; only Chrome must be running.
 - `scripts/poll-bytes.mjs <dir>`: bytes per idle poll over MCP and HTTP, with 0, 20 and 200
   highlights.

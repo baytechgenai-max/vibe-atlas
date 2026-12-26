@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { emptyListMessage, listKeyAction } from "../../frontend/src/views/list/view.ts";
 import { isTypingTarget } from "../../frontend/src/app/keyboard.ts";
 
@@ -83,5 +85,36 @@ describe("global shortcuts while a form field has focus", () => {
     expect(isTypingTarget("DIV", false)).toBe(false);
     expect(isTypingTarget("A", undefined)).toBe(false);
     expect(isTypingTarget(undefined, undefined)).toBe(false);
+  });
+});
+
+/**
+ * Long text has only a browser check (`infra/scripts/ui-check-a11y.mjs` measures scrollWidth); these
+ * rules are pinned here too, so a cleanup that drops one is caught by the offline suite.
+ */
+describe("long unbroken text wraps (style.css)", () => {
+  const css = readFileSync(join(import.meta.dir, "..", "..", "frontend", "src", "style.css"), "utf8");
+  const rule = (selector: string): string => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+  };
+
+  for (const selector of [
+    ".panel-note", // the agent's highlight note (up to 280 characters)
+    ".facts dd",
+    ".tooltip",
+    ".sessions-note", // a load or pick error
+    ".sessions-title",
+    ".sessions-review li", // a detail quoting a file path or command
+    ".list-empty",
+  ]) {
+    test(`${selector} wraps long words`, () => {
+      expect(rule(selector)).toContain("overflow-wrap: anywhere");
+    });
+  }
+
+  test("the uncommitted dot has a light-theme shade (amber on white is 2.0:1)", () => {
+    const light = rule(':root[data-theme="light"] .list-row.is-dirty .list-name::after');
+    expect(light).toContain("#8a5a00");
   });
 });
