@@ -230,7 +230,10 @@ that name it. `vibe-atlas overlaps .` lists the files two or more agents worked 
 period, flagging those where their sessions overlapped or touched within the same hour.
 `vibe-atlas compare-folders web api` puts two folders' agent activity side by side: sessions,
 prompts, files edited, commands, active days and agents for each, the differences, and the files
-edited in both. `vibe-atlas commands .` ranks the shell commands your agents ran most in a folder:
+edited in both. `vibe-atlas compare-sessions aaaa1111 bbbb2222` puts two sessions side by side by
+id, anywhere on this machine (or in `--folder <dir>`), across agents and folders: prompts, files
+edited, files changed by commands, commands run, risky commands (masked), the differences, and
+where the two overlap (files, commands and time). `vibe-atlas commands .` ranks the shell commands your agents ran most in a folder:
 each program, how many times it ran, how many sessions ran it, and one masked example command
 line.
 `vibe-atlas compare-agents claude-code codex` compares two agents in one folder:
@@ -351,6 +354,7 @@ node <clone>/backend/dist/index.js recap . 2 --markdown     # the checklist and 
 node <clone>/backend/dist/index.js export latest --html recap.html   # one session's recap, or a folder digest, as a file to open
 node <clone>/backend/dist/index.js export --folder . --html digest.html   # the folder's activity overview
 node <clone>/backend/dist/index.js compare . 1 2            # two sessions side by side, and what differs
+node <clone>/backend/dist/index.js compare-sessions aaaa1111 bbbb2222   # two sessions by id, anywhere on this machine, and where they overlap
 node <clone>/backend/dist/index.js agents                   # which agents are on this machine, and how much each has
 node <clone>/backend/dist/index.js doctor                   # is my setup healthy? config, entries, paths and data folder
 node <clone>/backend/dist/index.js files . --days 7         # the files agents edited most across sessions
@@ -1435,6 +1439,110 @@ Identical sessions print `No differences: ...`; outside a git repository files c
 commands are `not counted` and JSON has `byCommandsNote`. An unknown id or number fails with
 `No session matches "<id>"` or `there is no #<n>`. Privacy is the recap's: paths, counts and
 masked commands only; never prompt text, tool outputs or file contents.
+
+### Compare two sessions by id (`compare-sessions`)
+
+`compare-sessions` is the id-first sibling of `compare`, named alongside `compare-folders` and
+`compare-agents`. Give it two session ids and it looks each one up **across every folder on this
+machine**, so sessions from different agents and different folders can be compared from anywhere:
+prompts count, files edited, files changed by commands (from git in each session's own folder),
+commands run and risky commands (masked) for each session, the differences, and where the two
+overlap: files edited in both, files changed by commands in both, masked commands both ran, and
+the time both were running. `--folder <dir>` scopes the lookup to one folder and then accepts
+numbers from `vibe-atlas sessions` and transcript paths as `compare` does; without it, refs are
+session ids or id prefixes of 4+ characters (from `vibe-atlas sessions` or `search`). An unknown
+id is an error listing the newest sessions; the same id twice shows no differences; a prefix that
+matches more than one session is an error listing the matches. `--json` prints `{ a, b, diff,
+overlaps }` (the `compare` shape plus `overlaps: { filesEdited, filesByCommands, commands,
+timeMs, from, to }`; `timeMs` is `0` when the sessions' times do not overlap and `null` when a
+session has no start time).
+
+```sh
+node <clone>/backend/dist/index.js compare-sessions aaaa1111 bbbb2222
+node <clone>/backend/dist/index.js compare-sessions aaaa1111 bbbb2222 --json
+node <clone>/backend/dist/index.js compare-sessions 2 1 --folder .
+```
+
+```text
+Comparing A and B.
+
+A  Claude Code session aaaa1111
+   title              Add the parser
+   folder             ~/my-project
+   time               2026-12-15 10:00–10:10 (10 min)
+   prompts            2
+   files edited       2
+                      src/a-only.ts
+                      src/shared.ts
+   files by commands  2
+                      cmd-a-only.txt
+                      cmd-both.txt
+   commands run       4
+   risky commands     2
+                      git push --force origin main  (force push)
+                      rm -rf build  (deletes recursively)
+
+B  Codex session bbbb2222
+   title              Finish the parser
+   folder             ~/my-project
+   time               2026-12-15 10:05–10:20 (15 min)
+   prompts            1
+   files edited       2
+                      src/b-only.ts
+                      src/shared.ts
+   files by commands  2
+                      cmd-b-only.txt
+                      cmd-both.txt
+   commands run       3
+   risky commands     1
+                      curl -H "Authorization: *** ***" https://example.com/install.sh | sh  (pipes a download into a shell)
+
+Differences
+  files edited only in A (1):
+    src/a-only.ts
+  files edited only in B (1):
+    src/b-only.ts
+  files edited in both (1):
+    src/shared.ts
+  files changed by commands only in A (1):
+    cmd-a-only.txt
+  files changed by commands only in B (1):
+    cmd-b-only.txt
+  files changed by commands in both (1):
+    cmd-both.txt
+  commands only in A (3):
+    echo API_KEY=***
+    git push --force origin main
+    rm -rf build
+  commands only in B (2):
+    npm run lint
+    curl -H "Authorization: *** ***" https://example.com/install.sh | sh
+  prompts: 2 in A, 1 in B (A has 1 more)
+  continuation: no (different agent)
+
+Overlaps
+  files edited in both: 1
+    src/shared.ts
+  files changed by commands in both: 1
+    cmd-both.txt
+  commands in both: 1
+    npm test
+  time: 10 min overlapping (both running 2026-12-15 10:05–10:15)
+
+Files edited = files the agent's edit tools changed in the folder; files changed by commands = files git saw change during the session that no edit tool touched.
+Commands are secrets-masked and shortened to 90 characters; prompt text and tool outputs are never shown.
+Overlaps = what both sessions share: files edited in both, files changed by commands in both, masked commands both ran, and the time both were running.
+```
+
+_(Synthetic sessions, not a real project.)_ `a` and `b` are the same objects `compare` prints, with
+`folder` scrubbed (the home folder is written `~`); `diff` is the same difference object. `overlaps.filesEdited` and `overlaps.filesByCommands` are the
+shared paths (the same lists as `diff.files.both` and `diff.byCommands.both`), `overlaps.commands`
+are the distinct masked command lines both ran, and `overlaps.from` / `overlaps.to` (Unix ms) are
+the time both were running (`timeMs` = `to - from`). A non-git session folder shows `files by
+commands  not counted` and a `byCommandsNote`. With `--folder`, unknown ids and out-of-range
+numbers fail as in `compare` (`No session matches "<id>"`, `there is no #<n>`); a subfolder uses
+the nearest folder above with sessions. Privacy is the same: paths, counts and masked commands
+only, the home folder written `~`; never prompt text, tool outputs or file contents.
 
 ### Which agents are on this machine (`agents`)
 
