@@ -74,8 +74,10 @@ describe("parseArgs", () => {
       [["deploy"], /unknown command deploy/],
       [["scan", "a", "b"], /unexpected argument b/],
       [["--root"], /--root needs a directory/],
-      [["--port"], /--port needs a non-negative whole number/],
-      [["--port", "abc"], /--port needs a non-negative whole number/],
+      [["--port"], /--port needs a whole number from 0 to 65535/],
+      [["--port", "abc"], /--port needs a whole number from 0 to 65535/],
+      [["--port", "65536"], /--port needs a whole number from 0 to 65535/],
+      [["--companion-port", "70000"], /--companion-port needs a whole number from 0 to 65535/],
       [["--max-files", "-3"], /--max-files needs a non-negative whole number/],
       [["--churn-days", "1.5"], /--churn-days needs a non-negative whole number/],
     ];

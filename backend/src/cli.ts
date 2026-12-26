@@ -1,6 +1,7 @@
 /**
  * Command-line parsing, kept separate from the process so every branch is testable.
  */
+import { parseSince } from "./session-recap.ts";
 
 export interface CliOptions {
   command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "heatmap" | "files" | "file-history" | "commands" | "overlaps" | "export" | "digest" | "report" | "compare" | "compare-folders" | "compare-agents" | "agents" | "projects" | "doctor" | "setup";
@@ -475,6 +476,19 @@ export function normalizeOrigin(value: string): string {
 
 const COUNT_FLAGS = new Set(["--port", "--companion-port", "--max-files", "--churn-days"]);
 
+/** Highest TCP port number; anything above it cannot be listened on. */
+const MAX_PORT = 65_535;
+
+/**
+ * Parses a whole-number flag value: decimal digits only (no sign, decimal point, exponent, hex or
+ * spaces), within `[min, max]` and a safe integer. Undefined when it is not one.
+ */
+function wholeNumber(value: string | undefined, min: number, max: number): number | undefined {
+  if (value === undefined || !/^\d+$/.test(value)) return undefined;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed >= min && parsed <= max ? parsed : undefined;
+}
+
 /**
  * Parses argv (without the node and script entries).
  * @param argv - command-line arguments.
@@ -499,9 +513,10 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     version: false,
   };
   const count = (flag: string, value: string | undefined): number => {
-    const parsed = Number(value);
-    if (value === undefined || value === "" || !Number.isInteger(parsed) || parsed < 0 || parsed > 4_294_967_295) {
-      throw new UsageError(`${flag} needs a non-negative whole number.`);
+    const isPort = flag === "--port" || flag === "--companion-port";
+    const parsed = wholeNumber(value, 0, isPort ? MAX_PORT : 4_294_967_295);
+    if (parsed === undefined) {
+      throw new UsageError(isPort ? `${flag} needs a whole number from 0 to ${MAX_PORT}.` : `${flag} needs a non-negative whole number.`);
     }
     return parsed;
   };
@@ -509,10 +524,17 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   // Flags win over the environment; the environment is read only when no flag is given.
   const flagOrigins: string[] = [];
   let flagToken: string | undefined;
+  let flagLimit = false;
   let live: boolean | undefined = env.VIBE_ATLAS_LIVE === "1" ? true : env.VIBE_ATLAS_LIVE === "0" ? false : undefined;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
+    if (arg === "--") {
+      // Everything after `--` is a positional argument, even when it starts with a dash
+      // (`search -- -flag`, `file-history -- -notes.ts`).
+      positional.push(...argv.slice(i + 1));
+      break;
+    }
     if (arg === "-h" || arg === "--help") {
       options.help = true;
       return options;
@@ -542,10 +564,10 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--prompts": options.prompts = true; break;
       case "--all": options.limit = Infinity; options.all = true; break;
       case "--limit": {
-        const value = argv[++i];
-        const parsed = Number(value);
-        if (!value || !Number.isInteger(parsed) || parsed < 1) throw new UsageError("--limit needs a whole number (1 or more).");
+        const parsed = wholeNumber(argv[++i], 1, Number.MAX_SAFE_INTEGER);
+        if (parsed === undefined) throw new UsageError("--limit needs a whole number (1 or more).");
         options.limit = parsed;
+        flagLimit = true;
         break;
       }
       case "--export": {
@@ -557,23 +579,22 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--html":
       case "--md": {
         const value = argv[++i];
-        const example = argv[0] === "digest" ? "digest" : argv[0] === "report" ? "report" : argv[0] === "search" ? "search" : "export";
+        const command = positional[0] ?? argv[0];
+        const example = command === "digest" ? "digest" : command === "report" ? "report" : command === "search" ? "search" : "export";
         if (!value || value.startsWith("--")) throw new UsageError(`${arg} needs a file name, such as ${example}.${arg === "--html" ? "html" : "md"}.`);
         if (arg === "--html") options.htmlFile = value;
         else options.mdFile = value;
         break;
       }
       case "--days": {
-        const value = argv[++i];
-        const parsed = Number(value);
-        if (!value || !Number.isInteger(parsed) || parsed < 1 || parsed > 36500) throw new UsageError("--days needs a whole number of days (1 or more).");
+        const parsed = wholeNumber(argv[++i], 1, 36500);
+        if (parsed === undefined) throw new UsageError("--days needs a whole number of days (1 or more).");
         options.days = parsed;
         break;
       }
       case "--min-agents": {
-        const value = argv[++i];
-        const parsed = Number(value);
-        if (!value || !Number.isInteger(parsed) || parsed < 2 || parsed > 10) throw new UsageError("--min-agents needs a whole number from 2 to 10.");
+        const parsed = wholeNumber(argv[++i], 2, 10);
+        if (parsed === undefined) throw new UsageError("--min-agents needs a whole number from 2 to 10.");
         options.minAgents = parsed;
         break;
       }
@@ -588,6 +609,13 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--since": {
         const value = argv[++i];
         if (!value || value.startsWith("--")) throw new UsageError("--since needs a duration (90m, 2h, 1d) or a date.");
+        // Same grammar as the recap itself (parseSince); a bad date is a usage error up front,
+        // not a runtime failure after the folder was read.
+        try {
+          parseSince(value);
+        } catch (error) {
+          throw new UsageError((error as Error).message);
+        }
         options.since = value;
         options.git = true;
         break;
@@ -680,7 +708,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--no-live": live = false; break;
       case "--allow-origin": {
         const value = argv[++i];
-        if (!value) throw new UsageError("--allow-origin needs an origin, such as http://127.0.0.1:4320.");
+        if (!value || value.startsWith("--")) throw new UsageError("--allow-origin needs an origin, such as http://127.0.0.1:4320.");
         flagOrigins.push(normalizeOrigin(value));
         break;
       }
@@ -692,7 +720,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       }
       case "--root": {
         const value = argv[++i];
-        if (!value) throw new UsageError("--root needs a directory.");
+        if (!value || value.startsWith("--")) throw new UsageError("--root needs a directory.");
         options.root = value;
         break;
       }
@@ -856,6 +884,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   if ((options.prompts || options.all) && !listing) {
     throw new UsageError("--prompts and --all apply only to sessions.");
   }
+  if (options.all && flagLimit) throw new UsageError("--all lists every session and --limit caps the list; use one.");
   if (options.limit !== undefined && options.command !== "search" && options.command !== "files" && options.command !== "commands" && options.command !== "projects" && !listing) {
     throw new UsageError("--limit applies only to sessions, search, files, commands and projects.");
   }
