@@ -232,7 +232,7 @@ describe("search", () => {
     expect(() => parseArgs(["search", "x", "--open"], {})).toThrow(/--open applies only to recap and sessions/);
     expect(() => parseArgs(["search", "x", "--limit", "0"], {})).toThrow(UsageError);
     expect(parseArgs(["search", "x", "--limit", "3"], {}).limit).toBe(3);
-    expect(() => parseArgs(["open", "x", "--limit", "3"], {})).toThrow(/--limit applies only to sessions, search, files, commands and projects/);
+    expect(() => parseArgs(["open", "x", "--limit", "3"], {})).toThrow(/--limit applies only to sessions, search, files, commands, projects and agent-report/);
   });
 
   test("help names the command and its flags", () => {

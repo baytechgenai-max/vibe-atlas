@@ -417,10 +417,17 @@ describe("compare-agents: CLI", () => {
     expect(() => parseArgs(["compare-agents", "claude-code", "codex", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-folders and file-history (name the folder with --folder <dir>).");
     expect(() => parseArgs(["compare-agents", "claude-code", "codex", "--min-agents", "2"], {})).toThrow("--min-agents applies only to overlaps.");
     expect(() => parseArgs(["compare-agents", "claude-code", "codex", "--open"], {})).toThrow("--open applies only to recap and sessions.");
+<<<<<<< HEAD
     expect(() => parseArgs(["compare-agents", "claude-code", "codex", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest, report, search, timeline and weekly.");
     expect(() => parseArgs(["compare-agents", "claude-code", "codex", "--limit", "5"], {})).toThrow("--limit applies only to sessions, search, files, commands and projects.");
     expect(() => parseArgs(["compare-agents", "claude-code", "codex", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
     expect(() => parseArgs(["agents", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, weekly and projects.");
+=======
+    expect(() => parseArgs(["compare-agents", "claude-code", "codex", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest, report and search.");
+    expect(() => parseArgs(["compare-agents", "claude-code", "codex", "--limit", "5"], {})).toThrow("--limit applies only to sessions, search, files, commands, projects and agent-report.");
+    expect(() => parseArgs(["compare-agents", "claude-code", "codex", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
+    expect(() => parseArgs(["agents", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, agent-report and projects.");
+>>>>>>> 8c58ca5 (agent-report: one agent's habits in a folder (top files, commands, risky commands))
     expect(() => parseArgs(["agents", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-folders and file-history (name the folder with --folder <dir>).");
     expect(HELP).toContain("vibe-atlas compare-agents <A> <B> [folder] [--days N] [--json]");
     expect(HELP).toContain("compare two agents' activity side by side in a folder over a");

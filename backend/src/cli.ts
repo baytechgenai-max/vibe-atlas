@@ -4,7 +4,7 @@
 import { parseSince } from "./session-recap.ts";
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "heatmap" | "files" | "file-history" | "commands" | "overlaps" | "export" | "digest" | "report" | "weekly" | "compare" | "compare-folders" | "compare-agents" | "agents" | "projects" | "doctor" | "setup";
+  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "heatmap" | "files" | "file-history" | "commands" | "overlaps" | "export" | "digest" | "report" | "weekly" | "compare" | "compare-folders" | "compare-agents" | "agent-report" | "agents" | "projects" | "doctor" | "setup";
   /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). `export`: the same, or undefined for the folder's activity overview. */
   session?: string;
   /** `compare <A> <B>`: the two sessions to compare (numbers from `sessions`, ids, id prefixes or transcript paths). */
@@ -13,6 +13,8 @@ export interface CliOptions {
   compareFolders?: [string, string];
   /** `compare-agents <A> <B>`: the two agents to compare (agent ids or names from AGENT_LABELS). */
   compareAgents?: [string, string];
+  /** `agent-report <agent>`: the one agent to report on (an agent id or name from AGENT_LABELS). */
+  agentReport?: string;
   /** `search`: the word or words to look for. */
   query?: string;
   /** `file-history <path>`: the file path, basename or directory prefix to look up. */
@@ -33,9 +35,9 @@ export interface CliOptions {
   prompts?: boolean;
   /** `sessions --csv`: print the sessions table as RFC 4180 CSV (id, agent, title, started, ended, prompts, files, commands) instead of the table: for a spreadsheet or a script. */
   csv?: boolean;
-  /** `sessions --limit <n>` / `--all` (Infinity): how many rows; `search`: how many hits; `files` / `commands` / `projects`: how many rows (files, programs, folders). */
+  /** `sessions --limit <n>` / `--all` (Infinity): how many rows; `search`: how many hits; `files` / `commands` / `projects` / `agent-report`: how many rows (files, programs, folders; top files, commands and risky commands). */
   limit?: number;
-  /** `timeline` / `stats` / `heatmap` / `files` / `commands` / `digest` / `report` / `weekly` / `overlaps` / `compare-folders` / `compare-agents` / `projects` `--days <n>`: only sessions that were running in the last N days (default for `digest` and `weekly`: 7; for `heatmap`, `report`, `overlaps`, `compare-folders`, `commands`, `compare-agents` and `projects`: 30). */
+  /** `timeline` / `stats` / `heatmap` / `files` / `commands` / `digest` / `report` / `weekly` / `overlaps` / `compare-folders` / `compare-agents` / `agent-report` / `projects` `--days <n>`: only sessions that were running in the last N days (default for `digest` and `weekly`: 7; for `heatmap`, `report`, `overlaps`, `compare-folders`, `commands`, `compare-agents` and `projects`: 30; for `agent-report`: all time). */
   days?: number;
   /** `overlaps --min-agents <n>`: only files touched by at least N different agents (2-10, default 2). */
   minAgents?: number;
@@ -266,6 +268,20 @@ Usage:
                                   shown as zeros. Counts, agent names and file paths only: no
                                   prompts, titles, command lines or file contents; secrets masked;
                                   home written ~
+  vibe-atlas agent-report <agent> [folder] [--days N] [--limit N] [--json]
+                                  one agent's habits in a folder (all time, or the last N days
+                                  with --days): its sessions, active days, prompts, files
+                                  edited (distinct), first and last activity, the files it tried
+                                  and edited most, the shell commands it ran most (grouped by
+                                  program, with one masked example each), and the risky commands
+                                  it ran (masked, grouped by command and reason). <agent> is an
+                                  agent id (claude-code, codex, ...) or a name (Claude Code,
+                                  Codex, ...); an unknown agent is an error listing the valid
+                                  ones. [folder] defaults to the current folder (~ is the home
+                                  folder). --limit <n> (1-100, default 10) caps each of the top
+                                  files, commands and risky commands lists; --json for scripts.
+                                  Counts, times, file paths and masked command lines only: no
+                                  prompts, titles or file contents; secrets masked; home written ~
   vibe-atlas agents [--json]      which agents Vibe Atlas reads are on this machine: every agent
                                   in a fixed order, how many sessions it recorded in any folder
                                   on this machine, the newest session's last write (or none), and
@@ -834,6 +850,14 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     if (rest[0]!.trim() === "" || rest[1]!.trim() === "") throw new UsageError("compare-agents needs two agents: vibe-atlas compare-agents <A> <B> [folder] [--days N] [--json].");
     options.compareAgents = [rest[0]!, rest[1]!];
     options.dir = rest[2];
+  } else if (command === "agent-report") {
+    // `agent-report <agent> [folder]`: one agent, then the folder (default: here).
+    options.command = command;
+    const rest = positional.slice(1);
+    if (rest.length === 0 || rest[0]!.trim() === "") throw new UsageError("agent-report needs an agent: vibe-atlas agent-report <agent> [folder] [--days N] [--limit N] [--json].");
+    if (rest.length > 2) throw new UsageError(`unexpected argument ${rest[2]}.`);
+    options.agentReport = rest[0]!;
+    options.dir = rest[1];
   } else if (command !== undefined) {
     throw new UsageError(`unknown command ${command}.`);
   }
@@ -889,8 +913,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   if (options.agent && options.command !== "recap" && options.command !== "sessions" && options.command !== "timeline" && options.command !== "search" && options.command !== "stats" && options.command !== "heatmap" && options.command !== "files" && options.command !== "file-history" && options.command !== "commands" && options.command !== "export" && options.command !== "digest" && options.command !== "report" && options.command !== "weekly" && options.command !== "projects" && !listing) {
     throw new UsageError("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands, weekly and projects.");
   }
-  if (options.days !== undefined && options.command !== "timeline" && options.command !== "stats" && options.command !== "heatmap" && options.command !== "files" && options.command !== "commands" && options.command !== "digest" && options.command !== "report" && options.command !== "overlaps" && options.command !== "compare-folders" && options.command !== "compare-agents" && options.command !== "weekly" && options.command !== "projects") {
-    throw new UsageError("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, weekly and projects.");
+  if (options.days !== undefined && options.command !== "timeline" && options.command !== "stats" && options.command !== "heatmap" && options.command !== "files" && options.command !== "commands" && options.command !== "digest" && options.command !== "report" && options.command !== "overlaps" && options.command !== "compare-folders" && options.command !== "compare-agents" && options.command !== "weekly" && options.command !== "agent-report" && options.command !== "projects") {
+    throw new UsageError("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, weekly, agent-report and projects.");
   }
   if (options.minAgents !== undefined && options.command !== "overlaps") {
     throw new UsageError("--min-agents applies only to overlaps.");
@@ -917,14 +941,17 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   }
   if (options.csv && options.json) throw new UsageError("--json and --csv each print the whole sessions list; use one.");
   if (options.csv && options.prompts) throw new UsageError("--prompts shows each session's first prompt in the table; --csv writes the prompt count, not the prompt. Use one.");
-  if (options.limit !== undefined && options.command !== "search" && options.command !== "files" && options.command !== "commands" && options.command !== "projects" && !listing) {
-    throw new UsageError("--limit applies only to sessions, search, files, commands and projects.");
+  if (options.limit !== undefined && options.command !== "search" && options.command !== "files" && options.command !== "commands" && options.command !== "projects" && options.command !== "agent-report" && !listing) {
+    throw new UsageError("--limit applies only to sessions, search, files, commands, projects and agent-report.");
   }
   if (options.command === "commands" && options.limit !== undefined && options.limit > 100) {
     throw new UsageError("--limit for commands goes from 1 to 100 (default 20).");
   }
   if (options.command === "projects" && options.limit !== undefined && options.limit > 100) {
     throw new UsageError("--limit for projects needs a whole number from 1 to 100.");
+  }
+  if (options.command === "agent-report" && options.limit !== undefined && options.limit > 100) {
+    throw new UsageError("--limit for agent-report needs a whole number from 1 to 100 (default 10).");
   }
   if (options.git && options.agent) {
     throw new UsageError("--agent picks whose transcripts to read; --git and --since read git. Use one or the other.");
@@ -952,6 +979,6 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   // `scan` and `export` exit at once, so there is nothing to watch.
   // `recap --open` serves the map like `open`; a plain recap prints and exits.
   const serves = options.command === "open" || ((options.command === "recap" || listing) && options.openMap);
-  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || options.command === "doctor" || options.command === "heatmap" || options.command === "files" || options.command === "file-history" || options.command === "commands" || options.command === "report" || options.command === "overlaps" || options.command === "weekly" || options.command === "compare-folders" || options.command === "compare-agents" || options.command === "projects" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
+  options.live = options.command === "scan" || options.command === "export" || options.command === "agents" || options.command === "doctor" || options.command === "heatmap" || options.command === "files" || options.command === "file-history" || options.command === "commands" || options.command === "report" || options.command === "overlaps" || options.command === "weekly" || options.command === "compare-folders" || options.command === "compare-agents" || options.command === "agent-report" || options.command === "projects" || ((options.command === "recap" || listing) && !options.openMap) ? false : (live ?? serves);
   return options;
 }

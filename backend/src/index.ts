@@ -29,6 +29,8 @@
  *   vibe-atlas compare <A> <B> compare two sessions of a folder side by side (--folder, --json)
  *   vibe-atlas compare-folders <A> <B>  compare two folders' agent activity side by side (--days, --json)
  *   vibe-atlas compare-agents <A> <B> [folder]  compare two agents' activity side by side in a folder (--days, --json)
+ *   vibe-atlas agent-report <agent> [folder]  one agent's habits: sessions, active days, prompts, top
+ *                              files, top commands, risky commands, first/last activity (--days, --limit, --json)
  *   vibe-atlas agents [--json] which agents Vibe Atlas reads are on this machine: sessions found
  *                              (all folders), newest session time, and whether setup --write has a
  *                              config entry for each (counts, times and labels only)
@@ -70,7 +72,8 @@ import { buildReport, DEFAULT_REPORT_DAYS, reportHtml, reportMarkdown } from "./
 import { buildWeekly, DEFAULT_WEEKLY_DAYS, weeklyHtml, weeklyMarkdown, weeklyText } from "./activity-weekly.ts";
 import { buildOverlaps, DEFAULT_OVERLAPS_DAYS, DEFAULT_MIN_AGENTS, overlapsText } from "./activity-overlaps.ts";
 import { buildCompareFolders, compareFoldersText, DEFAULT_COMPARE_FOLDERS_DAYS, expandFolderInput } from "./activity-compare-folders.ts";
-import { buildCompareAgents, compareAgentsText, DEFAULT_COMPARE_AGENTS_DAYS, resolveAgentName } from "./activity-compare-agents.ts";
+import { buildCompareAgents, compareAgentsText, DEFAULT_COMPARE_AGENTS_DAYS, resolveAgentName, resolveReportAgent } from "./activity-compare-agents.ts";
+import { buildAgentReport, agentReportText } from "./activity-agent-report.ts";
 import { compareSides, compareText, loadCompareSide } from "./session-compare.ts";
 import { agentsText, buildAgentsReport } from "./agent-list.ts";
 import { DEFAULT_PROJECTS_DAYS, DEFAULT_PROJECTS_LIMIT, projectsForMachine, projectsText } from "./activity-projects.ts";
@@ -289,6 +292,38 @@ async function main(): Promise<void> {
     const list = await listSessions(roots, { agent: "auto", limit: Infinity, sessions, promptCounts: true, fileEdits: true });
     const result = buildCompareAgents(folder, list.rows, agentA, agentB, { days, now, home });
     process.stdout.write(args.json ? `${JSON.stringify(result)}\n` : `${compareAgentsText(result, scrub(folder, home))}\n`);
+    return;
+  }
+
+  // `agent-report <agent> [folder]` reads one folder's sessions only: no scan, no git, no map.
+  // An unknown agent or a missing folder is an error; no sessions in the period is zeros.
+  if (args.command === "agent-report") {
+    const home = os.homedir();
+    const agent = resolveReportAgent(args.agentReport!);
+    const shown = args.dir ?? args.root;
+    const folder = path.resolve(expandFolderInput(shown, home));
+    const stat = await fs.stat(folder).catch(() => null);
+    if (!stat) throw new Error(`Folder not found: ${showHome(folder, home)}. Check the path in vibe-atlas agent-report <agent> [folder].`);
+    if (!stat.isDirectory()) throw new Error(`Not a folder: ${showHome(folder, home)}.`);
+    const days = args.days ?? null;
+    const now = Date.now();
+    const cutoff = days !== null ? now - days * 86_400_000 : undefined;
+    const real = await fs.realpath(folder).catch(() => folder);
+    const roots = [...new Set([folder, real])];
+    const found = await findSessions(roots, agent);
+    // Sessions whose last write is before the window cannot have been running inside it.
+    const sessions = cutoff === undefined ? found : found.filter((s) => s.modified >= cutoff);
+    const list = await listSessions(roots, {
+      agent,
+      limit: Infinity,
+      sessions,
+      promptCounts: true,
+      fileEdits: true,
+      commandLines: true,
+      riskyCommands: true,
+    });
+    const result = buildAgentReport(folder, list.rows, agent, { days, now, ...(args.limit !== undefined ? { limit: args.limit } : {}), home });
+    process.stdout.write(args.json ? `${JSON.stringify(result)}\n` : `${agentReportText(result, scrub(folder, home))}\n`);
     return;
   }
 

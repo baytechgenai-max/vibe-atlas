@@ -217,6 +217,12 @@ export interface SessionRow {
    */
   commandLines?: string[];
   /**
+   * The risky shell commands the session ran (those a recap flags), in the order run: the
+   * command line with secrets masked and the reason; commands that never ran are skipped. Only
+   * with `riskyCommands: true` (the agent report), so the list is unchanged.
+   */
+  riskyCommands?: { command: string; reason: string }[];
+  /**
    * The review checklist of the session on the map (`recap --open`, a pick in the view): only on
    * the row of a session that was recapped in full, never in the list. No command lines.
    */

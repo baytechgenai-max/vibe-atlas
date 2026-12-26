@@ -252,8 +252,13 @@ describe("activity stats", () => {
     expect(() => parseArgs(["stats", "--days", "0"], {})).toThrow(UsageError);
     expect(() => parseArgs(["stats", "--days", "x"], {})).toThrow("--days needs a whole number of days (1 or more).");
     expect(() => parseArgs(["stats", "--agent", "nope"], {})).toThrow(UsageError);
+<<<<<<< HEAD
     expect(() => parseArgs(["sessions", "--days", "2"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, weekly and projects.");
     expect(() => parseArgs(["scan", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands, weekly and projects.");
+=======
+    expect(() => parseArgs(["sessions", "--days", "2"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, agent-report and projects.");
+    expect(() => parseArgs(["scan", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands and projects.");
+>>>>>>> 8c58ca5 (agent-report: one agent's habits in a folder (top files, commands, risky commands))
     expect(() => parseArgs(["stats", "--open"], {})).toThrow("--open applies only to recap and sessions.");
     expect(() => parseArgs(["stats", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
   });

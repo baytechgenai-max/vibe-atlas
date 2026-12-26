@@ -392,8 +392,13 @@ describe("compare: CLI", () => {
     expect(() => parseArgs(["compare", "1"], {})).toThrow(UsageError);
     expect(() => parseArgs(["compare", "1", "2", "3"], {})).toThrow("unexpected argument 3.");
     expect(() => parseArgs(["compare", "1", "2", "--folder"], {})).toThrow("--folder needs a directory");
+<<<<<<< HEAD
     expect(() => parseArgs(["compare", "1", "2", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, weekly and projects.");
     expect(() => parseArgs(["compare", "1", "2", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands, weekly and projects.");
+=======
+    expect(() => parseArgs(["compare", "1", "2", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, agent-report and projects.");
+    expect(() => parseArgs(["compare", "1", "2", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands and projects.");
+>>>>>>> 8c58ca5 (agent-report: one agent's habits in a folder (top files, commands, risky commands))
     expect(() => parseArgs(["compare", "1", "2", "--open"], {})).toThrow("--open applies only to recap and sessions.");
     expect(() => parseArgs(["sessions", ".", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-folders and file-history");
     expect(HELP).toContain("vibe-atlas compare <A> <B> [--folder <dir>] [--json]");

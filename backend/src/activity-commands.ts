@@ -42,10 +42,10 @@ export interface CommandActivity {
 }
 
 export interface ActivityCommands {
-  /** The days window (always set: the period the feature reports on). */
-  windowDays: number;
-  /** Unix ms: start of the window. */
-  from: number;
+  /** The days window (always set: the period the feature reports on), or null for all time (the agent report). */
+  windowDays: number | null;
+  /** Unix ms: start of the window, or null for all time. */
+  from: number | null;
   /** Unix ms: end of the window. */
   to: number;
   /** The agent filter used (`auto`: every agent). */
@@ -59,8 +59,8 @@ export interface ActivityCommands {
 export interface CommandsOptions {
   /** Whose sessions to count (default `auto`: every agent). */
   agent?: Agent | "auto";
-  /** Only sessions that were running in the last N days (default {@link DEFAULT_COMMANDS_DAYS}). */
-  days?: number;
+  /** Only sessions that were running in the last N days (default {@link DEFAULT_COMMANDS_DAYS}); null for all time. */
+  days?: number | null;
   /** Unix ms "now" for the days window (tests). */
   now?: number;
   /** Most programs listed (1-100, default {@link DEFAULT_COMMANDS_LIMIT}). */
@@ -108,11 +108,11 @@ interface Acc {
  */
 export function buildCommands(rows: readonly SessionRow[], options: CommandsOptions = {}): ActivityCommands {
   const agent = options.agent ?? "auto";
-  const days = options.days ?? DEFAULT_COMMANDS_DAYS;
+  const days = options.days === undefined ? DEFAULT_COMMANDS_DAYS : options.days;
   const now = options.now ?? Date.now();
   const home = options.home ?? os.homedir();
   const limit = Math.min(MAX_COMMANDS_LIMIT, Math.max(1, Math.floor(options.limit ?? DEFAULT_COMMANDS_LIMIT)));
-  const cutoff = now - days * DAY_MS;
+  const cutoff = days !== null ? now - days * DAY_MS : undefined;
 
   const byProgram = new Map<string, Acc>();
   let total = 0;
@@ -120,7 +120,7 @@ export function buildCommands(rows: readonly SessionRow[], options: CommandsOpti
   for (const row of rows) {
     if (agent !== "auto" && row.agent !== agent) continue;
     const { start, end } = intervalOf(row);
-    if (!(end >= cutoff && start <= now)) continue;
+    if (cutoff !== undefined && !(end >= cutoff && start <= now)) continue;
     const seen = new Set<string>();
     for (const raw of row.commandLines ?? []) {
       const word = commandProgram(raw);
@@ -151,17 +151,18 @@ export function buildCommands(rows: readonly SessionRow[], options: CommandsOpti
   });
   commands.sort((a, b) => b.count - a.count || (a.program < b.program ? -1 : a.program > b.program ? 1 : 0));
 
-  return { windowDays: days, from: cutoff, to: now, agent, total, commands: commands.slice(0, limit) };
+  return { windowDays: days, from: cutoff ?? null, to: now, agent, total, commands: commands.slice(0, limit) };
 }
 
 /** The ranking as an aligned table for a terminal. */
 export function commandsText(result: ActivityCommands, folderName?: string): string {
-  if (result.total === 0) return `No commands in the last ${result.windowDays} days.`;
+  if (result.total === 0) return result.windowDays === null ? "No commands recorded." : `No commands in the last ${result.windowDays} days.`;
   const plural = (count: number, word: string): string => `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
   const who = result.agent === "auto" ? "" : ` for ${AGENT_SHORT[result.agent] ?? result.agent}`;
   const where = folderName ? ` in ${folderName}` : "";
+  const scope = result.windowDays !== null ? ` in the last ${plural(result.windowDays, "day")}` : "";
   const out: string[] = [];
-  out.push(`Top commands${where}${who} in the last ${plural(result.windowDays, "day")}: ${plural(result.total, "command")}.`);
+  out.push(`Top commands${where}${who}${scope}: ${plural(result.total, "command")}.`);
   out.push("");
   const header = ["#", "program", "count", "sessions", "example"];
   const cells = result.commands.map((c, i) => [String(i + 1), c.program, c.count.toLocaleString("en-US"), c.sessions.toLocaleString("en-US"), c.example]);

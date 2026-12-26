@@ -135,17 +135,38 @@ export function validAgentNames(): string {
 }
 
 /**
+ * The agent an id (`claude-code`, `codex`, ...) or a name (`Claude Code`, `Codex`, ...) means,
+ * case-insensitively; undefined for anything else (`auto` included). Shared by `compare-agents`
+ * and `agent-report`.
+ */
+export function matchAgent(input: string): Agent | undefined {
+  const wanted = input.trim().toLowerCase();
+  return AGENT_LIST.find((agent) => agent === wanted || AGENT_LABELS[agent].toLowerCase() === wanted);
+}
+
+/**
  * Resolves an agent from its id (`claude-code`, `codex`, ...) or its name (`Claude Code`, `Codex`,
  * ...), case-insensitively. An unknown agent throws an error that lists the valid ones.
  */
 export function resolveAgentName(input: string, side: CompareSide): Agent {
+  const found = matchAgent(input);
+  if (found) return found;
   const wanted = input.trim().toLowerCase();
-  for (const agent of AGENT_LIST) {
-    if (agent === wanted || AGENT_LABELS[agent].toLowerCase() === wanted) return agent;
-  }
   const hint = `Choose an agent id (or a name like "Claude Code"): ${validAgentNames()}.`;
   if (wanted === "auto") throw new Error(`"auto" means every agent, not one (agent ${side}). ${hint}`);
   throw new Error(`Unknown agent "${input.trim()}" for ${side}. ${hint}`);
+}
+
+/**
+ * Resolves the agent `agent-report <agent>` names: an id or a name, any case. An unknown agent
+ * (or `auto`) throws an error that lists the valid ones.
+ */
+export function resolveReportAgent(input: string): Agent {
+  const found = matchAgent(input);
+  if (found) return found;
+  const hint = `Choose an agent id (or a name like "Claude Code"): ${validAgentNames()}.`;
+  if (input.trim().toLowerCase() === "auto") throw new Error(`"auto" means every agent, not one. ${hint}`);
+  throw new Error(`Unknown agent "${input.trim()}". ${hint}`);
 }
 
 /** Same session window as `buildStats`: the session's interval intersects `[cutoff, now]`. */

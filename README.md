@@ -236,6 +236,9 @@ line.
 `vibe-atlas compare-agents claude-code codex` compares two agents in one folder:
 sessions, prompts, files edited, commands, active days, tool calls, average session length and
 top files for each, the differences, and the files both edited.
+`vibe-atlas agent-report claude-code` is one agent's habits in a folder: its sessions, active
+days, prompts, first and last activity, the files it edited most, the shell commands it ran
+most, and the risky commands it ran (masked).
 `vibe-atlas heatmap . --days 30` shows when your agents work: sessions counted by
 weekday and hour of day as a 7x24 grid with a scale legend, totals per weekday and hour, and the
 busiest hour and weekday.
@@ -359,6 +362,7 @@ node <clone>/backend/dist/index.js overlaps . --days 30      # files two or more
 node <clone>/backend/dist/index.js compare-folders web api --days 30   # two folders' agent activity side by side
 node <clone>/backend/dist/index.js commands . --days 30      # the shell commands the agents ran most, grouped by program
 node <clone>/backend/dist/index.js compare-agents claude-code codex --days 30   # two agents' activity side by side in a folder
+node <clone>/backend/dist/index.js agent-report claude-code --days 30   # one agent's habits: top files, commands, risky commands
 node <clone>/backend/dist/index.js heatmap . --days 30      # when your agents work: sessions by weekday and hour
 node <clone>/backend/dist/index.js weekly . --days 7         # this week at a glance: per-day sessions, agents, files, top commands, highlights
 node <clone>/backend/dist/index.js weekly . --html weekly.html   # the same week as one page to open
@@ -1262,6 +1266,82 @@ sessions, prompts, filesEdited, commands, activeDays, toolCalls, averageSessionL
 path, sessionsA, sessionsB }`; times are Unix ms. Privacy is the same as `stats`: counts, agent
 names and file paths only — never prompts, titles, command lines or file contents; secrets are
 masked and the home folder is written `~`.
+
+### One agent's habits (`agent-report`)
+
+`agent-report` answers "what are this agent's habits in this folder?" for one agent, over all
+time (or the last N days with `--days`): its sessions, active days, prompts (where the reader
+counts them), the files it edited (distinct) and the files it edited most, the shell commands it
+ran most grouped by program (the command's first word; leading `NAME=value` assignments are
+skipped) with one masked example each, the risky commands it ran — the ones a recap flags (push,
+force push, reset --hard, recursive delete, publish, sudo, `curl | sh`, chmod 777, dropped table),
+grouped by command and reason with how many times and in how many sessions each ran, masked and
+cut to 90 characters — and its first and last activity. `<agent>` is an agent id (`claude-code`,
+`codex`, `gemini`, ...) or a name (`Claude Code`, `Codex`, ...), in any case; an unknown agent is
+an error (exit 1) that lists the valid ones. `[folder]` is the folder to read (default: the
+current folder; `~` is the home folder); a folder that does not exist is an error, and an agent
+with no sessions in the period prints `No <Agent> sessions found in <folder>.` and exits 0
+(JSON: zeros). `--limit <n>` (1-100, default 10) caps each of the three lists (top files,
+commands, risky commands) while the totals still count everything; `--days N` sets the window as
+`stats` does; `--json` prints the whole object for scripts. Files, commands and risky commands
+are read from the same one `listSessions` scan (prompt counts, edited files, command lines and
+risky commands): no new queries.
+
+```sh
+node <clone>/backend/dist/index.js agent-report claude-code --days 30
+node <clone>/backend/dist/index.js agent-report claude-code ~/projects/web --days 7 --limit 5
+node <clone>/backend/dist/index.js agent-report Codex . --json
+```
+
+```text
+Agent report for Claude Code in ~/projects/web in the last 30 days: 2 sessions.
+
+  sessions        2
+  active days     2
+  prompts         3
+  files edited    3
+  commands        6
+  first activity  2026-12-15 10:00
+  last activity   2026-12-16 09:20
+
+Files edited most: 3 files
+  #  sessions  edits  path
+  1         2      3  src/a.ts
+  2         1      1  README.md
+  3         1      1  lib/only-a.ts
+
+Commands run most (grouped by program; 6 commands in all): 3 programs
+  #  program     count  sessions  example
+  1  npm             3         2  npm test
+  2  git             2         2  git status
+  3  ~/bin/tool      1         1  ~/bin/tool --flag
+
+Risky commands (masked): 2
+  #  count  sessions  command                       reason
+  1      2         2  git push --force origin main  force push
+  2      1         1  rm -rf ~/scratch/build        deletes recursively
+
+Files edited = files the agent's edit tools changed in the folder (not files changed only by shell commands).
+Commands are grouped by their first word (the program name, after leading NAME=value assignments); ranked by count, then name. A risky command is one a recap flags (push, force push, reset --hard, recursive delete, publish, sudo, curl | sh, chmod 777, dropped table).
+Examples and risky commands are masked: secrets are masked and the home folder is written ~. Prompts are counted where the transcript records them (Claude Code, Codex, Open Interpreter); "-" where the agent's reader does not. Active days are distinct local days sessions started on.
+```
+
+_(Synthetic sessions, not a real project.)_ "Files edited" is the files the agent's edit tools
+changed in the folder (files changed only by shell commands are not counted, as in `files`),
+ranked by sessions, then edits, then path. Programs are ranked by count, then name, and each
+example is the most frequent line for that program (ties: the one seen first), masked and cut to
+90 characters. Risk is judged only on what the shell ran (a heredoc that only writes a file does
+not count), and commands that never ran are skipped; a risky command's count is the recorded runs
+and its sessions counts each session once per command and reason, ranked by count, then sessions,
+then reason and command. `firstActivity` is the earliest session start in the period and
+`lastActivity` the latest session end. `--json` prints `{ root (home as ~), agent, label,
+windowDays (null for all time), from (null for all time), to, sessions, activeDays, prompts,
+filesEdited, commands, firstActivity, lastActivity, limit, topFiles: [{ path, sessions, edits }],
+topCommands: [{ program, count, sessions, example }], riskyCommands: [{ command, reason, count,
+sessions }], riskyTotal, ms }`; times are Unix ms, `prompts` is `null` where the agent's reader
+does not count them and `firstActivity`/`lastActivity` are `null` with no sessions. Privacy:
+counts, times, file paths and masked command lines only — never prompt text, a title or a file's
+content; secrets are masked and the home folder (in paths and command lines) is written `~`.
 
 ### Compare two sessions (`compare`)
 

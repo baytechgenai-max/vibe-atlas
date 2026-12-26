@@ -17,15 +17,18 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { codexLikeHome, loadCodexSession, type CodexLikeAgent } from "./codex-session.ts";
+import { executedText } from "./session-checks.ts";
 import { deletionNamedBy, WINDOW_AFTER_MS, WINDOW_BEFORE_MS, windowStart } from "./command-changes.ts";
 import {
   buildRecap,
+  commandSnippet,
   forEachLine,
   loadClaudeSession,
   parseNumstat,
   redactSecrets,
   riskOf,
   sanitizeTimes,
+  riskyPart,
   unquoteGitPath,
   type Agent,
   type GitRunner,
@@ -405,6 +408,8 @@ export interface ListOptions {
   commandLines?: boolean;
   /** The home folder written as `~` in command lines (default: this user's). */
   home?: string;
+  /** Add each row's risky shell commands (`riskyCommands`), for the agent report. Off by default, so the sessions output is unchanged. */
+  riskyCommands?: boolean;
   /** Longest first prompt shown with `prompts` (default {@link PROMPT_MAX}). */
   promptMax?: number;
   /** Runs git in the folder; without it, files changed by commands are not counted. */
@@ -470,6 +475,17 @@ export async function listSessions(roots: readonly string[], options: ListOption
       row.commandLines = parsed.touches
         .filter((t) => t.kind === "run" && t.command !== undefined && t.command.trim() !== "")
         .map((t) => maskCommandLine(t.command!, options.home));
+    }
+    if (options.riskyCommands) {
+      // As in `compare`: a command that never ran (refused, blocked, interrupted) is no risk, and
+      // heredoc bodies that only write a file do not run (executedText).
+      const risky: { command: string; reason: string }[] = [];
+      for (const t of parsed.touches) {
+        if (t.kind !== "run" || !t.command || t.notRun) continue;
+        const found = riskyPart(t.command);
+        if (found) risky.push({ command: commandSnippet(executedText(t.command), found.index), reason: found.reason });
+      }
+      if (risky.length > 0) row.riskyCommands = risky;
     }
     if (options.fileEdits) {
       row.fileEdits = recap.edited.map((f) => ({
