@@ -18,16 +18,23 @@ export const pluralCount = (count: number, word: string): string => `${count.toL
 export const agentLabel = (agent: DocAgent): string => AGENT_SHORT[agent] ?? agent;
 export const escHtml = (text: string): string => text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-/** Text safe in a Markdown table cell or heading: no newline, HTML and emphasis characters escaped. */
+/** Text safe in a Markdown table cell or heading: no line break (LF or a lone CR), HTML and emphasis characters escaped. */
 export function mdCell(text: string): string {
-  return text.replace(/\s*\n\s*/g, " ").replace(/[\\`*_[\]<>|#~]/g, (c) => `\\${c}`);
+  return text.replace(/\s*[\r\n]+\s*/g, " ").replace(/[\\`*_[\]<>|#~]/g, (c) => `\\${c}`);
 }
 
 /** A path as inline code, safe in a table cell (GFM needs `\|` even inside code). */
 export function mdCode(text: string): string {
-  const clean = text.replace(/\s*\n\s*/g, " ").replace(/\|/g, "\\|");
-  const fence = clean.includes("`") ? "``" : "`";
-  return `${fence}${fence === "``" ? " " : ""}${clean}${fence === "``" ? " " : ""}${fence}`;
+  const clean = text.replace(/\s*[\r\n]+\s*/g, " ").replace(/\|/g, "\\|");
+  if (clean === "") return "` `"; // an empty code span, not two stray backticks
+  // A backtick string as long as the fence would close the span early (`a``b` must not sit in a
+  // two-backtick span): fence with one more backtick than the longest run in the text, and pad
+  // with spaces when the fence is longer than one (or the text starts or ends with a backtick),
+  // as GFM strips one leading and trailing space when both are there.
+  const longest = Math.max(0, ...(clean.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(longest + 1);
+  const pad = fence.length > 1 || clean.startsWith("`") || clean.endsWith("`") ? " " : "";
+  return `${fence}${pad}${clean}${pad}${fence}`;
 }
 
 // One self-contained page: inline CSS only, allowed by SHA-256 hash in a Content-Security-Policy

@@ -17,6 +17,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { localDay, timeRange } from "./activity-timeline.ts";
 import { attachCommandChanges, noGitCommandChanges } from "./command-changes.ts";
+import { scrub } from "./recap-export.ts";
 import { executedText } from "./session-checks.ts";
 import { AGENT_SHORT, codexTitles, editsTitle, shortText, took, TITLE_MAX } from "./session-list.ts";
 import {
@@ -134,17 +135,25 @@ export function pickSessionById(candidates: readonly SessionCandidate[], ref: st
   const matches = wanted.length >= 4 ? candidates.filter((c) => c.session.id.startsWith(wanted)) : [];
   if (exact.length === 0 && matches.length === 1) return matches[0]!;
   const many = exact.length > 1 ? exact : matches;
+  const wantFolder = many.length > 1;
   const list = (items: readonly SessionCandidate[]) =>
     items
       .slice(0, 5)
       .map((c) => {
         const when = new Date(c.session.modified).toISOString().slice(0, 16).replace("T", " ");
-        return `  ${c.session.id.slice(0, 8)}  ${when}  ${AGENT_SHORT[c.session.agent ?? "claude-code"] ?? c.session.agent ?? "claude-code"}`;
+        // Ambiguous matches: name the folder too, so two sessions with the same short id (or the
+        // same id in two folders) can be told apart and one picked with --folder.
+        const folder = wantFolder ? `  ${scrub(c.root)}` : "";
+        return `  ${c.session.id.slice(0, 8)}  ${when}  ${AGENT_SHORT[c.session.agent ?? "claude-code"] ?? c.session.agent ?? "claude-code"}${folder}`;
       })
       .join("\n");
   if (many.length > 1) {
-    const what = exact.length > 1 ? `More than one session has the id "${wanted}"` : `More than one session starts with "${wanted}"`;
-    throw new Error(`${what} (session ${side}). Use a longer id or pass --folder <dir>:\n${list(many)}`);
+    // An exact id in two folders cannot be told apart by a longer id: only --folder picks one.
+    const what =
+      exact.length > 1
+        ? `More than one session has the id "${wanted}" (session ${side}). Pass --folder <dir> to pick the folder:`
+        : `More than one session starts with "${wanted}" (session ${side}). Use a longer id or pass --folder <dir>:`;
+    throw new Error(`${what}\n${list(many)}`);
   }
   if (candidates.length === 0) {
     throw new Error(`No session matches "${wanted}" (session ${side}). No agent sessions were found on this machine; pass --folder <dir> to look in one folder.`);

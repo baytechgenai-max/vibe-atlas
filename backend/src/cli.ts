@@ -874,8 +874,12 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     options.compareAgents = [rest[0]!, rest[1]!];
     options.dir = rest[2];
   } else if (command === "agent-report") {
-    // `agent-report <agent> [folder]`: one agent, then the folder (default: here).
+    // `agent-report <agent> [folder]`: one agent, then the folder (default: here). The agent is
+    // positional: `--agent` (another command's flag) is refused as such, not as a missing agent.
     options.command = command;
+    if (options.agent !== undefined) {
+      throw new UsageError("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands, weekly and projects.");
+    }
     const rest = positional.slice(1);
     if (rest.length === 0 || rest[0]!.trim() === "") throw new UsageError("agent-report needs an agent: vibe-atlas agent-report <agent> [folder] [--days N] [--limit N] [--json].");
     if (rest.length > 2) throw new UsageError(`unexpected argument ${rest[2]}.`);

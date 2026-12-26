@@ -295,6 +295,9 @@ async function main(): Promise<void> {
       // In one folder, as `compare`: numbers, ids, id prefixes and transcript paths; a subfolder
       // of where the agent ran uses the nearest folder above with sessions, as recap does.
       let base = path.resolve(expandFolderInput(args.folder, home));
+      const stat = await fs.stat(base).catch(() => null);
+      if (!stat) throw new Error(`Folder not found: ${showHome(base, home)}. Check the path in vibe-atlas compare-sessions <A> <B> --folder <dir>.`);
+      if (!stat.isDirectory()) throw new Error(`Not a folder: ${showHome(base, home)}.`);
       let real = await fs.realpath(base).catch(() => base);
       let roots = [...new Set([base, real])];
       let found = await findSessions(roots, "auto");

@@ -1452,7 +1452,11 @@ the time both were running. `--folder <dir>` scopes the lookup to one folder and
 numbers from `vibe-atlas sessions` and transcript paths as `compare` does; without it, refs are
 session ids or id prefixes of 4+ characters (from `vibe-atlas sessions` or `search`). An unknown
 id is an error listing the newest sessions; the same id twice shows no differences; a prefix that
-matches more than one session is an error listing the matches. `--json` prints `{ a, b, diff,
+matches more than one session, or an id found in more than one folder, is an error listing the
+matches with each one's folder (an exact id in two folders can only be narrowed with `--folder`).
+With `--folder`, a folder that does not exist or is not a directory is an error (`Folder not
+found:` / `Not a folder:`), as in `agent-report`; an existing subfolder with no sessions of its
+own uses the nearest folder above with sessions, as `compare` does. `--json` prints `{ a, b, diff,
 overlaps }` (the `compare` shape plus `overlaps: { filesEdited, filesByCommands, commands,
 timeMs, from, to }`; `timeMs` is `0` when the sessions' times do not overlap and `null` when a
 session has no start time).
