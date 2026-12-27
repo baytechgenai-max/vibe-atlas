@@ -456,7 +456,7 @@ describe("heatmap: CLI", () => {
     expect(emptyFolderJson.cells).toEqual([]);
     // An agent with no sessions here is the same empty output.
     expect(execFileSync(process.execPath, [cli, "heatmap", REPO, "--agent", "cursor"], { env: ENV, encoding: "utf8" })).toBe("No activity in the last 30 days.\n");
-  });
+  }, 30_000); // seven CLI spawns: 5.94 s on the loaded macos-15-intel Node 20 runner (CI 52031629370), over bun's 5 s default
 });
 
 describe("activity_heatmap (MCP)", () => {
