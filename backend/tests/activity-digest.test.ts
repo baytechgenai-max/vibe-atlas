@@ -21,8 +21,24 @@ fs.mkdirSync(FOLDER, { recursive: true });
 fs.mkdirSync(REPO, { recursive: true });
 fs.mkdirSync(EMPTY, { recursive: true });
 
+// The fixture's three days are relative to today: 10, 9 and 8 days ago. The CLI tests read the
+// real clock and ask for "the last 30 days", so fixed calendar dates would fall out of the window
+// once the suite ran more than 30 days after them.
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const today = new Date();
+const fixtureDay = (day: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - 10 + day);
+/** Local wall-clock time on fixture day `day` (0, 1 or 2) as Unix ms. */
+const local = (day: number, h: number, m: number, s = 0) => {
+  const d = fixtureDay(day);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m, s).getTime();
+};
 /** Local wall-clock time as an ISO string, so days do not depend on the machine's timezone. */
-const at = (day: number, h: number, m: number, s = 0) => new Date(2026, 11, day, h, m, s).toISOString();
+const at = (day: number, h: number, m: number, s = 0) => new Date(local(day, h, m, s)).toISOString();
+/** The local calendar date of fixture day `day`. */
+const fixtureDate = (day: number) => {
+  const d = fixtureDay(day);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+};
 
 let n = 0;
 function call(session: string, name: string, input: object, timestamp: string, toolUseResult?: object): string[] {
@@ -47,9 +63,13 @@ function writeClaude(id: string, lines: string[], mtime: Date, config = CONFIG, 
   fs.utimesSync(path.join(folder, `${id}.jsonl`), mtime, mtime);
 }
 function writeCodex(id: string, day: number, lines: string[], mtime: Date): void {
-  const folder = path.join(CODEX, "sessions", "2026", "12", String(day).padStart(2, "0"));
+  const d = fixtureDay(day);
+  const y = String(d.getFullYear());
+  const mo = pad2(d.getMonth() + 1);
+  const dd = pad2(d.getDate());
+  const folder = path.join(CODEX, "sessions", y, mo, dd);
   fs.mkdirSync(folder, { recursive: true });
-  const file = path.join(folder, `rollout-2026-12-${String(day).padStart(2, "0")}T10-00-00-${id}.jsonl`);
+  const file = path.join(folder, `rollout-${y}-${mo}-${dd}T10-00-00-${id}.jsonl`);
   fs.writeFileSync(file, lines.join("\n") + "\n");
   fs.utimesSync(file, mtime, mtime);
 }
@@ -60,23 +80,23 @@ function writeCodex(id: string, day: number, lines: string[], mtime: Date): void
 writeClaude(
   "aaaa1111-claude-a",
   [
-    prompt("aaaa1111-claude-a", "first secret prompt", at(15, 10, 0)),
-    prompt("aaaa1111-claude-a", "second secret prompt", at(15, 10, 2)),
-    ...call("aaaa1111-claude-a", "Edit", { file_path: path.join(REPO, "src/api/a.ts") }, at(15, 10, 5), patch(2, 1)),
-    ...call("aaaa1111-claude-a", "Edit", { file_path: path.join(REPO, "README.md") }, at(15, 10, 6), patch(1, 0)),
-    ...call("aaaa1111-claude-a", "Bash", { command: "npm test --secret" }, at(15, 10, 10), {}),
+    prompt("aaaa1111-claude-a", "first secret prompt", at(0, 10, 0)),
+    prompt("aaaa1111-claude-a", "second secret prompt", at(0, 10, 2)),
+    ...call("aaaa1111-claude-a", "Edit", { file_path: path.join(REPO, "src/api/a.ts") }, at(0, 10, 5), patch(2, 1)),
+    ...call("aaaa1111-claude-a", "Edit", { file_path: path.join(REPO, "README.md") }, at(0, 10, 6), patch(1, 0)),
+    ...call("aaaa1111-claude-a", "Bash", { command: "npm test --secret" }, at(0, 10, 10), {}),
   ],
-  new Date(2026, 11, 15, 10, 10, 0),
+  new Date(local(0, 10, 10)),
 );
 writeCodex(
   "019c0000-aaaa-bbbb-cccc-000000000001",
-  15,
+  0,
   [
-    JSON.stringify({ timestamp: at(15, 10, 8), type: "session_meta", payload: { id: "019c0000-aaaa-bbbb-cccc-000000000001", cwd: REPO, timestamp: at(15, 10, 8) } }),
-    JSON.stringify({ timestamp: at(15, 10, 8, 10), type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "# AGENTS.md instructions for the repo" }] } }),
-    JSON.stringify({ timestamp: at(15, 10, 8, 20), type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "secret codex prompt" }] } }),
+    JSON.stringify({ timestamp: at(0, 10, 8), type: "session_meta", payload: { id: "019c0000-aaaa-bbbb-cccc-000000000001", cwd: REPO, timestamp: at(0, 10, 8) } }),
+    JSON.stringify({ timestamp: at(0, 10, 8, 10), type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "# AGENTS.md instructions for the repo" }] } }),
+    JSON.stringify({ timestamp: at(0, 10, 8, 20), type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "secret codex prompt" }] } }),
     JSON.stringify({
-      timestamp: at(15, 10, 10),
+      timestamp: at(0, 10, 10),
       type: "response_item",
       payload: {
         type: "custom_tool_call",
@@ -85,28 +105,28 @@ writeCodex(
         input: `*** Begin Patch\n*** Add File: ${path.join(REPO, "lib/x.ts")}\n+a\n+b\n*** Update File: src/api/a.ts\n@@\n-a\n+b\n*** End Patch`,
       },
     }),
-    JSON.stringify({ timestamp: at(15, 10, 15), type: "response_item", payload: { type: "custom_tool_call_output", call_id: "p", output: "Success" } }),
+    JSON.stringify({ timestamp: at(0, 10, 15), type: "response_item", payload: { type: "custom_tool_call_output", call_id: "p", output: "Success" } }),
   ],
-  new Date(2026, 11, 15, 10, 15, 0),
+  new Date(local(0, 10, 15)),
 );
 writeClaude(
   "dddd4444-claude-d",
   [
-    prompt("dddd4444-claude-d", "third secret prompt", at(16, 9, 0)),
-    ...call("dddd4444-claude-d", "Edit", { file_path: path.join(REPO, "src/api/a.ts") }, at(16, 9, 1), patch(1, 0)),
-    ...call("dddd4444-claude-d", "Edit", { file_path: path.join(REPO, "README.md") }, at(16, 9, 2), patch(1, 0)),
-    ...call("dddd4444-claude-d", "Bash", { command: "npm run lint --secret" }, at(16, 9, 4), {}),
+    prompt("dddd4444-claude-d", "third secret prompt", at(1, 9, 0)),
+    ...call("dddd4444-claude-d", "Edit", { file_path: path.join(REPO, "src/api/a.ts") }, at(1, 9, 1), patch(1, 0)),
+    ...call("dddd4444-claude-d", "Edit", { file_path: path.join(REPO, "README.md") }, at(1, 9, 2), patch(1, 0)),
+    ...call("dddd4444-claude-d", "Bash", { command: "npm run lint --secret" }, at(1, 9, 4), {}),
   ],
-  new Date(2026, 11, 16, 9, 4, 0),
+  new Date(local(1, 9, 4)),
 );
 writeCodex(
   "019c0000-aaaa-bbbb-cccc-000000000002",
-  17,
+  2,
   [
-    JSON.stringify({ timestamp: at(17, 11, 0), type: "session_meta", payload: { id: "019c0000-aaaa-bbbb-cccc-000000000002", cwd: REPO, timestamp: at(17, 11, 0) } }),
-    JSON.stringify({ timestamp: at(17, 11, 0, 10), type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "fourth secret prompt" }] } }),
+    JSON.stringify({ timestamp: at(2, 11, 0), type: "session_meta", payload: { id: "019c0000-aaaa-bbbb-cccc-000000000002", cwd: REPO, timestamp: at(2, 11, 0) } }),
+    JSON.stringify({ timestamp: at(2, 11, 0, 10), type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "fourth secret prompt" }] } }),
     JSON.stringify({
-      timestamp: at(17, 11, 1),
+      timestamp: at(2, 11, 1),
       type: "response_item",
       payload: {
         type: "custom_tool_call",
@@ -115,9 +135,9 @@ writeCodex(
         input: `*** Begin Patch\n*** Add File: ${path.join(REPO, "src/util.ts")}\n+export const u = 1;\n*** Update File: lib/x.ts\n@@\n-a\n+b\n*** End Patch`,
       },
     }),
-    JSON.stringify({ timestamp: at(17, 11, 5), type: "response_item", payload: { type: "custom_tool_call_output", call_id: "q", output: "Success" } }),
+    JSON.stringify({ timestamp: at(2, 11, 5), type: "response_item", payload: { type: "custom_tool_call_output", call_id: "q", output: "Success" } }),
   ],
-  new Date(2026, 11, 17, 11, 5, 0),
+  new Date(local(2, 11, 5)),
 );
 
 // A second folder with a session started an hour ago, for the CLI default window and --days.
@@ -146,7 +166,7 @@ async function rows(): Promise<SessionRow[]> {
   return (await listSessions([REPO], { env: ENV, limit: Infinity, promptCounts: true, paths: true })).rows;
 }
 
-const NOW = new Date(2026, 11, 18, 0, 0).getTime();
+const NOW = local(3, 0, 0);
 
 describe("activity digest", () => {
   test("groups sessions by day with the files touched that day, totals per agent and top files", async () => {
@@ -160,17 +180,17 @@ describe("activity digest", () => {
 
     // Days: local days the sessions started on, oldest first.
     expect(d.days.map((day) => day.date)).toEqual([
-      new Date(2026, 11, 15, 12).toISOString().slice(0, 10),
-      new Date(2026, 11, 16, 12).toISOString().slice(0, 10),
-      new Date(2026, 11, 17, 12).toISOString().slice(0, 10),
+      fixtureDate(0),
+      fixtureDate(1),
+      fixtureDate(2),
     ]);
     const [d1, d2, d3] = d.days;
     expect(d1!.sessions.map((s) => s.agent)).toEqual(["claude-code", "codex"]);
     expect(d1!.sessions[0]).toEqual({
       id: "aaaa1111-claude-a",
       agent: "claude-code",
-      start: new Date(2026, 11, 15, 10, 5).getTime(),
-      end: new Date(2026, 11, 15, 10, 10).getTime(),
+      start: local(0, 10, 5),
+      end: local(0, 10, 10),
       title: d1!.sessions[0]!.title,
       prompts: 2,
       filesChanged: 2,
@@ -181,8 +201,8 @@ describe("activity digest", () => {
     expect(d1!.sessions[1]).toMatchObject({
       id: "019c0000-aaaa-bbbb-cccc-000000000001",
       agent: "codex",
-      start: new Date(2026, 11, 15, 10, 8).getTime(),
-      end: new Date(2026, 11, 15, 10, 15).getTime(),
+      start: local(0, 10, 8),
+      end: local(0, 10, 15),
       prompts: 1,
       filesChanged: 2,
       commands: 0,
@@ -207,8 +227,8 @@ describe("activity digest", () => {
       activeDays: 2,
       totalSessionMs: 8 * 60_000,
       averageSessionLengthMs: 4 * 60_000,
-      firstActivity: new Date(2026, 11, 15, 10, 5).getTime(),
-      lastActivity: new Date(2026, 11, 16, 9, 4).getTime(),
+      firstActivity: local(0, 10, 5),
+      lastActivity: local(1, 9, 4),
     });
     expect(d.agents[1]).toMatchObject({
       agent: "codex",
@@ -219,8 +239,8 @@ describe("activity digest", () => {
       activeDays: 2,
       totalSessionMs: 12 * 60_000,
       averageSessionLengthMs: 6 * 60_000,
-      firstActivity: new Date(2026, 11, 15, 10, 8).getTime(),
-      lastActivity: new Date(2026, 11, 17, 11, 5).getTime(),
+      firstActivity: local(0, 10, 8),
+      lastActivity: local(2, 11, 5),
     });
 
     // Top files: most sessions first, then path; agents that touched it, sorted.
@@ -246,8 +266,8 @@ describe("activity digest", () => {
       activeDays: 3,
       totalSessionMs: 20 * 60_000,
       averageSessionLengthMs: 5 * 60_000,
-      firstActivity: new Date(2026, 11, 15, 10, 5).getTime(),
-      lastActivity: new Date(2026, 11, 17, 11, 5).getTime(),
+      firstActivity: local(0, 10, 5),
+      lastActivity: local(2, 11, 5),
     });
     const sessions = d.days.flatMap((day) => day.sessions);
     expect(sessions).toHaveLength(d.total);
@@ -262,7 +282,7 @@ describe("activity digest", () => {
   test("--days keeps sessions intersecting the window (default 7 days)", async () => {
     const list = await rows();
     // Default: the last 7 days; sessions older than that fall out.
-    const old = buildDigest(REPO, list, { now: new Date(2026, 11, 30, 0, 0).getTime() });
+    const old = buildDigest(REPO, list, { now: local(15, 0, 0) });
     expect(old.windowDays).toBe(7);
     expect(old.total).toBe(0);
     expect(old.days).toEqual([]);
@@ -287,7 +307,7 @@ describe("activity digest", () => {
     expect(last1.agents.map((a) => a.agent)).toEqual(["codex"]);
 
     // A session that started before the window but was still running inside it is kept.
-    const straddle = buildDigest(REPO, list, { days: 1, now: new Date(2026, 11, 15, 10, 9).getTime() });
+    const straddle = buildDigest(REPO, list, { days: 1, now: local(0, 10, 9) });
     expect(straddle.days.flatMap((day) => day.sessions).map((s) => s.id)).toEqual(["aaaa1111-claude-a", "019c0000-aaaa-bbbb-cccc-000000000001"]);
   });
 
@@ -321,9 +341,9 @@ describe("activity digest", () => {
     const text = digestText(d, "repo");
     const lines = text.split("\n");
     expect(lines[0]).toBe("Activity digest in repo in the last 7 days: 4 sessions over 3 days by 2 agents.");
-    const d1 = new Date(2026, 11, 15, 12).toISOString().slice(0, 10);
-    const d2 = new Date(2026, 11, 16, 12).toISOString().slice(0, 10);
-    const d3 = new Date(2026, 11, 17, 12).toISOString().slice(0, 10);
+    const d1 = fixtureDate(0);
+    const d2 = fixtureDate(1);
+    const d3 = fixtureDate(2);
     expect(text).toContain(`## ${d1} (2 sessions)`);
     expect(text).toContain(`## ${d2} (1 session)`);
     expect(text).toContain(`## ${d3} (1 session)`);
@@ -351,7 +371,7 @@ describe("activity digest", () => {
   });
 
   test("empty digest: zeroed JSON and the folder/filter wording in text", () => {
-    const now = new Date(2026, 11, 18, 0, 0).getTime();
+    const now = NOW;
     const empty = buildDigest(REPO, [], { now });
     expect(empty).toMatchObject({ root: REPO, agent: "auto", windowDays: 7, from: now - 7 * 86_400_000, to: now, total: 0, days: [], agents: [], topFiles: [] });
     expect(empty.totals).toEqual({

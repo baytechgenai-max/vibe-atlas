@@ -359,8 +359,10 @@ describe("compare-sessions: text output", () => {
     const result = buildSessionsComparison(compareSides(a, b));
     const text = compareSessionsText(result);
     expect(result.overlaps).toMatchObject({ timeMs: 5 * 60_000, from: base + 5 * 60_000, to: base + 10 * 60_000 });
+    // Printed in the machine's local time: the date depends on the zone the suite runs in (bun test
+    // runs in UTC by default; TZ=Asia/Tokyo or Pacific/Niue moves the 10:05Z overlap to another day).
     expect(text).toMatch(
-      /Overlaps\n  files edited in both: 1\n    src\/shared\.ts\n  files changed by commands in both: 1\n    cmd-both\.txt\n  commands in both: 1\n    npm test\n  time: 5 min overlapping \(both running 2026-01-01 \d{2}:\d{2}–\d{2}:\d{2}\)/,
+      /Overlaps\n  files edited in both: 1\n    src\/shared\.ts\n  files changed by commands in both: 1\n    cmd-both\.txt\n  commands in both: 1\n    npm test\n  time: 5 min overlapping \(both running \d{4}-\d{2}-\d{2} \d{2}:\d{2}–\d{2}:\d{2}\)/,
     );
     expect(text).toContain("Overlaps = what both sessions share: files edited in both, files changed by commands in both, masked commands both ran, and the time both were running.");
     // Plain `compare` (no overlaps passed) prints no Overlaps section.

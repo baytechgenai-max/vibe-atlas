@@ -499,7 +499,7 @@ describe("compare-agents: CLI", () => {
     ]);
     expect(JSON.stringify(json)).not.toContain("secret");
     expect(JSON.stringify(json)).not.toContain("npm test");
-  });
+  }, 30_000); // CLI spawns; two or more can pass bun's 5 s default timeout under load
 
   test("CLI: agent names work, --days 7 keeps only newer sessions, --days 2 is empty", () => {
     // Names (any case) resolve to the same agents as ids.
@@ -535,7 +535,7 @@ describe("compare-agents: CLI", () => {
     expect(empty.a).toMatchObject({ sessions: 0, prompts: null, filesEdited: 0, commands: 0, activeDays: 0, toolCalls: 0, averageSessionLengthMs: null, topFiles: [] });
     expect(empty.b).toMatchObject({ sessions: 0, prompts: null, filesEdited: 0, commands: 0, activeDays: 0, toolCalls: 0, averageSessionLengthMs: null, topFiles: [] });
     expect(empty.sharedFiles).toEqual([]);
-  });
+  }, 30_000);
 
   test("CLI: folder defaults to the current directory, relative paths resolve, empty folder is zeros", () => {
     const here = JSON.parse(execFileSync(process.execPath, [cli, "compare-agents", "claude-code", "codex", "--json"], { env: ENV, encoding: "utf8", cwd: PROJECT }));
@@ -552,7 +552,7 @@ describe("compare-agents: CLI", () => {
     expect(emptyJson.b).toMatchObject({ sessions: 0, prompts: null, topFiles: [] });
     const emptyText = execFileSync(process.execPath, [cli, "compare-agents", "claude-code", "codex", EMPTY], { env: ENV, encoding: "utf8" });
     expect(emptyText).toContain("Shared files (edited by both): 0\n  none\n");
-  });
+  }, 30_000);
 
   test("CLI: unknown agent and missing folder exit 1 with clear errors", () => {
     const unknownA = spawnSync(process.execPath, [cli, "compare-agents", "nope", "codex", PROJECT], { env: ENV, encoding: "utf8" });
@@ -579,7 +579,7 @@ describe("compare-agents: CLI", () => {
     const notDir = spawnSync(process.execPath, [cli, "compare-agents", "claude-code", "codex", file], { env: ENV, encoding: "utf8" });
     expect(notDir.status).toBe(1);
     expect(notDir.stderr).toContain("vibe-atlas: Not a folder:");
-  });
+  }, 30_000);
 });
 
 describe("compare_agents (MCP)", () => {

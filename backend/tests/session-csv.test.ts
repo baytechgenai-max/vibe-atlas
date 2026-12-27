@@ -288,7 +288,7 @@ describe("sessions --csv CLI", () => {
     expect(json.total).toBe(3);
     expect(json.rows.every((r) => r.prompts === undefined)).toBe(true);
     expect(run(["sessions", REPO])).toContain("Pick one: vibe-atlas recap <#>");
-  });
+  }, 30_000); // several CLI spawns; the 5 s default timeout is tight under load
 
   test("--csv honours --limit, --all and --agent", () => {
     const limited = parseCsv(run(["sessions", REPO, "--csv", "--limit", "1"]));
@@ -298,7 +298,7 @@ describe("sessions --csv CLI", () => {
     const codex = parseCsv(run(["sessions", REPO, "--csv", "--agent", "codex"]));
     expect(codex).toHaveLength(1); // no Codex session here: the header row alone
     expect(codex[0]).toEqual(["id", "agent", "title", "started", "ended", "prompts", "files", "commands"]);
-  });
+  }, 30_000);
 
   test("no sessions: the CSV is the header row alone, with no 'No ... session found' note or hint printed", () => {
     const csv = run(["sessions", EMPTY, "--csv"]);
@@ -370,7 +370,7 @@ describe("sessions --csv CLI", () => {
     // One prompt; files changed = 1 edited (src/app.ts) + 2 its shell command changed (package.json, gen/out.ts); one command.
     expect(records[1]!.slice(0, 3)).toEqual([id, "claude-code", "1 file edited in src"]);
     expect(records[1]!.slice(5)).toEqual(["1", "3", "1"]);
-  });
+  }, 30_000);
 
   test("the CLI refuses --csv with --json or --prompts before reading sessions", () => {
     const both = runFail(["sessions", REPO, "--csv", "--json"]);
@@ -381,5 +381,5 @@ describe("sessions --csv CLI", () => {
     expect(prompts.status).not.toBe(0);
     expect(`${prompts.stdout}${prompts.stderr}`).toContain("--csv writes the prompt count, not the prompt");
     expect(prompts.stdout).toBe("");
-  });
+  }, 30_000);
 });
