@@ -384,7 +384,7 @@ describe("export with no session: the folder's activity overview", () => {
       hotspots: [],
     });
     expect(json.stats.totals).toEqual({ sessions: 0, prompts: null, filesChanged: 0, commands: 0, activeDays: 0, firstActivity: null, lastActivity: null, averageSessionLengthMs: null, totalSessionMs: 0 });
-  });
+  }, 30_000); // three CLI spawns; bun's 5 s default can be missed on a slow runner (run 52079360922, macos-15-intel Node 20)
 
   test("a folder given as the session argument is refused with a hint", () => {
     let failed = false;
