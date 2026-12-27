@@ -101,7 +101,7 @@ This note is not part of the comment.]
 - **"Large repos?"** It draws the largest 4,000 files by default and says how many it left out
   (`--max-files` raises it). 63k files scan in about 1 s warm.
 - **"Which agents are supported?"** Live mode works with anything that writes files. MCP works with
-  any MCP client; configs for Claude Code, Cursor, Codex and 34 more agents are in the README
-  (`setup --write` writes them). The server is tested with a real MCP client over stdio and HTTP,
-  and ran inside Claude Code and the Cursor CLI (`agent-check.mjs`); not yet inside Codex, the
-  Cursor editor or the other clients.
+  any MCP client; configs for Claude Code, Cursor, Codex and 32 more agents, plus Claude Desktop,
+  are in the README (`setup --write` writes them). The server is tested with a real MCP client
+  over stdio and HTTP, and ran inside Claude Code and the Cursor CLI (`agent-check.mjs`); not yet
+  inside Codex, the Cursor editor or the other clients.
