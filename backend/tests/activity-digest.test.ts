@@ -556,7 +556,9 @@ describe("activity digest", () => {
 // A synthetic digest for the file renderers: two agents over two days, one file name and one
 // title carrying <script>, counts known.
 const SYNTH_ROOT = "/Users/me/repo";
-const SYNTH_NOW = new Date(2026, 11, 18, 0, 0).getTime();
+// Noon UTC on 2026-12-18: the footer prints the digest's `to` as a UTC date, so local midnight in a
+// zone east of UTC (Asia/Tokyo, Kiritimati) would print the day before.
+const SYNTH_NOW = Date.UTC(2026, 11, 18, 12, 0);
 function synthRows(): SessionRow[] {
   const base = { index: 1, modified: 1000, toolCalls: 1, subagents: 0, edited: 0, created: 0, outside: 0, added: 0, removed: 0, flags: 0, commands: 0, areas: [], title: "t", titleFrom: "edits" as const };
   return [
@@ -601,8 +603,10 @@ function synthRows(): SessionRow[] {
 }
 
 describe("digest as a file: HTML and Markdown", () => {
-  const D1 = new Date(2026, 11, 15, 12).toISOString().slice(0, 10);
-  const D2 = new Date(2026, 11, 16, 12).toISOString().slice(0, 10);
+  // Local days the sessions started on: the rows are local wall-clock times, so these hold in any
+  // timezone (toISOString() of local noon is the day before in zones east of UTC+12).
+  const D1 = "2026-12-15";
+  const D2 = "2026-12-16";
 
   test("HTML: title with folder and period, day headings and counts, totals and top files tables", () => {
     const d = buildDigest(SYNTH_ROOT, synthRows(), { now: SYNTH_NOW });

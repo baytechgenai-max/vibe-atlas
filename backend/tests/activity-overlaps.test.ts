@@ -377,7 +377,7 @@ describe("overlaps: CLI", () => {
     // An empty folder says the same.
     const empty = execFileSync(process.execPath, [cli, "overlaps", EMPTY], { env: ENV, encoding: "utf8" });
     expect(empty).toBe("no file was touched by 2+ agents in the last 30 days\n");
-  });
+  }, 30_000); // five or more CLI spawns: 5 s is not enough under load
 });
 
 describe("agent_overlaps (MCP)", () => {

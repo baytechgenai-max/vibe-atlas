@@ -394,7 +394,7 @@ describe("commands: CLI", () => {
     const limitedText = execFileSync(process.execPath, [cli, "commands", CMD, "--limit", "1"], { env: ENV, encoding: "utf8" });
     expect(limitedText).toContain("1 program shown.");
     expect(limitedText).not.toContain("git status");
-  });
+  }, 30_000); // five or more CLI spawns: 5 s is not enough under load
 
   test("CLI: empty windows and folders print the empty message and exit 0", () => {
     const emptyFolder = spawnSync(process.execPath, [cli, "commands", EMPTY], { env: ENV, encoding: "utf8" });
@@ -413,7 +413,7 @@ describe("commands: CLI", () => {
     const missing = spawnSync(process.execPath, [cli, "commands", path.join(tmp, "nope")], { env: ENV, encoding: "utf8" });
     expect(missing.status).toBe(1);
     expect(missing.stderr).toContain("Directory not found");
-  });
+  }, 30_000); // five or more CLI spawns: 5 s is not enough under load
 });
 
 describe("top_commands (MCP)", () => {

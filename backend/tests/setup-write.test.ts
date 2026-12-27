@@ -2946,7 +2946,7 @@ describe("setup --write: in a temporary HOME", () => {
       expect(backups(file)).toHaveLength(1);
     }
     expect(cli("--write", "vscode", "--global").stdout).toContain("code --add-mcp");
-  });
+  }, 30_000); // nine built-CLI spawns in one test: 5 s is not enough under load
 });
 
 describe("setup: the printed Claude Desktop and VS Code entries", () => {

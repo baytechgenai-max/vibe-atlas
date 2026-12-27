@@ -495,7 +495,7 @@ describe("compare-folders: CLI", () => {
     const notDir = spawnSync(process.execPath, [cli, "compare-folders", ALPHA, file], { env: ENV, encoding: "utf8" });
     expect(notDir.status).toBe(1);
     expect(notDir.stderr).toContain("vibe-atlas: Not a folder:");
-  });
+  }, 30_000); // five or more CLI spawns: 5 s is not enough under load
 });
 
 describe("compare_folders (MCP)", () => {

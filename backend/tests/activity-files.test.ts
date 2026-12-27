@@ -377,7 +377,7 @@ describe("files CLI", () => {
     const daysText = cli(["files", MIXED, "--days", "7"], MIXED_ENV);
     expect(daysText).toStartWith("Files edited most in mixed in the last 7 days: 1 file across 1 session.");
     expect(daysText).not.toContain("old.ts");
-  });
+  }, 30_000); // five or more CLI spawns: 5 s is not enough under load
 
   test("empty folder: message in text, [] in JSON", () => {
     expect(cli(["files", EMPTY])).toBe("No agent sessions found for empty.\n");

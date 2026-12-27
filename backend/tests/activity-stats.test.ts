@@ -306,5 +306,5 @@ describe("activity stats", () => {
     expect(text).toContain("Activity stats in repo for Claude Code: 2 sessions across 1 agent.");
     expect(text).toContain("Busiest agent: Claude Code");
     expect(text).not.toContain("secret");
-  });
+  }, 30_000); // five or more CLI spawns: 5 s is not enough under load
 });

@@ -578,7 +578,7 @@ describe("agent-report: CLI", () => {
     expect(limited.topCommands).toEqual([{ program: "npm", count: 4, sessions: 3, example: "npm test" }]);
     expect(limited.riskyTotal).toBe(4);
     expect(limited.riskyCommands.length).toBe(1);
-  });
+  }, 30_000); // five or more CLI spawns: 5 s is not enough under load
 
   test("CLI: another agent's report (Codex), an agent with no sessions (zeros), an empty folder", () => {
     const codex = JSON.parse(execFileSync(process.execPath, [cli, "agent-report", "codex", PROJECT, "--json"], { env: ENV, encoding: "utf8" }));

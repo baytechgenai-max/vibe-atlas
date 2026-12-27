@@ -430,7 +430,7 @@ describe("file-history CLI", () => {
     expect(none).toMatchObject({ total: 0, agentCount: 0, agents: [], firstTouched: null, lastTouched: null, sessions: [] });
     // A folder with no sessions at all: same clear message.
     expect(cli(["file-history", "a.ts", "--folder", EMPTY])).toBe("No session touched a.ts in empty.\n");
-  });
+  }, 30_000); // five or more CLI spawns: 5 s is not enough under load
 });
 
 describe("file_history (MCP)", () => {
