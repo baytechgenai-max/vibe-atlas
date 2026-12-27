@@ -9,7 +9,7 @@ then `node backend/dist/index.js open ../your-project`; `node backend/dist/index
 
 Attach the D4 clip (≤15 s, real session) to post 1: `docs/assets/demo-real.mp4` (X takes MP4,
 not GIF). If you use `docs/assets/web-demo.gif` instead, say it is the demo replay. Post from the owner's account; reply-chain the rest.
-Each post is under 280 characters.
+Each post is 280 characters or fewer (post 4 is exactly 280).
 
 ---
 

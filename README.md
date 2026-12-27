@@ -48,7 +48,7 @@ node backend/dist/index.js setup ../my-project # the line that adds it to your a
 
 <a id="no-clone-straight-from-github"></a>**No clone: straight from GitHub.** npm installs from the repository itself: it clones it,
 builds the server once (the first run takes about 15 s; later runs about 2 s) and keeps only the
-bundle (3.98 MB, no dependencies). Node 20+ and git, nothing else, in your project:
+bundle (about 4.6 MB, no dependencies). Node 20+ and git, nothing else, in your project:
 
 ```sh
 npx -y github:baytechgenai-max/vibe-atlas#main open .    # the map: open the link it prints
