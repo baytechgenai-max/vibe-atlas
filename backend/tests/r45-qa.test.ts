@@ -86,11 +86,16 @@ describe("r45 QA: a skipped unreadable session leaves a gap in the row numbers",
 
 describe("r45 QA: MCP session tools resolve a relative path against the workspace root", () => {
   test("sessionRoots resolves the given path against the base and keeps the real path", () => {
-    expect(sessionRoots("/ws", "sub", "/real/ws/sub")).toEqual(["/ws/sub", "/real/ws/sub"]);
-    expect(sessionRoots("/ws", "./sub", "/ws/sub")).toEqual(["/ws/sub"]);
-    expect(sessionRoots("/ws", ".", "/real/ws")).toEqual(["/ws", "/real/ws"]);
-    expect(sessionRoots("/ws", undefined, "/real/ws")).toEqual(["/ws", "/real/ws"]);
-    expect(sessionRoots("/ws", "/abs/x", "/real/x")).toEqual(["/abs/x", "/real/x"]);
+    // Built with path.join so the same test holds on Windows (drive letters, backslashes).
+    const base = path.join(tmp, "ws");
+    const real = path.join(tmp, "real", "ws");
+    expect(sessionRoots(base, "sub", path.join(real, "sub"))).toEqual([path.join(base, "sub"), path.join(real, "sub")]);
+    expect(sessionRoots(base, "./sub", path.join(base, "sub"))).toEqual([path.join(base, "sub")]);
+    expect(sessionRoots(base, ".", real)).toEqual([base, real]);
+    expect(sessionRoots(base, undefined, real)).toEqual([base, real]);
+    const abs = path.join(tmp, "abs", "x");
+    const realX = path.join(tmp, "real", "x");
+    expect(sessionRoots(base, abs, realX)).toEqual([abs, realX]);
   });
 
   test("session_digest with path 'sub' does not read a same-named folder under the server's cwd", async () => {
