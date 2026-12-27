@@ -70,6 +70,17 @@ export const MAX_NOTE = 2000;
 const PATH_DESCRIPTION =
   "Directory to map, relative to the workspace root or absolute. Defaults to the workspace root.";
 
+/**
+ * The folders to look for transcripts under: the folder as given (a relative path resolves against
+ * the workspace root, as the tool descriptions say — never against the server process's working
+ * directory, which an MCP host may have started elsewhere) and its real path (transcripts may be
+ * filed under either when one is a symlink; the first is what the rows' paths are relative to).
+ */
+export function sessionRoots(base: string, input: string | undefined, root: string): string[] {
+  const given = input && input !== "." ? path.resolve(base, input) : base;
+  return [...new Set([given, root].filter((r): r is string => !!r))];
+}
+
 function failure(error: unknown): CallToolResult {
   const message = error instanceof Error ? error.message : String(error);
   return { isError: true, content: [{ type: "text", text: `Vibe Atlas: ${message}` }] };
@@ -289,7 +300,7 @@ export function createServer(deps: ServerDeps): McpServer {
           return { content: [{ type: "text", text: recapText(buildRecap(parsed, [root], dirty)) }] };
         }
         // Transcripts are filed under the folder Claude Code ran in; try the folder as given and its real path.
-        const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
+        const roots = sessionRoots(store.base, path, root);
         if (session === "list") {
           // Titles are the agents' own or made from the edits; prompts are never listed here.
           const snapshot = await store.snapshot(root);
@@ -334,7 +345,7 @@ export function createServer(deps: ServerDeps): McpServer {
     async ({ path, days, agent }): Promise<CallToolResult> => {
       try {
         const root = await store.resolveDir(path);
-        const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
+        const roots = sessionRoots(store.base, path, root);
         const chosen = agent ?? "auto";
         const now = Date.now();
         const cutoff = days !== undefined ? now - days * 86_400_000 : undefined;
@@ -419,7 +430,7 @@ export function createServer(deps: ServerDeps): McpServer {
     async ({ file, path, agent }): Promise<CallToolResult> => {
       try {
         const root = await store.resolveDir(path);
-        const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
+        const roots = sessionRoots(store.base, path, root);
         const chosen = agent ?? "auto";
         const found = await findSessions(roots, chosen);
         const runGit = gitRunner(root);
@@ -464,7 +475,7 @@ export function createServer(deps: ServerDeps): McpServer {
     async ({ path, days, agent }): Promise<CallToolResult> => {
       try {
         const root = await store.resolveDir(path);
-        const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
+        const roots = sessionRoots(store.base, path, root);
         const chosen = agent ?? "auto";
         const now = Date.now();
         const cutoff = days !== undefined ? now - days * 86_400_000 : undefined;
@@ -502,7 +513,7 @@ export function createServer(deps: ServerDeps): McpServer {
     async ({ path, days, agent }): Promise<CallToolResult> => {
       try {
         const root = await store.resolveDir(path);
-        const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
+        const roots = sessionRoots(store.base, path, root);
         const chosen = agent ?? "auto";
         const windowDays = days ?? DEFAULT_DIGEST_DAYS;
         const now = Date.now();
@@ -544,7 +555,7 @@ export function createServer(deps: ServerDeps): McpServer {
     async ({ path, days, min_agents }): Promise<CallToolResult> => {
       try {
         const root = await store.resolveDir(path);
-        const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
+        const roots = sessionRoots(store.base, path, root);
         const windowDays = days ?? DEFAULT_OVERLAPS_DAYS;
         const minAgents = min_agents ?? DEFAULT_MIN_AGENTS;
         const now = Date.now();
@@ -591,19 +602,22 @@ export function createServer(deps: ServerDeps): McpServer {
     async ({ a, b, days }): Promise<CallToolResult> => {
       try {
         const home = os.homedir();
-        const rootA = await store.resolveDir(expandFolderInput(a, home));
-        const rootB = await store.resolveDir(expandFolderInput(b, home));
+        const givenA = path.resolve(store.base, expandFolderInput(a, home));
+        const givenB = path.resolve(store.base, expandFolderInput(b, home));
+        const rootA = await store.resolveDir(givenA);
+        const rootB = await store.resolveDir(givenB);
         const windowDays = days ?? DEFAULT_COMPARE_FOLDERS_DAYS;
         const now = Date.now();
         const cutoff = now - windowDays * 86_400_000;
-        const read = async (root: string) => {
-          const found = await findSessions([root], "auto");
+        const read = async (given: string, root: string) => {
+          const roots = sessionRoots(store.base, given, root);
+          const found = await findSessions(roots, "auto");
           // Sessions whose last write is before the window cannot have been running inside it.
           const sessions = found.filter((s) => s.modified >= cutoff);
-          const list = await listSessions([root], { agent: "auto", limit: Infinity, sessions, promptCounts: true, fileEdits: true });
-          return { root, rows: list.rows };
+          const list = await listSessions(roots, { agent: "auto", limit: Infinity, sessions, promptCounts: true, fileEdits: true });
+          return { root: given, rows: list.rows };
         };
-        const [left, right] = await Promise.all([read(rootA), read(rootB)]);
+        const [left, right] = await Promise.all([read(givenA, rootA), read(givenB, rootB)]);
         const comparison = buildCompareFolders(left, right, { days: windowDays, now, home });
         return { content: [{ type: "text", text: compareFoldersText(comparison) }] };
       } catch (error) {
@@ -634,7 +648,7 @@ export function createServer(deps: ServerDeps): McpServer {
     async ({ path: dir, days, agent, limit }): Promise<CallToolResult> => {
       try {
         const root = await store.resolveDir(dir);
-        const roots = [...new Set([dir && dir !== "." ? dir : store.base, root].filter((r): r is string => !!r))];
+        const roots = sessionRoots(store.base, dir, root);
         const chosen = agent ?? "auto";
         const windowDays = days ?? DEFAULT_COMMANDS_DAYS;
         const now = Date.now();
@@ -683,7 +697,7 @@ export function createServer(deps: ServerDeps): McpServer {
         const agentA = resolveAgentName(a, "A");
         const agentB = resolveAgentName(b, "B");
         const root = await store.resolveDir(path);
-        const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
+        const roots = sessionRoots(store.base, path, root);
         const home = os.homedir();
         const windowDays = days ?? DEFAULT_COMPARE_AGENTS_DAYS;
         const now = Date.now();
@@ -721,7 +735,7 @@ export function createServer(deps: ServerDeps): McpServer {
     async ({ path, days, agent }): Promise<CallToolResult> => {
       try {
         const root = await store.resolveDir(path);
-        const roots = [...new Set([path && path !== "." ? path : store.base, root].filter((r): r is string => !!r))];
+        const roots = sessionRoots(store.base, path, root);
         const chosen = agent ?? "auto";
         const windowDays = days ?? DEFAULT_HEATMAP_DAYS;
         const now = Date.now();

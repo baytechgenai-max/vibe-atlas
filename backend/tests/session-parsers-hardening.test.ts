@@ -289,7 +289,7 @@ describe("missing, unreadable and corrupt sessions while listing or searching", 
     { id: "corrupt", file: corruptDb, modified: Date.now() - 2, agent: "opencode" as const },
   ];
 
-  test("listSessions skips the unreadable ones, numbers the rest from 1 and says how many were skipped", async () => {
+  test("listSessions skips the unreadable ones, keeps each remaining row's position in the folder, and says how many were skipped", async () => {
     const list = await listSessions([root], { sessions: sessions(), limit: 10 });
     expect(list.rows.length).toBe(1);
     expect(list.rows[0]!.index).toBe(1);

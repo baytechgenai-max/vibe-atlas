@@ -437,13 +437,15 @@ export async function listSessions(roots: readonly string[], options: ListOption
   if (picked.some((s) => s.agent === "codex")) for (const [id, name] of await codexTitles(env, "codex")) titles.set(id, name);
   if (picked.some((s) => s.agent === "open-interpreter")) for (const [id, name] of await codexTitles(env, "open-interpreter")) titles.set(id, name);
   // One transcript that cannot be read (removed since it was listed, unreadable, a corrupt database)
-  // is skipped: the other sessions are still listed.
+  // is skipped: the other sessions are still listed. A row keeps its position in the folder's
+  // sessions (its `index`: what `recap <n>` takes, and `pickSession` picks by the same list), so a
+  // skipped session leaves a gap in the numbers instead of shifting the others.
   let unreadable = 0;
   const loaded = (
-    await pool(picked, CONCURRENCY, async (session) => {
+    await pool(picked, CONCURRENCY, async (session, position) => {
       try {
         const { parsed, meta } = await loadForRow(session, root, options.prompts === true);
-        return { session, parsed, meta, recap: buildRecap(parsed, roots) };
+        return { session, parsed, meta, recap: buildRecap(parsed, roots), index: position + 1 };
       } catch {
         unreadable++;
         return undefined;
@@ -460,11 +462,11 @@ export async function listSessions(roots: readonly string[], options: ListOption
       byCommandsNote = `git could not be read (${(error as Error).message.split("\n")[0]}).`;
     }
   }
-  const rows = loaded.map(({ session, parsed, meta, recap }, i): SessionRow => {
+  const rows = loaded.map(({ session, parsed, meta, recap, index }): SessionRow => {
     const editedPaths = recap.edited.map((f) => f.path);
     const byCommands = changes ? commandFilesFor(changes, parsed, editedPaths) : undefined;
     const counted = byCommands ? { files: byCommands.files.length, risky: byCommands.risky } : undefined;
-    const row = sessionRow(i + 1, session, parsed, recap, parsed.agent === "codex" || parsed.agent === "open-interpreter" ? titles.get(session.id) : meta.title, counted);
+    const row = sessionRow(index, session, parsed, recap, parsed.agent === "codex" || parsed.agent === "open-interpreter" ? titles.get(session.id) : meta.title, counted);
     if (options.prompts && meta.prompt) row.prompt = shortText(meta.prompt, options.promptMax ?? PROMPT_MAX);
     if (options.promptCounts && parsed.prompts !== undefined) row.prompts = parsed.prompts;
     if (options.paths) row.files = [...new Set([...editedPaths, ...(byCommands?.files ?? [])])].sort();

@@ -406,7 +406,9 @@ commands changed (from git), flags worth a look, and a title.
   `--all`; `--csv` applies to `sessions` only and goes with neither `--json` nor `--prompts`;
   `--agent claude|codex|open-interpreter|cursor|gemini|opencode|mimocode|copilot|cline|roo|kilo|aider|zed|continue|vscode|goose|qwen|kimi|crush|openhands|codewhale|omp|forge|pi|janus|reasonix|freehand|deepcode|vibe|amazon-q|codebuff|jcode|qoder|qodercn|droid|devin`.
 - **Pick one** by its number (`recap 3`, `recap <dir> 3`, `--session 3`) or an id prefix
-  (`recap <dir> 1111aaaa`). A folder named only with digits: write `./3`.
+  (`recap <dir> 1111aaaa`). A folder named only with digits: write `./3`. A transcript that
+  cannot be read is skipped and counted, and the rows keep their positions in the folder's
+  sessions, so the number `sessions` prints is still the one `recap <n>` takes.
 - **Search across sessions.** `vibe-atlas search auth` finds the session where you worked on it.
   It looks for a word in each session's recorded prompt (its first, the one `--prompts` shows),
   every file path an edit changed, and every command line, across the newest 25 sessions on this
