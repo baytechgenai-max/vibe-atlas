@@ -470,7 +470,9 @@ describe("compare-sessions: CLI", () => {
     expect(text).toContain("  prompts: 2 in A, 1 in B (A has 1 more)");
     expect(text).toContain("  continuation: no (different agent)");
     expect(text).toContain("Overlaps\n  files edited in both: 1\n    src/shared.ts\n  files changed by commands in both: 1\n    cmd-both.txt\n  commands in both: 1\n    npm test\n  time: ");
-    expect(text).toMatch(/time: \d+ min overlapping \(both running \d{4}-\d{2}-\d{2} \d{2}:\d{2}–\d{2}:\d{2}\)/);
+    // The fixture is anchored to "now", so the overlap can cross midnight: timeRange then prints
+    // the end with its date ("… 23:52–12-27 00:02"), not just the clock.
+    expect(text).toMatch(/time: \d+ min overlapping \(both running \d{4}-\d{2}-\d{2} \d{2}:\d{2}–(?:\d{2}:\d{2}|\d{2}-\d{2} \d{2}:\d{2})\)/);
     expect(text).toContain("Overlaps = what both sessions share:");
     for (const secret of ["supersecretvalue123", "abcdefgh1234567890", "SECRET PROMPT", "SECRET CODEX PROMPT", "SECRET TOOL OUTPUT"]) expect(text).not.toContain(secret);
   });
