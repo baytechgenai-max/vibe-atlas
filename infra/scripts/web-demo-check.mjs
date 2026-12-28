@@ -262,6 +262,13 @@ try {
     const el = document.activeElement && document.activeElement.closest && document.activeElement.closest("#demo-steps") ? document.activeElement : document.getElementById("demo-step-next");
     el.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }));
   })()`);
+  // A key through Chrome's own input pipeline: buttons activate on Enter (keydown) and Space (keyup),
+  // and Tab moves focus the way a person's Tab key does (so aria-disabled, unlike disabled, is reached).
+  const pressKey = async (key, code, vk, text) => {
+    const base = { key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, ...(text ? { text } : {}) };
+    await send("Input.dispatchKeyEvent", { type: "keyDown", ...base });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+  };
 
   // The recap of the replayed session opens by itself once the first loop has played: on screen,
   // with the "Before you trust it" checklist, the areas and the commands; it closes and reopens.
@@ -333,6 +340,11 @@ try {
     const compareShotData = await send("Page.captureScreenshot", { format: "png" });
     fs.writeFileSync(compareShot, Buffer.from(compareShotData.data, "base64"));
     check("comparison screenshot saved", fs.statSync(compareShot).size > 20000, compareShot);
+    // Pressing the same button again closes it: hidden, aria-expanded back to false, and focus returned
+    // to the button that opened it (focus was on the panel's title, so closing hands it back).
+    await evaluate(`document.getElementById("demo-compare-open").click()`);
+    const compareToggled = await waitFor(`document.getElementById("demo-compare")?.hidden === true && document.getElementById("demo-compare-open").getAttribute("aria-expanded") === "false" && document.activeElement?.id === "demo-compare-open" && window.__atlasDemo.compare === "closed"`, 3000);
+    check("comparison: its own button toggles it closed and returns focus to the button", compareToggled);
     // One panel at a time: the recap button swaps the comparison out and the comparison button swaps the recap out.
     await evaluate(`document.getElementById("demo-recap-open").click()`);
     const swappedToRecap = await waitFor(`document.getElementById("demo-recap")?.hidden === false && document.getElementById("demo-compare")?.hidden === true && window.__atlasDemo.compare === "closed" && window.__atlasDemo.recap === "button" && document.activeElement?.id === "demo-recap-title"`, 3000);
@@ -414,6 +426,11 @@ try {
     await evaluate(`document.getElementById("demo-step-prev").click()`);
     const still1 = await stepState();
     check("stepper: the first moment stops (ArrowLeft and a click on Prev change nothing)", still1.moment === 1 && still1.live === liveAt1 && still1.focus === "demo-step-next", still1.label);
+    // A real Space key on the focused Next button steps a moment (the button's own activation).
+    await pressKey(" ", "Space", 32, " ");
+    const at2 = await waitFor(`window.__atlasDemo?.moment === 2 && document.getElementById("demo-step-label")?.textContent === "Moment 2 of 12 · 0:01.8 · Read src/session/compaction.ts"`, 3000);
+    const afterSpace = await stepState();
+    check("stepper: Space on the focused Next button steps forward and announces the moment", at2 && afterSpace.focus === "demo-step-next" && afterSpace.live === "Paused at moment 2 of 12, 0:01.8: Read src/session/compaction.ts.", `${afterSpace.label} | focus=${afterSpace.focus}`);
     await evaluate(`document.getElementById("demo-step-play").click()`);
     const resumed = await waitFor(`window.__atlasDemo?.paused === false && document.getElementById("demo-step-play")?.textContent === "Pause" && document.getElementById("demo-live")?.textContent === "Replay resumed."`, 3000);
     const afterPlay = await stepState();
@@ -426,6 +443,28 @@ try {
     await send("Page.navigate", { url: `${url}${url.includes("?") ? "&" : "?"}replay=off&recap=off` });
     const offHidden = await waitFor(`window.__atlasDemo && document.getElementById("demo-steps")?.hidden === true && document.getElementById("demo-step-prev").getClientRects().length === 0`, 20000);
     check("?replay=off hides the stepper", offHidden);
+    // ?moment=12 is the last moment: paused, Next says disabled and is still reached by Tab (aria-disabled,
+    // not disabled); Space on it changes nothing.
+    await send("Page.navigate", { url: `${url}${url.includes("?") ? "&" : "?"}moment=12&recap=off` });
+    const at12Link = await waitFor(`window.__atlasDemo?.paused === true && window.__atlasDemo?.moment === 12 && document.getElementById("demo-step-next")?.getAttribute("aria-disabled") === "true" && /^Moment 12 of 12 · 0:16\\.8 · /.test(document.getElementById("demo-step-label")?.textContent ?? "")`, 20000);
+    await evaluate(`document.getElementById("demo-step-play").focus()`);
+    await pressKey("Tab", "Tab", 9);
+    const tabbedToEnd = await evaluate(`(() => { const a = document.activeElement; return { id: a?.id ?? "", off: a?.getAttribute("aria-disabled") ?? "", disabled: a?.disabled ?? null }; })()`);
+    const liveAtLink12 = await evaluate(`document.getElementById("demo-live")?.textContent ?? ""`);
+    await pressKey(" ", "Space", 32, " ");
+    const stillAt12 = await stepState();
+    check(
+      "?moment=12 opens paused at the last moment; Tab still reaches Next while aria-disabled and Space on it changes nothing",
+      at12Link && tabbedToEnd.id === "demo-step-next" && tabbedToEnd.off === "true" && tabbedToEnd.disabled === false && stillAt12.moment === 12 && stillAt12.focus === "demo-step-next" && stillAt12.live === liveAtLink12,
+      { tabbedToEnd, label: stillAt12.label, live: stillAt12.live },
+    );
+    // An out-of-range or malformed ?moment is ignored: the replay plays and the stepper stays.
+    for (const bad of ["0", "99", "abc"]) {
+      await send("Page.navigate", { url: `${url}?moment=${bad}&recap=off` });
+      const liveOk = await waitFor(`window.__atlasDemo && window.__atlasDemo.paused === false && document.getElementById("demo-steps")?.hidden === false && /^Moment \\d+ of 12 · /.test(document.getElementById("demo-step-label")?.textContent ?? "")`, 20000);
+      const badState = await stepState();
+      check(`?moment=${bad} is ignored: the replay plays and the stepper stays`, liveOk && !/^Paused at/.test(badState.live) && badState.prevOff === "false" && badState.nextOff === "false", badState.label);
+    }
   }
 
   // Closing the intro hands its room to the map.
@@ -506,6 +545,40 @@ try {
   await evaluate(`document.getElementById("demo-step-next").click()`);
   const phoneStepped = await waitFor(`window.__atlasDemo?.moment === 7 && document.getElementById("demo-step-label")?.textContent === "Moment 7 of 12 · 0:09.3 · Plan add a \\"compaction.threshold\\" setting"`, 3000);
   check("phone: tapping Next steps to the next moment", phoneStepped, await evaluate(`document.getElementById("demo-step-label")?.textContent`));
+  // Phone, dark theme: the stepper keeps its 44 px buttons, its label on its own line, no horizontal
+  // overflow, and the label, buttons and disabled button keep 4.5:1 against the replay box.
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+  await send("Page.navigate", { url: `${url}${url.includes("?") ? "&" : "?"}theme=dark&moment=11&recap=off` });
+  await waitFor(`document.documentElement.dataset.theme === "dark" && window.__atlasDemo?.paused === true && window.__atlasDemo?.moment === 11 && document.getElementById("demo-steps")?.hidden === false && document.getElementById("message")?.hidden === true && !!document.querySelector("#view canvas")`, 20000);
+  const phoneDarkStep = await evaluate(`(() => {
+    const pill = document.getElementById("demo-pill").getBoundingClientRect();
+    const label = document.getElementById("demo-step-label");
+    const lr = label.getBoundingClientRect();
+    const btns = [...document.querySelectorAll("#demo-steps button")].map((b) => { const r = b.getBoundingClientRect(); return { id: b.id, w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top), bottom: Math.round(r.bottom) }; });
+    return {
+      doc: document.documentElement.scrollWidth - innerWidth, pillRight: Math.round(pill.right), pillLeft: Math.round(pill.left), width: innerWidth,
+      label: label.textContent, labelRight: Math.round(lr.right), labelBottom: Math.round(lr.bottom), labelWraps: btns.every((b) => b.bottom <= Math.round(lr.top) + 2),
+      btns, pillHidden: document.getElementById("demo-pill").hidden,
+    };
+  })()`);
+  check(
+    "phone, dark: the stepper stays in the replay box, 44 px buttons, label under them, no horizontal overflow",
+    phoneDarkStep.doc <= 0 && phoneDarkStep.pillHidden === false && phoneDarkStep.pillLeft >= 0 && phoneDarkStep.pillRight <= phoneDarkStep.width && phoneDarkStep.btns.length === 3 && phoneDarkStep.btns.every((b) => b.w >= 44 && b.h >= 44) && phoneDarkStep.labelWraps && phoneDarkStep.labelRight <= phoneDarkStep.pillRight && phoneDarkStep.label === "Moment 11 of 12 · 0:15.3 · Bash bun test test/session → all passing",
+    phoneDarkStep,
+  );
+  const phoneDarkContrast = await evaluate(`(() => {
+    const lum = (c) => { const v = c.match(/[\\d.]+/g).slice(0, 3).map((x) => { x = x / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+    const bg = getComputedStyle(document.getElementById("demo-pill")).backgroundColor;
+    let worst = 99, what = "";
+    for (const id of ["demo-step-label", "demo-step-prev", "demo-step-play", "demo-step-next"]) {
+      const el = document.getElementById(id);
+      const [a, b] = [lum(getComputedStyle(el).color), lum(bg)].sort((x, y) => y - x);
+      const ratio = (a + 0.05) / (b + 0.05);
+      if (ratio < worst) { worst = ratio; what = id; }
+    }
+    return { worst: Math.round(worst * 100) / 100, what };
+  })()`);
+  check("phone, dark: the stepper label, buttons and disabled button keep 4.5:1 on the replay box", phoneDarkContrast.worst >= 4.5, `lowest ${phoneDarkContrast.worst}:1 (${phoneDarkContrast.what})`);
   check("shim answered the view", served >= 3, `${served} replies`);
   check("no console errors or CSP violations", problems.length === 0, problems.slice(0, 5).join("; "));
 } catch (error) {

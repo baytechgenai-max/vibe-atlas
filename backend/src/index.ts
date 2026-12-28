@@ -147,18 +147,29 @@ async function elsewhereHint(agent: AgentChoice): Promise<string> {
 /**
  * Writes a document a command asked for (`--html`, `--md`, `--export`): a target that cannot be
  * written is a plain sentence naming the file, never Node's `EISDIR: illegal operation on a
- * directory, open '/...'` with a raw local path.
+ * directory, open '/...'` with a raw local path. The document is written whole to a temporary file
+ * beside the target and renamed into place, so a failed write (a full disk, a permission change,
+ * a crash part-way) never leaves a half-written target and never replaces a good copy with part
+ * of a new one.
  */
 async function writeDocument(target: string, body: string): Promise<void> {
   const home = os.homedir();
   const shown = showHome(target, home);
+  const temp = `${target}.vibe-atlas-${process.pid}-${Date.now().toString(36)}.tmp`;
   const write = async (): Promise<void> => {
-    if ((await fs.stat(target).catch(() => null))?.isDirectory()) throw new Error(`Cannot write ${shown}: that is a folder. Name a file, such as report.html.`);
-    await fs.writeFile(target, body);
+    const existing = await fs.stat(target).catch(() => null);
+    if (existing?.isDirectory()) throw new Error(`Cannot write ${shown}: that is a folder. Name a file, such as report.html.`);
+    // Keep the permissions of the file being replaced (`writeFile` only applies `mode` on creation).
+    const mode = existing?.isFile() ? existing.mode & 0o777 : undefined;
+    await fs.writeFile(temp, body, mode === undefined ? undefined : { mode });
+    if (mode !== undefined) await fs.chmod(temp, mode).catch(() => {});
+    await fs.rename(temp, target);
   };
   try {
     await write();
   } catch (error) {
+    // A failed write may have left the temporary file behind: remove it (never the target).
+    await fs.unlink(temp).catch(() => {});
     const code = (error as NodeJS.ErrnoException | null)?.code;
     if (code === "ENOENT") throw new Error(`Cannot write ${shown}: there is no folder with that name. Create it first, or name a file in a folder that exists.`);
     if (code === "EACCES" || code === "EPERM") throw new Error(`Cannot write ${shown}: permission denied. Choose a file you can write.`);

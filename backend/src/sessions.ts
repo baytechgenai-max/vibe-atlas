@@ -252,6 +252,12 @@ async function loadAgentSession(agent: Agent, session: SessionFile, fallbackCwd:
                                                               : await loadClaudeSession(session, fallbackCwd, meta ? { meta } : {});
   } catch (error) {
     if (isDenied(error)) throw new Error(`Permission denied: cannot read session ${session.id} (${session.file}). Check the file's permissions.`);
+    // A transcript or database removed between listing the sessions and reading one (the agent
+    // may be pruning old sessions, or the file moved): a plain sentence, not Node's raw ENOENT.
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    if (code === "ENOENT") throw new Error(`Session file not found: ${session.file}. It was removed or moved before it could be read; run the command again.`);
+    // An OpenCode-style SQLite database that is damaged, empty, half-written or cannot be opened.
+    if ((typeof code === "string" && code.startsWith("SQLITE_")) || (error instanceof Error && error.name === "SQLiteError")) throw new Error(`Session database could not be read (${session.file}): it is damaged or could not be opened. Run the command again, or pick another session.`);
     throw error;
   }
 }

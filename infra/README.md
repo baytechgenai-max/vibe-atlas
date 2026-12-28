@@ -72,8 +72,10 @@
   caption follows, a file's embedded preview opens, the recap and the comparison panels open,
   swap and close on Escape, the stepper pauses the replay at a moment with the label, the live
   region, the caption and the map following (arrows, Home/End, the ends, Play, `?moment=9`,
-  `?replay=off`), a phone keeps 44 px stepper buttons with no horizontal overflow, no console
-  error or CSP violation; saves screenshots (`--shot`, `-recap.png`, `-compare.png`, `-stepper.png`).
+  `?moment=12` and `?moment=0`/`99`/`abc` ignored, `?replay=off`), a phone keeps 44 px stepper
+  buttons with no horizontal overflow (in light and in dark, the stepper text at 4.5:1), the
+  comparison button toggles its panel closed, no console error or CSP violation; saves
+  screenshots (`--shot`, `-recap.png`, `-compare.png`, `-stepper.png`).
 - `scripts/web-demo-a11y.mjs --serve infra/web-demo/dist [--cdp port]`: accessibility and keyboard
   QA of the built demo (starts its own headless Chrome; `CHROME` overrides the binary). axe-core
   (WCAG 2.0/2.1/2.2 A+AA and best practices) in light, dark and on a 390×844 phone; heading order
@@ -84,9 +86,17 @@
   language chips, map, list, dialogs, recap and comparison; live-region announcements (map,
   language filter, panels opening from a link or closing from elsewhere); the search placeholder
   and theme colours at 4.5:1 in light and dark, and the comparison's report text; the stepper
-  (named group, three labelled buttons, quiet label, `aria-disabled` at the ends, arrow keys,
-  Home/End, Enter on Play/Pause, each with a live-region announcement, 2 px focus rings, 4.5:1
-  label and buttons, axe in light, dark and on a phone); no console error or exception.
+  (named group, three labelled buttons, quiet label, `aria-disabled` at the ends reached by Tab,
+  arrow keys, Home/End, Enter and Space on the buttons, `?moment=12` and ignored `?moment=99`/`0`/
+  `abc`, each with a live-region announcement, 2 px focus rings, 4.5:1 label and buttons in light,
+  dark and on a phone in both themes, axe in light, dark and on a phone); no console error or
+  exception.
+- `scripts/import-doc-check.mjs [--cli backend/dist/index.js] [--shot <dir>]`: the round-48
+  documents end to end in headless Chrome: `compare-sessions --json` and `export --json` (a
+  session and a folder's overview) written again with `vibe-atlas import <file.json> --html/--md`
+  are byte-identical to the direct `--html`/`--md` files; each imported HTML page opened from
+  disk (`file://`) has no script, event handler or embedded content, the strict CSP meta, exactly
+  one request (the file itself), no console error, the report on screen, and fits 390×844.
 - `scripts/ui-check.mjs`: drives the map in headless Chrome over the DevTools protocol. Start the
   page with `vibe-atlas open <dir>`, launch Chrome with `--remote-debugging-port=9333`, then run
   `node infra/scripts/ui-check.mjs "<the printed link>"`. It hovers, clicks, filters, zooms, and
