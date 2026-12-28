@@ -28,7 +28,7 @@ type Session = { id?: string; loopMs: number; idleCaption?: string; view?: Recor
 interface Replay {
   validateSession(session: unknown, paths: string[]): string[];
   validateCompareSteps(session: unknown, paths: string[]): string[];
-  highlightsAt(session: Session, elapsedMs: number, startedAt: number): { highlights: Highlight[]; caption: string; loop: number };
+  highlightsAt(session: Session, elapsedMs: number, startedAt: number): { highlights: Highlight[]; caption: string; loop: number; step: number };
   momentsOf(session: Session): { at: number; steps: number[]; caption: string }[];
   momentAt(moments: { at: number }[], elapsedMs: number): number;
   MAX_ACTIVE: number;
@@ -185,7 +185,7 @@ describe("stepping through the session (momentsOf, momentAt)", () => {
     expect(replay.momentAt([], 1000)).toBe(-1);
     // At every moment the index matches the step highlightsAt reports as the latest one applied.
     for (const [i, m] of moments.entries()) {
-      const { step } = replay.highlightsAt(session, m.at, 0) as { step: number };
+      const { step } = replay.highlightsAt(session, m.at, 0);
       expect(m.steps).toContain(step);
       expect(replay.momentAt(moments, m.at)).toBe(i);
     }
@@ -473,7 +473,7 @@ describe.skipIf(!fs.existsSync(UI))("built page (needs `bun run build`)", () => 
     expect(pill).toContain('<button type="button" class="demo-step-btn" id="demo-step-play" aria-label="Pause the replay">Pause</button>');
     expect(pill).toContain('<button type="button" class="demo-step-btn" id="demo-step-next" aria-label="Next moment" aria-disabled="false">Next</button>');
     // The label: quiet (the live region announces instead), and the first moment, rendered at build time.
-    expect(pill).toContain('<span class="demo-step-label" id="demo-step-label" aria-live="off">Moment 1 of 12 · 0:00.3 · Read src/session/prompt.ts</span>');
+    expect(pill).toContain('<span class="demo-step-label" id="demo-step-label" aria-live="off" title="Moment 1 of 12 · 0:00.3 · Read src/session/prompt.ts">Moment 1 of 12 · 0:00.3 · Read src/session/prompt.ts</span>');
     // No heading is added by the stepper (the page stays h1 → h2 panels → h3 sections).
     expect(pill).not.toMatch(/<h[1-6]\b/);
     expect(leaks.findLocalPaths(pill, [ROOT, os.homedir()])).toEqual([]);
@@ -535,7 +535,7 @@ describe.skipIf(!fs.existsSync(UI))("built page (needs `bun run build`)", () => 
     expect(moments[0]!.caption).toBe(session.idleCaption ?? "");
     expect(moments.length).toBe(12);
     const idle = (session.idleCaption ?? "").replace(/\s+/g, " ").trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    expect(html).toContain(`<span class="demo-step-label" id="demo-step-label" aria-live="off">Moment 1 of ${moments.length} · 0:00.3 · ${idle}</span>`);
+    expect(html).toContain(`<span class="demo-step-label" id="demo-step-label" aria-live="off" title="Moment 1 of ${moments.length} · 0:00.3 · ${idle}">Moment 1 of ${moments.length} · 0:00.3 · ${idle}</span>`);
   });
 
   test("shows the comparison of the replayed session with an earlier attempt: the very text compare_sessions prints", () => {

@@ -676,7 +676,7 @@ ${replaySource}
       window.__atlasDemo.moment = i + 1;
       if (stepLabel) {
         var text = momentLabel(i);
-        if (stepLabel.textContent !== text) stepLabel.textContent = text;
+        if (stepLabel.textContent !== text) { stepLabel.textContent = text; stepLabel.title = text; }
       }
       if (stepPlay) {
         var word = paused ? "Play" : "Pause";
@@ -816,7 +816,7 @@ const pill = `
       <button type="button" class="demo-step-btn" id="demo-step-prev" aria-label="Previous moment" aria-disabled="true">Previous</button>
       <button type="button" class="demo-step-btn" id="demo-step-play" aria-label="Pause the replay">Pause</button>
       <button type="button" class="demo-step-btn" id="demo-step-next" aria-label="Next moment" aria-disabled="false">Next</button>
-      <span class="demo-step-label" id="demo-step-label" aria-live="off">${escapeHtml(firstMomentLabel)}</span>
+      <span class="demo-step-label" id="demo-step-label" aria-live="off" title="${escapeHtml(firstMomentLabel)}">${escapeHtml(firstMomentLabel)}</span>
     </div>
     <div class="demo-row demo-own">
       ${npmPublished

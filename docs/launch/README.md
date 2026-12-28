@@ -20,9 +20,10 @@ bundle size and test counts; source in brackets):
 
 - Live demo, no install: https://vibe-atlas.pages.dev/ (deployed 2026-12-15; the real view
   replaying a scripted session on `anomalyco/opencode`, formerly `sst/opencode`, then showing its recap; nothing leaves the page).
-  The repo's build since round 47 also has a Compare panel (the `compare_sessions` report for the
-  replayed session and an earlier scripted attempt) and the round-40 keyboard and focus fixes in
-  the demo's chrome: the live page shows them after the next redeploy (checklist below, section B).
+  The repo's build since round 48 also has a comparison with an earlier scripted attempt (the
+  `compare_sessions` report, round 47), a stepper that pauses the replay at any of its 12 moments
+  (Previous, Pause/Play, Next, arrow keys, `?moment=9`) and the round-40 keyboard and focus fixes
+  in the demo's chrome: the live page shows them after the next redeploy (checklist below, section B).
 - Quick start: `npx -y vibe-atlas open .` works **only after the 0.1.0 npm release**; the name is
   not registered on npm yet (404), so no post may show it as runnable before then. Until then:
   straight from GitHub with no clone, `npx -y github:baytechgenai-max/vibe-atlas#main open .` (Node 20+ and git; the
