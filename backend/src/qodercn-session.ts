@@ -295,15 +295,23 @@ async function transcriptCwd(file: string): Promise<string | undefined> {
   }
 }
 
+/** How many of a project folder's newest transcripts are read to learn the folder it ran in. */
+const CWD_CANDIDATES = 8;
+
 /** The folders of the newest Qoder CLI CN sessions on this machine (each transcript's own `cwd`), newest first. */
 export async function newestQodercnFolders(env: Env = process.env, max = 6): Promise<{ dir: string; modified: number }[]> {
   const projects = path.join(qodercnHomeDir(env), "projects");
   const newest: { dir: string; modified: number }[] = [];
   for (const slug of await fs.readdir(projects).catch(() => [] as string[])) {
-    const top = (await listProject(path.join(projects, slug)))[0];
-    if (!top) continue;
-    const dir = await transcriptCwd(top.file);
-    if (dir) newest.push({ dir, modified: top.modified });
+    // The newest transcript names the folder it ran in; when it has no readable `cwd` the next
+    // newest is tried, so one bad file cannot hide the folder from the machine-wide tools.
+    for (const candidate of (await listProject(path.join(projects, slug))).slice(0, CWD_CANDIDATES)) {
+      const dir = await transcriptCwd(candidate.file);
+      if (dir) {
+        newest.push({ dir, modified: candidate.modified });
+        break;
+      }
+    }
   }
   return newest.sort((a, b) => b.modified - a.modified).slice(0, Math.max(max, 1));
 }

@@ -6,6 +6,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { isDenied } from "./scanner.ts";
 import { findCodexSessions, isOpenInterpreterSessionFile, loadCodexSession, readCodexHead } from "./codex-session.ts";
 import { findAllCursorSessions, findCursorSessions, isCursorTranscript, loadCursorSession } from "./cursor-session.ts";
 import { findGeminiSessions, isGeminiSession, loadGeminiSession, newestGeminiFolders } from "./gemini-session.ts";
@@ -175,13 +176,12 @@ export async function findAllSessions(agent: Agent, env: Record<string, string |
 }
 
 /**
- * Reads a session with the parser for its agent; a file given by path is recognized by its first
- * line. `meta` collects the agent's title (Claude Code) and, when it asks, the first prompt.
+ * Reads a session with the parser for `agent`. An unreadable transcript (permission denied) is
+ * reported as such, naming the session and file, instead of the raw `EACCES` from `fs`.
  */
-export async function loadSession(session: SessionFile, fallbackCwd: string, meta?: TranscriptMeta, git?: GitRunner): Promise<ParsedSession> {
-  const agent = session.agent ?? (await agentOfFile(session.file));
-  const parsed =
-    agent === "codex" || agent === "open-interpreter"
+async function loadAgentSession(agent: Agent, session: SessionFile, fallbackCwd: string, meta?: TranscriptMeta): Promise<ParsedSession> {
+  try {
+    return agent === "codex" || agent === "open-interpreter"
       ? await loadCodexSession(session, fallbackCwd, meta, agent)
       : agent === "cursor"
         ? await loadCursorSession(session, fallbackCwd, meta)
@@ -250,6 +250,19 @@ export async function loadSession(session: SessionFile, fallbackCwd: string, met
                                                             : agent === "devin"
                                                               ? await loadDevinSession(session, fallbackCwd, meta)
                                                               : await loadClaudeSession(session, fallbackCwd, meta ? { meta } : {});
+  } catch (error) {
+    if (isDenied(error)) throw new Error(`Permission denied: cannot read session ${session.id} (${session.file}). Check the file's permissions.`);
+    throw error;
+  }
+}
+
+/**
+ * Reads a session with the parser for its agent; a file given by path is recognized by its first
+ * line. `meta` collects the agent's title (Claude Code) and, when it asks, the first prompt.
+ */
+export async function loadSession(session: SessionFile, fallbackCwd: string, meta?: TranscriptMeta, git?: GitRunner): Promise<ParsedSession> {
+  const agent = session.agent ?? (await agentOfFile(session.file));
+  const parsed = await loadAgentSession(agent, session, fallbackCwd, meta);
   parsed.agent = agent;
   // Aider names its commits: git, when the repository has them, gives exact line counts and times.
   if (agent === "aider" && git) await aiderGitDetails(parsed, parsed.cwd ?? fallbackCwd, git).catch(() => false);
@@ -365,6 +378,9 @@ async function transcriptCwd(file: string): Promise<string | undefined> {
   }
 }
 
+/** How many of a Claude Code project folder's newest transcripts are read to learn the folder it ran in. */
+const CWD_CANDIDATES = 8;
+
 /**
  * The folders with the newest sessions anywhere on this machine, newest first (at most `max`),
  * for the message when a folder has none: `recap` there can only point at them. Claude Code's
@@ -382,19 +398,29 @@ export async function newestSessionFolders(
     const folders = await fs.readdir(projects).catch(() => [] as string[]);
     const newest = await Promise.all(
       folders.map(async (name) => {
-        const files = (await fs.readdir(path.join(projects, name)).catch(() => [] as string[])).filter((f) => f.endsWith(".jsonl"));
-        let best: { file: string; modified: number } | undefined;
+        const folder = path.join(projects, name);
+        const files = (await fs.readdir(folder).catch(() => [] as string[])).filter((f) => f.endsWith(".jsonl"));
+        const dated: { file: string; modified: number }[] = [];
         for (const f of files) {
-          const stat = await fs.stat(path.join(projects, name, f)).catch(() => null);
-          if (stat?.isFile() && (!best || stat.mtimeMs > best.modified)) best = { file: path.join(projects, name, f), modified: stat.mtimeMs };
+          const stat = await fs.stat(path.join(folder, f)).catch(() => null);
+          if (stat?.isFile()) dated.push({ file: path.join(folder, f), modified: stat.mtimeMs });
         }
-        return best;
+        return dated.sort((a, b) => b.modified - a.modified);
       }),
     );
-    const ranked = newest.filter((n): n is { file: string; modified: number } => !!n).sort((a, b) => b.modified - a.modified).slice(0, max * 2);
-    for (const n of ranked) {
-      const dir = await transcriptCwd(n.file);
-      if (dir) found.push({ dir, agent: "claude-code", modified: n.modified });
+    const ranked = newest.filter((files) => files.length > 0).sort((a, b) => b[0]!.modified - a[0]!.modified).slice(0, max * 2);
+    for (const files of ranked) {
+      // The newest transcript names the folder it ran in. When that file yields no `cwd` (empty,
+      // binary, unreadable, still being written, or a link to something else) the next newest is
+      // tried, so one bad file cannot hide the folder's sessions from `projects`,
+      // `search_sessions` and `compare_sessions`.
+      for (const candidate of files.slice(0, CWD_CANDIDATES)) {
+        const dir = await transcriptCwd(candidate.file);
+        if (dir) {
+          found.push({ dir, agent: "claude-code", modified: candidate.modified });
+          break;
+        }
+      }
     }
   }
   // Cursor's project folders are named after a path with runs of other characters turned into one

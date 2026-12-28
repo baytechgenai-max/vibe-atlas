@@ -653,14 +653,18 @@ function applyResult(touch: Touch, result: unknown, cwd: string): boolean {
 
 /** Parses `--since`: a duration like `90m`, `2h`, `1d`, or a date/time `Date.parse` understands. Unix ms. */
 export function parseSince(value: string, now = Date.now()): number {
+  const bad = () => new Error(`--since needs a duration (90m, 2h, 1d) or a date and time, not "${value}".`);
   const rel = /^(\d+(?:\.\d+)?)\s*(m|min|h|d)$/i.exec(value.trim());
   if (rel) {
     const unit = rel[2]!.toLowerCase();
     const ms = Number(rel[1]) * (unit === "d" ? 86_400_000 : unit === "h" ? 3_600_000 : 60_000);
-    return now - ms;
+    const at = now - ms;
+    // A duration too large for a date (e.g. 400 nines of days) would format as "NaN-NaN-NaN": refuse it.
+    if (!Number.isFinite(at) || Math.abs(at) > 8.64e15) throw bad();
+    return at;
   }
   const at = Date.parse(value);
-  if (Number.isNaN(at)) throw new Error(`--since needs a duration (90m, 2h, 1d) or a date and time, not "${value}".`);
+  if (Number.isNaN(at)) throw bad();
   return at;
 }
 

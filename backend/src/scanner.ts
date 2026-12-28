@@ -344,7 +344,12 @@ export async function scanRepo(rootInput: string, options: ScanOptions = {}): Pr
   const opts = { ...DEFAULTS, ...given } as typeof DEFAULTS & ScanOptions;
   // Some runtimes (bun) cannot even resolve an unreadable folder; say so, not "EACCES: lstat".
   const root = await fs.realpath(path.resolve(rootInput)).catch((error: unknown) => {
-    throw isDenied(error) ? permissionError(path.resolve(rootInput)) : error;
+    if (isDenied(error)) throw permissionError(path.resolve(rootInput));
+    // The folder was moved or deleted after the store resolved it: a plain sentence, not Node's ENOENT.
+    if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") {
+      throw new Error(`Directory not found: ${path.resolve(rootInput)}. Check the path; it may have been moved or deleted.`);
+    }
+    throw error;
   });
   const stat = await fs.stat(root);
   if (!stat.isDirectory()) throw new Error(`Not a directory: ${root}`);

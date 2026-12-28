@@ -451,12 +451,14 @@ export class AtlasStore {
 
   /** Reads the first lines of a file inside `root` for the UI's detail panel. */
   async preview(root: string, file: string, maxLines = 80): Promise<FilePreview> {
+    const denied = () => new Error(`Permission denied: cannot read ${file}. Check the file's permissions.`);
     const requested = path.resolve(root, file);
     if (isUncPath(file) && !isInside(root, requested)) throw new Error(`"${file}" is outside the scanned directory.`);
     let real: string;
     try {
       real = await fs.realpath(requested);
-    } catch {
+    } catch (error) {
+      if (isDenied(error)) throw denied();
       throw new Error(`File not found: ${file}`);
     }
     const realRoot = await fs.realpath(root);
@@ -466,10 +468,20 @@ export class AtlasStore {
     if (!this.options.allowAnyPath && !isInside(this.base, real)) {
       throw new Error(`"${file}" is outside the workspace root.`);
     }
-    const stat = await fs.stat(real);
+    const stat = await fs.stat(real).catch((error: unknown) => {
+      if (isDenied(error)) throw denied();
+      throw new Error(`File not found: ${file}`);
+    });
     if (!stat.isFile()) throw new Error(`Not a file: ${file}`);
 
-    const handle = await fs.open(real, "r");
+    let handle;
+    try {
+      handle = await fs.open(real, "r");
+    } catch (error) {
+      if (isDenied(error)) throw denied();
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new Error(`File not found: ${file}`);
+      throw error;
+    }
     try {
       const buffer = Buffer.alloc(Math.min(PREVIEW_BYTES, stat.size));
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
