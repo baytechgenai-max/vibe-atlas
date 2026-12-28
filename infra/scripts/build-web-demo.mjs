@@ -22,6 +22,10 @@
  * very section `recap --export` writes, its heading nested as an h3 under the recap's h2. Under
  * bun the TypeScript is imported as is; under Node it is bundled first with the backend's esbuild.
  *
+ * The comparison panel shows what the `compare_sessions` tool prints for the replayed session (B)
+ * and a second scripted session, an earlier attempt at the same task (`infra/web-demo/compare.json`,
+ * A): the real compare code (`backend/src/session-compare.ts`) runs on both transcripts at build time.
+ *
  * Output: `index.html` (everything inline) and `_headers` (CSP for Cloudflare Pages). The build
  * fails if the output holds an absolute local path, loads anything from the network, or the
  * session does not fit the snapshot. Deploy the folder as is.
@@ -32,7 +36,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { findLocalPaths } from "../web-demo/leaks.mjs";
-import { validateSession } from "../web-demo/replay.mjs";
+import { validateCompareSteps, validateSession } from "../web-demo/replay.mjs";
 import { transcriptFromSession, validateCalls } from "../web-demo/transcript.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -45,6 +49,7 @@ const files = {
   snapshot: path.resolve(args.get("--snapshot") ?? path.join(ROOT, "data", "samples", `${name}.snapshot.json`)),
   demo: path.resolve(args.get("--demo") ?? path.join(ROOT, "data", "samples", `${name}.demo.json`)),
   session: path.resolve(args.get("--session") ?? path.join(ROOT, "infra", "web-demo", "session.json")),
+  compare: path.resolve(args.get("--compare") ?? path.join(ROOT, "infra", "web-demo", "compare.json")),
   replay: path.join(ROOT, "infra", "web-demo", "replay.mjs"),
   icon: path.join(ROOT, "docs", "assets", "icon.svg"),
 };
@@ -67,6 +72,7 @@ const ui = fs.readFileSync(files.ui, "utf8");
 const snapshot = JSON.parse(fs.readFileSync(files.snapshot, "utf8"));
 const demo = JSON.parse(fs.readFileSync(files.demo, "utf8"));
 const session = JSON.parse(fs.readFileSync(files.session, "utf8"));
+const compareSession = JSON.parse(fs.readFileSync(files.compare, "utf8"));
 
 // The snapshot must already be scrubbed (see make-demo-snapshot.mjs): a bare root, no local state.
 if (snapshot.root.includes("/") || snapshot.root.includes("\\")) fail(`snapshot root must be a bare name, got ${snapshot.root}`);
@@ -81,6 +87,11 @@ if (session.view?.focus && !snapshot.files.some((file) => file[0].startsWith(`${
 for (const step of session.steps) if (!demo.previews?.[step.path]) fail(`no preview for ${step.path}; rerun make-demo-snapshot.mjs`);
 const callProblems = validateCalls(session);
 if (callProblems.length) fail(`session calls:\n  ${callProblems.join("\n  ")}`);
+const compareProblems = [
+  ...validateCompareSteps(compareSession, snapshot.files.map((file) => file[0])),
+  ...validateCalls(compareSession).map((problem) => `compare ${problem}`),
+];
+if (compareProblems.length) fail(`compare session does not fit the snapshot:\n  ${compareProblems.join("\n  ")}`);
 
 // The view must load nothing from the network: one inline module script, no external src/href.
 if (/<(?:script|link|img|iframe)\b[^>]*\b(?:src|href)=["']?(?:https?:)?\/\//i.test(ui)) fail("the UI bundle references an external resource");
@@ -111,7 +122,7 @@ const noClone = githubRepo ? `npx -y github:${githubRepo[1]}/${githubRepo[2]}#ma
 const copyCommand = npmPublished ? command : noClone ?? "";
 const description = npmPublished
   ? `Live demo: a scripted agent session replayed on a map of the ${source.repo} repository. Map your own project with one command: ${command}`
-  : `Live demo: a scripted agent session replayed on a map of the ${source.repo} repository, then its recap: what changed and what to check before you trust it.${noClone ? ` Recap your own agent's session with no clone: ${noClone}` : " Vibe Atlas 0.1.0 is not on npm yet."}`;
+  : `Live demo: a scripted agent session replayed on a map of the ${source.repo} repository, then its recap: what changed and what to check before you trust it, and a comparison with an earlier scripted attempt.${noClone ? ` Recap your own agent's session with no clone: ${noClone}` : " Vibe Atlas 0.1.0 is not on npm yet."}`;
 const ownRepo = npmPublished ? `Map and preview your own project:  ${command}` : noClone
   ? `Your own project, no clone (Node 20+):  ${noClone}   or clone ${repoUrl}`
   : repoUrl
@@ -122,10 +133,10 @@ const icon = `data:image/svg+xml,${encodeURIComponent(fs.readFileSync(files.icon
 // ---------------------------------------------------------------------------------------------
 // The recap of the replayed session, from the real recap code (see the module comment).
 
-/** The recap modules: imported as TypeScript under bun, bundled with the backend's esbuild under Node. */
+/** The recap and compare modules: imported as TypeScript under bun, bundled with the backend's esbuild under Node. */
 async function loadRecapCode() {
   const src = path.join(ROOT, "backend", "src");
-  const names = ["session-recap.ts", "session-review.ts", "recap-export.ts"];
+  const names = ["session-recap.ts", "session-review.ts", "recap-export.ts", "session-compare.ts", "command-changes.ts"];
   if (process.versions.bun) {
     const mods = await Promise.all(names.map((name) => import(pathToFileURL(path.join(src, name)).href)));
     return Object.assign({}, ...mods);
@@ -161,8 +172,15 @@ const recapCode = await loadRecapCode();
 const recapAt = Math.min(session.loopMs - 500, session.steps[session.steps.length - 1].at + 1500);
 // The folder the scripted agent works in, as its transcript records it: a bare `/<repo>`.
 const recapCwd = `/${snapshot.root}`;
-const recapStart = Number.isFinite(Date.parse(`${source.committed}T09:00:00Z`)) ? Date.parse(`${source.committed}T09:00:00Z`) : 0;
-const transcript = transcriptFromSession(session, { cwd: recapCwd, start: recapStart, id: "0c0de000-demo-4000-8000-000000000000" });
+// The scripted sessions ran on the day the snapshot was committed, at 09:00 local time (B, the one
+// the map replays) and 15 minutes earlier (A, the earlier attempt the compare panel sets beside
+// it). Local-time anchored so the comparison's clock times read the same wherever the page is built.
+const committedDay = /^(\d{4})-(\d{2})-(\d{2})$/.exec(source.committed ?? "");
+const recapStart = committedDay
+  ? new Date(Number(committedDay[1]), Number(committedDay[2]) - 1, Number(committedDay[3]), 9, 0, 0, 0).getTime()
+  : 0;
+const recapId = "0c0de000-demo-4000-8000-000000000000";
+const transcript = transcriptFromSession(session, { cwd: recapCwd, start: recapStart, id: recapId });
 const parsed = recapCode.parseClaudeTranscript(transcript, recapCwd);
 const recap = recapCode.buildRecap(parsed, [path.resolve(recapCwd)]);
 recap.review = recapCode.reviewOf(recap);
@@ -180,6 +198,28 @@ const checklistHtml = exportSection("h-review");
 if (!checklistHtml || recap.review.items.length === 0) fail("the recap of the demo session has no \"Before you trust it\" checklist");
 const flagsHtml = exportSection("h-flags");
 if (recap.edited.length === 0) fail("the recap of the demo session lists no edited file");
+
+// The comparison panel: the `compare_sessions` report (`compareSessionsText`, the text the tool
+// returns, every list cut at 25 items as the tool cuts it) for A (`compare.json`, an earlier
+// scripted attempt: its transcript id, folder and start as the tool would read them) and B (the
+// replayed session). The demo's folder is no git repository: as on any folder without git, files
+// changed by shell commands are "not counted".
+const compareSide = (sessionFile, id, start) => {
+  const text = transcriptFromSession(sessionFile, { cwd: recapCwd, start, id });
+  const sideParsed = recapCode.parseClaudeTranscript(text, recapCwd);
+  const sideRecap = recapCode.buildRecap(sideParsed, [path.resolve(recapCwd)]);
+  recapCode.noGitCommandChanges(sideRecap);
+  return recapCode.buildCompareSide(sideParsed, sideRecap, undefined, recapCwd);
+};
+const compare = recapCode.buildSessionsComparison(
+  recapCode.compareSides(
+    compareSide(compareSession, compareSession.id, recapStart - 15 * 60_000),
+    compareSide(session, recapId, recapStart),
+  ),
+);
+// `COMPARE_SESSIONS_MAX_ITEMS` in backend/src/server.ts.
+const compareText = recapCode.compareSessionsText(compare, snapshot.root, { maxItems: 25 });
+if (!compareText.startsWith(`Comparing A and B in ${snapshot.root}.`)) fail("the comparison of the demo sessions is empty");
 
 const plural = (n, one, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 const linesOf = (f) => `<span class="rc-add">+${f.added}</span> <span class="rc-del">\u2212${f.removed}</span>`;
@@ -251,6 +291,24 @@ const recapPanel = `
       <p class="rc-foot">On your own machine, after a session: <code>vibe-atlas recap</code> in the terminal,
         <code>recap --export recap.html</code> for this checklist as a page to share, <code>recap --markdown</code> for a pull request.
         ${repoUrl ? `<a href="${escapeHtml(repoUrl)}#what-a-recap-tells-you" rel="noopener">How the recap works</a>.` : ""}</p>
+    </div>
+  </aside>
+`;
+const comparePanel = `
+  <aside class="demo-recap demo-compare" id="demo-compare" role="region" aria-labelledby="demo-compare-title" hidden>
+    <div class="rc-head">
+      <span class="demo-tag">COMPARE</span>
+      <h2 id="demo-compare-title" tabindex="-1">Two sessions side by side, and where they overlap</h2>
+      <button type="button" class="rc-close" id="demo-compare-close" aria-label="Hide the comparison">\u00d7</button>
+    </div>
+    <div class="rc-body">
+      <p class="rc-lede">What the <code>compare_sessions</code> tool prints for two scripted sessions in
+        <code>${escapeHtml(snapshot.root)}</code>: <b>A</b>, an earlier attempt at the same task, and <b>B</b>, the session this page replays.
+        The real compare code, run when the page was built. The demo has no git folder, so files changed by shell commands are not counted.</p>
+      <pre class="rc-compare-text" id="demo-compare-text">${escapeHtml(compareText)}</pre>
+      <p class="rc-foot">On your own machine, with two real sessions: <code>vibe-atlas compare-sessions &lt;A&gt; &lt;B&gt;</code>,
+        or ask your agent with the <code>compare_sessions</code> tool.
+        ${repoUrl ? `<a href="${escapeHtml(repoUrl)}#compare-two-sessions-by-id-compare-sessions" rel="noopener">How comparing sessions works</a>.` : ""}</p>
     </div>
   </aside>
 `;
@@ -361,8 +419,17 @@ const head = `
     .demo-recap .rc-fail b { color: var(--danger); } .demo-recap .rc-pass b { color: var(--rc-ok); }
     .demo-recap .rc-foot { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; }
     .demo-recap .rc-foot a { color: inherit; text-underline-offset: 2px; }
-    @media (min-width: 900px) { body.recap-open .demo-pill { left: calc((100vw - 484px) / 2); width: min(680px, calc(100vw - 508px)); } }
-    @media (max-width: 899px) { body.recap-open .demo-pill { display: none; } }
+    /* The comparison panel prints the compare_sessions text as it comes (long path lines wrap). */
+    .demo-recap .rc-compare-text { margin: 10px 0 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--border);
+      border-radius: 8px; color: var(--text); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      white-space: pre-wrap; overflow-wrap: anywhere; }
+    @media (min-width: 900px) { body.recap-open .demo-pill, body.compare-open .demo-pill { left: calc((100vw - 484px) / 2); width: min(680px, calc(100vw - 508px)); } }
+    @media (max-width: 899px) { body.recap-open .demo-pill, body.compare-open .demo-pill { display: none; } }
+    /* On wide screens the report gets a wider panel, so a path under its label stays on one line. */
+    @media (min-width: 1100px) {
+      #demo-compare { width: min(560px, calc(100vw - 24px)); }
+      body.compare-open .demo-pill { left: calc((100vw - 584px) / 2); width: min(680px, calc(100vw - 608px)); }
+    }
     /* Phones: every control in the demo chrome is at least 44 px square (touch targets). */
     @media (max-width: 520px) {
       .demo-intro-close { width: 44px; height: 44px; margin: -8px -4px -8px 0; }
@@ -473,74 +540,92 @@ ${replaySource}
       document.getElementById("demo-pill").hidden = true;
       focusMap();
     });
-    // The recap of the replayed session: opens by itself once the first loop has played (unless
-    // the visitor closed it before, or ?recap=off), at once with ?recap=open, and from its buttons.
-    var recap = document.getElementById("demo-recap");
-    var recapButtons = [document.getElementById("demo-recap-open"), document.getElementById("demo-intro-recap")].filter(Boolean);
-    var recapOpener = null;
+    // The demo's two panels: the recap of the replayed session (opens by itself once the first loop
+    // has played, unless the visitor closed it before or ?recap=off; at once with ?recap=open) and
+    // the comparison with an earlier scripted attempt (?compare=open, or either of its buttons).
+    // One is open at a time. A button that opens a panel hands focus to its title; closing hands
+    // focus back to the button that opened it (or the box's first button when a link opened it)
+    // only when focus was in the panel or lost; closing with Escape from elsewhere leaves focus
+    // where the person is, and says it closed.
+    var panels = [
+      { key: "recap", el: document.getElementById("demo-recap"), title: "demo-recap-title", close: "demo-recap-close",
+        buttons: [document.getElementById("demo-recap-open"), document.getElementById("demo-intro-recap")].filter(Boolean),
+        opened: "The recap is open: what the agent changed and what to check before you trust it. Press Escape to close it.",
+        closed: "Recap closed.", opener: null },
+      { key: "compare", el: document.getElementById("demo-compare"), title: "demo-compare-title", close: "demo-compare-close",
+        buttons: [document.getElementById("demo-compare-open"), document.getElementById("demo-intro-compare")].filter(Boolean),
+        opened: "The comparison is open: two scripted sessions side by side. Press Escape to close it.",
+        closed: "Comparison closed.", opener: null },
+    ];
+    var recap = panels[0].el;
     var demoLive = document.getElementById("demo-live");
     function say(text) { if (demoLive) demoLive.textContent = text; }
-    function setRecap(open, how, opener) {
-      if (!recap) return;
-      if (open) recapOpener = opener || null;
-      recap.hidden = !open;
-      document.body.classList.toggle("recap-open", open);
-      recapButtons.forEach(function (b) { b.setAttribute("aria-expanded", open ? "true" : "false"); });
-      window.__atlasDemo.recap = open ? how : "closed";
+    function setPanel(p, open, how, opener) {
+      if (!p.el) return;
+      if (open) {
+        panels.forEach(function (other) { if (other !== p && other.el && !other.el.hidden) setPanel(other, false, "swap"); });
+        p.opener = opener || null;
+      } else {
+        p.opener = null;
+      }
+      p.el.hidden = !open;
+      document.body.classList.toggle(p.key + "-open", open);
+      p.buttons.forEach(function (b) { b.setAttribute("aria-expanded", open ? "true" : "false"); });
+      window.__atlasDemo[p.key] = open ? how : "closed";
     }
-    // Closes the recap. Focus goes back to the button that opened it (or the box's Recap button
-    // when the recap opened by itself or from a link) only when focus was in the recap or lost;
-    // closing with Escape from elsewhere leaves focus where the person is, and says it closed.
-    function closeRecap(how) {
-      if (!recap || recap.hidden) return;
+    function closePanel(p, how) {
+      if (!p.el || p.el.hidden) return;
       var active = document.activeElement;
-      var lost = !active || active === document.body || recap.contains(active);
-      var opener = recapOpener;
-      recapOpener = null;
-      setRecap(false, how);
-      if (!lost) { say("Recap closed."); return; }
-      var target = opener && opener.isConnected && opener.getClientRects().length > 0 ? opener : recapButtons[0];
+      var lost = !active || active === document.body || p.el.contains(active);
+      var opener = p.opener;
+      setPanel(p, false, how);
+      if (!lost) { say(p.closed); return; }
+      var target = opener && opener.isConnected && opener.getClientRects().length > 0 ? opener : p.buttons[0];
       if (target) target.focus();
     }
-    recapButtons.forEach(function (b) {
-      b.addEventListener("click", function () {
-        if (recap.hidden) {
-          setRecap(true, "button", b);
-          document.getElementById("demo-recap-title").focus();
-        } else {
-          closeRecap("button");
-        }
+    panels.forEach(function (p) {
+      p.buttons.forEach(function (b) {
+        b.addEventListener("click", function () {
+          if (p.el.hidden) {
+            setPanel(p, true, "button", b);
+            document.getElementById(p.title).focus();
+          } else {
+            closePanel(p, "button");
+          }
+        });
       });
+      var closeButton = document.getElementById(p.close);
+      if (closeButton) closeButton.addEventListener("click", function () {
+        closePanel(p, "button");
+        try { localStorage.setItem("atlas-demo-" + p.key, "closed"); } catch (e) {}
+      });
+      window.__atlasDemo[p.key] = "closed";
     });
-    var recapClose = document.getElementById("demo-recap-close");
-    if (recapClose) recapClose.addEventListener("click", function () {
-      closeRecap("button");
-      try { localStorage.setItem("atlas-demo-recap", "closed"); } catch (e) {}
-    });
-    // Escape closes the recap wherever focus is, and stops there: the map's own Escape (clear
+    // Escape closes the open panel wherever focus is, and stops there: the map's own Escape (clear
     // filters, deselect, zoom out) must not run too. An open dialog of the view (the settings
-    // popover or the file panel) sits on top of the recap, so Escape closes that first.
+    // popover or the file panel) sits on top of the panel, so Escape closes that first.
     document.addEventListener("keydown", function (e) {
-      if (e.key !== "Escape" || !recap || recap.hidden) return;
-      if (document.querySelector("#settings-popover:not([hidden]), #panel:not([hidden])")) return;
+      if (e.key !== "Escape") return;
+      var open = panels.filter(function (p) { return p.el && !p.el.hidden; })[0];
+      if (!open || document.querySelector("#settings-popover:not([hidden]), #panel:not([hidden])")) return;
       e.preventDefault();
       e.stopPropagation();
-      closeRecap("escape");
+      closePanel(open, "escape");
     }, true);
     var recapParam = params.get("recap");
+    var compareParam = params.get("compare");
     var recapClosed = false;
     try { recapClosed = localStorage.getItem("atlas-demo-recap") === "closed"; } catch (e) {}
-    var RECAP_OPENED = "The recap is open: what the agent changed and what to check before you trust it. Press Escape to close it.";
-    window.__atlasDemo.recap = "closed";
     window.__atlasDemo.recapAt = 0;
-    if (recapParam === "open" || recapParam === "1") { setRecap(true, "link"); say(RECAP_OPENED); }
-    else if (!off && recapParam !== "off" && !recapClosed) {
+    if (recapParam === "open" || recapParam === "1") { setPanel(panels[0], true, "link"); say(panels[0].opened); }
+    else if (!off && recapParam !== "off" && !recapClosed && !(compareParam === "open" || compareParam === "1")) {
       var wait = Math.max(0, RECAP_AT - (performance.now() - t0));
       window.__atlasDemo.recapAt = Date.now() + wait;
       setTimeout(function () {
-        if (recap && recap.hidden && window.__atlasDemo.recap === "closed") { setRecap(true, "auto"); say(RECAP_OPENED); }
+        if (recap && recap.hidden && panels[1].el.hidden && window.__atlasDemo.recap === "closed") { setPanel(panels[0], true, "auto"); say(panels[0].opened); }
       }, wait);
     }
+    if (compareParam === "open" || compareParam === "1") { setPanel(panels[1], true, "link"); say(panels[1].opened); }
     show(state().caption);
   });
 })();
@@ -567,7 +652,8 @@ const intro = `
       <p class="demo-intro-what">This is a scripted agent session on
         <a href="${escapeHtml(source.url)}" rel="noopener">${escapeHtml(source.repo)}</a>: files light up as the agent
         reads and edits them. Then <button type="button" class="demo-link" id="demo-intro-recap" aria-controls="demo-recap" aria-expanded="false">its recap</button>
-        says what changed and what to check before you trust it.<span class="demo-intro-tip"> Hover, click and zoom the map.</span></p>
+        says what changed and what to check before you trust it, and <button type="button" class="demo-link" id="demo-intro-compare" aria-controls="demo-compare" aria-expanded="false">a comparison</button>
+        sets it beside an earlier scripted attempt.<span class="demo-intro-tip"> Hover, click and zoom the map.</span></p>
       <p class="demo-intro-get">${getIt}</p>
     </div>
     <button type="button" class="demo-intro-close" id="demo-intro-close" aria-label="Hide this introduction">×</button>
@@ -581,6 +667,7 @@ const pill = `
       <span class="demo-tag">REPLAY</span>
       <span class="demo-caption" id="demo-caption" aria-live="off"></span>
       <button type="button" class="demo-recap-btn" id="demo-recap-open" aria-controls="demo-recap" aria-expanded="false">Recap</button>
+      <button type="button" class="demo-recap-btn" id="demo-compare-open" aria-controls="demo-compare" aria-expanded="false">Compare</button>
       <button type="button" class="demo-close" id="demo-close" aria-label="Hide this box">×</button>
     </div>
     <div class="demo-row">
@@ -603,7 +690,7 @@ html = html.replace(/<title>Vibe Atlas<\/title>/, () => `<title>${escapeHtml(tit
 if ((html.match(/<body>/g) ?? []).length !== 1) fail("expected the UI bundle to have one <body>");
 html = html.replace("<body>", () => `<body>${intro}`);
 if (!html.includes("</body>")) fail("the UI bundle has no </body>");
-html = html.replace(/<\/body>(?![\s\S]*<\/body>)/, () => `${recapPanel}${pill}</body>`);
+html = html.replace(/<\/body>(?![\s\S]*<\/body>)/, () => `${recapPanel}${comparePanel}${pill}</body>`);
 
 const csp = [
   "default-src 'none'",
@@ -631,5 +718,6 @@ const kb = (bytes) => `${(bytes / 1024).toFixed(1)} KB`;
 console.log(
   `web demo: ${path.relative(ROOT, out) || out}/index.html ${kb(Buffer.byteLength(html))} ` +
     `(${source.repo}@${shortCommit}, ${snapshot.files.length} files, ${session.steps.length} steps over ${session.loopMs / 1000} s; ` +
-    `recap: ${recap.edited.length} files edited, ${recap.review.items.length} checklist items, ${recapCode.reviewCounts(recap.review)})`,
+    `recap: ${recap.edited.length} files edited, ${recap.review.items.length} checklist items, ${recapCode.reviewCounts(recap.review)}; ` +
+    `compare: A edited ${compare.a.edited.length} files, B edited ${compare.b.edited.length}, ${compare.overlaps.filesEdited.length} in both)`,
 );

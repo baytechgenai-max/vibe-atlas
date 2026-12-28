@@ -36,6 +36,15 @@
   opens by itself after the first loop, from the Recap buttons, or at once with `?recap=open`;
   opening by itself or from a link and closing from elsewhere are announced in `#demo-live`, and
   Escape closes it from anywhere (after any open view dialog).
+  The comparison panel (`#demo-compare`, opened from the Compare buttons of the replay box and the
+  intro, or at once with `?compare=open`; it never opens by itself, and one panel is open at a
+  time) prints what the `compare_sessions` tool prints for the replayed session (B) and an earlier
+  scripted attempt in `web-demo/compare.json` (A, not replayed on the map): both steps' `call`s
+  are written as Claude Code transcripts and the real compare code
+  (`backend/src/session-compare.ts`) runs on them at build time, the text cut at 25 items as the
+  tool cuts it. The demo folder is no git repository, so files changed by commands are "not
+  counted", as on any folder without git. The session's clock times read 09:00 and 08:45 local on
+  the snapshot's commit day, so the printed text is the same wherever the page is built.
   `node infra/scripts/build-web-demo.mjs` writes `web-demo/dist/` (`index.html`, `_headers`) and fails on
   any absolute local path (`web-demo/leaks.mjs`), an external resource, or a session that does not fit
   the snapshot; `backend/tests/web-demo.test.ts` pins all of it. Deploy the folder to Cloudflare Pages as is.
@@ -44,17 +53,20 @@
   `root` set to the bare name and the first lines of each file the session touches.
 - `scripts/web-demo-check.mjs (--serve infra/web-demo/dist | --url <deployed url>)`: starts its own
   headless Chrome and checks the demo: the map draws, the replay reaches the map and moves on, the
-  caption follows, a file's embedded preview opens, no console error or CSP violation; saves a
-  screenshot (`--shot`).
+  caption follows, a file's embedded preview opens, the recap and the comparison panels open,
+  swap and close on Escape, no console error or CSP violation; saves screenshots (`--shot`,
+  `-recap.png`, `-compare.png`).
 - `scripts/web-demo-a11y.mjs --serve infra/web-demo/dist [--cdp port]`: accessibility and keyboard
   QA of the built demo (starts its own headless Chrome; `CHROME` overrides the binary). axe-core
   (WCAG 2.0/2.1/2.2 A+AA and best practices) in light, dark and on a 390×844 phone; heading order
-  (h1, the recap's h2, then h3 sections only); the tab order with a visible focus ring on every
-  stop; Escape closing the settings dialog, the details dialog (before an active filter) and the
-  recap (after any view dialog on top of it), with focus returned to the opener; roles and labels
-  for the legend/filter bar, language chips, map, list, dialogs and recap; live-region
-  announcements (map, language filter, recap opening/closing); the search placeholder and theme
-  colours at 4.5:1 in light and dark; no console error or exception.
+  (h1, the recap's h2, then h3 sections only; the comparison's h2); the tab order with a visible
+  focus ring on every stop; Escape closing the settings dialog, the details dialog (before an
+  active filter), the recap and the comparison (after any view dialog on top of them), with focus
+  returned to the opener, one panel at a time; roles and labels for the legend/filter bar,
+  language chips, map, list, dialogs, recap and comparison; live-region announcements (map,
+  language filter, panels opening from a link or closing from elsewhere); the search placeholder
+  and theme colours at 4.5:1 in light and dark, and the comparison's report text; no console
+  error or exception.
 - `scripts/ui-check.mjs`: drives the map in headless Chrome over the DevTools protocol. Start the
   page with `vibe-atlas open <dir>`, launch Chrome with `--remote-debugging-port=9333`, then run
   `node infra/scripts/ui-check.mjs "<the printed link>"`. It hovers, clicks, filters, zooms, and

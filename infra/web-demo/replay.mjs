@@ -47,6 +47,27 @@ export function validateSession(session, filePaths) {
 }
 
 /**
+ * Checks the compare panel's session (an earlier scripted attempt: never replayed on the map,
+ * only set beside the replayed one): an id, and steps in time order, each on a file in the
+ * snapshot. Its steps' `call`s are checked by `validateCalls` (transcript.mjs) as the replayed
+ * session's are. Returns a list of problems (empty when the session is fine).
+ */
+export function validateCompareSteps(session, filePaths) {
+  const problems = [];
+  const known = new Set(filePaths);
+  if (!session || !Array.isArray(session.steps) || session.steps.length === 0) return ["compare session has no steps"];
+  if (typeof session.id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9-]{7,63}$/.test(session.id)) problems.push("compare session id must be a session id (8+ letters, digits and dashes)");
+  let last = -1;
+  for (const [i, step] of session.steps.entries()) {
+    if (!(typeof step.at === "number" && step.at >= 0)) problems.push(`compare step ${i}: bad time`);
+    if (step.at < last) problems.push(`compare step ${i}: steps must be in time order`);
+    last = step.at;
+    if (!known.has(step.path)) problems.push(`compare step ${i}: ${step.path} is not in the snapshot`);
+  }
+  return problems;
+}
+
+/**
  * The highlights and the caption at `elapsedMs` since the replay started. `startedAt` is the
  * wall-clock time (Unix ms) of the replay's start; each highlight's `at` is the wall-clock time
  * its step fired, so a new loop always carries newer timestamps (the view's poller treats a
