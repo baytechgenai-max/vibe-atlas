@@ -538,6 +538,38 @@ describe.skipIf(!fs.existsSync(UI))("built page (needs `bun run build`)", () => 
     expect(html).toContain(`<span class="demo-step-label" id="demo-step-label" aria-live="off" title="Moment 1 of ${moments.length} · 0:00.3 · ${idle}">Moment 1 of ${moments.length} · 0:00.3 · ${idle}</span>`);
   });
 
+  test("the stepper's moments, labels and deep-link guards hold for every moment", () => {
+    const html = fs.readFileSync(path.join(out, "index.html"), "utf8");
+    const moments = replay.momentsOf(session);
+    expect(moments.length).toBe(12);
+    // Every moment has a label "Moment N of 12 · m:ss.t · caption" and live wording "moment N of 12,
+    // m:ss.t: caption." with whitespace collapsed and no doubled full stop.
+    for (const [i, m] of moments.entries()) {
+      const caption = String(m.caption ?? "").replace(/\s+/g, " ").trim();
+      expect(caption.length, `moment ${i + 1}`).toBeGreaterThan(0);
+      const tenths = Math.round(m.at / 100);
+      const clock = `${Math.floor(tenths / 600)}:${String(Math.floor(tenths / 10) % 60).padStart(2, "0")}.${tenths % 10}`;
+      expect(clock, `moment ${i + 1} clock`).toMatch(/^\d+:\d\d\.\d$/);
+      const words = caption.replace(/\.+$/, "");
+      expect(`Moment ${i + 1} of ${moments.length} · ${clock} · ${caption}`).not.toMatch(/\s{2,}|·\s*·/);
+      expect(`Paused at moment ${i + 1} of ${moments.length}, ${clock}: ${words}.`).not.toMatch(/\s{2,}|\.\.$/);
+    }
+    // The ends stop through aria-disabled (not the disabled attribute: the button stays focusable) and
+    // only while paused, so a visitor watching the end of a live loop can still press Next.
+    expect(html).toContain('if (stepPrev) stepPrev.setAttribute("aria-disabled", paused && i <= 0 ? "true" : "false");');
+    expect(html).toContain('if (stepNext) stepNext.setAttribute("aria-disabled", paused && i >= moments.length - 1 ? "true" : "false");');
+    expect(html).not.toMatch(/<button[^>]*\sdisabled(?=[\s>])/);
+    expect(html).not.toMatch(/step(Prev|Next)\.disabled\s*=/);
+    // A modified arrow (Alt+ArrowLeft is the view's "go up a folder") is left to the view.
+    expect(html).toContain('if (e.altKey || e.ctrlKey || e.metaKey) return;');
+    // ?moment=N accepts only a whole number within the moments: 0, 99, abc and 1.5 are ignored.
+    expect(html).toContain('if (!off && stepper && momentParam !== null && /^\\d+$/.test(momentParam)) {');
+    expect(html).toContain("if (wanted >= 1 && wanted <= moments.length) stepToMoment(wanted - 1);");
+    // ?replay=off hides the stepper even though .demo-row is flex.
+    expect(html).toContain(".demo-row.demo-steps[hidden] { display: none; }");
+    for (const id of ["demo-step-prev", "demo-step-play", "demo-step-next"]) expect(html).toContain(`<button type="button" class="demo-step-btn" id="${id}"`);
+  });
+
   test("shows the comparison of the replayed session with an earlier attempt: the very text compare_sessions prints", () => {
     const html = fs.readFileSync(path.join(out, "index.html"), "utf8");
     const panel = /<aside class="demo-recap demo-compare" id="demo-compare"[^>]*>[\s\S]*?<\/aside>/.exec(html)?.[0] ?? "";
@@ -560,6 +592,13 @@ describe.skipIf(!fs.existsSync(UI))("built page (needs `bun run build`)", () => 
     expect(html).toContain('if (compareParam === "open" || compareParam === "1") { setPanel(panels[1], true, "link"); say(panels[1].opened); }');
     // One panel at a time, and the comparison only from its buttons or the link (it never opens by itself).
     expect(html).toContain('if (other !== p && other.el && !other.el.hidden) setPanel(other, false, "swap");');
+    // Its buttons toggle it: the first press opens it and moves focus to its title, the second closes
+    // it; closing returns focus to the button that opened it, unless focus was somewhere else
+    // (Escape from the search box keeps focus there) and only says it closed.
+    expect(html).toMatch(/if \(p\.el\.hidden\) \{\s*\n\s*setPanel\(p, true, "button", b\);\s*\n\s*document\.getElementById\(p\.title\)\.focus\(\);\s*\n\s*\} else \{\s*\n\s*closePanel\(p, "button"\);\s*\n\s*\}/);
+    expect(html).toContain('var lost = !active || active === document.body || p.el.contains(active);');
+    expect(html).toContain("if (!lost) { say(p.closed); return; }");
+    expect(html).toContain('var target = opener && opener.isConnected && opener.getClientRects().length > 0 ? opener : p.buttons[0];');
     // Its title is the only heading: an h2 under the view's h1 (like the recap's).
     expect([...panel.matchAll(/<h([1-6])\b/g)].map((match) => Number(match[1]))).toEqual([2]);
     expect(leaks.findLocalPaths(panel, [ROOT, os.homedir()])).toEqual([]);
