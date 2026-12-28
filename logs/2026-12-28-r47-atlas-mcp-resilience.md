@@ -175,6 +175,14 @@ path / 404).
   recap 11.8 s from an empty npm cache, installed 6 files / 4.8 MB, `open` link in 1.5 s, the
   short-hash spec installs in 7.6 s.
 
+After merging `main` (`85a8ea2`, the web demo showing `compare_sessions`) into the branch (merge
+commit `707b814`), the same gates were re-run on the merged tree: typecheck clean; build ok (UI
+343.84 kB / 98.46 kB gzip, `ui://` 335.8 KB, `dist/index.js` 3.84 MB); backend **2,400 pass / 1
+skip / 0 fail** across 127 files (2,401 tests, 35,765 `expect()` calls, 126.35 s; the 6 new demo
+tests included); `pack-check.mjs` **21/21**; `git-install-check.mjs` **all checks passed** (first
+recap 8.5 s from an empty npm cache, 6 files / 4.8 MB, `open` 1.5 s, short-hash spec 7.8 s). The
+only merge conflict was in `STATUS.md` (both round-47 entries kept; `README.md` auto-merged).
+
 ## Limits
 
 - No new tool; tool count stays 18 (16 with `--no-app-tools`); pack-check unchanged.
