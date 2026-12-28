@@ -171,8 +171,9 @@ path / 404).
   `tests/mcp-resilience.test.ts` 23/23. No load-induced timeout needed a re-run.
 - `node infra/scripts/pack-check.mjs`: **21/21** (server tarball 935 KB, 5 files; plugin 9.0 KB,
   8 files; 18 tools listed, 16 without the view tools).
-- `node infra/scripts/git-install-check.mjs`: recorded in the follow-up docs commit (it installs
-  the commit, so it runs after the commit exists).
+- `node infra/scripts/git-install-check.mjs` (on commit `746ccc0`): **all checks passed** — first
+  recap 11.8 s from an empty npm cache, installed 6 files / 4.8 MB, `open` link in 1.5 s, the
+  short-hash spec installs in 7.6 s.
 
 ## Limits
 
