@@ -28,7 +28,9 @@
  *   vibe-atlas heatmap [dir]   when your agents work: sessions by weekday and hour over a period (--days, --agent, --json)
  *   vibe-atlas compare <A> <B> compare two sessions of a folder side by side (--folder, --json)
  *   vibe-atlas compare-sessions <A> <B>  compare two sessions side by side by id, anywhere on this
- *                              machine, and where they overlap (--folder, --json)
+ *                              machine, and where they overlap (--folder, --json, --md, --html)
+ *   vibe-atlas import <file.json>  read a saved JSON export back (a session comparison or an
+ *                              export document) and write it again as Markdown or one HTML file
  *   vibe-atlas compare-folders <A> <B>  compare two folders' agent activity side by side (--days, --json)
  *   vibe-atlas compare-agents <A> <B> [folder]  compare two agents' activity side by side in a folder (--days, --json)
  *   vibe-atlas agent-report <agent> [folder]  one agent's habits: sessions, active days, prompts, top
@@ -77,7 +79,8 @@ import { buildOverlaps, DEFAULT_OVERLAPS_DAYS, DEFAULT_MIN_AGENTS, overlapsText 
 import { buildCompareFolders, compareFoldersText, DEFAULT_COMPARE_FOLDERS_DAYS, expandFolderInput } from "./activity-compare-folders.ts";
 import { buildCompareAgents, compareAgentsText, DEFAULT_COMPARE_AGENTS_DAYS, resolveAgentName, resolveReportAgent } from "./activity-compare-agents.ts";
 import { buildAgentReport, agentReportText } from "./activity-agent-report.ts";
-import { buildSessionsComparison, compareSessionsText, compareSides, compareText, isSessionPath, loadCandidateSide, loadCompareSide, pickSessionById, type CompareResult, type CompareSide, type SessionCandidate } from "./session-compare.ts";
+import { buildSessionsComparison, compareHtml, compareMarkdown, compareSessionsText, compareSides, compareText, isSessionPath, loadCandidateSide, loadCompareSide, pickSessionById, type CompareResult, type CompareSide, type SessionCandidate } from "./session-compare.ts";
+import { importHtml, importMarkdown, importWhat, parseAtlasExport } from "./export-import.ts";
 import { agentsText, buildAgentsReport } from "./agent-list.ts";
 import { DEFAULT_PROJECTS_DAYS, DEFAULT_PROJECTS_LIMIT, machineSessions, projectsForMachine, projectsText } from "./activity-projects.ts";
 import { buildDoctorReport, doctorText, showHome } from "./doctor.ts";
@@ -228,6 +231,40 @@ async function main(): Promise<void> {
     return;
   }
 
+  // `import <file.json>` reads one saved JSON export only: no scan, no git, no transcripts, no map.
+  // The object read back is the one the export wrote; the page is rendered from it, not re-planned.
+  if (args.command === "import") {
+    const home = os.homedir();
+    const source = path.resolve(expandFolderInput(args.importFile!, home));
+    const stat = await fs.stat(source).catch(() => null);
+    if (!stat) throw new Error(`Import file not found: ${showHome(source, home)}. Check the path in vibe-atlas import <file.json>.`);
+    if (!stat.isFile()) throw new Error(`Not a file: ${showHome(source, home)}. Give a Vibe Atlas JSON export: the output of vibe-atlas compare-sessions <A> <B> --json or vibe-atlas export --json.`);
+    let imported;
+    try {
+      imported = parseAtlasExport(await fs.readFile(source, "utf8"));
+    } catch (error) {
+      throw new Error(`${showHome(source, home)}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (args.json) {
+      process.stdout.write(`${JSON.stringify(imported.doc)}\n`);
+      return;
+    }
+    const what = importWhat(imported);
+    const file = args.htmlFile ?? args.mdFile;
+    if (file === undefined) {
+      process.stdout.write(importMarkdown(imported, { version: VERSION, home }));
+      return;
+    }
+    const target = path.resolve(file);
+    const html = args.htmlFile !== undefined;
+    const body = html ? importHtml(imported, { version: VERSION, home }) : importMarkdown(imported, { version: VERSION, home });
+    await fs.writeFile(target, body);
+    const kind = html ? "one self-contained HTML file (inline CSS, no scripts, loads nothing)" : "Markdown";
+    const privacy = imported.kind === "comparison" ? "Paths, counts and masked commands only; secrets masked." : "Paths, counts, flags and times only; secrets masked.";
+    process.stdout.write(`Wrote ${target} (${Math.max(1, Math.round(body.length / 1024))} KB): ${what} from ${showHome(source, home)} as ${kind}. ${privacy}\n`);
+    return;
+  }
+
   // `agents` reads session folders and setup's config files only: no scan, no git, no map.
   if (args.command === "agents") {
     const report = await buildAgentsReport();
@@ -280,9 +317,21 @@ async function main(): Promise<void> {
     const home = os.homedir();
     const [refA, refB] = args.compareSessions!;
     // The session's folder goes through `scrub` when shown: the home folder is written `~`.
-    const finish = (compared: CompareResult, folderName?: string): void => {
+    const finish = async (compared: CompareResult, folderName?: string): Promise<void> => {
       const shown = (side: CompareSide): CompareSide => ({ ...side, folder: side.folder ? scrub(side.folder, home) : side.folder });
       const result = buildSessionsComparison({ ...compared, a: shown(compared.a), b: shown(compared.b) });
+      const file = args.htmlFile ?? args.mdFile;
+      if (file !== undefined) {
+        // The document is rendered from the same object --json prints (already scrubbed), so an
+        // `import` of the JSON gives back the same page.
+        const target = path.resolve(file);
+        const html = args.htmlFile !== undefined;
+        const body = html ? compareHtml(result, { version: VERSION, home }) : compareMarkdown(result, { version: VERSION, home });
+        await fs.writeFile(target, body);
+        const kind = html ? "one self-contained HTML file (inline CSS, no scripts, loads nothing)" : "Markdown";
+        process.stdout.write(`Wrote ${target} (${Math.max(1, Math.round(body.length / 1024))} KB): the session comparison as ${kind}. Paths, counts and masked commands only; secrets masked; the home folder written ~.\n`);
+        return;
+      }
       process.stdout.write(args.json ? `${JSON.stringify(result)}\n` : `${compareSessionsText(result, folderName)}\n`);
     };
     const load = loadCandidateSide;
@@ -312,7 +361,7 @@ async function main(): Promise<void> {
       const pickedB = await pickSession(found, refB, base, undefined, AGENT_LABELS.auto);
       const a = await load({ session: pickedA, root: base });
       const b = await load({ session: pickedB, root: base });
-      finish(compareSides(a, b), path.basename(base));
+      await finish(compareSides(a, b), path.basename(base));
       return;
     }
     // Every folder on this machine: ids, or id prefixes of 4+ characters (no numbers or paths).
@@ -327,7 +376,7 @@ async function main(): Promise<void> {
     const pickedB = pick(refB, "B");
     const a = await load(pickedA);
     const b = await load(pickedB);
-    finish(compareSides(a, b));
+    await finish(compareSides(a, b));
     return;
   }
 

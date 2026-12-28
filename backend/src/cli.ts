@@ -4,7 +4,7 @@
 import { parseSince } from "./session-recap.ts";
 
 export interface CliOptions {
-  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "heatmap" | "files" | "file-history" | "commands" | "overlaps" | "export" | "digest" | "report" | "weekly" | "compare" | "compare-sessions" | "compare-folders" | "compare-agents" | "agent-report" | "agents" | "projects" | "doctor" | "setup";
+  command: "serve" | "scan" | "open" | "recap" | "sessions" | "timeline" | "search" | "stats" | "heatmap" | "files" | "file-history" | "commands" | "overlaps" | "export" | "digest" | "report" | "weekly" | "compare" | "compare-sessions" | "compare-folders" | "compare-agents" | "agent-report" | "agents" | "projects" | "doctor" | "setup" | "import";
   /** `recap`: which session (`latest`, its number in `sessions`, an id or id prefix, or a transcript path). `export`: the same, or undefined for the folder's activity overview. */
   session?: string;
   /** `compare <A> <B>`: the two sessions to compare (numbers from `sessions`, ids, id prefixes or transcript paths). */
@@ -27,10 +27,12 @@ export interface CliOptions {
   all?: boolean;
   /** `recap --export <file>`: also write the recap as one self-contained HTML file (`.md`: GitHub Markdown). */
   exportFile?: string;
-  /** `export --html <file>` / `digest --html <file>` / `report --html <file>` / `search --html <file>` / `timeline --html <file>` / `weekly --html <file>`: write the document as one self-contained HTML file (inline CSS, no scripts, loads nothing). */
+  /** `export --html <file>` / `digest --html <file>` / `report --html <file>` / `search --html <file>` / `timeline --html <file>` / `weekly --html <file>` / `compare-sessions --html <file>` / `import --html <file>`: write the document as one self-contained HTML file (inline CSS, no scripts, loads nothing). */
   htmlFile?: string;
-  /** `export --md <file>` / `digest --md <file>` / `report --md <file>` / `search --md <file>` / `timeline --md <file>` / `weekly --md <file>`: write the document as Markdown (for export and report, Markdown to stdout is the default). */
+  /** `export --md <file>` / `digest --md <file>` / `report --md <file>` / `search --md <file>` / `timeline --md <file>` / `weekly --md <file>` / `compare-sessions --md <file>` / `import --md <file>`: write the document as Markdown (for export, compare-sessions and import, Markdown to stdout is the default). */
   mdFile?: string;
+  /** `import <file.json>`: a saved JSON export to read back — a session comparison (`compare-sessions --json`, `compare --json`) or an export document (`export --json`) — and write again as Markdown or HTML. */
+  importFile?: string;
   /** `recap --markdown`: print the review as GitHub Markdown (for a pull request) instead of the text recap. */
   markdown?: boolean;
   /** `sessions --prompts`: show each session's first prompt (masked, shortened). Off by default. */
@@ -245,9 +247,22 @@ Usage:
                                   prefixes of 4+ characters); sessions from different agents or
                                   folders can be compared. With --folder, sessions come from
                                   that folder and numbers from 'vibe-atlas sessions' and paths
-                                  work as in compare. An unknown id is an error; the same id
+                                  work as in compare. --md <file> writes the comparison as
+                                  Markdown and --html <file> as one self-contained HTML file
+                                  (inline CSS, no scripts, loads nothing); both render the same
+                                  object --json prints. An unknown id is an error; the same id
                                   twice shows no differences. Paths, counts and masked commands
                                   only; never prompt text or outputs
+  vibe-atlas import <file.json> [--md <file>|--html <file>] [--json]
+                                  read a saved JSON export back — a session comparison
+                                  (compare-sessions --json or compare --json) or an export
+                                  document (export --json, one session or the folder's activity
+                                  overview) — check it, and write it again as Markdown (printed
+                                  by default, or --md <file>) or as one self-contained HTML file
+                                  (--html <file>); --json prints the checked JSON again. It
+                                  renders from the same object the export wrote, so the page
+                                  holds exactly what the JSON holds; nothing is re-read from
+                                  the machine. A bad file is an error naming the field
   vibe-atlas compare-folders <A> <B> [--days N] [--json]
                                   compare two folders' agent activity side by side over a period
                                   (default the last 30 days): for each folder its sessions,
@@ -633,7 +648,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--md": {
         const value = argv[++i];
         const command = positional[0] ?? argv[0];
-        const example = command === "digest" ? "digest" : command === "report" ? "report" : command === "search" ? "search" : command === "timeline" ? "timeline" : command === "weekly" ? "weekly" : "export";
+        const example = command === "digest" ? "digest" : command === "report" ? "report" : command === "search" ? "search" : command === "timeline" ? "timeline" : command === "weekly" ? "weekly" : command === "compare-sessions" ? "compare-sessions" : command === "import" ? "import" : "export";
         if (!value || value.startsWith("--")) throw new UsageError(`${arg} needs a file name, such as ${example}.${arg === "--html" ? "html" : "md"}.`);
         if (arg === "--html") options.htmlFile = value;
         else options.mdFile = value;
@@ -857,6 +872,13 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     if (rest.length > 2) throw new UsageError(`unexpected argument ${rest[2]}.`);
     if (rest[0]!.trim() === "" || rest[1]!.trim() === "") throw new UsageError("compare-sessions needs two sessions: vibe-atlas compare-sessions <A> <B> [--folder <dir>] [--json].");
     options.compareSessions = [rest[0]!, rest[1]!];
+  } else if (command === "import") {
+    // `import <file.json> [--md <file>|--html <file>] [--json]`: a saved JSON export, rendered again.
+    options.command = command;
+    const rest = positional.slice(1);
+    if (rest.length === 0 || rest[0]!.trim() === "") throw new UsageError("import needs a JSON file: vibe-atlas import <file.json> [--md <file>] [--html <file>] [--json].");
+    if (rest.length > 1) throw new UsageError(`unexpected argument ${rest[1]}.`);
+    options.importFile = rest[0]!;
   } else if (command === "compare-folders") {
     options.command = command;
     const rest = positional.slice(1);
@@ -911,8 +933,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   } else if ((options.session !== undefined || options.git || options.exportFile !== undefined || options.markdown) && options.command !== "recap") {
     throw new UsageError("--session, --git, --since, --base, --head, --export and --markdown apply only to recap.");
   }
-  if ((options.htmlFile !== undefined || options.mdFile !== undefined) && options.command !== "export" && options.command !== "digest" && options.command !== "report" && options.command !== "search" && options.command !== "timeline" && options.command !== "weekly") {
-    throw new UsageError("--html and --md apply only to export, digest, report, search, timeline and weekly.");
+  if ((options.htmlFile !== undefined || options.mdFile !== undefined) && options.command !== "export" && options.command !== "digest" && options.command !== "report" && options.command !== "search" && options.command !== "timeline" && options.command !== "weekly" && options.command !== "compare-sessions" && options.command !== "import") {
+    throw new UsageError("--html and --md apply only to export, digest, report, search, timeline, weekly, compare-sessions and import.");
   }
   if (options.htmlFile !== undefined && options.mdFile !== undefined) throw new UsageError("give one of --html and --md, once.");
   // `export --json` still prints the document after writing the file; the digest's, the
@@ -931,6 +953,12 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   }
   if (options.command === "weekly" && options.json && (options.htmlFile !== undefined || options.mdFile !== undefined)) {
     throw new UsageError("--json, --html and --md each write the weekly summary; use one.");
+  }
+  if (options.command === "compare-sessions" && options.json && (options.htmlFile !== undefined || options.mdFile !== undefined)) {
+    throw new UsageError("--json, --html and --md each write the comparison; use one.");
+  }
+  if (options.command === "import" && options.json && (options.htmlFile !== undefined || options.mdFile !== undefined)) {
+    throw new UsageError("--json, --html and --md each write the imported document; use one.");
   }
   if (options.head !== undefined && options.base === undefined) throw new UsageError("--head needs --base: the pull request's commits are base..head.");
   if (options.base !== undefined && options.since !== undefined) throw new UsageError("--base reads a range of commits and --since a time window; use one.");

@@ -478,7 +478,7 @@ describe("agent-report: CLI", () => {
     expect(() => parseArgs(["agent-report", "claude-code", "--folder", "."], {})).toThrow("--folder applies only to search, export, compare, compare-sessions, compare-folders and file-history (name the folder with --folder <dir>).");
     expect(() => parseArgs(["agent-report", "claude-code", "--min-agents", "2"], {})).toThrow("--min-agents applies only to overlaps.");
     expect(() => parseArgs(["agent-report", "claude-code", "--open"], {})).toThrow("--open applies only to recap and sessions.");
-    expect(() => parseArgs(["agent-report", "claude-code", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest, report, search, timeline and weekly.");
+    expect(() => parseArgs(["agent-report", "claude-code", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest, report, search, timeline, weekly, compare-sessions and import.");
     expect(() => parseArgs(["agent-report", "claude-code", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
     expect(() => parseArgs(["agents", "--limit", "5"], {})).toThrow("--limit applies only to sessions, search, files, commands, projects and agent-report.");
     expect(HELP).toContain("vibe-atlas agent-report <agent> [folder] [--days N] [--limit N] [--json]");

@@ -358,6 +358,9 @@ node <clone>/backend/dist/index.js export latest --html recap.html   # one sessi
 node <clone>/backend/dist/index.js export --folder . --html digest.html   # the folder's activity overview
 node <clone>/backend/dist/index.js compare 1 2 --folder .   # two sessions side by side, and what differs
 node <clone>/backend/dist/index.js compare-sessions aaaa1111 bbbb2222   # two sessions by id, anywhere on this machine, and where they overlap
+node <clone>/backend/dist/index.js compare-sessions aaaa1111 bbbb2222 --html compare.html   # the comparison as one self-contained page to share
+node <clone>/backend/dist/index.js compare-sessions aaaa1111 bbbb2222 --json > compare.json   # the same object, saved
+node <clone>/backend/dist/index.js import compare.json --md compare.md   # a saved JSON export rendered again as Markdown (or --html)
 node <clone>/backend/dist/index.js agents                   # which agents are on this machine, and how much each has
 node <clone>/backend/dist/index.js doctor                   # is my setup healthy? config, entries, paths and data folder
 node <clone>/backend/dist/index.js files . --days 7         # the files agents edited most across sessions
@@ -448,6 +451,15 @@ commands changed (from git), flags worth a look, and a title.
   Markdown with `--md <file>` or plain stdout; with no session, `vibe-atlas export --folder .`
   writes the folder's activity overview (sessions, agents, files edited, hotspots). `--json`
   prints the same data. [Below](#export-a-recap-or-a-folder-digest-export).
+- **Compare two sessions and share it:** `vibe-atlas compare-sessions aaaa1111 bbbb2222 --md
+  compare.md` or `--html compare.html` writes the side-by-side comparison, the differences and
+  where the two overlap as Markdown or one self-contained page (no scripts, loads nothing);
+  both render the same object `--json` prints. [Below](#compare-two-sessions-by-id-compare-sessions).
+- **Import a saved JSON export:** `vibe-atlas import compare.json --html compare.html` (or
+  `--md`, or Markdown on stdout) reads a saved `--json` export back — a session comparison or
+  an `export` document, one session or the folder overview — checks it, and writes it again as
+  Markdown or one HTML page; the page holds exactly what the JSON holds, and nothing is re-read
+  from the machine. [Below](#import-a-saved-json-export-import).
 - **Which agents do I have on this machine?** `vibe-atlas agents` lists every agent Vibe Atlas
   reads, in a fixed order, with how many sessions it recorded in any folder on this machine, the
   newest session's time (or `none`) and whether `setup --write` has a `vibe-atlas` config entry
@@ -723,6 +735,9 @@ sessions, ms }`, each session `{ id, agent, start, end, title, action, edits?, a
 created?, deleted?, lastEdited?, files, prompts }`, oldest first.
 
 ### Export a recap or a folder digest (`export`)
+
+_A JSON document saved with `--json` can be rendered again later with
+[`vibe-atlas import`](#import-a-saved-json-export-import)._
 
 `export` writes one file you can open: with a session (`latest`, a number from `sessions`, or an
 id prefix) that session's recap, the same content `recap` and `session_recap` give; with no
@@ -1554,6 +1569,66 @@ commands  not counted` and a `byCommandsNote`. With `--folder`, unknown ids and 
 numbers fail as in `compare` (`No session matches "<id>"`, `there is no #<n>`); a subfolder uses
 the nearest folder above with sessions. Privacy is the same: paths, counts and masked commands
 only, the home folder written `~`; never prompt text, tool outputs or file contents.
+
+`--md <file>` writes the same comparison as Markdown and `--html <file>` as one self-contained
+page to share (inline CSS allowed by hash in a `Content-Security-Policy`, no scripts, links or
+images; every value escaped; print-friendly). Both are rendered from the same object `--json`
+prints — the one the command already built — not from the sessions again: the title (`Comparing
+A and B`), a section for A and for B (title, folder, time, prompt count, files edited, files
+changed by commands, commands run, risky commands as code with their reason), the differences
+(files, files changed by commands and commands only in A, only in B and in both; prompt counts;
+whether one continues the other; `No differences: ...` when identical), the overlaps (files
+edited in both, files changed by commands in both, commands in both, the time both were
+running), the notes the text prints and a footer (`Made with vibe-atlas compare-sessions
+<version> on <date>`, plus `This file loads nothing and runs no scripts.` in HTML). Every path,
+title, folder and command passes `scrub` again (secrets masked, the home folder written `~`).
+`--html` and `--md` write a `Wrote <file> (... KB)` note and cannot be combined with `--json`
+(`--json, --html and --md each write the comparison; use one.`). A `compare` result (no
+overlaps) renders without the Overlaps section.
+
+```sh
+node <clone>/backend/dist/index.js compare-sessions aaaa1111 bbbb2222 --md compare.md
+node <clone>/backend/dist/index.js compare-sessions aaaa1111 bbbb2222 --html compare.html
+node <clone>/backend/dist/index.js compare-sessions aaaa1111 bbbb2222 --json > compare.json   # then: import compare.json --html compare.html
+```
+
+### Import a saved JSON export (`import`)
+
+`vibe-atlas import <file.json>` reads a saved JSON export back, checks it and writes it again as
+Markdown (printed to stdout by default, or `--md <file>`) or as one self-contained HTML page
+(`--html <file>`); `--json` prints the checked JSON again, unchanged. Two kinds of JSON are
+read: a **session comparison** (`compare-sessions --json` or `compare --json`: `{ a, b, diff,
+overlaps? }`) and an **export document** (`export --json`: `{ kind: "session" | "overview",
+version: 1, ... }`, one session's recap or the folder's activity overview). The page is rendered
+from that same object (`compareMarkdown` / `compareHtml`, `exportMarkdownDoc` /
+`exportHtmlDoc`), so `compare-sessions <A> <B> --json` saved to a file and imported gives the
+page `compare-sessions <A> <B> --html` writes, and `export latest --json` imported gives the
+page `export latest --html` writes. Nothing is re-read from the machine: no transcript, no git,
+no scan; the file is the only input, and the comparison is never re-planned.
+
+```sh
+node <clone>/backend/dist/index.js compare-sessions aaaa1111 bbbb2222 --json > compare.json
+node <clone>/backend/dist/index.js import compare.json                    # Markdown on stdout
+node <clone>/backend/dist/index.js import compare.json --md compare.md    # Markdown to a file
+node <clone>/backend/dist/index.js import compare.json --html compare.html   # one self-contained page
+node <clone>/backend/dist/index.js export latest --folder . --json > recap.json
+node <clone>/backend/dist/index.js import recap.json --html recap.html    # the same page export --html writes
+node <clone>/backend/dist/index.js import compare.json --json             # the checked JSON, unchanged
+```
+
+`import` writes a `Wrote <file> (... KB): the session comparison from <file> as ...` note (or
+`the session export document` / `the folder activity overview`) with `one self-contained HTML
+file (inline CSS, no scripts, loads nothing)` or `Markdown`. A file that cannot be read is a
+plain error and writes nothing: `Import file not found: <file>. ...`, `Not a file: ...`, `Not
+valid JSON: ...`, `A Vibe Atlas JSON export is a JSON object (this is an array).`, `Not a Vibe
+Atlas JSON export this command can read: expected a session comparison (vibe-atlas
+compare-sessions <A> <B> --json, or compare --json) or an export document (vibe-atlas export
+--json).`, `Not a Vibe Atlas export document: kind must be "session" or "overview" ...`,
+`Unsupported export document version 2: this version of Vibe Atlas reads version 1.`, or a
+malformed export naming the field: `Not a valid session comparison: a.id must be a string (it
+is a number).` `--json`, `--html` and `--md` each write the imported document; give one
+(`--json, --html and --md each write the imported document; use one.`). JSON from other
+commands (search, timeline, digest, weekly, report) is not read.
 
 ### Which agents are on this machine (`agents`)
 
