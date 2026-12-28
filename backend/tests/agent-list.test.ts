@@ -97,7 +97,7 @@ describe("agents: parsing and help", () => {
     expect(() => parseArgs(["agents", "--open"], {})).toThrow("--open applies only to recap and sessions.");
     expect(() => parseArgs(["agents", "--limit", "5"], {})).toThrow("--limit applies only to sessions, search, files, commands, projects and agent-report.");
     expect(() => parseArgs(["agents", "--prompts"], {})).toThrow("--prompts and --all apply only to sessions.");
-    expect(() => parseArgs(["agents", "--html", "x.html"], {})).toThrow("--html and --md apply only to export, digest, report, search, timeline and weekly.");
+    expect(() => parseArgs(["agents", "--html", "x.html"], {})).toThrow("--html and --md apply only to export, digest, report, search, timeline, weekly, compare-sessions and import.");
     expect(() => parseArgs(["agents", "--session", "x"], {})).toThrow(UsageError);
     expect(HELP).toContain("vibe-atlas agents [--json]");
     expect(HELP).toContain("Counts, times and labels only: no titles, prompts or");

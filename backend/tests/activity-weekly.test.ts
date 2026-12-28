@@ -617,7 +617,7 @@ describe("weekly: CLI", () => {
     expect(() => parseArgs(["weekly", "--all"], {})).toThrow("--prompts and --all apply only to sessions.");
     expect(() => parseArgs(["scan", "--days", "7"], {})).toThrow("--days applies only to timeline, stats, heatmap, digest, files, report, overlaps, compare-folders, commands, compare-agents, weekly, agent-report and projects.");
     expect(() => parseArgs(["scan", "--agent", "codex"], {})).toThrow("--agent applies only to recap, sessions, timeline, search, stats, heatmap, export, digest, files, report, file-history, commands, weekly and projects.");
-    expect(() => parseArgs(["scan", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest, report, search, timeline and weekly.");
+    expect(() => parseArgs(["scan", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest, report, search, timeline, weekly, compare-sessions and import.");
     expect(HELP).toContain("vibe-atlas weekly [dir]");
     expect(HELP).toContain("this week at a glance");
   });

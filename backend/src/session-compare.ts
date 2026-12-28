@@ -10,13 +10,19 @@
  * edited by both, files changed by commands by both, masked commands both ran, and the time both
  * were running.
  *
+ * `compareMarkdown` and `compareHtml` render the same object as Markdown or one self-contained
+ * HTML page (`compare-sessions --md/--html`), and `vibe-atlas import` renders a saved JSON
+ * result through them again.
+ *
  * Privacy is the recap's: paths, counts and masked commands only; never prompt text, tool
  * outputs or file contents.
  */
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { localDay, timeRange } from "./activity-timeline.ts";
 import { attachCommandChanges, noGitCommandChanges } from "./command-changes.ts";
+import { DIGEST_STYLE, escHtml, htmlDocument, mdCell, mdCodeInline } from "./html-doc.ts";
 import { scrub } from "./recap-export.ts";
 import { gitRunner } from "./recap-run.ts";
 import { executedText } from "./session-checks.ts";
@@ -473,9 +479,9 @@ export function compareText(compared: CompareResult, folderName?: string, overla
   out.push("");
   if (a.byCommandsNote) out.push(`Files changed by commands were not counted for A: ${a.byCommandsNote}`);
   if (b.byCommandsNote) out.push(`Files changed by commands were not counted for B: ${b.byCommandsNote}`);
-  out.push("Files edited = files the agent's edit tools changed in the folder; files changed by commands = files git saw change during the session that no edit tool touched.");
-  out.push("Commands are secrets-masked and shortened to 90 characters; prompt text and tool outputs are never shown.");
-  if (overlaps) out.push("Overlaps = what both sessions share: files edited in both, files changed by commands in both, masked commands both ran, and the time both were running.");
+  out.push(COMPARE_NOTES[0]!);
+  out.push(COMPARE_NOTES[1]!);
+  if (overlaps) out.push(OVERLAPS_NOTE);
   if (capper.cut) out.push(`Lists are cut at ${options.maxItems} items; the counts are complete. vibe-atlas compare-sessions <A> <B> prints every item.`);
   return out.join("\n");
 }
@@ -483,4 +489,239 @@ export function compareText(compared: CompareResult, folderName?: string, overla
 /** `compare-sessions` as text: the comparison (`compareText`) plus the Overlaps section. */
 export function compareSessionsText(result: SessionsComparison, folderName?: string, options: CompareTextOptions = {}): string {
   return compareText(result, folderName, result.overlaps, options);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The comparison as documents (`compare-sessions --md <file>` / `--html <file>`, and
+// `vibe-atlas import <file.json>`): rendered from the same object `--json` prints, never re-read
+// from the machine. Every value is scrubbed again here (secrets masked, the home folder `~`),
+// so a document made from a saved JSON that holds raw strings is still safe to share.
+
+/** The notes every comparison document carries, worded as the text output prints them. */
+const COMPARE_NOTES = [
+  "Files edited = files the agent's edit tools changed in the folder; files changed by commands = files git saw change during the session that no edit tool touched.",
+  "Commands are secrets-masked and shortened to 90 characters; prompt text and tool outputs are never shown.",
+];
+const OVERLAPS_NOTE = "Overlaps = what both sessions share: files edited in both, files changed by commands in both, masked commands both ran, and the time both were running.";
+
+/** How a comparison document is written. */
+export interface CompareDocOptions {
+  /** Vibe Atlas version, for the footer. */
+  version?: string;
+  /** When the document was made (Unix ms; default now), for the footer's date. */
+  now?: number;
+  /** The home folder to write as `~` (default: this user's). */
+  home?: string;
+}
+
+/** The overlaps a `compare-sessions` result carries; a plain `compare` result has none. */
+function overlapsOf(result: CompareResult | SessionsComparison): SessionOverlaps | undefined {
+  return (result as Partial<SessionsComparison>).overlaps ?? undefined;
+}
+
+const SHORT_ID_MAX = 8;
+function shortId(id: string): string {
+  return id.length > SHORT_ID_MAX ? id.slice(0, SHORT_ID_MAX) : id;
+}
+
+/** One side as a document shows it: every string scrubbed (secrets masked, the home folder `~`). */
+interface CompareDocSide {
+  label: string;
+  id: string;
+  heading: string;
+  title: string;
+  folder: string;
+  time: string;
+  prompts: string;
+  edited: string[];
+  byCommands: string[];
+  byCommandsUncounted: boolean;
+  commands: number;
+  risky: { command: string; reason: string }[];
+}
+
+function docSide(tag: "A" | "B", side: CompareSide, home: string): CompareDocSide {
+  const label = AGENT_SHORT[side.agent] ?? side.agent;
+  const id = shortId(side.id);
+  return {
+    label,
+    id,
+    heading: `${tag}: ${label} session ${id}`,
+    title: scrub(side.title, home),
+    folder: side.folder ? scrub(side.folder, home) : "-",
+    time: when(side),
+    prompts: side.prompts === null ? "-" : String(side.prompts),
+    edited: side.edited.map((f) => scrub(f, home)),
+    byCommands: side.byCommands.map((f) => scrub(f, home)),
+    byCommandsUncounted: side.byCommandsNote !== undefined,
+    commands: side.commands,
+    risky: side.riskyCommands.map((r) => ({ command: scrub(r.command, home), reason: scrub(r.reason, home) })),
+  };
+}
+
+function compareNotes(result: CompareResult, overlaps: SessionOverlaps | undefined, home: string): string[] {
+  const notes: string[] = [];
+  if (result.a.byCommandsNote) notes.push(`Files changed by commands were not counted for A: ${scrub(result.a.byCommandsNote, home)}`);
+  if (result.b.byCommandsNote) notes.push(`Files changed by commands were not counted for B: ${scrub(result.b.byCommandsNote, home)}`);
+  notes.push(...COMPARE_NOTES);
+  if (overlaps) notes.push(OVERLAPS_NOTE);
+  return notes;
+}
+
+function compareFooter(options: CompareDocOptions, html: boolean): string {
+  const date = new Date(options.now ?? Date.now()).toISOString().slice(0, 10);
+  const made = html
+    ? `Made with <code>vibe-atlas compare-sessions</code>${options.version ? ` ${escHtml(options.version)}` : ""} on ${date}.`
+    : `Made with \`vibe-atlas compare-sessions\`${options.version ? ` ${options.version}` : ""} on ${date}.`;
+  const privacy = "Paths, counts and masked commands only: no prompt text, tool outputs or file contents; secrets masked; the home folder written `~`.";
+  if (!html) return `${made} ${privacy}`;
+  return `${made} ${privacy.replace("`~`", "<code>~</code>")} This file loads nothing and runs no scripts.`;
+}
+
+/**
+ * The comparison as Markdown (`vibe-atlas compare-sessions <A> <B> --md <file>`): one section per
+ * session (title, folder, time, prompt count, files edited, files changed by commands, commands
+ * run, risky commands as code), then the differences, the overlaps (when the result has them),
+ * the notes and a footer. Paths and commands are inline code; lists keep every item.
+ */
+export function compareMarkdown(result: CompareResult | SessionsComparison, options: CompareDocOptions = {}): string {
+  const home = options.home ?? os.homedir();
+  const overlaps = overlapsOf(result);
+  const { a, b, diff } = result;
+  const sideA = docSide("A", a, home);
+  const sideB = docSide("B", b, home);
+  const out: string[] = ["# Comparing A and B", ""];
+  out.push(`${mdCell(sideA.label)} session ${mdCodeInline(sideA.id)} (A) vs ${mdCell(sideB.label)} session ${mdCodeInline(sideB.id)} (B)`, "");
+  for (const v of [sideA, sideB]) {
+    out.push(`## ${mdCell(v.heading)}`, "");
+    out.push(`- **Title:** ${mdCell(v.title)}`);
+    out.push(`- **Folder:** ${v.folder === "-" ? "-" : mdCodeInline(v.folder)}`);
+    out.push(`- **Time:** ${mdCell(v.time)}`);
+    out.push(`- **Prompts:** ${v.prompts}`);
+    out.push(`- **Files edited:** ${v.edited.length}`);
+    for (const item of v.edited) out.push(`  - ${mdCodeInline(item)}`);
+    out.push(`- **Files changed by commands:** ${v.byCommandsUncounted ? "not counted" : v.byCommands.length}`);
+    for (const item of v.byCommandsUncounted ? [] : v.byCommands) out.push(`  - ${mdCodeInline(item)}`);
+    out.push(`- **Commands run:** ${v.commands}`);
+    out.push(`- **Risky commands:** ${v.risky.length}`);
+    for (const r of v.risky) out.push(`  - ${mdCodeInline(r.command)} (${mdCell(r.reason)})`);
+    out.push("");
+  }
+  out.push("## Differences", "");
+  const list = (label: string, items: readonly string[]) => {
+    if (items.length === 0) return;
+    out.push(`### ${label} (${items.length})`, "");
+    for (const item of items) out.push(`- ${mdCodeInline(scrub(item, home))}`);
+    out.push("");
+  };
+  if (diff.identical) {
+    out.push("No differences: the same files edited, files changed by commands, commands and prompt count.", "");
+  } else {
+    list("Files edited only in A", diff.files.onlyA);
+    list("Files edited only in B", diff.files.onlyB);
+    list("Files edited in both", diff.files.both);
+    list("Files changed by commands only in A", diff.byCommands.onlyA);
+    list("Files changed by commands only in B", diff.byCommands.onlyB);
+    list("Files changed by commands in both", diff.byCommands.both);
+    list("Commands only in A", diff.commands.onlyA);
+    list("Commands only in B", diff.commands.onlyB);
+  }
+  out.push(`- **Prompts:** ${mdCell(promptsLine(diff.prompts))}`);
+  out.push(`- **Continuation:** ${mdCell(continuationLine(diff))}`);
+  out.push("");
+  if (overlaps) {
+    out.push("## Overlaps", "");
+    const shared = (label: string, items: readonly string[]) => {
+      out.push(`### ${label} (${items.length})`, "");
+      if (items.length === 0) return;
+      for (const item of items) out.push(`- ${mdCodeInline(scrub(item, home))}`);
+      out.push("");
+    };
+    shared("Files edited in both", overlaps.filesEdited);
+    shared("Files changed by commands in both", overlaps.filesByCommands);
+    shared("Commands in both", overlaps.commands);
+    out.push(`- **Time:** ${mdCell(overlapTime(overlaps))}`, "");
+  }
+  out.push("---", "");
+  for (const note of compareNotes(result, overlaps, home)) out.push(mdCell(note), "");
+  out.push(compareFooter(options, false));
+  return `${out.join("\n")}\n`;
+}
+
+/** The comparison page's stylesheet: the digest's page shell plus roomier meta labels and sub-headings. */
+const COMPARE_STYLE = `${DIGEST_STYLE}
+.meta th{width:11em;white-space:nowrap}.meta tr:first-child th,.meta tr:first-child td{border-top:0}
+h3{font-size:.95rem;margin:16px 0 4px}
+ul.plain{margin:6px 0 0;padding-left:1.2em}ul.plain li{margin:2px 0}
+`;
+
+/**
+ * The comparison as one self-contained, script-free, print-friendly HTML page (`vibe-atlas
+ * compare-sessions <A> <B> --html <file>`): the same content as {@link compareMarkdown}, rendered
+ * with `htmlDocument` (inline CSS allowed by SHA-256 hash in a CSP, `default-src 'none'`; no
+ * scripts, links, images or URLs; every value escaped).
+ */
+export function compareHtml(result: CompareResult | SessionsComparison, options: CompareDocOptions = {}): string {
+  const home = options.home ?? os.homedir();
+  const overlaps = overlapsOf(result);
+  const { a, b, diff } = result;
+  const sideA = docSide("A", a, home);
+  const sideB = docSide("B", b, home);
+  const title = "Comparing A and B";
+  const body: string[] = [`<h1>${escHtml(title)}</h1>`];
+  body.push(`<p class="sub">${escHtml(sideA.label)} session <code>${escHtml(sideA.id)}</code> (A) vs ${escHtml(sideB.label)} session <code>${escHtml(sideB.id)}</code> (B)</p>`);
+  const codeList = (items: readonly string[]) => `<ul class="plain">\n${items.map((item) => `<li><code>${escHtml(item)}</code></li>`).join("\n")}\n</ul>`;
+  for (const [v, anchor] of [[sideA, "h-a"], [sideB, "h-b"]] as const) {
+    const rows: [string, string][] = [
+      ["Title", escHtml(v.title)],
+      ["Folder", v.folder === "-" ? "-" : `<code>${escHtml(v.folder)}</code>`],
+      ["Time", escHtml(v.time)],
+      ["Prompts", v.prompts],
+      ["Files edited", String(v.edited.length)],
+      ["Files changed by commands", v.byCommandsUncounted ? "not counted" : String(v.byCommands.length)],
+      ["Commands run", String(v.commands)],
+      ["Risky commands", String(v.risky.length)],
+    ];
+    body.push(`<section aria-labelledby="${anchor}"><h2 id="${anchor}">${escHtml(v.heading)}</h2>`);
+    body.push(`<table class="meta"><tbody>\n${rows.map(([label, value]) => `<tr><th>${escHtml(label)}</th><td>${value}</td></tr>`).join("\n")}\n</tbody></table>`);
+    if (v.edited.length > 0) body.push(`<h3>Files edited (${v.edited.length})</h3>\n${codeList(v.edited)}`);
+    if (!v.byCommandsUncounted && v.byCommands.length > 0) body.push(`<h3>Files changed by commands (${v.byCommands.length})</h3>\n${codeList(v.byCommands)}`);
+    if (v.risky.length > 0) {
+      body.push(`<h3>Risky commands (${v.risky.length})</h3>\n<ul class="plain">\n${v.risky.map((r) => `<li><code>${escHtml(r.command)}</code> (${escHtml(r.reason)})</li>`).join("\n")}\n</ul>`);
+    }
+    body.push("</section>");
+  }
+  const block = (label: string, items: readonly string[]) => {
+    if (items.length === 0) return "";
+    return `<h3>${escHtml(`${label} (${items.length})`)}</h3>\n${codeList(items.map((item) => scrub(item, home)))}`;
+  };
+  body.push('<section aria-labelledby="h-diff"><h2 id="h-diff">Differences</h2>');
+  if (diff.identical) {
+    body.push("<p>No differences: the same files edited, files changed by commands, commands and prompt count.</p>");
+  } else {
+    body.push(
+      block("Files edited only in A", diff.files.onlyA),
+      block("Files edited only in B", diff.files.onlyB),
+      block("Files edited in both", diff.files.both),
+      block("Files changed by commands only in A", diff.byCommands.onlyA),
+      block("Files changed by commands only in B", diff.byCommands.onlyB),
+      block("Files changed by commands in both", diff.byCommands.both),
+      block("Commands only in A", diff.commands.onlyA),
+      block("Commands only in B", diff.commands.onlyB),
+    );
+  }
+  body.push(
+    `<table class="meta"><tbody>\n<tr><th>Prompts</th><td>${escHtml(promptsLine(diff.prompts))}</td></tr>\n<tr><th>Continuation</th><td>${escHtml(continuationLine(diff))}</td></tr>\n</tbody></table></section>`,
+  );
+  if (overlaps) {
+    const shared = (label: string, items: readonly string[]) =>
+      `<h3>${escHtml(`${label} (${items.length})`)}</h3>\n${items.length > 0 ? codeList(items.map((item) => scrub(item, home))) : '<p class="note">(none)</p>'}`;
+    body.push('<section aria-labelledby="h-overlaps"><h2 id="h-overlaps">Overlaps</h2>');
+    body.push(shared("Files edited in both", overlaps.filesEdited));
+    body.push(shared("Files changed by commands in both", overlaps.filesByCommands));
+    body.push(shared("Commands in both", overlaps.commands));
+    body.push(`<table class="meta"><tbody><tr><th>Time</th><td>${escHtml(overlapTime(overlaps))}</td></tr></tbody></table></section>`);
+  }
+  for (const note of compareNotes(result, overlaps, home)) body.push(`<p class="note">${escHtml(note)}</p>`);
+  return htmlDocument(title, body, compareFooter(options, true), { version: options.version, style: COMPARE_STYLE });
 }
