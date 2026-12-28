@@ -2,8 +2,10 @@
  * Checks the static web demo in headless Chrome: the real view renders the snapshot, the
  * scripted session reaches the map (legend chips for the files it touches change over time), a
  * file opens in the details panel, the recap of the session (with its "Before you trust it"
- * checklist) opens once the first loop has played, and nothing logs an error or a CSP violation.
- * Saves a screenshot of the map and one with the recap open (`-recap.png`).
+ * checklist) opens once the first loop has played, the comparison with an earlier scripted
+ * attempt (the `compare_sessions` report) opens from its button and swaps with the recap, and
+ * nothing logs an error or a CSP violation. Saves a screenshot of the map, one with the recap
+ * open (`-recap.png`) and one with the comparison open (`-compare.png`).
  *
  *   node infra/scripts/web-demo-check.mjs --serve infra/web-demo/dist [--shot /tmp/demo.png]
  *   node infra/scripts/web-demo-check.mjs --url https://<project>.pages.dev/ [--shot /tmp/demo.png]
@@ -285,6 +287,44 @@ try {
     const crumbsAfter = await evaluate(`document.getElementById("crumbs").textContent`);
     check("Escape closes the recap and leaves the map alone", escClosed && crumbsAfter === crumbsBefore, `${crumbsBefore} -> ${crumbsAfter}`);
     await evaluate(`document.getElementById("demo-recap").hidden || document.getElementById("demo-recap-close").click()`);
+
+    // The comparison panel: what compare_sessions prints for the replayed session (B) and an
+    // earlier scripted attempt (A). It opens from its button (never by itself), swaps with the
+    // recap, and Escape closes it, returning focus to the button that opened it.
+    await evaluate(`document.getElementById("demo-compare-open").click()`);
+    const compareOpen = await waitFor(`document.getElementById("demo-compare")?.hidden === false && document.activeElement?.id === "demo-compare-title" && window.__atlasDemo.compare === "button"`, 3000);
+    const compareText = await evaluate(`document.getElementById("demo-compare-text")?.textContent ?? ""`);
+    check("comparison opens from its button, focus on its title, with the compare_sessions report", compareOpen && compareText.startsWith("Comparing A and B in opencode.") && compareText.includes("Differences") && compareText.includes("Overlaps") && compareText.includes("prompt text and tool outputs are never shown"), `${compareOpen ? "open" : "not open"}, ${compareText.length} characters`);
+    const compareOnScreen = await evaluate(`(() => {
+      const panel = document.getElementById("demo-compare");
+      const title = document.getElementById("demo-compare-title");
+      if (!panel || panel.hidden || !title) return "";
+      const r = panel.getBoundingClientRect();
+      if (r.width < 260 || r.height < 200 || r.left < 0 || r.right > innerWidth + 1 || r.top < 0 || r.bottom > innerHeight + 1) return "";
+      const t = title.getBoundingClientRect();
+      const hit = document.elementFromPoint(t.left + 10, t.top + t.height / 2);
+      if (!hit || !title.contains(hit)) return "";
+      return Math.round(r.width) + "x" + Math.round(r.height) + " at x=" + Math.round(r.left);
+    })()`);
+    check("comparison panel is on screen, not covered", compareOnScreen !== "", compareOnScreen);
+    const compareShot = shot.replace(/(\.png)?$/, "-compare.png");
+    const compareShotData = await send("Page.captureScreenshot", { format: "png" });
+    fs.writeFileSync(compareShot, Buffer.from(compareShotData.data, "base64"));
+    check("comparison screenshot saved", fs.statSync(compareShot).size > 20000, compareShot);
+    // One panel at a time: the recap button swaps the comparison out and the comparison button swaps the recap out.
+    await evaluate(`document.getElementById("demo-recap-open").click()`);
+    const swappedToRecap = await waitFor(`document.getElementById("demo-recap")?.hidden === false && document.getElementById("demo-compare")?.hidden === true && window.__atlasDemo.compare === "closed" && window.__atlasDemo.recap === "button" && document.activeElement?.id === "demo-recap-title"`, 3000);
+    check("opening the recap closes the comparison", swappedToRecap);
+    await evaluate(`document.getElementById("demo-compare-open").click()`);
+    const swappedToCompare = await waitFor(`document.getElementById("demo-compare")?.hidden === false && document.getElementById("demo-recap")?.hidden === true && window.__atlasDemo.recap === "closed" && window.__atlasDemo.compare === "button" && document.activeElement?.id === "demo-compare-title"`, 3000);
+    check("opening the comparison closes the recap", swappedToCompare);
+    // Escape inside the comparison closes it, returns focus to its button and leaves the map alone.
+    const crumbsBeforeCompare = await evaluate(`document.getElementById("crumbs").textContent`);
+    await evaluate(`document.getElementById("demo-compare-title").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))`);
+    const compareClosed = await waitFor(`document.getElementById("demo-compare")?.hidden === true && document.activeElement?.id === "demo-compare-open" && window.__atlasDemo.compare === "closed"`, 3000);
+    await sleep(300);
+    const crumbsAfterCompare = await evaluate(`document.getElementById("crumbs").textContent`);
+    check("Escape closes the comparison, returns focus to its button and leaves the map alone", compareClosed && crumbsAfterCompare === crumbsBeforeCompare, `${crumbsBeforeCompare} -> ${crumbsAfterCompare}`);
   }
 
   // Closing the intro hands its room to the map.

@@ -8,7 +8,9 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { noGitCommandChanges } from "../src/command-changes.ts";
 import { exportHtml } from "../src/recap-export.ts";
+import { buildCompareSide, buildSessionsComparison, compareSessionsText, compareSides, type SessionsComparison } from "../src/session-compare.ts";
 import { buildRecap, parseClaudeTranscript, type Recap } from "../src/session-recap.ts";
 import { reviewOf } from "../src/session-review.ts";
 
@@ -18,12 +20,14 @@ const UI = path.join(ROOT, "backend", "dist", "ui", "atlas.html");
 const SNAPSHOT = path.join(ROOT, "data", "samples", "opencode.snapshot.json");
 const DEMO = path.join(ROOT, "data", "samples", "opencode.demo.json");
 const SESSION = path.join(ROOT, "infra", "web-demo", "session.json");
+const COMPARE = path.join(ROOT, "infra", "web-demo", "compare.json");
 
 type Highlight = { path: string; kind: string; at: number; note?: string };
 type Call = { tool: string; added?: number; removed?: number; command?: string; exit?: number; output?: string; pattern?: string; in?: string };
-type Session = { loopMs: number; idleCaption?: string; view?: Record<string, string>; steps: { at: number; path: string; kind: string; call?: Call }[] };
+type Session = { id?: string; loopMs: number; idleCaption?: string; view?: Record<string, string>; steps: { at: number; path: string; kind: string; call?: Call }[] };
 interface Replay {
   validateSession(session: unknown, paths: string[]): string[];
+  validateCompareSteps(session: unknown, paths: string[]): string[];
   highlightsAt(session: Session, elapsedMs: number, startedAt: number): { highlights: Highlight[]; caption: string; loop: number };
   MAX_ACTIVE: number;
 }
@@ -41,7 +45,25 @@ const replay = (await import(modulePath("replay.mjs"))) as Replay;
 const leaks = (await import(modulePath("leaks.mjs"))) as Leaks;
 const transcript = (await import(modulePath("transcript.mjs"))) as Transcript;
 const session = JSON.parse(fs.readFileSync(SESSION, "utf8")) as Session;
+const compareSession = JSON.parse(fs.readFileSync(COMPARE, "utf8")) as Session;
 const snapshot = JSON.parse(fs.readFileSync(SNAPSHOT, "utf8")) as { root: string; totals: { dirty: number }; files: [string, number, number, number, number, number, number][] };
+const demoSource = (JSON.parse(fs.readFileSync(DEMO, "utf8")) as { source: { committed: string } }).source;
+/** The replayed session's transcript id (build-web-demo.mjs): its first 8 characters are what the comparison prints. */
+const RECAP_ID = "0c0de000-demo-4000-8000-000000000000";
+/** The scripted sessions' start: 09:00 local time on the day the snapshot was committed; A ran 15 minutes earlier. */
+const [year, month, day] = demoSource.committed.split("-").map(Number);
+const recapStart = new Date(year!, month! - 1, day!, 9, 0, 0, 0).getTime();
+/** The comparison the build computes: the real compare code on A (compare.json) and B (session.json), no git. */
+function comparison(): SessionsComparison {
+  const side = (s: Session, id: string, start: number) => {
+    const text = transcript.transcriptFromSession(s, { cwd: "/opencode", start, id });
+    const parsed = parseClaudeTranscript(text, "/opencode");
+    const recap = buildRecap(parsed, [path.resolve("/opencode")]);
+    noGitCommandChanges(recap);
+    return buildCompareSide(parsed, recap, undefined, "/opencode");
+  };
+  return buildSessionsComparison(compareSides(side(compareSession, compareSession.id!, recapStart - 15 * 60_000), side(session, RECAP_ID, recapStart)));
+}
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-web-demo-test-"));
 afterAll(() => fs.rmSync(scratch, { recursive: true, force: true }));
@@ -165,6 +187,57 @@ describe("the replayed session's recap (transcript.mjs and the real recap code)"
     const text = transcript.transcriptFromSession(session, { cwd: "/opencode", start, id: "demo" });
     expect(leaks.findLocalPaths(text, [ROOT, os.homedir()])).toEqual([]);
     for (const line of text.trim().split("\n")) expect(() => JSON.parse(line)).not.toThrow();
+  });
+});
+
+describe("the comparison with an earlier scripted attempt (compare.json and the real compare code)", () => {
+  const cmp = comparison();
+
+  test("compare.json is a session on the snapshot with recappable calls and id of its own", () => {
+    expect(replay.validateCompareSteps(compareSession, snapshot.files.map((file) => file[0]))).toEqual([]);
+    expect(transcript.validateCalls(compareSession)).toEqual([]);
+    // Both ids are printed by their first 8 characters: A and B must be told apart.
+    expect(compareSession.id).not.toBe(RECAP_ID);
+    expect(compareSession.id!.slice(0, 8)).not.toBe(RECAP_ID.slice(0, 8));
+    expect(leaks.findLocalPaths(fs.readFileSync(COMPARE, "utf8"))).toEqual([]);
+  });
+
+  test("validateCompareSteps catches a missing file, disorder, a bad id and no steps", () => {
+    const paths = ["a.ts", "b.ts"];
+    expect(replay.validateCompareSteps({ id: "abcdef12-demo", steps: [{ at: 0, path: "nope.ts" }] }, paths)[0]).toContain("not in the snapshot");
+    expect(replay.validateCompareSteps({ id: "abcdef12-demo", steps: [{ at: 5, path: "a.ts" }, { at: 1, path: "b.ts" }] }, paths)[0]).toContain("time order");
+    expect(replay.validateCompareSteps({ id: "short", steps: [{ at: 0, path: "a.ts" }] }, paths)[0]).toContain("id");
+    expect(replay.validateCompareSteps({ id: "abcdef12-demo", steps: [] }, paths)[0]).toContain("no steps");
+    expect(replay.validateCompareSteps({ id: "abcdef12-demo", steps: [{ at: -1, path: "a.ts" }] }, paths)[0]).toContain("bad time");
+  });
+
+  test("A and B differ and overlap as the script tells it: two files vs three, compaction.ts in both, B follows A", () => {
+    expect(cmp.a.id).toBe(compareSession.id!);
+    expect(cmp.b.id).toBe(RECAP_ID);
+    expect(cmp.diff.files.onlyA).toEqual(["packages/opencode/src/session/prompt.ts"]);
+    expect(cmp.diff.files.onlyB).toEqual(["packages/opencode/src/config/config.ts", "packages/opencode/src/session/message-v2.ts"]);
+    expect(cmp.diff.files.both).toEqual(["packages/opencode/src/session/compaction.ts"]);
+    expect(cmp.diff.sameAgent).toBe(true);
+    expect(cmp.diff.continuation).toBe(true);
+    expect(cmp.diff.later).toBe("b");
+    expect(cmp.overlaps.filesEdited).toEqual(["packages/opencode/src/session/compaction.ts"]);
+    expect(cmp.overlaps.commands).toEqual(["cd packages/opencode && bun test test/session"]);
+    // A ran 15 minutes before B.
+    expect(cmp.overlaps.timeMs).toBe(0);
+    // The demo folder is no git repository: files changed by commands are not counted, as on any folder without git.
+    expect(cmp.a.byCommandsNote).toContain("not a git repository");
+    expect(cmp.b.byCommandsNote).toContain("not a git repository");
+  });
+
+  test("the printed times are local clock times (the same text wherever the page is built)", () => {
+    const text = compareSessionsText(cmp, "opencode", { maxItems: 25 });
+    expect(text).toStartWith("Comparing A and B in opencode.\n");
+    expect(text).toContain("A  Claude Code session 5e3c1a90");
+    expect(text).toContain("B  Claude Code session 0c0de000");
+    expect(text).toContain("time               2026-09-10 08:45–08:46 (1 min)");
+    expect(text).toContain("time               2026-09-10 09:00–09:00 (15 s)");
+    expect(text).toContain("continuation: yes (same agent and same folder; B follows A)");
+    expect(text).toContain("time: none (the sessions' times do not overlap)");
   });
 });
 
@@ -311,12 +384,59 @@ describe.skipIf(!fs.existsSync(UI))("built page (needs `bun run build`)", () => 
   test("the demo chrome announces and closes from the keyboard: live region, document Escape, focus hand-off", () => {
     const html = fs.readFileSync(path.join(out, "index.html"), "utf8");
     expect(html).toContain('id="demo-live" role="status" aria-live="polite"');
-    // Escape closes the recap from anywhere, except while a view dialog is open on top of it.
-    expect(html).toContain('if (document.querySelector("#settings-popover:not([hidden]), #panel:not([hidden])")) return;');
-    expect(html).toMatch(/addEventListener\("keydown", function \(e\) \{\s*\n\s*if \(e\.key !== "Escape" \|\| !recap \|\| recap\.hidden\) return;/);
+    // Escape closes the open panel (the recap or the comparison) from anywhere, except while a view dialog is open on top of it.
+    expect(html).toContain('if (!open || document.querySelector("#settings-popover:not([hidden]), #panel:not([hidden])")) return;');
+    expect(html).toMatch(/addEventListener\("keydown", function \(e\) \{\s*\n\s*if \(e\.key !== "Escape"\) return;\s*\n\s*var open = panels\.filter\(function \(p\) \{ return p\.el && !p\.el\.hidden; \}\)\[0\];/);
     // Closing the intro or the replay box hands focus to the map instead of <body>.
     expect(html).toMatch(/intro\.hidden = true;[\s\S]{0,200}focusMap\(\);/);
     expect(html).toMatch(/document\.getElementById\("demo-pill"\)\.hidden = true;\s*\n\s*focusMap\(\);/);
+  });
+
+  test("shows the comparison of the replayed session with an earlier attempt: the very text compare_sessions prints", () => {
+    const html = fs.readFileSync(path.join(out, "index.html"), "utf8");
+    const panel = /<aside class="demo-recap demo-compare" id="demo-compare"[^>]*>[\s\S]*?<\/aside>/.exec(html)?.[0] ?? "";
+    expect(panel).toContain(" role=\"region\" aria-labelledby=\"demo-compare-title\" hidden>");
+    // After the recap and before the replay box, outside the view's own markup.
+    expect(html.indexOf('id="demo-compare"')).toBeGreaterThan(html.indexOf('id="demo-recap"'));
+    expect(html.indexOf('id="demo-compare"')).toBeLessThan(html.indexOf('id="demo-pill"'));
+    // The text is compareSessionsText's, escaped: the same report the compare_sessions tool returns.
+    const expected = compareSessionsText(comparison(), "opencode", { maxItems: 25 });
+    const escaped = expected.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    expect(panel).toContain(`<pre class="rc-compare-text" id="demo-compare-text">${escaped}</pre>`);
+    expect(panel).toContain("The real compare code, run when the page was built.");
+    expect(panel).toContain("<code>compare_sessions</code>");
+    expect(panel).toContain("A</b>, an earlier attempt at the same task, and <b>B</b>, the session this page replays");
+    expect(panel).toContain("compare-sessions &lt;A&gt; &lt;B&gt;");
+    expect(panel).toContain('href="https://github.com/baytechgenai-max/vibe-atlas#compare-two-sessions-by-id-compare-sessions"');
+    // Reachable from the intro and the replay box, and opened at once with ?compare=open.
+    expect(html).toMatch(/id="demo-intro-compare" aria-controls="demo-compare" aria-expanded="false"/);
+    expect(html).toMatch(/id="demo-compare-open" aria-controls="demo-compare" aria-expanded="false"/);
+    expect(html).toContain('if (compareParam === "open" || compareParam === "1") { setPanel(panels[1], true, "link"); say(panels[1].opened); }');
+    // One panel at a time, and the comparison only from its buttons or the link (it never opens by itself).
+    expect(html).toContain('if (other !== p && other.el && !other.el.hidden) setPanel(other, false, "swap");');
+    // Its title is the only heading: an h2 under the view's h1 (like the recap's).
+    expect([...panel.matchAll(/<h([1-6])\b/g)].map((match) => Number(match[1]))).toEqual([2]);
+    expect(leaks.findLocalPaths(panel, [ROOT, os.homedir()])).toEqual([]);
+  });
+
+  test("refuses a compare session that is not on the snapshot or whose calls cannot be recapped", () => {
+    const missing = structuredClone(compareSession);
+    missing.steps[0]!.path = "packages/opencode/src/nowhere.ts";
+    const badCompare = path.join(scratch, "bad.compare.json");
+    fs.writeFileSync(badCompare, JSON.stringify(missing));
+    const result = build(path.join(scratch, "bad4"), ["--compare", badCompare]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("compare session does not fit the snapshot");
+    expect(result.stderr).toContain("not in the snapshot");
+    expect(fs.existsSync(path.join(scratch, "bad4", "index.html"))).toBe(false);
+
+    const badCall = structuredClone(compareSession);
+    badCall.steps[0]!.call = { tool: "Write" };
+    fs.writeFileSync(badCompare, JSON.stringify(badCall));
+    const callResult = build(path.join(scratch, "bad5"), ["--compare", badCompare]);
+    expect(callResult.status).not.toBe(0);
+    expect(callResult.stderr).toContain("compare step 0: call.tool");
+    expect(fs.existsSync(path.join(scratch, "bad5", "index.html"))).toBe(false);
   });
 
   test("refuses a session whose calls cannot be recapped", () => {
