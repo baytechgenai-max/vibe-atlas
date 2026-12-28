@@ -45,6 +45,22 @@
   tool cuts it. The demo folder is no git repository, so files changed by commands are "not
   counted", as on any folder without git. The session's clock times read 09:00 and 08:45 local on
   the snapshot's commit day, so the printed text is the same wherever the page is built.
+  The replay box also **steps through the session** (`#demo-steps`, a named group between the
+  replay row and the command row): **Previous**, **Pause/Play**, **Next** and the label of the
+  moment shown ("Moment 6 of 12 · 0:07.8 · Edit src/session/message-v2.ts", its `title` has the
+  full text when the box truncates it). A moment is a distinct step time (`momentsOf` in
+  `web-demo/replay.mjs`: the 16 steps are 12 moments; two steps at the same time are one, so every
+  step changes the map). Stepping pauses the replay at that moment: the shim answers
+  `/api/highlights` from it, so the map shows the files lit then, the caption says what the agent
+  was doing and `#demo-live` announces "Paused at moment 6 of 12, 0:07.8: …"; the caption updates
+  at once and the map at the view's next poll (the stepper nudges the poller, which eases to 8 s
+  when highlights hold still, so within about 2 s). ArrowLeft/ArrowRight step and Home/End jump
+  while focus is in the group; the ends stop through `aria-disabled` (the buttons stay focusable,
+  so focus never drops to the body); Play resumes from the paused moment; `?moment=N` opens paused
+  at moment N; `?replay=off` hides the stepper; the recap no longer opens by itself over a
+  visitor who is stepping. On phones the stepper stays (the command row is hidden there), its
+  buttons are 44 px and the label wraps under them; the arrows are CSS (`::before`/`::after`) so
+  each button's visible text ("Previous", "Pause"/"Play", "Next") is part of its name.
   `node infra/scripts/build-web-demo.mjs` writes `web-demo/dist/` (`index.html`, `_headers`) and fails on
   any absolute local path (`web-demo/leaks.mjs`), an external resource, or a session that does not fit
   the snapshot; `backend/tests/web-demo.test.ts` pins all of it. Deploy the folder to Cloudflare Pages as is.
@@ -54,8 +70,10 @@
 - `scripts/web-demo-check.mjs (--serve infra/web-demo/dist | --url <deployed url>)`: starts its own
   headless Chrome and checks the demo: the map draws, the replay reaches the map and moves on, the
   caption follows, a file's embedded preview opens, the recap and the comparison panels open,
-  swap and close on Escape, no console error or CSP violation; saves screenshots (`--shot`,
-  `-recap.png`, `-compare.png`).
+  swap and close on Escape, the stepper pauses the replay at a moment with the label, the live
+  region, the caption and the map following (arrows, Home/End, the ends, Play, `?moment=9`,
+  `?replay=off`), a phone keeps 44 px stepper buttons with no horizontal overflow, no console
+  error or CSP violation; saves screenshots (`--shot`, `-recap.png`, `-compare.png`, `-stepper.png`).
 - `scripts/web-demo-a11y.mjs --serve infra/web-demo/dist [--cdp port]`: accessibility and keyboard
   QA of the built demo (starts its own headless Chrome; `CHROME` overrides the binary). axe-core
   (WCAG 2.0/2.1/2.2 A+AA and best practices) in light, dark and on a 390×844 phone; heading order
@@ -65,8 +83,10 @@
   returned to the opener, one panel at a time; roles and labels for the legend/filter bar,
   language chips, map, list, dialogs, recap and comparison; live-region announcements (map,
   language filter, panels opening from a link or closing from elsewhere); the search placeholder
-  and theme colours at 4.5:1 in light and dark, and the comparison's report text; no console
-  error or exception.
+  and theme colours at 4.5:1 in light and dark, and the comparison's report text; the stepper
+  (named group, three labelled buttons, quiet label, `aria-disabled` at the ends, arrow keys,
+  Home/End, Enter on Play/Pause, each with a live-region announcement, 2 px focus rings, 4.5:1
+  label and buttons, axe in light, dark and on a phone); no console error or exception.
 - `scripts/ui-check.mjs`: drives the map in headless Chrome over the DevTools protocol. Start the
   page with `vibe-atlas open <dir>`, launch Chrome with `--remote-debugging-port=9333`, then run
   `node infra/scripts/ui-check.mjs "<the printed link>"`. It hovers, clicks, filters, zooms, and

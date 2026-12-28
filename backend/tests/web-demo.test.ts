@@ -24,11 +24,13 @@ const COMPARE = path.join(ROOT, "infra", "web-demo", "compare.json");
 
 type Highlight = { path: string; kind: string; at: number; note?: string };
 type Call = { tool: string; added?: number; removed?: number; command?: string; exit?: number; output?: string; pattern?: string; in?: string };
-type Session = { id?: string; loopMs: number; idleCaption?: string; view?: Record<string, string>; steps: { at: number; path: string; kind: string; call?: Call }[] };
+type Session = { id?: string; loopMs: number; idleCaption?: string; view?: Record<string, string>; steps: { at: number; path: string; kind: string; note?: string; caption?: string; call?: Call }[] };
 interface Replay {
   validateSession(session: unknown, paths: string[]): string[];
   validateCompareSteps(session: unknown, paths: string[]): string[];
-  highlightsAt(session: Session, elapsedMs: number, startedAt: number): { highlights: Highlight[]; caption: string; loop: number };
+  highlightsAt(session: Session, elapsedMs: number, startedAt: number): { highlights: Highlight[]; caption: string; loop: number; step: number };
+  momentsOf(session: Session): { at: number; steps: number[]; caption: string }[];
+  momentAt(moments: { at: number }[], elapsedMs: number): number;
   MAX_ACTIVE: number;
 }
 interface Transcript {
@@ -125,6 +127,67 @@ describe("replay", () => {
     for (let t = 0; t < session.loopMs; t += 250) {
       const active = replay.highlightsAt(session, t, start).highlights.filter((h) => h.kind === "reading" || h.kind === "editing");
       expect(active.length).toBeLessThanOrEqual(replay.MAX_ACTIVE);
+    }
+  });
+});
+
+describe("stepping through the session (momentsOf, momentAt)", () => {
+  type Step = { at: number; path: string; kind: string; note?: string; caption?: string };
+  const stepSession = (steps: Step[], idleCaption = "Idle") => ({ loopMs: 22000, idleCaption, steps });
+
+  test("the session's 16 steps fold into 12 moments: steps at the same time are one moment, with the caption shown after them", () => {
+    const moments = replay.momentsOf(session);
+    expect(moments.map((m) => m.at)).toEqual([300, 1800, 3300, 4800, 6300, 7800, 9300, 10800, 12300, 13800, 15300, 16800]);
+    expect(moments).toHaveLength(12);
+    // Every step is in exactly one moment, in order.
+    expect(moments.flatMap((m) => m.steps)).toEqual(session.steps.map((_, i) => i));
+    // prompt.ts turning done and compaction.ts starting an edit share 6300 ms: one moment, the edit's caption.
+    expect(moments[4]!.steps).toEqual([4, 5]);
+    expect(moments[4]!.caption).toBe("Edit  src/session/compaction.ts");
+    expect(moments[8]!.caption).toBe("Bash  bun test test/session  →  1 failing");
+    expect(moments[11]!.caption).toContain("Done: 3 files edited, tests pass.");
+    // Each moment's caption is the caption highlightsAt shows at that moment.
+    for (const m of moments) expect(m.caption).toBe(replay.highlightsAt(session, m.at, 0).caption);
+    // Every moment changes the map: no two moments show the same highlights.
+    const states = moments.map((m) => JSON.stringify(replay.highlightsAt(session, m.at, 0).highlights.map((h) => [h.path, h.kind, h.note])));
+    expect(new Set(states).size).toBe(moments.length);
+  });
+
+  test("momentsOf: a step without a caption keeps the one before; the first falls back to the idle caption", () => {
+    const moments = replay.momentsOf(
+      stepSession([
+        { at: 100, path: "a.ts", kind: "done", note: "Read" },
+        { at: 200, path: "b.ts", kind: "reading", note: "Read b" },
+        { at: 200, path: "b.ts", kind: "editing", note: "Edit b", caption: "Edit  b.ts" },
+        { at: 300, path: "b.ts", kind: "done", note: "Edited" },
+        { at: 400, path: "c.ts", kind: "planned", caption: "Plan  c" },
+        { at: 400, path: "c.ts", kind: "editing", note: "Edit c" },
+      ]),
+    );
+    expect(moments).toEqual([
+      { at: 100, steps: [0], caption: "Idle" },
+      { at: 200, steps: [1, 2], caption: "Edit  b.ts" },
+      { at: 300, steps: [3], caption: "Edit  b.ts" },
+      { at: 400, steps: [4, 5], caption: "Plan  c" },
+    ]);
+  });
+
+  test("momentAt: the moment showing at a time, -1 before the first", () => {
+    const moments = replay.momentsOf(session);
+    expect(replay.momentAt(moments, 0)).toBe(-1);
+    expect(replay.momentAt(moments, 299)).toBe(-1);
+    expect(replay.momentAt(moments, 300)).toBe(0);
+    expect(replay.momentAt(moments, 6299)).toBe(3);
+    expect(replay.momentAt(moments, 6300)).toBe(4);
+    expect(replay.momentAt(moments, 16800)).toBe(11);
+    expect(replay.momentAt(moments, session.loopMs - 1)).toBe(11);
+    expect(replay.momentAt(moments, session.loopMs + 500)).toBe(11);
+    expect(replay.momentAt([], 1000)).toBe(-1);
+    // At every moment the index matches the step highlightsAt reports as the latest one applied.
+    for (const [i, m] of moments.entries()) {
+      const { step } = replay.highlightsAt(session, m.at, 0);
+      expect(m.steps).toContain(step);
+      expect(replay.momentAt(moments, m.at)).toBe(i);
     }
   });
 });
@@ -390,6 +453,89 @@ describe.skipIf(!fs.existsSync(UI))("built page (needs `bun run build`)", () => 
     // Closing the intro or the replay box hands focus to the map instead of <body>.
     expect(html).toMatch(/intro\.hidden = true;[\s\S]{0,200}focusMap\(\);/);
     expect(html).toMatch(/document\.getElementById\("demo-pill"\)\.hidden = true;\s*\n\s*focusMap\(\);/);
+  });
+
+  test("the replay box steps through the session's 12 moments: a named group, Prev, Pause/Play, Next and the label", () => {
+    const html = fs.readFileSync(path.join(out, "index.html"), "utf8");
+    const start = html.indexOf('<div class="demo-pill" id="demo-pill"');
+    const pill = html.slice(start, html.indexOf("</body>", start));
+    expect(start).toBeGreaterThan(html.indexOf('id="demo-compare"'));
+    // The stepper sits in the replay box, between the replay row and the command row.
+    const steps = pill.indexOf('<div class="demo-row demo-steps" id="demo-steps" role="group" aria-label="Step through the session">');
+    const own = pill.indexOf('<div class="demo-row demo-own">');
+    expect(steps).toBeGreaterThan(0);
+    expect(own).toBeGreaterThan(steps);
+    expect(steps).toBeLessThan(pill.indexOf('id="demo-step-prev"'));
+    expect(pill.indexOf('id="demo-step-next"')).toBeLessThan(own);
+    // Three plain buttons with names, the first and last saying whether they can move (aria-disabled:
+    // still focusable, so focus never drops to the body at an end).
+    expect(pill).toContain('<button type="button" class="demo-step-btn" id="demo-step-prev" aria-label="Previous moment" aria-disabled="true">Previous</button>');
+    expect(pill).toContain('<button type="button" class="demo-step-btn" id="demo-step-play" aria-label="Pause the replay">Pause</button>');
+    expect(pill).toContain('<button type="button" class="demo-step-btn" id="demo-step-next" aria-label="Next moment" aria-disabled="false">Next</button>');
+    // The label: quiet (the live region announces instead), and the first moment, rendered at build time.
+    expect(pill).toContain('<span class="demo-step-label" id="demo-step-label" aria-live="off" title="Moment 1 of 12 · 0:00.3 · Read src/session/prompt.ts">Moment 1 of 12 · 0:00.3 · Read src/session/prompt.ts</span>');
+    // No heading is added by the stepper (the page stays h1 → h2 panels → h3 sections).
+    expect(pill).not.toMatch(/<h[1-6]\b/);
+    expect(leaks.findLocalPaths(pill, [ROOT, os.homedir()])).toEqual([]);
+    // Phone CSS: the stepper row stays when the command row is hidden, its buttons are 44 px, its label wraps.
+    expect(html).toContain(".demo-pill .demo-recap-btn, .demo-pill .demo-close, .demo-pill .demo-step-btn { min-height: 44px; min-width: 44px; }");
+    expect(html).toContain(".demo-row.demo-steps { display: flex; }");
+    expect(html).toContain(".demo-step-label { flex-basis: 100%; padding-bottom: 6px; }");
+    // The arrows are CSS, so the buttons' text ("Previous" / "Next") is part of their names ("Previous moment" / "Next moment").
+    expect(html).toContain(".demo-pill #demo-step-prev::before { content: \"\\25C0\\00a0\"; }");
+    expect(html).toContain(".demo-pill #demo-step-next::after { content: \"\\00a0\\25B6\"; }");
+  });
+
+  test("the stepper pauses the replay at a moment: the map, caption, live region and recap follow the visitor", () => {
+    const html = fs.readFileSync(path.join(out, "index.html"), "utf8");
+    // The moments come from the session (replay.mjs, inlined), not from a count written here.
+    expect(html).toContain("function momentsOf(session) {");
+    expect(html).toContain("var moments = momentsOf(data.session);");
+    expect(html).toContain("window.__atlasDemo = { served: 0, highlights: 0, caption: \"\", paused: false, moment: 0 };");
+    // While paused the shim answers from the frozen moment; while live it answers from the clock.
+    expect(html).toContain("if (paused) return highlightsAt(data.session, seekMs, startedAt);");
+    expect(html).toMatch(/function freeze\(i\) \{\s*\n\s*i = Math\.max\(-1, Math\.min\(moments\.length - 1, i\)\);\s*\n\s*paused = true;/);
+    expect(html).toContain('var now = highlightsAt(data.session, seekMs, startedAt);');
+    expect(html).toContain("show(now.caption);");
+    expect(html).toMatch(/function resumeReplay\(\) \{\s*\n\s*if \(!paused\) return;\s*\n\s*t0 = performance\.now\(\) - seekMs;/);
+    // Stepping pauses; the live region says which moment; the ends stop; Play resumes.
+    expect(html).toContain('say("Paused at " + momentWords(frozenAt) + ".");');
+    expect(html).toContain('say("Replay resumed.");');
+    expect(html).toContain('var name = paused ? "Play the replay" : "Pause the replay";');
+    expect(html).toContain('stepPrev.setAttribute("aria-disabled", paused && i <= 0 ? "true" : "false");');
+    expect(html).toContain('stepNext.setAttribute("aria-disabled", paused && i >= moments.length - 1 ? "true" : "false");');
+    // Keyboard: arrows and Home/End while focus is in the group; the buttons keep their own Enter/Space.
+    expect(html).toMatch(/stepper\.addEventListener\("keydown", function \(e\) \{\s*\n\s*if \(e\.altKey \|\| e\.ctrlKey \|\| e\.metaKey\) return;\s*\n\s*if \(e\.key === "ArrowLeft"\) \{ e\.preventDefault\(\); stepBy\(-1\); \}/);
+    expect(html).toContain('else if (e.key === "ArrowRight") { e.preventDefault(); stepBy(1); }');
+    expect(html).toContain('else if (e.key === "Home") { e.preventDefault(); stepToMoment(0); }');
+    expect(html).toContain('else if (e.key === "End") { e.preventDefault(); stepToMoment(moments.length - 1); }');
+    // The view's poller eases when highlights hold still: a step nudges it (a real click or key does too).
+    expect(html).toContain('document.dispatchEvent(new Event("pointermove"));');
+    // The recap does not open by itself over a visitor who is stepping; ?moment=N opens paused; ?replay=off hides the stepper.
+    expect(html).toContain('if (!paused && recap && recap.hidden && panels[1].el.hidden && window.__atlasDemo.recap === "closed") { setPanel(panels[0], true, "auto"); say(panels[0].opened); }');
+    expect(html).toContain('var momentParam = params.get("moment");');
+    expect(html).toContain('if (!off && stepper && momentParam !== null && /^\\d+$/.test(momentParam)) {');
+    expect(html).toContain("if (wanted >= 1 && wanted <= moments.length) stepToMoment(wanted - 1);");
+    expect(html).toMatch(/\} else if \(stepper\) \{\s*\n\s*stepper\.hidden = true;\s*\n\s*\}/);
+    // The label format the checks pin: Moment N of M · m:ss.t · caption (whitespace collapsed).
+    expect(html).toContain('return "Moment " + (i + 1) + " of " + moments.length + " · " + stepClock(moments[i].at) + " · " + flatText(moments[i].caption);');
+    expect(html).toContain('return "moment " + (i + 1) + " of " + moments.length + ", " + stepClock(moments[i].at) + ": " + flatText(moments[i].caption).replace(/\\.+$/, "");');
+    expect(html).toContain("function flatText(text) { return String(text || \"\").replace(/\\s+/g, \" \").trim(); }");
+  });
+
+  test("the stepper's first label falls back to the idle caption and its count is the session's moments", () => {
+    const custom = structuredClone(session);
+    delete custom.steps[0]!.caption;
+    const file = path.join(scratch, "captionless.session.json");
+    fs.writeFileSync(file, JSON.stringify(custom));
+    const result = build(path.join(scratch, "captionless"), ["--session", file]);
+    expect(result.status, result.stderr).toBe(0);
+    const html = fs.readFileSync(path.join(scratch, "captionless", "index.html"), "utf8");
+    const moments = replay.momentsOf(custom);
+    expect(moments[0]!.caption).toBe(session.idleCaption ?? "");
+    expect(moments.length).toBe(12);
+    const idle = (session.idleCaption ?? "").replace(/\s+/g, " ").trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    expect(html).toContain(`<span class="demo-step-label" id="demo-step-label" aria-live="off" title="Moment 1 of ${moments.length} · 0:00.3 · ${idle}">Moment 1 of ${moments.length} · 0:00.3 · ${idle}</span>`);
   });
 
   test("shows the comparison of the replayed session with an earlier attempt: the very text compare_sessions prints", () => {

@@ -241,6 +241,28 @@ try {
   fs.writeFileSync(shot, Buffer.from(shotData.data, "base64"));
   check("screenshot saved", fs.statSync(shot).size > 20000, shot);
 
+  // The moments stepper in the replay box: its label, the live region, the buttons and where focus is.
+  const stepState = () => evaluate(`(() => {
+    const label = document.getElementById("demo-step-label")?.textContent ?? "";
+    const m = /^Moment (\\d+) of (\\d+) · ([\\d:.]+) · (.*)$/.exec(label);
+    return {
+      label, moment: m ? Number(m[1]) : 0, total: m ? Number(m[2]) : 0, clock: m ? m[3] : "", what: m ? m[4] : "",
+      paused: window.__atlasDemo?.paused, demoMoment: window.__atlasDemo?.moment,
+      caption: document.getElementById("demo-caption")?.textContent ?? "",
+      live: document.getElementById("demo-live")?.textContent ?? "",
+      play: document.getElementById("demo-step-play")?.textContent ?? "",
+      playLabel: document.getElementById("demo-step-play")?.getAttribute("aria-label") ?? "",
+      prevOff: document.getElementById("demo-step-prev")?.getAttribute("aria-disabled") ?? "",
+      nextOff: document.getElementById("demo-step-next")?.getAttribute("aria-disabled") ?? "",
+      focus: document.activeElement?.id ?? "",
+    };
+  })()`);
+  // A key press as the focused element in the stepper would get it (Enter on a button activates it).
+  const stepKey = (key) => evaluate(`(() => {
+    const el = document.activeElement && document.activeElement.closest && document.activeElement.closest("#demo-steps") ? document.activeElement : document.getElementById("demo-step-next");
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }));
+  })()`);
+
   // The recap of the replayed session opens by itself once the first loop has played: on screen,
   // with the "Before you trust it" checklist, the areas and the commands; it closes and reopens.
   if (!args.has("--query")) {
@@ -325,6 +347,85 @@ try {
     await sleep(300);
     const crumbsAfterCompare = await evaluate(`document.getElementById("crumbs").textContent`);
     check("Escape closes the comparison, returns focus to its button and leaves the map alone", compareClosed && crumbsAfterCompare === crumbsBeforeCompare, `${crumbsBeforeCompare} -> ${crumbsAfterCompare}`);
+
+    // Step through the session: Next pauses the replay at the next moment, the map and the caption
+    // follow, the label and the live region say which moment; the keyboard arrows step while focus
+    // is in the group, the ends stop, and Play resumes. ?moment=N opens paused at moment N.
+    await evaluate(`document.getElementById("demo-step-next").click()`);
+    const stepped = await waitFor(`window.__atlasDemo?.paused === true && /^Moment \\d+ of 12 · /.test(document.getElementById("demo-step-label")?.textContent ?? "")`, 3000);
+    const afterNext = await stepState();
+    check(
+      "stepper: Next pauses the replay at the next moment, the label and the live region say which",
+      stepped && afterNext.paused === true && afterNext.total === 12 && afterNext.moment === afterNext.demoMoment && afterNext.live === `Paused at moment ${afterNext.moment} of 12, ${afterNext.clock}: ${afterNext.what.replace(/\.$/, "")}.` && afterNext.play === "Play" && afterNext.playLabel === "Play the replay",
+      `${afterNext.label} | ${afterNext.live} | stepped=${stepped} paused=${afterNext.paused} moment=${afterNext.moment}/${afterNext.demoMoment} of ${afterNext.total} play=${afterNext.play}/${afterNext.playLabel}`,
+    );
+    check("stepper: the caption follows the moment", afterNext.caption.length > 0 && afterNext.what.length > 0 && afterNext.caption.replace(/\s+/g, " ").trim().replace(/\.$/, "") === afterNext.what.replace(/\.$/, ""), `${afterNext.caption} / ${afterNext.what}`);
+    const stepperShot = shot.replace(/(\.png)?$/, "-stepper.png");
+    const stepperShotData = await send("Page.captureScreenshot", { format: "png" });
+    fs.writeFileSync(stepperShot, Buffer.from(stepperShotData.data, "base64"));
+    check("stepper screenshot saved", fs.statSync(stepperShot).size > 20000, stepperShot);
+  }
+
+  // The moments stepper from a deep link: ?moment=9 is the failing-test moment, paused; the map
+  // shows that moment's files, the keyboard arrows (Home/End too) step while focus is in the
+  // group, the ends stop without dropping focus, and Play resumes the replay.
+  {
+    const at9 = `${url}${url.includes("?") ? "&" : "?"}moment=9&recap=off`;
+    await send("Page.navigate", { url: at9 });
+    const loaded = await waitFor(`window.__atlasDemo?.paused === true && window.__atlasDemo?.moment === 9 && /^Moment 9 of 12 · 0:12\\.3 · Bash bun test test\\/session → 1 failing$/.test(document.getElementById("demo-step-label")?.textContent ?? "")`, 20000);
+    const m9 = await stepState();
+    check(
+      "?moment=9 opens paused at the failing-test moment and announces it",
+      loaded && m9.moment === 9 && m9.total === 12 && m9.paused === true && m9.prevOff === "false" && m9.nextOff === "false" && m9.play === "Play" && m9.live === "Paused at moment 9 of 12, 0:12.3: Bash bun test test/session → 1 failing.",
+      `${m9.label} | ${m9.live}`,
+    );
+    check("?moment=9 keeps the recap closed (the visitor is stepping, not waiting)", await evaluate(`document.getElementById("demo-recap").hidden === true && window.__atlasDemo.recap === "closed"`));
+    const mapAt9 = await waitFor(`[...document.querySelectorAll("#legend [title]")].some((el) => el.title.includes("bun test: 1 failing")) && ![...document.querySelectorAll("#legend [title]")].some((el) => el.title.includes("bun test: all passing"))`, 12000);
+    check("stepper: the map shows the files lit at the paused moment", mapAt9, await chips());
+    await evaluate(`document.getElementById("demo-step-next").focus()`);
+    await stepKey("ArrowRight");
+    const at10 = await stepState();
+    check(
+      "stepper: ArrowRight steps to the next moment, focus stays on the button, the live region announces it",
+      at10.moment === 10 && at10.label === "Moment 10 of 12 · 0:13.8 · Edit src/session/compaction.ts" && at10.focus === "demo-step-next" && at10.live === "Paused at moment 10 of 12, 0:13.8: Edit src/session/compaction.ts.",
+      `${at10.label} | focus=${at10.focus}`,
+    );
+    const mapAt10 = await waitFor(`[...document.querySelectorAll("#legend [title]")].some((el) => el.title.includes("off-by-one in the threshold"))`, 12000);
+    check("stepper: the map follows to the next moment", mapAt10, await chips());
+    await stepKey("ArrowLeft");
+    await stepKey("ArrowLeft");
+    const at8 = await stepState();
+    check("stepper: ArrowLeft steps back", at8.moment === 8 && at8.label === "Moment 8 of 12 · 0:10.8 · Edit src/config/config.ts", at8.label);
+    await stepKey("End");
+    const at12 = await stepState();
+    check("stepper: End goes to the last moment and Next says disabled there", at12.moment === 12 && at12.nextOff === "true" && at12.prevOff === "false" && at12.label.startsWith("Moment 12 of 12 · 0:16.8 · Done: 3 files edited, tests pass."), at12.label);
+    const liveAt12 = at12.live;
+    await stepKey("ArrowRight");
+    await evaluate(`document.getElementById("demo-step-next").click()`);
+    const still12 = await stepState();
+    check("stepper: the last moment stops (ArrowRight and a click on Next change nothing)", still12.moment === 12 && still12.live === liveAt12 && still12.focus === "demo-step-next", still12.label);
+    const mapAt12 = await waitFor(`[...document.querySelectorAll("#legend [title]")].some((el) => el.title.includes("bun test: all passing")) && ![...document.querySelectorAll("#legend [title]")].some((el) => el.title.includes("bun test: 1 failing"))`, 12000);
+    check("stepper: the map follows to the last moment", mapAt12, await chips());
+    await stepKey("Home");
+    const at1 = await stepState();
+    check("stepper: Home goes to the first moment and Prev says disabled there", at1.moment === 1 && at1.prevOff === "true" && at1.nextOff === "false" && at1.label === "Moment 1 of 12 · 0:00.3 · Read src/session/prompt.ts", at1.label);
+    const liveAt1 = at1.live;
+    await stepKey("ArrowLeft");
+    await evaluate(`document.getElementById("demo-step-prev").click()`);
+    const still1 = await stepState();
+    check("stepper: the first moment stops (ArrowLeft and a click on Prev change nothing)", still1.moment === 1 && still1.live === liveAt1 && still1.focus === "demo-step-next", still1.label);
+    await evaluate(`document.getElementById("demo-step-play").click()`);
+    const resumed = await waitFor(`window.__atlasDemo?.paused === false && document.getElementById("demo-step-play")?.textContent === "Pause" && document.getElementById("demo-live")?.textContent === "Replay resumed."`, 3000);
+    const afterPlay = await stepState();
+    check(
+      "stepper: Play resumes the replay from the paused moment (button says Pause, live region says resumed)",
+      resumed && afterPlay.paused === false && afterPlay.play === "Pause" && afterPlay.playLabel === "Pause the replay" && afterPlay.prevOff === "false" && afterPlay.nextOff === "false",
+      `${afterPlay.label} | ${afterPlay.live}`,
+    );
+    // ?replay=off hides the stepper: nothing to step when the replay is off.
+    await send("Page.navigate", { url: `${url}${url.includes("?") ? "&" : "?"}replay=off&recap=off` });
+    const offHidden = await waitFor(`window.__atlasDemo && document.getElementById("demo-steps")?.hidden === true && document.getElementById("demo-step-prev").getClientRects().length === 0`, 20000);
+    check("?replay=off hides the stepper", offHidden);
   }
 
   // Closing the intro hands its room to the map.
@@ -381,6 +482,30 @@ try {
     return { worst: Math.round(worst * 100) / 100, what };
   })()`);
   check("phone, light: recap colors keep 4.5:1", contrast.worst >= 4.5, `lowest ${contrast.worst}:1 (${contrast.what})`);
+  // Phone, no panel: the stepper stays on the replay box (44 px buttons, its label on its own
+  // line under them), nothing overflows the 390 px viewport, and tapping Next steps a moment.
+  await send("Page.navigate", { url: `${url}${url.includes("?") ? "&" : "?"}moment=6&recap=off` });
+  await waitFor(`window.__atlasDemo?.paused === true && window.__atlasDemo?.moment === 6 && document.getElementById("demo-steps")?.hidden === false && document.getElementById("message")?.hidden === true && !!document.querySelector("#view canvas")`, 20000);
+  const phoneStep = await evaluate(`(() => {
+    const pill = document.getElementById("demo-pill").getBoundingClientRect();
+    const label = document.getElementById("demo-step-label");
+    const lr = label.getBoundingClientRect();
+    const btns = [...document.querySelectorAll("#demo-steps button")].map((b) => { const r = b.getBoundingClientRect(); return { id: b.id, w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top), bottom: Math.round(r.bottom) }; });
+    return {
+      doc: document.documentElement.scrollWidth - innerWidth, pillRight: Math.round(pill.right), pillLeft: Math.round(pill.left), width: innerWidth,
+      pillTop: Math.round(pill.top), pillBottom: Math.round(pill.bottom),
+      label: label.textContent, labelRight: Math.round(lr.right), labelBottom: Math.round(lr.bottom), labelWraps: btns.every((b) => b.bottom <= Math.round(lr.top) + 2),
+      btns, pillHidden: document.getElementById("demo-pill").hidden,
+    };
+  })()`);
+  check(
+    "phone: the stepper stays in the replay box, 44 px buttons, label under them, no horizontal overflow",
+    phoneStep.doc <= 0 && phoneStep.pillHidden === false && phoneStep.pillLeft >= 0 && phoneStep.pillRight <= phoneStep.width && phoneStep.btns.length === 3 && phoneStep.btns.every((b) => b.w >= 44 && b.h >= 44) && phoneStep.labelWraps && phoneStep.labelRight <= phoneStep.pillRight && phoneStep.labelBottom <= phoneStep.pillBottom + 1 && phoneStep.label === "Moment 6 of 12 · 0:07.8 · Edit src/session/message-v2.ts",
+    phoneStep,
+  );
+  await evaluate(`document.getElementById("demo-step-next").click()`);
+  const phoneStepped = await waitFor(`window.__atlasDemo?.moment === 7 && document.getElementById("demo-step-label")?.textContent === "Moment 7 of 12 · 0:09.3 · Plan add a \\"compaction.threshold\\" setting"`, 3000);
+  check("phone: tapping Next steps to the next moment", phoneStepped, await evaluate(`document.getElementById("demo-step-label")?.textContent`));
   check("shim answered the view", served >= 3, `${served} replies`);
   check("no console errors or CSP violations", problems.length === 0, problems.slice(0, 5).join("; "));
 } catch (error) {

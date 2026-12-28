@@ -95,3 +95,33 @@ export function highlightsAt(session, elapsedMs, startedAt) {
   }
   return { highlights: [...byPath.values()], caption, loop, step };
 }
+
+/**
+ * The session's moments: its distinct step times, in order. Stepping through the replay goes from
+ * one moment to the next; steps that share a time are one moment (the map changes once, and the
+ * pill names what happened). Each moment carries `at` (ms from the start of the loop), the
+ * indices of the steps that fire then, and the `caption` the replay shows after them.
+ */
+export function momentsOf(session) {
+  const moments = [];
+  for (const [i, step] of session.steps.entries()) {
+    const last = moments[moments.length - 1];
+    if (last && last.at === step.at) {
+      last.steps.push(i);
+      if (step.caption) last.caption = step.caption;
+      continue;
+    }
+    moments.push({ at: step.at, steps: [i], caption: step.caption || (last ? last.caption : session.idleCaption) || "" });
+  }
+  return moments;
+}
+
+/** The index of the moment showing at `elapsedMs` since the replay started, or -1 before the first. */
+export function momentAt(moments, elapsedMs) {
+  let found = -1;
+  for (let i = 0; i < moments.length; i++) {
+    if (moments[i].at > elapsedMs) break;
+    found = i;
+  }
+  return found;
+}

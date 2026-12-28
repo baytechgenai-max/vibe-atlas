@@ -36,7 +36,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { findLocalPaths } from "../web-demo/leaks.mjs";
-import { validateCompareSteps, validateSession } from "../web-demo/replay.mjs";
+import { momentsOf, validateCompareSteps, validateSession } from "../web-demo/replay.mjs";
 import { transcriptFromSession, validateCalls } from "../web-demo/transcript.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -122,7 +122,7 @@ const noClone = githubRepo ? `npx -y github:${githubRepo[1]}/${githubRepo[2]}#ma
 const copyCommand = npmPublished ? command : noClone ?? "";
 const description = npmPublished
   ? `Live demo: a scripted agent session replayed on a map of the ${source.repo} repository. Map your own project with one command: ${command}`
-  : `Live demo: a scripted agent session replayed on a map of the ${source.repo} repository, then its recap: what changed and what to check before you trust it, and a comparison with an earlier scripted attempt.${noClone ? ` Recap your own agent's session with no clone: ${noClone}` : " Vibe Atlas 0.1.0 is not on npm yet."}`;
+  : `Live demo: a scripted agent session replayed on a map of the ${source.repo} repository, with a stepper to pause and step through its moments, then its recap: what changed and what to check before you trust it, and a comparison with an earlier scripted attempt.${noClone ? ` Recap your own agent's session with no clone: ${noClone}` : " Vibe Atlas 0.1.0 is not on npm yet."}`;
 const ownRepo = npmPublished ? `Map and preview your own project:  ${command}` : noClone
   ? `Your own project, no clone (Node 20+):  ${noClone}   or clone ${repoUrl}`
   : repoUrl
@@ -220,6 +220,18 @@ const compare = recapCode.buildSessionsComparison(
 // `COMPARE_SESSIONS_MAX_ITEMS` in backend/src/server.ts.
 const compareText = recapCode.compareSessionsText(compare, snapshot.root, { maxItems: 25 });
 if (!compareText.startsWith(`Comparing A and B in ${snapshot.root}.`)) fail("the comparison of the demo sessions is empty");
+
+// The replay's moments: its distinct step times (replay.mjs momentsOf). The stepper in the replay
+// box pauses the replay at one moment, so the map shows the files lit at that moment.
+const moments = momentsOf(session);
+if (moments.length < 2) fail("the session has fewer than two moments to step through");
+const flatText = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
+const stepClock = (ms) => {
+  const tenths = Math.round(ms / 100);
+  const whole = Math.floor(tenths / 10);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}.${tenths % 10}`;
+};
+const firstMomentLabel = `Moment 1 of ${moments.length} · ${stepClock(moments[0].at)} · ${flatText(moments[0].caption)}`;
 
 const plural = (n, one, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 const linesOf = (f) => `<span class="rc-add">+${f.added}</span> <span class="rc-del">\u2212${f.removed}</span>`;
@@ -376,6 +388,15 @@ const head = `
     /* Phones: one row, above the legend (which wraps to two rows there). */
     @media (max-width: 520px) { .demo-pill { bottom: 76px; padding: 8px 10px; } .demo-row + .demo-row { display: none; } }
     .demo-pill .demo-recap-btn { flex: none; font-weight: 600; color: #ffb020; }
+    /* Step through the session: Prev, Pause/Play, Next, then which moment and what the agent was doing. */
+    .demo-pill .demo-step-btn { flex: none; color: #9db8ff; font-variant-numeric: tabular-nums; }
+    /* The arrows are drawn by CSS so the button's text ("Previous" / "Next") is part of its name ("Previous moment" / "Next moment"). */
+    .demo-pill #demo-step-prev::before { content: "\\25C0\\00a0"; }
+    .demo-pill #demo-step-next::after { content: "\\00a0\\25B6"; }
+    .demo-pill .demo-step-btn[aria-disabled="true"] { color: #aab3c2; text-decoration: none; cursor: default; }
+    .demo-row.demo-steps[hidden] { display: none; }
+    .demo-step-label { flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      color: #e8ecf3; font-size: 12px; font-variant-numeric: tabular-nums; }
     /* The recap of the replayed session: a panel on the right (a sheet at the bottom on phones). */
     .demo-recap { position: fixed; z-index: 60; top: 12px; right: 12px; bottom: 12px; width: min(460px, calc(100vw - 24px));
       box-sizing: border-box; display: flex; flex-direction: column; background: var(--surface); color: var(--text);
@@ -430,13 +451,17 @@ const head = `
       #demo-compare { width: min(560px, calc(100vw - 24px)); }
       body.compare-open .demo-pill { left: calc((100vw - 584px) / 2); width: min(680px, calc(100vw - 608px)); }
     }
-    /* Phones: every control in the demo chrome is at least 44 px square (touch targets). */
+    /* Phones: every control in the demo chrome is at least 44 px square (touch targets). The
+       stepper row stays on phones (only the command row is hidden there) and its label wraps
+       onto its own line under the buttons. */
     @media (max-width: 520px) {
       .demo-intro-close { width: 44px; height: 44px; margin: -8px -4px -8px 0; }
       .demo-recap .rc-close { width: 44px; height: 44px; margin: -10px -6px -6px 0; }
       .demo-pill { padding-top: 0; padding-bottom: 0; }
-      .demo-pill .demo-recap-btn, .demo-pill .demo-close { min-height: 44px; min-width: 44px; }
+      .demo-pill .demo-recap-btn, .demo-pill .demo-close, .demo-pill .demo-step-btn { min-height: 44px; min-width: 44px; }
       .demo-pill .demo-close { margin-right: -10px; }
+      .demo-row.demo-steps { display: flex; }
+      .demo-step-label { flex-basis: 100%; padding-bottom: 6px; }
     }
     @media (max-width: 520px) { .demo-recap { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 75vh; max-height: 75dvh; } }
   </style>
@@ -459,12 +484,19 @@ ${replaySource}
   });
   if (changed) history.replaceState(null, "", location.pathname + "?" + params.toString() + location.hash);
   var sizes = new Map(snapshot.files.map(function (f) { return [f[0], f[2]]; }));
-  window.__atlasDemo = { served: 0, highlights: 0, caption: "" };
+  window.__atlasDemo = { served: 0, highlights: 0, caption: "", paused: false, moment: 0 };
   // When the recap opens by itself: just after the first loop's last step.
   var RECAP_AT = ${JSON.stringify(recapAt)};
+  // The replay's moments (replay.mjs momentsOf): stepping pauses the replay at one moment, so the
+  // map shows the files lit at that moment and the caption says what the agent was doing.
+  var moments = momentsOf(data.session);
+  var paused = false;
+  var frozenAt = -1; // while paused: the moment shown (-1 = the start, before the first step)
+  var seekMs = 0; // while paused: ms into the loop shown
 
   function state() {
     if (off) return { highlights: [], caption: "Replay off. Hover, click and zoom the map." };
+    if (paused) return highlightsAt(data.session, seekMs, startedAt);
     return highlightsAt(data.session, performance.now() - t0, startedAt);
   }
   function show(caption) {
@@ -612,6 +644,109 @@ ${replaySource}
       e.stopPropagation();
       closePanel(open, "escape");
     }, true);
+    // Step through the session: Prev, Pause/Play, Next and the label of the moment shown, in the
+    // replay box. Stepping pauses the replay at a moment (two steps at the same time are one
+    // moment); the map then shows the files lit at that moment, the caption what the agent was
+    // doing, and #demo-live says which moment. ArrowLeft/ArrowRight (Home/End) step while focus
+    // is in the group; the buttons stay focusable at the ends (aria-disabled) so focus never
+    // drops to the body. ?moment=N opens paused at moment N.
+    var stepper = document.getElementById("demo-steps");
+    var stepPrev = document.getElementById("demo-step-prev");
+    var stepPlay = document.getElementById("demo-step-play");
+    var stepNext = document.getElementById("demo-step-next");
+    var stepLabel = document.getElementById("demo-step-label");
+    function flatText(text) { return String(text || "").replace(/\\s+/g, " ").trim(); }
+    function stepClock(ms) {
+      var tenths = Math.round(ms / 100);
+      var whole = Math.floor(tenths / 10);
+      return Math.floor(whole / 60) + ":" + (whole % 60 < 10 ? "0" : "") + (whole % 60) + "." + (tenths % 10);
+    }
+    function momentWords(i) {
+      if (i < 0) return "the start of the replay";
+      return "moment " + (i + 1) + " of " + moments.length + ", " + stepClock(moments[i].at) + ": " + flatText(moments[i].caption).replace(/\\.+$/, "");
+    }
+    function momentLabel(i) {
+      if (i < 0) return "Start · 0:00 · " + flatText(data.session.idleCaption || "before the first step");
+      return "Moment " + (i + 1) + " of " + moments.length + " · " + stepClock(moments[i].at) + " · " + flatText(moments[i].caption);
+    }
+    function syncSteps() {
+      if (!stepper) return;
+      var i = paused ? frozenAt : momentAt(moments, performance.now() - t0);
+      window.__atlasDemo.paused = paused;
+      window.__atlasDemo.moment = i + 1;
+      if (stepLabel) {
+        var text = momentLabel(i);
+        if (stepLabel.textContent !== text) { stepLabel.textContent = text; stepLabel.title = text; }
+      }
+      if (stepPlay) {
+        var word = paused ? "Play" : "Pause";
+        if (stepPlay.textContent !== word) stepPlay.textContent = word;
+        var name = paused ? "Play the replay" : "Pause the replay";
+        if (stepPlay.getAttribute("aria-label") !== name) stepPlay.setAttribute("aria-label", name);
+      }
+      if (stepPrev) stepPrev.setAttribute("aria-disabled", paused && i <= 0 ? "true" : "false");
+      if (stepNext) stepNext.setAttribute("aria-disabled", paused && i >= moments.length - 1 ? "true" : "false");
+    }
+    function nudgeView() {
+      // The view polls every 2 s while highlights move and eases to 8 s when they hold still; any
+      // pointer or key activity snaps it back. A real click or key press in the box does that
+      // already; this covers scripted clicks and a step from the URL too.
+      try { document.dispatchEvent(new Event("pointermove")); } catch (e) {}
+    }
+    function freeze(i) {
+      i = Math.max(-1, Math.min(moments.length - 1, i));
+      paused = true;
+      frozenAt = i;
+      seekMs = i < 0 ? 0 : moments[i].at;
+      var now = highlightsAt(data.session, seekMs, startedAt);
+      window.__atlasDemo.highlights = now.highlights.length;
+      show(now.caption);
+      syncSteps();
+      nudgeView();
+    }
+    function resumeReplay() {
+      if (!paused) return;
+      t0 = performance.now() - seekMs;
+      paused = false;
+      syncSteps();
+      nudgeView();
+      say("Replay resumed.");
+    }
+    function stepBy(delta) {
+      var from = paused ? frozenAt : momentAt(moments, performance.now() - t0);
+      var to = Math.max(0, Math.min(moments.length - 1, from + delta));
+      if (paused && to === frozenAt) return;
+      freeze(to);
+      say("Paused at " + momentWords(frozenAt) + ".");
+    }
+    function stepToMoment(i) {
+      if (paused && frozenAt === i) return;
+      freeze(i);
+      say("Paused at " + momentWords(frozenAt) + ".");
+    }
+    if (stepper && !off) {
+      if (stepPrev) stepPrev.addEventListener("click", function () {
+        if (stepPrev.getAttribute("aria-disabled") !== "true") stepBy(-1);
+      });
+      if (stepNext) stepNext.addEventListener("click", function () {
+        if (stepNext.getAttribute("aria-disabled") !== "true") stepBy(1);
+      });
+      if (stepPlay) stepPlay.addEventListener("click", function () {
+        if (paused) resumeReplay();
+        else stepToMoment(momentAt(moments, performance.now() - t0));
+      });
+      stepper.addEventListener("keydown", function (e) {
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
+        if (e.key === "ArrowLeft") { e.preventDefault(); stepBy(-1); }
+        else if (e.key === "ArrowRight") { e.preventDefault(); stepBy(1); }
+        else if (e.key === "Home") { e.preventDefault(); stepToMoment(0); }
+        else if (e.key === "End") { e.preventDefault(); stepToMoment(moments.length - 1); }
+      });
+      window.setInterval(syncSteps, 250);
+      syncSteps();
+    } else if (stepper) {
+      stepper.hidden = true;
+    }
     var recapParam = params.get("recap");
     var compareParam = params.get("compare");
     var recapClosed = false;
@@ -622,10 +757,17 @@ ${replaySource}
       var wait = Math.max(0, RECAP_AT - (performance.now() - t0));
       window.__atlasDemo.recapAt = Date.now() + wait;
       setTimeout(function () {
-        if (recap && recap.hidden && panels[1].el.hidden && window.__atlasDemo.recap === "closed") { setPanel(panels[0], true, "auto"); say(panels[0].opened); }
+        // A visitor who paused or stepped through the moments is reading the replay, not waiting
+        // for the loop to end: the recap does not open over it by itself.
+        if (!paused && recap && recap.hidden && panels[1].el.hidden && window.__atlasDemo.recap === "closed") { setPanel(panels[0], true, "auto"); say(panels[0].opened); }
       }, wait);
     }
     if (compareParam === "open" || compareParam === "1") { setPanel(panels[1], true, "link"); say(panels[1].opened); }
+    var momentParam = params.get("moment");
+    if (!off && stepper && momentParam !== null && /^\\d+$/.test(momentParam)) {
+      var wanted = Number(momentParam);
+      if (wanted >= 1 && wanted <= moments.length) stepToMoment(wanted - 1);
+    }
     show(state().caption);
   });
 })();
@@ -651,7 +793,7 @@ const intro = `
       <p class="demo-intro-hook" id="demo-intro-hook">${escapeHtml(hook)}</p>
       <p class="demo-intro-what">This is a scripted agent session on
         <a href="${escapeHtml(source.url)}" rel="noopener">${escapeHtml(source.repo)}</a>: files light up as the agent
-        reads and edits them. Then <button type="button" class="demo-link" id="demo-intro-recap" aria-controls="demo-recap" aria-expanded="false">its recap</button>
+        reads and edits them, and you can pause or step through its moments in the box below. Then <button type="button" class="demo-link" id="demo-intro-recap" aria-controls="demo-recap" aria-expanded="false">its recap</button>
         says what changed and what to check before you trust it, and <button type="button" class="demo-link" id="demo-intro-compare" aria-controls="demo-compare" aria-expanded="false">a comparison</button>
         sets it beside an earlier scripted attempt.<span class="demo-intro-tip"> Hover, click and zoom the map.</span></p>
       <p class="demo-intro-get">${getIt}</p>
@@ -670,7 +812,13 @@ const pill = `
       <button type="button" class="demo-recap-btn" id="demo-compare-open" aria-controls="demo-compare" aria-expanded="false">Compare</button>
       <button type="button" class="demo-close" id="demo-close" aria-label="Hide this box">×</button>
     </div>
-    <div class="demo-row">
+    <div class="demo-row demo-steps" id="demo-steps" role="group" aria-label="Step through the session">
+      <button type="button" class="demo-step-btn" id="demo-step-prev" aria-label="Previous moment" aria-disabled="true">Previous</button>
+      <button type="button" class="demo-step-btn" id="demo-step-play" aria-label="Pause the replay">Pause</button>
+      <button type="button" class="demo-step-btn" id="demo-step-next" aria-label="Next moment" aria-disabled="false">Next</button>
+      <span class="demo-step-label" id="demo-step-label" aria-live="off" title="${escapeHtml(firstMomentLabel)}">${escapeHtml(firstMomentLabel)}</span>
+    </div>
+    <div class="demo-row demo-own">
       ${npmPublished
         ? `<span>Your own repo:</span><code class="demo-cmd">${escapeHtml(command)}</code>
       <button type="button" id="demo-copy">Copy</button>`
