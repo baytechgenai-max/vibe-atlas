@@ -1112,6 +1112,41 @@ export async function pickSession(
  */
 export const stripBom = (text: string): string => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
 
+/** `text` without trailing whitespace. A loop, not `replace(/\s+$/, "")`: that retries from every
+ * position of a long whitespace run and took seconds on a 100,000-character one. */
+export function trimEndWhitespace(text: string): string {
+  let end = text.length;
+  while (end > 0) {
+    const c = text.charCodeAt(end - 1);
+    if (c === 32 || c === 9 || c === 10 || c === 13 || c === 11 || c === 12 || (c > 127 && /\s/.test(text[end - 1]!))) end--;
+    else break;
+  }
+  return end === text.length ? text : text.slice(0, end);
+}
+
+/**
+ * Cline / Roo's `<task>…</task>` wrapper taken off a prompt: `<task>` and the whitespace after it
+ * at the start, the whitespace before `</task>` and `</task>` at the end (a final newline after it
+ * is kept). The regex it replaces (an optional `<task>` prefix, then whitespace and `</task>` at
+ * the end) was quadratic on a long whitespace run with no `</task>` at the end.
+ */
+export function stripTaskWrapper(text: string): string {
+  let out = text;
+  if (out.startsWith("<task>")) {
+    out = out.slice("<task>".length);
+    let i = 0;
+    while (i < out.length && /\s/.test(out[i]!)) i++;
+    out = out.slice(i);
+  }
+  // `$` in the old pattern also matched before one final `\n`.
+  const tail = out.endsWith("</task>") ? out.length : out.endsWith("</task>\n") ? out.length - 1 : -1;
+  if (tail < 0) return out;
+  const end = tail - "</task>".length;
+  let start = end;
+  while (start > 0 && /\s/.test(out[start - 1]!)) start--;
+  return out.slice(0, start) + out.slice(tail);
+}
+
 /**
  * A timestamp as JavaScript ms, or undefined when it is not a time a `Date` can represent
  * (±8.64e15 ms; beyond that `toISOString` throws "Invalid Date"). For numeric timestamps read
@@ -1358,19 +1393,35 @@ export function riskyPart(command: string): { reason: string; index: number } | 
 }
 
 const SECRET_NAME = String.raw`[A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|PASS|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CREDENTIALS?|AUTHORIZATION)[A-Za-z0-9_]*`;
-const SECRET_PATTERNS: [RegExp, string][] = [
+/** A secret-named header or field written with a hyphen: `x-api-key`, `x-auth-token`, `client-secret`. */
+// Bounded: an unbounded `[A-Za-z0-9_-]*` on both sides spanned a long `a-a-a-…` run (quadratic).
+const HYPHEN_SECRET_NAME = String.raw`[A-Za-z0-9_-]{0,31}(?:API|AUTH|ACCESS|REFRESH|SESSION|BEARER|SECRET|PRIVATE|CLIENT)[-_](?:KEY|TOKEN|SECRET|PASS|PASSWORD)[A-Za-z0-9_-]{0,31}`;
+/** A masked span is a string, or a function of the match (the opaque-string rule checks it first). */
+type SecretReplacement = string | ((match: string) => string);
+const SECRET_PATTERNS: [RegExp, SecretReplacement][] = [
   // Authorization: Bearer x / Basic x (first, so the header rule below cannot mask only the word).
   [/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 ***"],
   // NAME=value and NAME: value where the name says it is a secret (env assignments, headers, JSON).
   [new RegExp(String.raw`\b(${SECRET_NAME})(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s'";&|]+)`, "gi"), "$1$2***"],
+  // Header and field names written with a hyphen: `x-api-key: v`, `x-auth-token: v`, `api-key=v`.
+  [new RegExp(String.raw`\b(${HYPHEN_SECRET_NAME})(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s'";&|]+)`, "gi"), "$1$2***"],
   // --token x, --password=x, -p x after a secret-named flag.
   [/(--?(?:token|password|passwd|pass|secret|api-?key|access-?key|auth)(?:=|\s+))("[^"]*"|'[^']*'|[^\s'";&|]+)/gi, "$1***"],
-  // Credentials in a URL: scheme://user:pass@host.
-  [/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)[^\s@/]+@/gi, "$1***@"],
-  // Well-known key shapes: sk-..., ghp_..., github_pat_..., xox?-..., AKIA..., npm_..., glpat-..., JWTs.
-  [/\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}|\bxox[abprs]-[A-Za-z0-9-]{10,}|\bAKIA[0-9A-Z]{16}\b|\bnpm_[A-Za-z0-9]{20,}|\bglpat-[A-Za-z0-9_-]{16,}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g, "***"],
-  // Any other long opaque string (40+ hex or base64-ish characters with digits and letters).
-  [/\b(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{40,}={0,2}/g, "***"],
+  // `curl -u user:pass` / `--user user:pass`: the argument holds a colon (`docker run -u 1000` is left).
+  [/(\s(?:-u|--user)(?:\s+|=))("[^"]*:[^"]*"|'[^']*:[^']*'|[^\s"':]+:[^\s"']+)/gi, "$1***"],
+  // Credentials in a URL: scheme://user:pass@host. The scheme is bounded (real ones are short): an
+  // unbounded `[a-z0-9+.-]*` was quadratic on a long run like `a-a-a-…` with no `://` after it.
+  [/(\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s:/@]+:)[^\s@/]+@/gi, "$1***@"],
+  // A PEM private key block: masked to its END line, or to the end of the text when cut short.
+  [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, "***"],
+  // Well-known key shapes: sk-… and Stripe sk_live_/rk_live_/whsec_…, GitHub gh?_/github_pat_,
+  // Slack xox?- and xapp-, AWS access key ids (AKIA, ASIA, …), npm_, GitLab gl*-…, Google AIza…,
+  // Hugging Face hf_, Shopify shp*, Square sq0*, and JWTs.
+  [/\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}|\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|\bwhsec_[A-Za-z0-9]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}|\bxox[abprs]-[A-Za-z0-9-]{10,}|\bxapp-[0-9A-Z]-[A-Z0-9-]{10,}|\b(?:AKIA|ASIA|ABIA|ACCA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|APKA|AUKS|ASCA)[0-9A-Z]{16}\b|\bnpm_[A-Za-z0-9]{20,}|\bgl(?:pat|oas|rt|dt|cbt|soat|ft|imt|agent)-[A-Za-z0-9_-]{16,}|\bAIza[0-9A-Za-z_-]{30,}|\bhf_[A-Za-z0-9]{20,}|\bshp(?:at|ss|ca|pa)_[0-9a-fA-F]{32}\b|\bsq0(?:atp|csp)-[0-9A-Za-z_-]{20,}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g, "***"],
+  // Any other long opaque string (40+ hex or base64-ish characters), masked only when it holds a
+  // digit and a letter. One greedy pass over the run: the lookaheads this replaces re-scanned the
+  // rest of the run from every boundary inside it (quadratic on `a-a-a-…`).
+  [/[A-Za-z0-9+/_-]{40,}={0,2}/g, (match) => (/\d/.test(match) && /[A-Za-z]/.test(match) ? "***" : match)],
 ];
 
 /**
@@ -1380,7 +1431,9 @@ const SECRET_PATTERNS: [RegExp, string][] = [
  */
 export function redactSecrets(text: string): string {
   let out = text;
-  for (const [pattern, replacement] of SECRET_PATTERNS) out = out.replace(pattern, replacement);
+  for (const [pattern, replacement] of SECRET_PATTERNS) {
+    out = typeof replacement === "string" ? out.replace(pattern, replacement) : out.replace(pattern, replacement as (substring: string, ...args: string[]) => string);
+  }
   return out;
 }
 

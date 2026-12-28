@@ -289,7 +289,7 @@ function codexRunResult(touch: Touch, output: string): void {
   code ??= exitCodeIn(output);
   if (code === undefined) {
     // Never started: Codex could not spawn it ("exec_command failed: CreateProcess ..."), or the person said no.
-    if (/^\s*(?:exec_command failed\b|[^\n]*\brejected by user\b)/i.test(output)) touch.notRun = true;
+    if (/^(?:\s*exec_command failed\b|[^\n]*\brejected by user\b)/i.test(output)) touch.notRun = true;
     return;
   }
   // Same rules as a Claude Code result: an exit code, and a test runner's own summary.

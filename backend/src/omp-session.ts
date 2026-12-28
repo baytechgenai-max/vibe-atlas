@@ -514,7 +514,7 @@ export class OmpSession {
 
 /** The exit code in oh-my-pi's bash result text: `[exit code N]` (v19.8.8) or older `Command exited with code N`. */
 export function exitCodeNotice(text: string): number | undefined {
-  const m = /(?:^|\n)\s*\[exit code (-?\d+)\]\s*$/.exec(text) ?? /(?:^|\n)\s*(?:Command exited with code|Process exited with code|Exit code:?)\s+(-?\d+)\b/.exec(text);
+  const m = /(?:^|\n)[ \t]*\[exit code (-?\d+)\]\s*$/.exec(text) ?? /(?:^|\n)[ \t]*(?:Command exited with code|Process exited with code|Exit code:?)[ \t]+(-?\d+)\b/.exec(text);
   return m ? Number(m[1]) : undefined;
 }
 

@@ -562,7 +562,7 @@ export async function isGeminiSession(file: string): Promise<boolean> {
     } catch {
       // an old file, pretty-printed
     }
-    return /^\s*\{/.test(text) && /^\s*"sessionId"\s*:/m.test(text) && /^\s*"projectHash"\s*:/m.test(text);
+    return /^[ \t]*\{/.test(text) && /^[ \t]*"sessionId"\s*:/m.test(text) && /^[ \t]*"projectHash"\s*:/m.test(text);
   } catch {
     return false;
   } finally {

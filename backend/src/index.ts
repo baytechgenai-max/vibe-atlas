@@ -80,7 +80,7 @@ import { buildCompareFolders, compareFoldersText, DEFAULT_COMPARE_FOLDERS_DAYS, 
 import { buildCompareAgents, compareAgentsText, DEFAULT_COMPARE_AGENTS_DAYS, resolveAgentName, resolveReportAgent } from "./activity-compare-agents.ts";
 import { buildAgentReport, agentReportText } from "./activity-agent-report.ts";
 import { buildSessionsComparison, compareHtml, compareMarkdown, compareSessionsText, compareSides, compareText, isSessionPath, loadCandidateSide, loadCompareSide, pickSessionById, type CompareResult, type CompareSide, type SessionCandidate } from "./session-compare.ts";
-import { importHtml, importMarkdown, importWhat, parseAtlasExport } from "./export-import.ts";
+import { importHtml, importMarkdown, importWhat, parseAtlasExport, readAtlasExportFile } from "./export-import.ts";
 import { agentsText, buildAgentsReport } from "./agent-list.ts";
 import { DEFAULT_PROJECTS_DAYS, DEFAULT_PROJECTS_LIMIT, machineSessions, projectsForMachine, projectsText } from "./activity-projects.ts";
 import { buildDoctorReport, doctorText, showHome } from "./doctor.ts";
@@ -268,7 +268,7 @@ async function main(): Promise<void> {
     if (!stat.isFile()) throw new Error(`Not a file: ${showHome(source, home)}. Give a Vibe Atlas JSON export: the output of vibe-atlas compare-sessions <A> <B> --json or vibe-atlas export --json.`);
     let imported;
     try {
-      imported = parseAtlasExport(await fs.readFile(source, "utf8"));
+      imported = parseAtlasExport(await readAtlasExportFile(source));
     } catch (error) {
       throw new Error(`${showHome(source, home)}: ${error instanceof Error ? error.message : String(error)}`);
     }
