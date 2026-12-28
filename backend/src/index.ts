@@ -144,6 +144,33 @@ async function elsewhereHint(agent: AgentChoice): Promise<string> {
   return `\nThe newest sessions on this machine ran in:\n${lines.join("\n")}\nRecap one with: vibe-atlas recap <folder>\n`;
 }
 
+/**
+ * Writes a document a command asked for (`--html`, `--md`, `--export`): a target that cannot be
+ * written is a plain sentence naming the file, never Node's `EISDIR: illegal operation on a
+ * directory, open '/...'` with a raw local path.
+ */
+async function writeDocument(target: string, body: string): Promise<void> {
+  const home = os.homedir();
+  const shown = showHome(target, home);
+  const write = async (): Promise<void> => {
+    if ((await fs.stat(target).catch(() => null))?.isDirectory()) throw new Error(`Cannot write ${shown}: that is a folder. Name a file, such as report.html.`);
+    await fs.writeFile(target, body);
+  };
+  try {
+    await write();
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    if (code === "ENOENT") throw new Error(`Cannot write ${shown}: there is no folder with that name. Create it first, or name a file in a folder that exists.`);
+    if (code === "EACCES" || code === "EPERM") throw new Error(`Cannot write ${shown}: permission denied. Choose a file you can write.`);
+    if (code === "EISDIR") throw new Error(`Cannot write ${shown}: that is a folder. Name a file, such as report.html.`);
+    if (code === "ENOTDIR") throw new Error(`Cannot write ${shown}: part of that path is a file, not a folder.`);
+    if (code === "ENOSPC") throw new Error(`Cannot write ${shown}: the disk is full.`);
+    // A sentence the writer threw (the folder check above) is already plain: keep it.
+    if ((error as Error | null)?.message?.startsWith("Cannot write ")) throw error;
+    throw new Error(`Cannot write ${shown}${code ? ` (${code})` : ""}.`);
+  }
+}
+
 async function main(): Promise<void> {
   let args;
   try {
@@ -220,7 +247,7 @@ async function main(): Promise<void> {
       const target = path.resolve((args.htmlFile ?? args.mdFile)!);
       const html = args.htmlFile !== undefined;
       const body = html ? searchHtml(result, { version: VERSION }) : searchMarkdown(result, { version: VERSION });
-      await fs.writeFile(target, body);
+      await writeDocument(target, body);
       const kind = html ? "one self-contained HTML file (inline CSS, no scripts, loads nothing)" : "Markdown";
       process.stdout.write(
         `Wrote ${target} (${Math.max(1, Math.round(body.length / 1024))} KB): the search results as ${kind}. Ranked hits with agent, session, time, title and the masked matching snippet; secrets masked; the home folder written ~.\n`,
@@ -258,7 +285,7 @@ async function main(): Promise<void> {
     const target = path.resolve(file);
     const html = args.htmlFile !== undefined;
     const body = html ? importHtml(imported, { version: VERSION, home }) : importMarkdown(imported, { version: VERSION, home });
-    await fs.writeFile(target, body);
+    await writeDocument(target, body);
     const kind = html ? "one self-contained HTML file (inline CSS, no scripts, loads nothing)" : "Markdown";
     const privacy = imported.kind === "comparison" ? "Paths, counts and masked commands only; secrets masked." : "Paths, counts, flags and times only; secrets masked.";
     process.stdout.write(`Wrote ${target} (${Math.max(1, Math.round(body.length / 1024))} KB): ${what} from ${showHome(source, home)} as ${kind}. ${privacy}\n`);
@@ -327,7 +354,7 @@ async function main(): Promise<void> {
         const target = path.resolve(file);
         const html = args.htmlFile !== undefined;
         const body = html ? compareHtml(result, { version: VERSION, home }) : compareMarkdown(result, { version: VERSION, home });
-        await fs.writeFile(target, body);
+        await writeDocument(target, body);
         const kind = html ? "one self-contained HTML file (inline CSS, no scripts, loads nothing)" : "Markdown";
         process.stdout.write(`Wrote ${target} (${Math.max(1, Math.round(body.length / 1024))} KB): the session comparison as ${kind}. Paths, counts and masked commands only; secrets masked; the home folder written ~.\n`);
         return;
@@ -514,7 +541,7 @@ async function main(): Promise<void> {
       const target = path.resolve((args.htmlFile ?? args.mdFile)!);
       const html = args.htmlFile !== undefined;
       const body = html ? timelineHtml(timeline, folder, { version: VERSION }) : timelineMarkdown(timeline, folder, { version: VERSION });
-      await fs.writeFile(target, body);
+      await writeDocument(target, body);
       const kind = html ? "one self-contained HTML file (inline CSS, no scripts, loads nothing)" : "Markdown";
       process.stdout.write(
         `Wrote ${target} (${Math.max(1, Math.round(body.length / 1024))} KB): the activity timeline as ${kind}. Paths, counts, times and titles only; no prompts, file contents or command lines; tokens and keys masked.\n`,
@@ -695,7 +722,7 @@ async function main(): Promise<void> {
       const target = path.resolve(file);
       const html = args.htmlFile !== undefined;
       const body = html ? exportHtmlDoc(doc, { version: VERSION }) : exportMarkdownDoc(doc, { version: VERSION });
-      await fs.writeFile(target, body);
+      await writeDocument(target, body);
       const kind = html ? "one self-contained HTML file (inline CSS, no scripts, loads nothing)" : "Markdown";
       // With --json, stdout stays one document: the note goes to stderr.
       (args.json ? process.stderr : process.stdout).write(
@@ -734,7 +761,7 @@ async function main(): Promise<void> {
       const target = path.resolve((args.htmlFile ?? args.mdFile)!);
       const html = args.htmlFile !== undefined;
       const body = html ? digestHtml(digest, folder, { version: VERSION }) : digestMarkdown(digest, folder, { version: VERSION });
-      await fs.writeFile(target, body);
+      await writeDocument(target, body);
       const kind = html ? "one self-contained HTML file (inline CSS, no scripts, loads nothing)" : "Markdown";
       process.stdout.write(
         `Wrote ${target} (${Math.max(1, Math.round(body.length / 1024))} KB): the activity digest as ${kind}. Paths, counts, times and titles only; no prompts, file contents or command lines; tokens and keys masked.\n`,
@@ -774,7 +801,7 @@ async function main(): Promise<void> {
       const target = path.resolve((args.htmlFile ?? args.mdFile)!);
       const html = args.htmlFile !== undefined;
       const body = html ? weeklyHtml(weekly, folder, { version: VERSION }) : weeklyMarkdown(weekly, folder, { version: VERSION });
-      await fs.writeFile(target, body);
+      await writeDocument(target, body);
       const kind = html ? "one self-contained HTML file (inline CSS, no scripts, loads nothing)" : "Markdown";
       process.stdout.write(
         `Wrote ${target} (${Math.max(1, Math.round(body.length / 1024))} KB): the weekly activity summary as ${kind}. Counts, times, file paths, program names and masked examples only; no prompts, titles, file contents or other command lines; tokens and keys masked.\n`,
@@ -812,7 +839,7 @@ async function main(): Promise<void> {
       const target = path.resolve((args.htmlFile ?? args.mdFile)!);
       const html = args.htmlFile !== undefined;
       const body = html ? reportHtml(report, folder, { version: VERSION }) : reportMarkdown(report, folder, { version: VERSION });
-      await fs.writeFile(target, body);
+      await writeDocument(target, body);
       const kind = html ? "one self-contained HTML file (inline CSS, no scripts, loads nothing)" : "Markdown";
       process.stdout.write(
         `Wrote ${target} (${Math.max(1, Math.round(body.length / 1024))} KB): the activity report as ${kind}. Paths, counts, times and titles only; no prompts, file contents or command lines; tokens and keys masked.\n`,
@@ -920,7 +947,7 @@ async function main(): Promise<void> {
       const file = path.resolve(args.exportFile);
       const markdown = /\.(md|markdown)$/i.test(file);
       const body = markdown ? exportMarkdown(first.recap, { version: VERSION }) : exportHtml(first.recap, first.timeline, { version: VERSION });
-      await fs.writeFile(file, body);
+      await writeDocument(file, body);
       // With --json or --markdown, stdout stays one document: the note goes to stderr.
       const what = markdown ? "the checklist and files as Markdown for a pull request" : "the recap and its replay in one file to share";
       (args.json || args.markdown ? process.stderr : process.stdout).write(`${args.json || args.markdown ? "" : "\n"}Wrote ${file} (${Math.max(1, Math.round(body.length / 1024))} KB): ${what}. Paths, counts, flags and times only; no prompts, file contents or command lines; secrets masked.\n`);

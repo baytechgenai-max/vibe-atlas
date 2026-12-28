@@ -1627,9 +1627,20 @@ compare-sessions <A> <B> --json, or compare --json) or an export document (vibe-
 --json).`, `Not a Vibe Atlas export document: kind must be "session" or "overview" ...`,
 `Unsupported export document version 2: this version of Vibe Atlas reads version 1.`, or a
 malformed export naming the field: `Not a valid session comparison: a.id must be a string (it
-is a number).` `--json`, `--html` and `--md` each write the imported document; give one
-(`--json, --html and --md each write the imported document; use one.`). JSON from other
-commands (search, timeline, digest, weekly, report) is not read.
+is a number).`, `Not a valid export document: folder must be a string (it is missing).` A time
+the page could not show is refused the same way (`generatedAt must be a time in Unix
+milliseconds a Date can hold (between -8.64e15 and 8.64e15) (it is a number).`), and an agent id
+or a review status is matched against the real list, never a name like `toString`. Every string
+of the imported object is scrubbed again before it reaches the page — secrets masked and the home
+folder written `~`, for hand-edited JSON too — while `--json` prints the object exactly as it was
+read. `--json`, `--html` and `--md` each write the imported document; give one (`--json, --html
+and --md each write the imported document; use one.`). JSON from other commands (search,
+timeline, digest, weekly, report) is not read.
+
+A document path that cannot be written is one plain sentence naming the file, for every
+`--html` / `--md` / `--export` command: `Cannot write <file>: that is a folder. Name a file, such
+as report.html.`, `Cannot write <file>: there is no folder with that name. Create it first, or
+name a file in a folder that exists.`, or `... permission denied. Choose a file you can write.`
 
 ### Which agents are on this machine (`agents`)
 
