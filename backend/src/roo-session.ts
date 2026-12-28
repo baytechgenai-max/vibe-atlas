@@ -80,7 +80,7 @@ import path from "node:path";
 import { patchOpsIn } from "./codex-session.ts";
 import { findOpenCodeSessions, KILO_FLAVOR, loadOpenCodeSession, newestOpenCodeFolders } from "./opencode-session.ts";
 import { testSignals } from "./session-checks.ts";
-import { runResult, stripBom, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { runResult, stripBom, stripTaskWrapper, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** Which product's task folders these are: Roo Code, or Kilo Code's earlier extension. */
 export type RooFamily = "roo" | "kilo";
@@ -382,7 +382,7 @@ export class RooSession {
 
   /** Puts the calls on the session as touches, with how each ended. */
   finish(): ParsedSession {
-    if (this.meta?.wantPrompt && this.firstTask && this.meta.prompt === undefined) this.meta.prompt = this.firstTask.replace(/^<task>\s*|\s*<\/task>$/g, "");
+    if (this.meta?.wantPrompt && this.firstTask && this.meta.prompt === undefined) this.meta.prompt = stripTaskWrapper(this.firstTask);
     for (const call of this.calls) {
       this.session.toolCalls++;
       const at = call.at ?? this.turns.get(call.turn);

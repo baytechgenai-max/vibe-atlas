@@ -530,7 +530,8 @@ export function confHistoryFile(text: string): string | undefined {
   if (!m) return undefined;
   let v = m[1]!.trim();
   const quoted = /^(["'])(.*?)\1/.exec(v);
-  v = quoted ? quoted[2]! : v.replace(/\s+#.*$/, "").trim();
+  // `\s#` (one whitespace char) then `#`: `\s+#` backtracked through a long blank run from every position.
+  v = quoted ? quoted[2]! : v.replace(/\s#.*$/, "").trim();
   return str(v);
 }
 

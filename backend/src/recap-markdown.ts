@@ -9,6 +9,7 @@
  * folder; secrets masked in every string.
  */
 import os from "node:os";
+import { mdCell as cell, mdCode as code } from "./html-doc.ts";
 import { AGENT, scrub, sharedPaths, sharedReview, STATUS_WORDS } from "./recap-export.ts";
 import { reviewCounts } from "./session-review.ts";
 import { rangeNotes, rangeText } from "./git-range.ts";
@@ -30,17 +31,10 @@ function duration(ms: number): string {
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
-/** Text safe in a Markdown table cell: no newline, `|` escaped, HTML and emphasis characters neutralized. */
-function cell(text: string): string {
-  return text.replace(/\s*\n\s*/g, " ").replace(/[\\`*_[\]<>|#~]/g, (c) => `\\${c}`);
-}
-
-/** A path as inline code, safe in a table cell (GFM needs `\|` even inside code). */
-function code(text: string): string {
-  const clean = text.replace(/\s*\n\s*/g, " ").replace(/\|/g, "\\|");
-  const fence = clean.includes("`") ? "``" : "`";
-  return `${fence}${fence === "``" ? " " : ""}${clean}${fence === "``" ? " " : ""}${fence}`;
-}
+// `cell` and `code` are the shared Markdown table escapers (`html-doc.ts`: mdCell / mdCode). The
+// local copies this file had collapsed only LF (a CR broke the row) and fenced any path holding a
+// backtick with two backticks, so a path with ``` `` ``` closed its span early and the rest of the
+// name was read as Markdown (raw HTML, links).
 
 /** The review as GitHub Markdown (see the module comment for what it holds). */
 export function exportMarkdown(recap: Recap, options: MarkdownOptions = {}): string {

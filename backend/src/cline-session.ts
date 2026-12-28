@@ -69,7 +69,7 @@ import path from "node:path";
 import { isSdkMessagesFile, isoMs, readSdkSession, sdkSessions } from "./cline-sdk-store.ts";
 import { patchOpsIn } from "./codex-session.ts";
 import { testSignals } from "./session-checks.ts";
-import { runResult, stripBom, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { runResult, stripBom, stripTaskWrapper, textDiffCounts, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 
 /** Why a command's outcome is unknown when the record has its call and no result. */
 export const CLINE_NO_RESULT = "Cline's record has the call but no result (the task stopped while it ran)";
@@ -487,7 +487,7 @@ export class ClineSession {
 
   /** Puts the calls on the session as touches, with how each ended. */
   finish(): ParsedSession {
-    if (this.meta?.wantPrompt && this.firstTask && this.meta.prompt === undefined) this.meta.prompt = this.firstTask.replace(/^<task>\s*|\s*<\/task>$/g, "");
+    if (this.meta?.wantPrompt && this.firstTask && this.meta.prompt === undefined) this.meta.prompt = stripTaskWrapper(this.firstTask);
     for (const call of this.calls) {
       this.session.toolCalls++;
       const at = call.at ?? this.turns.get(call.turn)?.last;

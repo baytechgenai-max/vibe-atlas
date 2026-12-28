@@ -23,10 +23,22 @@ import type { SessionList } from "./session-list.ts";
 /** The CSV header row, in column order. */
 export const SESSIONS_CSV_HEADER = ["id", "agent", "title", "started", "ended", "prompts", "files", "commands"] as const;
 
-/** One field per RFC 4180: quoted when it holds a comma, a double quote, CR or LF; quotes doubled. */
+/**
+ * A text field a spreadsheet would read as a formula (`=`, `+`, `-`, `@`, a tab or a CR first: a
+ * session title is the agent's own words) gets a leading `'`, which Excel, LibreOffice Calc and
+ * Google Sheets show as text and never evaluate. Numbers (counts, ids passed as numbers) and
+ * ordinary text are untouched.
+ */
+const FORMULA_START = /^[=+\-@\t\r]/;
+function guardFormula(value: string | number): string {
+  const text = String(value);
+  return typeof value === "string" && FORMULA_START.test(text) ? `'${text}` : text;
+}
+
+/** One field per RFC 4180: a formula-like text field prefixed with `'`, then quoted when it holds a comma, a double quote, CR or LF; quotes doubled. */
 export function csvField(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return "";
-  const text = String(value);
+  const text = guardFormula(value);
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 

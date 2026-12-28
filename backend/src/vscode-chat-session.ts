@@ -121,14 +121,24 @@ function withSignals(touch: Touch, added: readonly string[], removed: readonly s
  */
 export function replayLog(text: string): unknown {
   let state: unknown;
+  // Own properties only: a key named `__proto__`, `constructor` or `prototype` in the log must not
+  // walk into Object.prototype (`["__proto__", "x"]` did: the write became Object.prototype.x).
+  const own = (at: Record<string | number, unknown> | undefined, key: string | number): unknown =>
+    at !== undefined && at !== null && Object.prototype.hasOwnProperty.call(at, key) ? at[key] : undefined;
   const parent = (root: unknown, keys: (string | number)[]): Record<string | number, unknown> | undefined => {
     let at = root as Record<string | number, unknown> | undefined;
     for (const key of keys.slice(0, -1)) {
-      const next = at?.[key];
+      const next = own(at, key);
       if (next === null || typeof next !== "object") return undefined;
       at = next as Record<string | number, unknown>;
     }
     return at;
+  };
+  // A write to a key named `__proto__` defines an own property (a plain assignment would set the
+  // object's prototype instead).
+  const set = (at: Record<string | number, unknown>, key: string | number, value: unknown): void => {
+    if (key === "__proto__") Object.defineProperty(at, key, { value, writable: true, enumerable: true, configurable: true });
+    else at[key] = value;
   };
   for (const line of stripBom(text).split("\n")) {
     if (line.trim() === "") continue;
@@ -148,16 +158,17 @@ export function replayLog(text: string): unknown {
     if (!at || typeof at !== "object") continue;
     const last = keys[keys.length - 1]!;
     if (entry.kind === 1) {
-      at[last] = entry.v;
+      set(at, last, entry.v);
     } else if (entry.kind === 3) {
       if (Array.isArray(at)) (at as unknown[])[last as number] = undefined;
-      else delete at[last];
+      else if (Object.prototype.hasOwnProperty.call(at, last)) delete at[last];
     } else if (entry.kind === 2) {
-      const list = Array.isArray(at[last]) ? (at[last] as unknown[]) : [];
+      const current = own(at, last);
+      const list = Array.isArray(current) ? current : [];
       const cut = num(entry.i);
       if (cut !== undefined && cut >= 0) list.length = Math.min(list.length, cut);
       for (const item of arr(entry.v)) list.push(item);
-      at[last] = list;
+      set(at, last, list);
     }
   }
   return state;

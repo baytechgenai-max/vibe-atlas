@@ -62,7 +62,7 @@ import path from "node:path";
 import { unifiedDiffLines } from "./gemini-session.ts";
 import { blockLines } from "./kimi-session.ts";
 import { testSignals } from "./session-checks.ts";
-import { runResult, stripBom, textDiffCounts, validTime, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { runResult, stripBom, textDiffCounts, trimEndWhitespace, validTime, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
 import { NO_SQLITE_READER, sqliteQuery, sqliteReader, type Row } from "./sqlite-read.ts";
 
 /** Why a command's outcome is unknown when its call has no result. */
@@ -121,9 +121,18 @@ export interface CrushRunEnd {
   unrecorded?: boolean;
 }
 
+/** A `<cwd>…</cwd>` tag at the end of a bash result and the whitespace around it, taken off (linear: the tag is matched from its last occurrence, anchored to the end). */
+function stripTrailingCwd(content: string): string {
+  const open = content.lastIndexOf("<cwd>");
+  if (open < 0 || !/^<cwd>[^<]*<\/cwd>\s*$/.test(content.slice(open))) return content;
+  let start = open;
+  while (start > 0 && /\s/.test(content[start - 1]!)) start--;
+  return content.slice(0, start);
+}
+
 /** The end of a bash result (or a background job's output), from its text. */
 export function crushRunEnd(content: string): CrushRunEnd {
-  const output = content.replace(/\s*<cwd>[^<]*<\/cwd>\s*$/, "").replace(/\s+$/, "");
+  const output = trimEndWhitespace(stripTrailingCwd(content));
   if (output === "" || output === "no output") return { output: "", exit: 0 };
   const last = output.slice(output.lastIndexOf("\n") + 1).trim();
   const code = /^Exit code (-?\d+)$/.exec(last);
