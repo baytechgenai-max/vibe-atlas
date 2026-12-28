@@ -11,24 +11,27 @@
  *
  * - axe-core (WCAG 2.0/2.1/2.2 A+AA and best practices): no serious or critical violations on
  *   the map view, the language filter, the settings dialog, the list view, the details panel, and
- *   the recap open in light and dark;
+ *   the recap and the comparison panel open in light and dark, and the comparison on a phone;
  * - headings in order: the view's h1, then the recap's h2 and h3 sections only (the export's
- *   "Before you trust it" section is nested as an h3), never skipping a level or climbing back;
+ *   "Before you trust it" section is nested as an h3), or the comparison's h2, never skipping a
+ *   level or climbing back;
  * - tab order: intro → toolbar (breadcrumb, views, colour, search, rescan, save, settings) → map
- *   → legend filters → recap → replay box; every stop is on screen and has a visible focus ring
- *   (`:focus-visible`, 2 px outline or a box-shadow), links included;
+ *   → legend filters → recap → replay box (Recap, Compare); every stop is on screen and has a
+ *   visible focus ring (`:focus-visible`, 2 px outline or a box-shadow), links included;
  * - Escape and closing dialogs: the settings dialog, the details panel (before an active
- *   filter, focus back on its row), then the filter; the recap closes from anywhere but only
- *   after a view dialog on top of it; closing hands focus back to the opener, never to <body>;
- *   closing the intro or the replay box hands focus to the map;
+ *   filter, focus back on its row), then the filter; the recap and the comparison close from
+ *   anywhere but only after a view dialog on top of them; one panel at a time; closing hands
+ *   focus back to the opener, never to <body>; closing the intro or the replay box hands focus
+ *   to the map;
  * - roles and labels: the legend/filter bar, language chips (aria-label + aria-pressed), search
- *   box, view and colour button groups, map canvas, list tree, details dialog, recap region,
- *   the buttons that control it (aria-controls / aria-expanded);
+ *   box, view and colour button groups, map canvas, list tree, details dialog, recap and
+ *   comparison regions, the buttons that control them (aria-controls / aria-expanded);
  * - live regions: #live (role=status) announces the map and the language filter's result,
- *   #demo-live announces the recap opening by itself or closing from elsewhere, the replay
- *   caption stays aria-live="off";
- * - contrast: the placeholder and the theme's text colours in light and dark (plus axe's own
- *   colour-contrast checks on everything on screen).
+ *   #demo-live announces a panel opening by itself or from a link and closing from elsewhere, the
+ *   replay caption stays aria-live="off";
+ * - contrast: the placeholder and the theme's text colours in light and dark, the recap's status
+ *   colours and the comparison's report text (plus axe's own colour-contrast checks on
+ *   everything on screen).
  *
  * Any console error or uncaught exception fails the run. Exit code is non-zero on failure.
  */
@@ -250,7 +253,7 @@ async function tabWalk(tab, maxStops = 45) {
       id: a.id || null, tag: a.tagName, cls: cls.slice(0, 60),
       name: (a.getAttribute("aria-label") || a.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 44),
       inIntro: !!a.closest(".demo-intro"), inBar: !!a.closest(".bar"), inLegend: !!a.closest("#legend"),
-      inPill: !!a.closest("#demo-pill"), inRecap: !!a.closest("#demo-recap"), isMap: a.id === "map",
+      inPill: !!a.closest("#demo-pill"), inRecap: !!a.closest("#demo-recap"), inCompare: !!a.closest("#demo-compare"), isMap: a.id === "map",
       fv: a.matches(":focus-visible"),
       outline: cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) >= 1,
       shadow: cs.boxShadow !== "none" && cs.boxShadow !== "",
@@ -277,7 +280,7 @@ async function tabWalk(tab, maxStops = 45) {
 
 const HEADINGS = `[...document.querySelectorAll("h1,h2,h3,h4,h5,h6")]
   .filter((h) => !h.closest("[hidden]") && h.getClientRects().length > 0)
-  .map((h) => ({ level: Number(h.tagName[1]), text: h.textContent.replace(/\\s+/g, " ").trim().slice(0, 46), inRecap: !!h.closest("#demo-recap") }))`;
+  .map((h) => ({ level: Number(h.tagName[1]), text: h.textContent.replace(/\\s+/g, " ").trim().slice(0, 46), inRecap: !!h.closest("#demo-recap"), inCompare: !!h.closest("#demo-compare") }))`;
 
 function headingsInOrder(levels) {
   return levels.every((level, i) => i === 0 || level <= levels[i - 1] + 1);
@@ -344,7 +347,7 @@ try {
     await light.until(`/Live/.test(document.getElementById("live-status")?.textContent ?? "")`, "the live chip");
 
     // --- Tab order from the top of the page: intro → toolbar → map → legend → replay box -------
-    const stops = await tabWalk(light, 45);
+    const stops = await tabWalk(light, 55);
     const labelled = stops.filter((s) => !s.body);
     const idx = (predicate) => labelled.findIndex(predicate);
     check("tab order: starts in the intro strip", labelled[0]?.inIntro === true && labelled[0]?.hidden === false, labelled.slice(0, 5).map((s) => `${s.id || s.cls}:${s.name}`));
@@ -354,17 +357,22 @@ try {
     const iMap = idx((s) => s.isMap);
     const iLegend = idx((s) => s.inLegend && s.tag === "BUTTON");
     const iRecapOpen = idx((s) => s.id === "demo-recap-open");
+    const iCompareOpen = idx((s) => s.id === "demo-compare-open");
     check(
-      "tab order: intro → toolbar → map → legend/filters → replay box",
-      iIntroClose >= 0 && iFirstCrumb === iIntroClose + 1 && iSettings > iFirstCrumb && iMap === iSettings + 1 && iLegend > iMap && iRecapOpen > iLegend,
-      { iIntroClose, iFirstCrumb, iSettings, iMap, iLegend, iRecapOpen },
+      "tab order: intro → toolbar → map → legend/filters → replay box (Recap, Compare)",
+      iIntroClose >= 0 && iFirstCrumb === iIntroClose + 1 && iSettings > iFirstCrumb && iMap === iSettings + 1 && iLegend > iMap && iRecapOpen > iLegend && iCompareOpen === iRecapOpen + 1,
+      { iIntroClose, iFirstCrumb, iSettings, iMap, iLegend, iRecapOpen, iCompareOpen },
     );
     // The toolbar stops in reading order (breadcrumb ends at the current folder, then the controls).
     const barNames = labelled.filter((s) => s.inBar).map((s) => s.name);
     const expectedBar = ["opencode", "packages", "opencode", "src", "Map", "List", "Language", "Churn", "Age", "Filter files by path", "Rescan the directory", "Save the map as an image", "View settings"];
     check("tab order: toolbar controls in reading order", JSON.stringify(barNames) === JSON.stringify(expectedBar), barNames);
     const introNames = labelled.filter((s) => s.inIntro).map((s) => s.id || s.name);
-    check("tab order: intro controls in reading order", introNames.length === 5 && introNames[1] === "demo-intro-recap" && introNames[2] === "demo-intro-copy" && introNames[4] === "demo-intro-close", introNames);
+    check(
+      "tab order: intro controls in reading order",
+      introNames.length === 6 && introNames[1] === "demo-intro-recap" && introNames[2] === "demo-intro-compare" && introNames[3] === "demo-intro-copy" && introNames[5] === "demo-intro-close",
+      introNames,
+    );
     const legendNames = labelled.filter((s) => s.inLegend).map((s) => s.name);
     check("tab order: the language filter chips are reached after the map", legendNames.length >= 2 && legendNames.every((n) => /^Show (only|all files instead of) /.test(n)), legendNames);
     const noRing = labelled.filter((s) => !s.hidden && !(s.fv && (s.outline || s.shadow)));
@@ -719,6 +727,151 @@ try {
     problems.push(...phone.problems.map((p) => `[phone] ${p}`));
     await clearStorage(phone);
     await phone.close();
+  }
+
+  // ==== F. The comparison panel (the compare_sessions report): link, buttons, Escape, swap, contrast ====
+  const CMP_LIVE = "The comparison is open: two scripted sessions side by side. Press Escape to close it.";
+  const compareTab = await openTab(`${url}?theme=light&compare=open&replay=off`);
+  try {
+    await compareTab.until(`${READY} && document.getElementById("demo-compare").hidden === false`, "the comparison opened from the link");
+    const cmpOpened = await compareTab.evaluate(`(() => {
+      const panel = document.getElementById("demo-compare");
+      const title = document.getElementById("demo-compare-title");
+      const buttons = [document.getElementById("demo-compare-open"), document.getElementById("demo-intro-compare")];
+      const text = document.getElementById("demo-compare-text");
+      return {
+        role: panel.getAttribute("role"), labelledby: panel.getAttribute("aria-labelledby"), titleId: title?.id,
+        expanded: buttons.map((b) => b.getAttribute("aria-controls") + ":" + b.getAttribute("aria-expanded")),
+        liveText: document.getElementById("demo-live")?.textContent,
+        focus: document.activeElement?.id || document.activeElement?.tagName,
+        recapHidden: document.getElementById("demo-recap").hidden,
+        text: text?.textContent ?? "",
+      };
+    })()`);
+    check(
+      "compare: a region named by its title; both buttons control it; opened from the link, announced, focus stays put; the recap stays closed",
+      cmpOpened.role === "region" && cmpOpened.labelledby === "demo-compare-title" && cmpOpened.titleId === "demo-compare-title" && cmpOpened.expanded.every((e) => e === "demo-compare:true") && cmpOpened.recapHidden && cmpOpened.focus === "BODY" && cmpOpened.liveText === CMP_LIVE,
+      { expanded: cmpOpened.expanded, focus: cmpOpened.focus, liveText: cmpOpened.liveText, recapHidden: cmpOpened.recapHidden },
+    );
+    check(
+      "compare: the compare_sessions report is on the page (A, B, Differences, Overlaps)",
+      cmpOpened.text.startsWith("Comparing A and B in opencode.") && cmpOpened.text.includes("Differences") && cmpOpened.text.includes("Overlaps"),
+      `${cmpOpened.text.length} characters`,
+    );
+    const cmpHeadings = await compareTab.evaluate(HEADINGS);
+    const cmpLevels = cmpHeadings.filter((h) => h.inCompare).map((h) => h.level);
+    check("headings (compare): h1, then the comparison's h2 only (no skipped level)", cmpHeadings[0]?.level === 1 && headingsInOrder(cmpHeadings.map((h) => h.level)) && JSON.stringify(cmpLevels) === JSON.stringify([2]), cmpHeadings);
+    await axe(compareTab, "light map view with the comparison open");
+    const lighterCompare = await compareTab.evaluate(`(() => { const cs = getComputedStyle(document.getElementById("demo-compare-text")); return { color: cs.color, bg: cs.backgroundColor }; })()`);
+    check(
+      "contrast (light, compare): the report text keeps 4.5:1",
+      contrast(parseColor(lighterCompare.color), parseColor(lighterCompare.bg)) >= 4.5,
+      `${Math.round(contrast(parseColor(lighterCompare.color), parseColor(lighterCompare.bg)) * 100) / 100}:1`,
+    );
+    // Escape from outside closes it, leaves focus where it is and says it closed.
+    await compareTab.evaluate(`document.getElementById("search").focus()`);
+    await press(compareTab, ESC.key, ESC.code, ESC.vk);
+    const cmpEscOutside = await compareTab.until(
+      `(() => { const panel = document.getElementById("demo-compare"); if (!panel.hidden) return null; return { hidden: panel.hidden, focus: document.activeElement?.id, live: document.getElementById("demo-live").textContent, expanded: [document.getElementById("demo-compare-open").getAttribute("aria-expanded"), document.getElementById("demo-intro-compare").getAttribute("aria-expanded")] }; })()`,
+      "Escape to close the comparison from the search box",
+    );
+    check(
+      "Escape: closes the comparison with focus outside it, leaves focus in the search box and says it closed",
+      cmpEscOutside.hidden && cmpEscOutside.focus === "search" && cmpEscOutside.live === "Comparison closed." && cmpEscOutside.expanded.every((e) => e === "false"),
+      cmpEscOutside,
+    );
+    // Opened from the intro button: focus on its title; Escape returns focus to that button.
+    await compareTab.evaluate(`document.getElementById("demo-intro-compare").focus()`);
+    await press(compareTab, "Enter", "Enter", 13);
+    await compareTab.until(`document.getElementById("demo-compare").hidden === false && document.activeElement?.id === "demo-compare-title"`, "the comparison opened from the intro button");
+    await press(compareTab, ESC.key, ESC.code, ESC.vk);
+    const cmpEscInside = await compareTab.evaluate(`({ hidden: document.getElementById("demo-compare").hidden, focus: document.activeElement?.id, expanded: document.getElementById("demo-intro-compare").getAttribute("aria-expanded") })`);
+    check("Escape: inside the comparison it closes and returns focus to the intro button that opened it", cmpEscInside.hidden && cmpEscInside.focus === "demo-intro-compare" && cmpEscInside.expanded === "false", cmpEscInside);
+    // Opened from the replay box: tab order close button → link, each with a ring; the close button returns focus to its button.
+    await compareTab.evaluate(`document.getElementById("demo-compare-open").focus(); document.getElementById("demo-compare-open").click()`);
+    await compareTab.until(`document.getElementById("demo-compare").hidden === false && document.activeElement?.id === "demo-compare-title"`, "the comparison opened from the box");
+    await press(compareTab, TAB.key, TAB.code, TAB.vk);
+    const cmpStop1 = await compareTab.evaluate(`(() => { const a = document.activeElement; const cs = getComputedStyle(a); return { id: a.id, inCompare: !!a.closest("#demo-compare"), fv: a.matches(":focus-visible"), outline: cs.outlineStyle + " " + cs.outlineWidth }; })()`);
+    await press(compareTab, TAB.key, TAB.code, TAB.vk);
+    const cmpStop2 = await compareTab.evaluate(`(() => { const a = document.activeElement; const cs = getComputedStyle(a); return { tag: a.tagName, text: (a.textContent || "").trim().slice(0, 30), inCompare: !!a.closest("#demo-compare"), fv: a.matches(":focus-visible"), outline: cs.outlineStyle + " " + cs.outlineWidth }; })()`);
+    check(
+      "tab order with the comparison open: its close button then its link, each with a 2 px focus ring",
+      cmpStop1.id === "demo-compare-close" && cmpStop1.inCompare && cmpStop1.fv && /solid 2px/.test(cmpStop1.outline) && cmpStop2.tag === "A" && cmpStop2.inCompare && cmpStop2.fv && /solid 2px/.test(cmpStop2.outline),
+      { cmpStop1, cmpStop2 },
+    );
+    await compareTab.evaluate(`document.getElementById("demo-compare-close").click()`);
+    const cmpClosedByButton = await compareTab.evaluate(`({ hidden: document.getElementById("demo-compare").hidden, focus: document.activeElement?.id })`);
+    check("compare: its close button returns focus to the button that opened it", cmpClosedByButton.hidden && cmpClosedByButton.focus === "demo-compare-open", cmpClosedByButton);
+    // One panel at a time: the recap button swaps the comparison out.
+    await compareTab.evaluate(`document.getElementById("demo-compare-open").click()`);
+    await compareTab.until(`document.getElementById("demo-compare").hidden === false`, "the comparison reopened");
+    await compareTab.evaluate(`document.getElementById("demo-recap-open").click()`);
+    const swapped = await compareTab.until(
+      `(() => { const r = document.getElementById("demo-recap"), c = document.getElementById("demo-compare"); return !r.hidden && c.hidden ? { recap: !r.hidden, compareHidden: c.hidden, focus: document.activeElement?.id, recapExpanded: document.getElementById("demo-recap-open").getAttribute("aria-expanded"), compareExpanded: document.getElementById("demo-compare-open").getAttribute("aria-expanded"), compareControls: document.getElementById("demo-intro-compare").getAttribute("aria-expanded") } : null; })()`,
+      "the recap button to swap the comparison out",
+    );
+    check(
+      "panels: the recap button swaps the comparison out (one at a time; every aria-expanded follows)",
+      swapped.recap && swapped.compareHidden && swapped.focus === "demo-recap-title" && swapped.recapExpanded === "true" && swapped.compareExpanded === "false" && swapped.compareControls === "false",
+      swapped,
+    );
+    // A view dialog on top of the comparison closes first, then the comparison.
+    await compareTab.evaluate(`document.getElementById("demo-compare-open").click()`);
+    await compareTab.until(`document.getElementById("demo-compare").hidden === false`, "the comparison opened over the recap");
+    await compareTab.evaluate(`document.getElementById("settings").click()`);
+    await compareTab.until(`document.getElementById("settings-popover").hidden === false`, "the settings dialog over the comparison");
+    await press(compareTab, ESC.key, ESC.code, ESC.vk);
+    const cmpOver1 = await compareTab.evaluate(`({ popoverHidden: document.getElementById("settings-popover").hidden, compareHidden: document.getElementById("demo-compare").hidden, focus: document.activeElement?.id })`);
+    await press(compareTab, ESC.key, ESC.code, ESC.vk);
+    const cmpOver2 = await compareTab.evaluate(`({ popoverHidden: document.getElementById("settings-popover").hidden, compareHidden: document.getElementById("demo-compare").hidden, focus: document.activeElement?.id, live: document.getElementById("demo-live").textContent })`);
+    check(
+      "Escape: the settings dialog closes before the comparison; the next Escape closes the comparison",
+      cmpOver1.popoverHidden && !cmpOver1.compareHidden && cmpOver1.focus === "settings" && cmpOver2.popoverHidden && cmpOver2.compareHidden && cmpOver2.focus === "settings" && cmpOver2.live === "Comparison closed.",
+      { cmpOver1, cmpOver2 },
+    );
+  } finally {
+    problems.push(...compareTab.problems.map((p) => `[compare-light] ${p}`));
+    await clearStorage(compareTab);
+    await compareTab.close();
+  }
+
+  // Compare in dark: axe and the report's contrast.
+  const darkCompare = await openTab(`${url}?theme=dark&compare=open&replay=off`);
+  try {
+    await darkCompare.until(`${READY} && document.getElementById("demo-compare").hidden === false`, "the dark comparison");
+    await axe(darkCompare, "dark map view with the comparison open");
+    const darkCmp = await darkCompare.evaluate(`(() => { const cs = getComputedStyle(document.getElementById("demo-compare-text")); return { theme: document.documentElement.dataset.theme, color: cs.color, bg: cs.backgroundColor }; })()`);
+    check(
+      "contrast (dark, compare): the report text keeps 4.5:1",
+      darkCmp.theme === "dark" && contrast(parseColor(darkCmp.color), parseColor(darkCmp.bg)) >= 4.5,
+      `${Math.round(contrast(parseColor(darkCmp.color), parseColor(darkCmp.bg)) * 100) / 100}:1`,
+    );
+  } finally {
+    problems.push(...darkCompare.problems.map((p) => `[compare-dark] ${p}`));
+    await clearStorage(darkCompare);
+    await darkCompare.close();
+  }
+
+  // Compare on a phone: no horizontal overflow, the close button is 44 px, axe clean.
+  const phoneCompare = await openTab(`${url}?theme=light&compare=open&replay=off`, { width: 390, height: 844, mobile: true });
+  try {
+    await phoneCompare.until(`${READY} && document.getElementById("demo-compare").hidden === false`, "the phone comparison");
+    const cmpFit = await phoneCompare.evaluate(`(() => {
+      const close = document.getElementById("demo-compare-close").getBoundingClientRect();
+      const heading = document.getElementById("demo-compare-title").getBoundingClientRect();
+      const pre = document.getElementById("demo-compare-text");
+      return { doc: document.documentElement.scrollWidth - innerWidth, close: Math.round(close.width) + "x" + Math.round(close.height), headingRight: Math.round(heading.right), width: innerWidth, preRight: Math.round(pre.getBoundingClientRect().right), preOverflow: pre.scrollWidth - pre.clientWidth };
+    })()`);
+    check(
+      "phone (compare): no horizontal overflow (page or report text), the close button is 44 px",
+      cmpFit.doc <= 0 && cmpFit.close === "44x44" && cmpFit.headingRight <= cmpFit.width && cmpFit.preRight <= cmpFit.width && cmpFit.preOverflow <= 0,
+      cmpFit,
+    );
+    await axe(phoneCompare, "phone light with the comparison open");
+  } finally {
+    problems.push(...phoneCompare.problems.map((p) => `[compare-phone] ${p}`));
+    await clearStorage(phoneCompare);
+    await phoneCompare.close();
   }
 
   check("no console errors or exceptions in any tab", problems.length === 0, problems.slice(0, 5));

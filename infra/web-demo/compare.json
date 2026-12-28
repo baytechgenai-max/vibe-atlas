@@ -1,0 +1,74 @@
+{
+  "id": "5e3c1a90-demo-4000-8000-00000000000a",
+  "about": "The compare panel's session A: a scripted earlier attempt at the same task, in the same folder, set beside the session the map replays (B). It is not replayed on the map. Its steps carry the same `call` fields as session.json; the build writes them as a Claude Code transcript (infra/web-demo/transcript.mjs) and runs the real compare code (backend/src/session-compare.ts) on both sessions.",
+  "steps": [
+    {
+      "at": 300,
+      "path": "packages/opencode/src/session/compaction.ts",
+      "note": "Read: the compaction step",
+      "call": {
+        "tool": "Read"
+      }
+    },
+    {
+      "at": 1800,
+      "path": "packages/opencode/src/session/prompt.ts",
+      "note": "Read: where compaction is triggered",
+      "call": {
+        "tool": "Read"
+      }
+    },
+    {
+      "at": 9000,
+      "path": "packages/opencode/src/session/compaction.ts",
+      "note": "Edit: pull the threshold into a constant",
+      "call": {
+        "tool": "Edit",
+        "added": 9,
+        "removed": 4
+      }
+    },
+    {
+      "at": 16000,
+      "path": "packages/opencode/src/session/prompt.ts",
+      "note": "Edit: read the threshold from the prompt",
+      "call": {
+        "tool": "Edit",
+        "added": 4,
+        "removed": 1
+      }
+    },
+    {
+      "at": 30000,
+      "path": "packages/opencode/src/session/compaction.ts",
+      "note": "bun test: 1 failing",
+      "call": {
+        "tool": "Bash",
+        "command": "cd packages/opencode && bun test test/session",
+        "exit": 1,
+        "output": "test/session/compaction.test.ts:\n(fail) compaction > triggers at the configured threshold\n\n 41 pass\n 1 fail\nRan 42 tests across 6 files."
+      }
+    },
+    {
+      "at": 45000,
+      "path": "packages/opencode/src/session/compaction.ts",
+      "note": "Edit: off-by-one in the threshold",
+      "call": {
+        "tool": "Edit",
+        "added": 3,
+        "removed": 3
+      }
+    },
+    {
+      "at": 60000,
+      "path": "packages/opencode/src/session/compaction.ts",
+      "note": "bun test: all passing",
+      "call": {
+        "tool": "Bash",
+        "command": "cd packages/opencode && bun test test/session",
+        "exit": 0,
+        "output": " 42 pass\n 0 fail\nRan 42 tests across 6 files."
+      }
+    }
+  ]
+}
