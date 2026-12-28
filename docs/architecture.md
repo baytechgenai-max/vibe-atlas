@@ -114,6 +114,12 @@ two ETags.
 - The MCP HTTP transport sends CORS headers only to the exact origins named with `--allow-origin`
   (none by default: a request from any other browser origin gets 403). Allowing an origin turns on
   a bearer token (`--token`, or generated and printed at start-up), required on `/mcp`.
+- Printed documents (Markdown, HTML, CSV, `recap --export`) escape every transcript string for
+  their format, load nothing (CSS — and the recap's replay script — by CSP hash only), mask
+  secrets and write the home folder as `~`; the shared escapers live in `html-doc.ts`.
+- Parsers read transcripts as data: own-property lookups only (no prototype chain), linear
+  regexes over transcript text (a long run of hyphens or whitespace cannot backtrack), and
+  `import` is bounded to 25 MB and 100,000 items per array.
 
 ## Failure behavior
 

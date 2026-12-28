@@ -559,7 +559,7 @@ export class CodebuffSession {
       if (fm) resultFile = fm;
       if (d) diff = d;
       if (m !== undefined) resultCreated = /^Created (?:file successfully\.?|new file)/i.test(m.trim());
-      else if (/(^|\n)\s*applied:/.test(output)) resultCreated = /(^|\n)\s*- action:\s*add\b/.test(output);
+      else if (/(?:^|\n)[ \t]*applied:/.test(output)) resultCreated = /(?:^|\n)[ \t]*- action:[ \t]*add\b/.test(output);
       else if (output.trim() !== "") errorMessage = output.trim();
     }
 

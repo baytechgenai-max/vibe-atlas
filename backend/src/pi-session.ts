@@ -76,7 +76,7 @@ import os from "node:os";
 import path from "node:path";
 import { unifiedDiffLines } from "./gemini-session.ts";
 import { testSignals } from "./session-checks.ts";
-import { forEachLine, runResult, stripBom, textDiffCounts, validTime, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta } from "./session-recap.ts";
+import { forEachLine, runResult, stripBom, textDiffCounts, validTime, type ParsedSession, type SessionFile, type Touch, type TranscriptMeta, trimEndWhitespace } from "./session-recap.ts";
 
 /** Why a command's outcome is unknown when its result never came. */
 export const PI_NO_RESULT = "pi's session file has the call but no result (the session ended while it ran)";
@@ -402,7 +402,7 @@ export class PiSession {
       runResult(touch, keep(r.text), false);
       return touch;
     }
-    const text = r.text.replace(/\s+$/, "");
+    const text = trimEndWhitespace(r.text); // linear: `/\s+$/` backtracked through a long blank run
     const exited = /\n?Command exited with code (-?\d+)$/.exec(text);
     if (exited) {
       const exit = Number(exited[1]);

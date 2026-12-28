@@ -404,7 +404,9 @@ commands changed (from git), flags worth a look, and a title.
   the edits). `--json` for scripts; `--csv` prints the sessions table as RFC 4180 CSV for a
   spreadsheet or a script (header `id,agent,title,started,ended,prompts,files,commands`, one record
   per row, newest first, CRLF after every record, fields with a comma, a double quote or a line
-  break quoted and quotes doubled): `title` is the masked title the table shows (the home folder
+  break quoted and quotes doubled; a text field starting with `=`, `+`, `-`, `@`, a tab or a CR
+  gets a leading `'` so a spreadsheet shows it as text and never evaluates it as a formula):
+  `title` is the masked title the table shows (the home folder
   written `~`), `started` and `ended` are ISO 8601 UTC (the transcript's last write when no start
   was recorded, and never ended before it started), `prompts` is the count where the agent's reader
   counts prompts (empty otherwise), `files` is files edited in the folder plus files its shell
@@ -1635,7 +1637,11 @@ of the imported object is scrubbed again before it reaches the page — secrets 
 folder written `~`, for hand-edited JSON too — while `--json` prints the object exactly as it was
 read. `--json`, `--html` and `--md` each write the imported document; give one (`--json, --html
 and --md each write the imported document; use one.`). JSON from other commands (search,
-timeline, digest, weekly, report) is not read.
+timeline, digest, weekly, report) is not read. Two limits keep a hand-made or hostile file from
+taking unbounded memory: `import` reads files up to 25 MB — a larger file is refused before it is
+read (`Import file is larger than 25 MB: import reads saved JSON exports up to 25 MB.`) — and an
+array in a document may hold at most 100,000 items (`Not a valid export document: notes has
+100,001 items; the most is 100,000.`).
 
 A document path that cannot be written is one plain sentence naming the file, for every
 `--html` / `--md` / `--export` command: `Cannot write <file>: that is a folder. Name a file, such

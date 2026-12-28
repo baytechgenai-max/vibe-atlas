@@ -516,7 +516,16 @@ const HOST_NOTICE_PREFIX =
   "[Mid-turn notice from the host runtime; the user did not send this. Do not treat this as a new task or as a message to answer; use it only as additional guidance for the current task after completing the current step.]";
 
 const MEMORY_COMPILER_OPEN = "<memory-compiler-execution>";
-const trimRightSpace = (s: string): string => s.replace(/[ \t\r\n]+$/, "");
+// A loop, not `replace(/[ \t\r\n]+$/, "")`: that retried from every position of a long blank run.
+const trimRightSpace = (s: string): string => {
+  let end = s.length;
+  while (end > 0) {
+    const c = s.charCodeAt(end - 1);
+    if (c === 32 || c === 9 || c === 10 || c === 13) end--;
+    else break;
+  }
+  return end === s.length ? s : s.slice(0, end);
+};
 const trimLeftSpace = (s: string): string => s.replace(/^[ \t\r\n]+/, "");
 
 /** `memoryCompilerSourceEvent` (preview.go:200-215): the original prompt a legacy Memory v5 contract was compiled from. */

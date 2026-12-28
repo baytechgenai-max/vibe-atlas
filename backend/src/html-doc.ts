@@ -18,9 +18,19 @@ export const pluralCount = (count: number, word: string): string => `${count.toL
 export const agentLabel = (agent: DocAgent): string => AGENT_SHORT[agent] ?? agent;
 export const escHtml = (text: string): string => text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
+/**
+ * Each whitespace run that holds a line break (CR or LF) becomes one space; other runs are kept
+ * as they are. `/\s+/g` consumes a run in one go, so a 100,000-space title costs one pass; the
+ * older `\s*[\r\n]+\s*` retried from every position and took minutes on such a string (ReDoS).
+ */
+function collapseBreaks(text: string): string {
+  if (text.indexOf("\n") < 0 && text.indexOf("\r") < 0) return text;
+  return text.replace(/\s+/g, (run) => (run.includes("\n") || run.includes("\r") ? " " : run));
+}
+
 /** Text safe in a Markdown table cell or heading: no line break (LF or a lone CR), HTML and emphasis characters escaped. */
 export function mdCell(text: string): string {
-  return text.replace(/\s*[\r\n]+\s*/g, " ").replace(/[\\`*_[\]<>|#~]/g, (c) => `\\${c}`);
+  return collapseBreaks(text).replace(/[\\`*_[\]<>|#~]/g, (c) => `\\${c}`);
 }
 
 /** One inline code span for `clean` (already on one line): a fence longer than every backtick run, padded as GFM expects. */
@@ -42,7 +52,7 @@ function mdCodeSpan(clean: string): string {
 
 /** A path as inline code, safe in a table cell (GFM needs `\|` even inside code). */
 export function mdCode(text: string): string {
-  return mdCodeSpan(text.replace(/\s*[\r\n]+\s*/g, " ").replace(/\|/g, "\\|"));
+  return mdCodeSpan(collapseBreaks(text).replace(/\|/g, "\\|"));
 }
 
 /**
@@ -51,7 +61,7 @@ export function mdCode(text: string): string {
  * backslash before every pipe.
  */
 export function mdCodeInline(text: string): string {
-  return mdCodeSpan(text.replace(/\s*[\r\n]+\s*/g, " "));
+  return mdCodeSpan(collapseBreaks(text));
 }
 
 // One self-contained page: inline CSS only, allowed by SHA-256 hash in a Content-Security-Policy

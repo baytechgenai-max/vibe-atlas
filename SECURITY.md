@@ -42,6 +42,27 @@ Vibe Atlas reads source code, so its boundaries matter.
   malformed or oversized body (over 4 MB) gets `-32700` / `-32600`, an unknown path 404, and `GET
   /mcp` 405 (the stateless server opens no SSE stream and keeps no server-initiated messages).
 
+## Documents and transcript parsers
+
+- Every HTML document (`export`, `digest`, `report`, `search`, `timeline`, `weekly`,
+  `compare-sessions`, `import`, `recap --export`) is one self-contained page: CSS (and, for
+  `recap --export`, its replay script) allowed by SHA-256 hash in a `Content-Security-Policy`
+  that blocks everything else, no external URL, link or image, and every value from a transcript
+  escaped. Markdown documents escape table cells and headings and fence code spans with a longer
+  backtick run than the text holds. `sessions --csv` prefixes formula-like text (`=`, `+`, `-`,
+  `@`, tab, CR) with `'`.
+- Printed documents mask secrets: secret-named variables, flags and hyphenated headers, URL
+  passwords, `curl -u user:pass`, PEM private-key blocks, well-known key shapes (OpenAI/Anthropic
+  `sk-…`, Stripe `sk_live_`/`rk_live_`/`whsec_`, GitHub `gh?_`/`github_pat_`, Slack `xox?_`/`xapp-`,
+  AWS key ids, npm, GitLab, Google `AIza…`, Hugging Face `hf_`, Shopify `shp*`, Square `sq0*`,
+  JWTs) and long opaque strings. The home folder is written `~`.
+- Transcripts and config files are read as data: paths come from JSON keys as own properties only
+  (a `__proto__`/`constructor`/`prototype` key cannot reach `Object.prototype`), and the regexes
+  over transcript text and file names are linear (no backtracking that a long input can turn
+  quadratic).
+- `vibe-atlas import` reads at most 25 MB per file and at most 100,000 items per array; a larger
+  file or array is refused with one plain sentence.
+
 ## Reporting
 
 Open a private security advisory on the repository (Security → Report a vulnerability) rather than

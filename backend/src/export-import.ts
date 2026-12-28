@@ -9,6 +9,7 @@
  * document `{ kind: "session" | "overview", version: 1, ... }`. Anything else is refused with a
  * plain message naming the field that is wrong.
  */
+import fs from "node:fs/promises";
 import os from "node:os";
 import { exportHtmlDoc, exportMarkdownDoc, type ExportDoc, type SessionExport, type OverviewExport } from "./export-doc.ts";
 import { AGENT, scrub, STATUS_WORDS } from "./recap-export.ts";
@@ -34,6 +35,36 @@ export interface ImportRenderOptions {
   now?: number;
   /** The home folder to write as `~` (default: this user's). */
   home?: string;
+}
+
+/**
+ * The most `import` reads from a saved export file (25 MB: far beyond any real export — a session
+ * with thousands of files is well under one — and small enough that the parsed object, the
+ * re-scrubbed copy and the page stay bounded in memory).
+ */
+export const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
+/** The most items one array of a saved export may hold (checked per array, every shape). */
+export const MAX_IMPORT_ITEMS = 100_000;
+
+/**
+ * Reads a saved export file up to {@link MAX_IMPORT_BYTES} bytes. A bigger file is refused before
+ * it is held in memory: the read stops one byte past the limit.
+ */
+export async function readAtlasExportFile(file: string): Promise<string> {
+  const handle = await fs.open(file, "r");
+  try {
+    const buffer = Buffer.alloc(MAX_IMPORT_BYTES + 1);
+    let filled = 0;
+    while (filled < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, filled, buffer.length - filled, filled);
+      if (bytesRead === 0) break;
+      filled += bytesRead;
+    }
+    if (filled > MAX_IMPORT_BYTES) throw new Error(`Import file is larger than ${MAX_IMPORT_BYTES / 1024 / 1024} MB: import reads saved JSON exports up to ${MAX_IMPORT_BYTES / 1024 / 1024} MB.`);
+    return buffer.toString("utf8", 0, filled);
+  } finally {
+    await handle.close();
+  }
 }
 
 /** A field of the JSON that is not the shape an export of that kind has. */
@@ -106,15 +137,22 @@ function boolAt(o: Obj, key: string, parent: string): boolean {
   return value;
 }
 
+const tooMany = (path: string, count: number): never => {
+  throw new ShapeError(`${path} has ${count.toLocaleString("en-US")} items; the most is ${MAX_IMPORT_ITEMS.toLocaleString("en-US")}.`);
+};
+
 function listAt(o: Obj, key: string, parent: string): unknown[] {
   const value = o[key];
   if (!Array.isArray(value)) failure(join(parent, key), "an array", value);
+  if (value.length > MAX_IMPORT_ITEMS) tooMany(join(parent, key), value.length);
   return value;
 }
 
 function strListAt(o: Obj, key: string, parent: string): string[] {
   const value = o[key];
-  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) failure(join(parent, key), "an array of strings", value);
+  if (!Array.isArray(value)) failure(join(parent, key), "an array of strings", value);
+  if (value.length > MAX_IMPORT_ITEMS) tooMany(join(parent, key), value.length);
+  if (value.some((item) => typeof item !== "string")) failure(join(parent, key), "an array of strings", value);
   return value as string[];
 }
 

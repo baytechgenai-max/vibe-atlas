@@ -551,9 +551,14 @@ const samePath = (a: string, b: string) => (process.platform === "win32" ? a.toL
 export function workspaceFields(text: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const raw of text.split("\n")) {
-    const m = /^([A-Za-z_][\w-]*):[ \t]*(.*?)[ \t]*\r?$/.exec(raw);
+    // Greedy `(.*)` then a trailing space/tab trim done by hand: `(.*?)[ \t]*\r?$` backtracked
+    // through a long blank run from every position (quadratic on `cwd: a<many spaces>b`).
+    const m = /^([A-Za-z_][\w-]*):[ \t]*(.*)$/.exec(raw);
     if (!m) continue;
-    let value = m[2]!;
+    let value = m[2]!.replace(/\r$/, "");
+    let end = value.length;
+    while (end > 0 && (value.charCodeAt(end - 1) === 32 || value.charCodeAt(end - 1) === 9)) end--;
+    value = value.slice(0, end);
     if (value === "" || value === "~" || value === "null" || value === "|" || value === ">" || /^[|>][+-]?\d*$/.test(value)) continue;
     if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
       try {
@@ -562,7 +567,8 @@ export function workspaceFields(text: string): Record<string, string> {
         value = value.slice(1, -1);
       }
     } else if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) value = value.slice(1, -1).replaceAll("''", "'");
-    else value = value.replace(/\s+#.*$/, "");
+    // `\s#` (one whitespace char) then `#`: `\s+#` backtracked through a long blank run from every position.
+    else value = value.replace(/\s#.*$/, "");
     out[m[1]!] = value;
   }
   return out;

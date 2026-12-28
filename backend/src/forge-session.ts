@@ -193,10 +193,28 @@ interface Call {
   result?: Result;
 }
 
+/** Each `<system_date>…</system_date>` tag and the whitespace around it, removed in one pass (the `\s*` before the tag backtracked through a long blank run from every position). */
+function stripSystemDates(text: string): string {
+  if (text.indexOf("<system_date>") < 0) return text;
+  const tag = /<system_date>[^<]*<\/system_date>/g;
+  let out = "";
+  let from = 0;
+  for (let m = tag.exec(text); m; m = tag.exec(text)) {
+    let start = m.index;
+    while (start > from && /\s/.test(text[start - 1]!)) start--;
+    let end = m.index + m[0].length;
+    while (end < text.length && /\s/.test(text[end]!)) end++;
+    out += text.slice(from, start);
+    from = end;
+    tag.lastIndex = end;
+  }
+  return out + text.slice(from);
+}
+
 /** A Forge prompt: the person's words inside Forge's `<task>` wrapper (else the message as written). */
 export function forgePrompt(content: string): string | undefined {
   const task = /<task>([\s\S]*?)<\/task>/.exec(content);
-  const text = (task ? task[1]! : content).replace(/\s*<system_date>[^<]*<\/system_date>\s*/g, "").trim();
+  const text = stripSystemDates(task ? task[1]! : content).trim();
   if (text === "") return undefined;
   if (/^<(?:file_content|file_operation|system_information|file\b|todos|environment_details|command)\b/i.test(text)) return undefined;
   return text;
