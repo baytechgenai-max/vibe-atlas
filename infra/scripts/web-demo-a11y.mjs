@@ -874,6 +874,151 @@ try {
     await phoneCompare.close();
   }
 
+  // ==== G. The moments stepper: ?moment=, keyboard, announcements, ends, Play/Pause, rings, contrast ====
+  const STEP_LIVE_9 = "Paused at moment 9 of 12, 0:12.3: Bash bun test test/session → 1 failing.";
+  const stepTab = await openTab(`${url}?theme=light&moment=9&recap=off`);
+  try {
+    await stepTab.until(`${READY} && window.__atlasDemo?.paused === true && window.__atlasDemo?.moment === 9`, "the stepper opened paused at moment 9");
+    const stepInfo = await stepTab.evaluate(`(() => {
+      const group = document.getElementById("demo-steps");
+      const label = document.getElementById("demo-step-label");
+      const live = document.getElementById("demo-live");
+      return {
+        role: group.getAttribute("role"), name: group.getAttribute("aria-label"), inPill: !!group.closest("#demo-pill"),
+        labelLive: label.getAttribute("aria-live"), label: label.textContent,
+        liveText: live.textContent, liveRole: live.getAttribute("role"), liveAria: live.getAttribute("aria-live"),
+        btns: [...group.querySelectorAll("button")].map((b) => ({ id: b.id, type: b.type, label: b.getAttribute("aria-label"), text: b.textContent, disabled: b.getAttribute("aria-disabled") })),
+        recapHidden: document.getElementById("demo-recap").hidden,
+        focus: document.activeElement?.id || document.activeElement?.tagName,
+      };
+    })()`);
+    check(
+      "stepper: a named group in the replay box, three labelled buttons; the label is quiet and the live region says where it is paused",
+      stepInfo.role === "group" && stepInfo.name === "Step through the session" && stepInfo.inPill && stepInfo.labelLive === "off" &&
+        stepInfo.label === "Moment 9 of 12 · 0:12.3 · Bash bun test test/session → 1 failing" &&
+        stepInfo.btns.length === 3 && stepInfo.btns.every((b) => b.type === "button" && b.label) &&
+        stepInfo.btns[0].id === "demo-step-prev" && stepInfo.btns[1].id === "demo-step-play" && stepInfo.btns[2].id === "demo-step-next" &&
+        stepInfo.btns[1].label === "Play the replay" && stepInfo.btns[1].text === "Play" && stepInfo.btns[0].disabled === "false" && stepInfo.btns[2].disabled === "false" &&
+        stepInfo.liveRole === "status" && stepInfo.liveAria === "polite" && stepInfo.liveText === STEP_LIVE_9 && stepInfo.recapHidden,
+      { role: stepInfo.role, name: stepInfo.name, btns: stepInfo.btns.map((b) => `${b.id}:${b.label}`), liveText: stepInfo.liveText },
+    );
+    await axe(stepTab, "light map view with the stepper paused at a moment");
+    // Real arrow keys from the focused Next button: ArrowRight steps forward, ArrowLeft back; focus stays.
+    await stepTab.evaluate(`document.getElementById("demo-step-next").focus()`);
+    await press(stepTab, "ArrowRight", "ArrowRight", 39);
+    const step10 = await stepTab.until(`(() => { if (window.__atlasDemo.moment !== 10) return null; return { label: document.getElementById("demo-step-label").textContent, live: document.getElementById("demo-live").textContent, focus: document.activeElement?.id }; })()`, "ArrowRight to step to moment 10");
+    check(
+      "stepper: ArrowRight steps to the next moment, focus stays on the button and the live region announces it",
+      step10.label === "Moment 10 of 12 · 0:13.8 · Edit src/session/compaction.ts" && step10.live === "Paused at moment 10 of 12, 0:13.8: Edit src/session/compaction.ts." && step10.focus === "demo-step-next",
+      step10,
+    );
+    await press(stepTab, "ArrowLeft", "ArrowLeft", 37);
+    const step9 = await stepTab.until(`(() => { if (window.__atlasDemo.moment !== 9) return null; return { label: document.getElementById("demo-step-label").textContent, focus: document.activeElement?.id }; })()`, "ArrowLeft to step back to moment 9");
+    check("stepper: ArrowLeft steps back, focus stays on the button", step9.label === "Moment 9 of 12 · 0:12.3 · Bash bun test test/session → 1 failing" && step9.focus === "demo-step-next", step9);
+    // The ends: End goes to the last moment, where Next says disabled (still focusable) and does nothing;
+    // Home goes to the first, where Prev says disabled and does nothing.
+    await press(stepTab, "End", "End", 35);
+    const atEnd = await stepTab.until(`(() => { if (window.__atlasDemo.moment !== 12) return null; return { label: document.getElementById("demo-step-label").textContent, next: document.getElementById("demo-step-next").getAttribute("aria-disabled"), prev: document.getElementById("demo-step-prev").getAttribute("aria-disabled"), live: document.getElementById("demo-live").textContent }; })()`, "End to reach the last moment");
+    await press(stepTab, "ArrowRight", "ArrowRight", 39);
+    await stepTab.evaluate(`document.getElementById("demo-step-next").focus()`);
+    await press(stepTab, "Enter", "Enter", 13);
+    const stillEnd = await stepTab.evaluate(`({ moment: window.__atlasDemo.moment, live: document.getElementById("demo-live").textContent, focus: document.activeElement?.id })`);
+    check(
+      "stepper: the last moment stops — Next says disabled (still focusable), ArrowRight and Enter on it change nothing",
+      atEnd.next === "true" && atEnd.prev === "false" && atEnd.label.startsWith("Moment 12 of 12 · 0:16.8 · Done: 3 files edited, tests pass.") && stillEnd.moment === 12 && stillEnd.live === atEnd.live && stillEnd.focus === "demo-step-next",
+      { atEnd, stillEnd },
+    );
+    await press(stepTab, "Home", "Home", 36);
+    const atHome = await stepTab.until(`(() => { if (window.__atlasDemo.moment !== 1) return null; return { label: document.getElementById("demo-step-label").textContent, prev: document.getElementById("demo-step-prev").getAttribute("aria-disabled"), next: document.getElementById("demo-step-next").getAttribute("aria-disabled") }; })()`, "Home to reach the first moment");
+    await stepTab.evaluate(`document.getElementById("demo-step-prev").focus()`);
+    await press(stepTab, "Enter", "Enter", 13);
+    const stillHome = await stepTab.evaluate(`({ moment: window.__atlasDemo.moment, live: document.getElementById("demo-live").textContent, focus: document.activeElement?.id })`);
+    check(
+      "stepper: Home goes to the first moment; Prev says disabled there and Enter on it changes nothing",
+      atHome.prev === "true" && atHome.next === "false" && atHome.label === "Moment 1 of 12 · 0:00.3 · Read src/session/prompt.ts" && stillHome.moment === 1 && stillHome.focus === "demo-step-prev" && stillHome.live === "Paused at moment 1 of 12, 0:00.3: Read src/session/prompt.ts.",
+      { atHome, stillHome },
+    );
+    // Play resumes the replay from the paused moment (button says Pause, the live region says resumed); Pause pauses again.
+    await stepTab.evaluate(`document.getElementById("demo-step-play").focus()`);
+    await press(stepTab, "Enter", "Enter", 13);
+    const played = await stepTab.until(`(() => { if (window.__atlasDemo.paused !== false) return null; return { live: document.getElementById("demo-live").textContent, play: document.getElementById("demo-step-play").textContent, label: document.getElementById("demo-step-play").getAttribute("aria-label"), focus: document.activeElement?.id }; })()`, "Enter on Play to resume the replay");
+    check("stepper: Enter on Play resumes the replay from the paused moment and says so", played.live === "Replay resumed." && played.play === "Pause" && played.label === "Pause the replay" && played.focus === "demo-step-play", played);
+    await press(stepTab, "Enter", "Enter", 13);
+    const pausedAgain = await stepTab.until(`(() => { if (window.__atlasDemo.paused !== true) return null; return { play: document.getElementById("demo-step-play").textContent, label: document.getElementById("demo-step-play").getAttribute("aria-label"), live: document.getElementById("demo-live").textContent, moment: window.__atlasDemo.moment, focus: document.activeElement?.id }; })()`, "Enter on Pause to pause the replay again");
+    check(
+      "stepper: Enter on Pause pauses at the moment showing and announces it",
+      pausedAgain.play === "Play" && pausedAgain.label === "Play the replay" && pausedAgain.focus === "demo-step-play" && /^Paused at moment \d+ of 12, /.test(pausedAgain.live) && pausedAgain.moment >= 1,
+      pausedAgain,
+    );
+    // Tab order: from Compare, the box's close button, then the three stepper buttons, each with the 2 px focus ring.
+    await stepTab.evaluate(`document.getElementById("demo-compare-open").focus()`);
+    const rings = [];
+    for (let i = 0; i < 4; i++) {
+      await press(stepTab, TAB.key, TAB.code, TAB.vk);
+      rings.push(await stepTab.evaluate(`(() => { const a = document.activeElement; const cs = getComputedStyle(a); return { id: a.id, fv: a.matches(":focus-visible"), outline: cs.outlineStyle + " " + cs.outlineWidth }; })()`));
+    }
+    check(
+      "tab order: Compare → close → Prev → Pause/Play → Next, each with a 2 px focus ring",
+      rings.map((r) => r.id).join(",") === "demo-close,demo-step-prev,demo-step-play,demo-step-next" && rings.every((r) => r.fv && /solid 2px/.test(r.outline)),
+      rings,
+    );
+    // The stepper's text on the replay box keeps 4.5:1 (label, a step button, the disabled button).
+    const stepColors = await stepTab.evaluate(`(() => {
+      const cs = (id) => getComputedStyle(document.getElementById(id)).color;
+      return { bg: getComputedStyle(document.getElementById("demo-pill")).backgroundColor, label: cs("demo-step-label"), btn: cs("demo-step-next"), off: cs("demo-step-prev") };
+    })()`);
+    const stepRatios = Object.fromEntries(["label", "btn", "off"].map((k) => [k, Math.round(contrast(parseColor(stepColors[k]), parseColor(stepColors.bg)) * 100) / 100]));
+    check("contrast (light, stepper): label and buttons keep 4.5:1 on the replay box", Object.values(stepRatios).every((r) => r >= 4.5), stepRatios);
+  } finally {
+    problems.push(...stepTab.problems.map((p) => `[stepper-light] ${p}`));
+    await clearStorage(stepTab);
+    await stepTab.close();
+  }
+
+  // Stepper in dark: axe clean with it paused at a moment.
+  const darkStep = await openTab(`${url}?theme=dark&moment=10&recap=off`);
+  try {
+    await darkStep.until(`${READY} && window.__atlasDemo?.paused === true && window.__atlasDemo?.moment === 10`, "the dark stepper");
+    await axe(darkStep, "dark map view with the stepper paused at a moment");
+    const darkStepInfo = await darkStep.evaluate(`({ theme: document.documentElement.dataset.theme, label: document.getElementById("demo-step-label").textContent, live: document.getElementById("demo-live").textContent })`);
+    check(
+      "dark: the stepper is paused at moment 10 and the live region says so",
+      darkStepInfo.theme === "dark" && darkStepInfo.label === "Moment 10 of 12 · 0:13.8 · Edit src/session/compaction.ts" && darkStepInfo.live === "Paused at moment 10 of 12, 0:13.8: Edit src/session/compaction.ts.",
+      darkStepInfo,
+    );
+  } finally {
+    problems.push(...darkStep.problems.map((p) => `[stepper-dark] ${p}`));
+    await clearStorage(darkStep);
+    await darkStep.close();
+  }
+
+  // Stepper on a phone: stays in the replay box, 44 px buttons, its label wraps under them, no overflow, axe clean.
+  const phoneStepTab = await openTab(`${url}?theme=light&moment=6&recap=off`, { width: 390, height: 844, mobile: true });
+  try {
+    await phoneStepTab.until(`${READY} && window.__atlasDemo?.paused === true && window.__atlasDemo?.moment === 6 && document.getElementById("demo-steps")?.hidden === false`, "the phone stepper");
+    const phoneStepFit = await phoneStepTab.evaluate(`(() => {
+      const pill = document.getElementById("demo-pill").getBoundingClientRect();
+      const label = document.getElementById("demo-step-label");
+      const lr = label.getBoundingClientRect();
+      const btns = [...document.querySelectorAll("#demo-steps button")].map((b) => { const r = b.getBoundingClientRect(); return { id: b.id, w: Math.round(r.width), h: Math.round(r.height), bottom: Math.round(r.bottom) }; });
+      return {
+        doc: document.documentElement.scrollWidth - innerWidth, width: innerWidth, pillLeft: Math.round(pill.left), pillRight: Math.round(pill.right), pillBottom: Math.round(pill.bottom),
+        labelRight: Math.round(lr.right), labelBottom: Math.round(lr.bottom), labelTop: Math.round(lr.top), label: label.textContent,
+        btns, wraps: btns.every((b) => b.bottom <= Math.round(lr.top) + 2), pillHidden: document.getElementById("demo-pill").hidden,
+      };
+    })()`);
+    check(
+      "phone (stepper): in the replay box, three 44 px buttons, the label on its own line, no horizontal overflow",
+      phoneStepFit.doc <= 0 && phoneStepFit.pillHidden === false && phoneStepFit.pillLeft >= 0 && phoneStepFit.pillRight <= phoneStepFit.width && phoneStepFit.btns.length === 3 && phoneStepFit.btns.every((b) => b.w >= 44 && b.h >= 44) && phoneStepFit.wraps && phoneStepFit.labelRight <= phoneStepFit.pillRight && phoneStepFit.labelBottom <= phoneStepFit.pillBottom + 1 && phoneStepFit.label === "Moment 6 of 12 · 0:07.8 · Edit src/session/message-v2.ts",
+      phoneStepFit,
+    );
+    await axe(phoneStepTab, "phone light with the stepper paused at a moment");
+  } finally {
+    problems.push(...phoneStepTab.problems.map((p) => `[stepper-phone] ${p}`));
+    await clearStorage(phoneStepTab);
+    await phoneStepTab.close();
+  }
+
   check("no console errors or exceptions in any tab", problems.length === 0, problems.slice(0, 5));
 } catch (error) {
   check("the run completed", false, error instanceof Error ? error.message : String(error));
