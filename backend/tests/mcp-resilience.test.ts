@@ -344,6 +344,115 @@ describe("stdio: malformed lines and lifecycle", () => {
     }
   }, 60_000);
 
+  test("prototype-chain tool names, unknown and __proto__ argument keys, odd params and resources shapes", async () => {
+    const s = new RawStdio();
+    try {
+      await s.init();
+      // A tool named after Object.prototype is not a tool: a JSON-RPC error, never a dispatch into it.
+      let id = 100;
+      for (const name of ["toString", "__proto__", "constructor", "hasOwnProperty", "valueOf", "isPrototypeOf", "", " ", "show_atlas\u0000", "SHOW_ATLAS"]) {
+        s.send({ id: id, method: "tools/call", params: { name, arguments: {} } });
+        const reply = await s.reply(id++);
+        expect(reply?.error?.code).toBe(-32602);
+        expect(JSON.stringify(reply)).not.toContain("    at ");
+      }
+      // Unknown keys, including `__proto__` and `constructor`, are ignored by the schemas for all 18 tools.
+      s.send({ id: 200, method: "tools/list" });
+      const tools = (await s.reply(200))?.result?.tools ?? [];
+      expect(tools.length).toBe(18);
+      const sent: number[] = [];
+      for (const tool of tools) {
+        s.writeLine(
+          `{"jsonrpc":"2.0","id":${++id},"method":"tools/call","params":{"name":${JSON.stringify(tool.name)},"arguments":{"__proto__":{"path":"/etc","query":"x"},"constructor":{"x":1},"junk":123}}}`,
+        );
+        sent.push(id);
+      }
+      expect(await s.waitFor(() => sent.every((want) => s.messages.some((m) => m.id === want)), 60_000)).toBe(true);
+      for (const want of sent) {
+        const reply = s.messages.find((m) => m.id === want);
+        expect(reply).toBeDefined();
+        expect(reply?.result !== undefined || reply?.error !== undefined).toBe(true);
+        expect(JSON.stringify(reply)).not.toContain("    at ");
+      }
+      // A 20,000-deep value in an unknown key (schema strips it) and in a known key (schema refuses it):
+      // answered, no stack.
+      const deep = `${"[".repeat(20_000)}1${"]".repeat(20_000)}`;
+      s.writeLine(`{"jsonrpc":"2.0","id":${++id},"method":"tools/call","params":{"name":"get_hotspots","arguments":{"junk":${deep}}}}`);
+      const deepUnknown = await s.reply(id, 20_000);
+      expect(deepUnknown?.result !== undefined || deepUnknown?.error !== undefined).toBe(true);
+      s.writeLine(`{"jsonrpc":"2.0","id":${++id},"method":"tools/call","params":{"name":"show_atlas","arguments":{"path":${deep}}}}`);
+      expect(isErrorReply(await s.reply(id, 20_000))).toBe(true);
+      // The SDK's own protocol layer (not our handlers) drops a message whose `params` is null: no
+      // reply, no crash, and the next request is answered normally. Pinned so an SDK upgrade that
+      // starts answering them is noticed.
+      for (const line of [
+        `{"jsonrpc":"2.0","id":${++id},"method":"tools/call","params":null}`,
+        `{"jsonrpc":"2.0","id":${++id},"method":"tools/list","params":null}`,
+        `{"jsonrpc":"2.0","id":${++id},"method":"ping","params":null}`,
+        `{"jsonrpc":"2.0","id":${++id},"method":"resources/read","params":null}`,
+      ]) s.writeLine(line);
+      const dropped = id;
+      // An id that is a float or an object is ignored by the SDK too; an id of 0 or a string is answered.
+      s.writeLine(`{"jsonrpc":"2.0","id":1.5,"method":"ping"}`);
+      s.writeLine(`{"jsonrpc":"2.0","id":{"a":1},"method":"ping"}`);
+      s.writeLine(`{"jsonrpc":"2.0","id":${++id},"method":"ping"}`);
+      const answered = await s.reply(id, 10_000);
+      expect(answered?.result).toEqual({});
+      await sleep(150);
+      for (let droppedId = dropped - 3; droppedId <= dropped; droppedId++) expect(s.messages.some((m) => m.id === droppedId)).toBe(false);
+      expect(s.messages.some((m) => m.id === 1.5)).toBe(false);
+      // Resources: one `ui://` document, an unknown uri is a JSON-RPC error, no templates.
+      s.send({ id: 300, method: "resources/list" });
+      const resources = await s.reply(300);
+      const uris = (resources?.result?.resources ?? []).map((r: { uri: string }) => r.uri);
+      expect(uris.length).toBeGreaterThan(0);
+      s.send({ id: 301, method: "resources/read", params: { uri: uris[0] } });
+      const read = await s.reply(301);
+      expect(read?.result?.contents?.[0]?.mimeType).toContain("mcp-app");
+      expect(String(read?.result?.contents?.[0]?.text).length).toBeGreaterThan(1000);
+      s.send({ id: 302, method: "resources/read", params: { uri: "ui://nope" } });
+      expect((await s.reply(302))?.error?.code).toBe(-32602);
+      s.send({ id: 303, method: "resources/templates/list", params: {} });
+      expect((await s.reply(303))?.result?.resourceTemplates).toEqual([]);
+      // A JSON-RPC batch line is not part of the MCP transport over stdio: dropped, server alive.
+      s.writeLine(`[{"jsonrpc":"2.0","id":400,"method":"ping"}]`);
+      await sleep(150);
+      expect(s.messages.some((m) => m.id === 400)).toBe(false);
+      expect((await s.call(401, "get_hotspots", {}))?.result?.isError).toBeFalsy();
+      expect(s.alive).toBe(true);
+    } finally {
+      await s.close();
+    }
+  }, 90_000);
+
+  test("hostile strings in arguments reach the reply as text only: no stack trace, no crash", async () => {
+    const s = new RawStdio();
+    try {
+      await s.init();
+      const hostile = '<script>alert(1)</script>\u001b[31mred\u202e\u0000 \uD800 end';
+      expect((await s.call(10, "highlight_files", { files: [{ path: "a.ts", note: hostile }] }))?.result?.isError).toBeFalsy();
+      expect((await s.call(11, "search_sessions", { query: "(a+)+$ [unclosed {\u0000" }))?.result?.isError).toBeFalsy();
+      // compare_sessions: `latest` without a folder, the same id twice, an escaping path and a NUL path.
+      expect(isErrorReply(await s.call(12, "compare_sessions", { a: "latest", b: "latest" }))).toBe(true);
+      const same = await s.call(13, "compare_sessions", { a: GOOD_ID, b: GOOD_ID });
+      expect(textOf(same)).toContain("same session");
+      for (const [requestId, path] of [
+        [14, "../../etc"],
+        [15, "a\u0000b"],
+        [16, "a.ts"],
+      ] as const) {
+        const reply = await s.call(requestId, "compare_sessions", { a: GOOD_ID, b: GOOD_ID, path });
+        expect(reply?.result?.isError).toBe(true);
+        expect(JSON.stringify(reply)).not.toContain("    at ");
+      }
+      // A session_recap `since` that overflows is a plain error (the round-47 fix), still.
+      expect(isErrorReply(await s.call(17, "session_recap", { from_git: true, since: `${"9".repeat(30)}d` }))).toBe(true);
+      expect(s.alive).toBe(true);
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+
   test("unknown protocol version, repeated initialize, pre-initialize requests and notifications without id", async () => {
     const s = new RawStdio();
     try {
@@ -826,6 +935,47 @@ describe("HTTP: malformed bodies, caps, and methods", () => {
     expect(message.result?.structuredContent?.highlightedCount).toBe(100);
     expect(message.result?.structuredContent?.highlightCount).toBeGreaterThanOrEqual(100);
   }, 30_000);
+
+  test("hostile headers, prototype tool names, a null params and resource reads are JSON, never HTML or a stack", async () => {
+    // A foreign Origin is refused before any parsing, in JSON.
+    const origin = await httpReply(port, { headers: { ...JSON_HEADERS, Origin: "https://evil.example" }, body: INIT, timeoutMs: 4000 });
+    expect(origin.status).toBe(403);
+    expect(origin.contentType).toContain("application/json");
+    expect(origin.text).not.toContain("<html");
+    expect(origin.text).not.toContain("    at ");
+    expect(JSON.parse(origin.text).error?.code).toBe(-32000);
+    // No Accept header, a plain-text body and a bogus charset are each one JSON-RPC error.
+    const noAccept = await httpReply(port, { headers: { "Content-Type": "application/json" }, body: INIT, timeoutMs: 4000 });
+    expect(noAccept.status).toBe(406);
+    expect(noAccept.contentType).toContain("application/json");
+    const plain = await httpReply(port, { headers: { "Content-Type": "text/plain", Accept: "application/json" }, body: INIT, timeoutMs: 4000 });
+    expect(plain.status).toBe(406);
+    const charset = await httpReply(port, { headers: { ...JSON_HEADERS, "Content-Type": "application/json; charset=klingon" }, body: INIT, timeoutMs: 4000 });
+    expect(charset.status).toBe(415);
+    expect(charset.text).not.toContain("<html");
+    for (const reply of [noAccept, plain, charset]) {
+      expect(reply.text).not.toContain("    at ");
+      expect(reply.text).not.toContain(tmp);
+      expect(() => JSON.parse(reply.text)).not.toThrow();
+    }
+    // A message whose `params` is null is a JSON-RPC parse error over HTTP (the SDK's own check).
+    const nullParams = await httpReply(port, { headers: JSON_HEADERS, body: '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":null}', timeoutMs: 4000 });
+    expect(nullParams.status).toBe(400);
+    expect(JSON.parse(nullParams.text).error?.code).toBe(-32700);
+    // A tool named after Object.prototype is a JSON-RPC error; the server answers after it.
+    const prototypeTool = await httpReply(port, { headers: JSON_HEADERS, body: '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"toString","arguments":{}}}', timeoutMs: 4000 });
+    expect(prototypeTool.status).toBe(200);
+    const event = /^data: (.*)$/m.exec(prototypeTool.text);
+    expect(event?.[1]).toBeDefined();
+    expect((JSON.parse(event![1]!) as { error?: { code: number } }).error?.code).toBe(-32602);
+    // Resources: an unknown uri is an error event, not a 500 page; the real one is the view.
+    const bad = await httpReply(port, { headers: JSON_HEADERS, body: '{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"ui://nope"}}', timeoutMs: 4000 });
+    expect(bad.status).toBe(200);
+    const badEvent = /^data: (.*)$/m.exec(bad.text);
+    expect((JSON.parse(badEvent![1]!) as { error?: { code: number } }).error?.code).toBe(-32602);
+    const ok = await httpReply(port, { headers: JSON_HEADERS, body: INIT, timeoutMs: 8000 });
+    expect(ok.status).toBe(200);
+  }, 40_000);
 
   test("GET on the stateless endpoint is a prompt 405 JSON-RPC error, not a stream that never ends", async () => {
     const reply = await httpReply(port, { method: "GET", headers: { Accept: "text/event-stream" }, timeoutMs: 4000 });

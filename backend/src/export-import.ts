@@ -9,8 +9,9 @@
  * document `{ kind: "session" | "overview", version: 1, ... }`. Anything else is refused with a
  * plain message naming the field that is wrong.
  */
+import os from "node:os";
 import { exportHtmlDoc, exportMarkdownDoc, type ExportDoc, type SessionExport, type OverviewExport } from "./export-doc.ts";
-import { AGENT, STATUS_WORDS } from "./recap-export.ts";
+import { AGENT, scrub, STATUS_WORDS } from "./recap-export.ts";
 import {
   compareHtml,
   compareMarkdown,
@@ -40,6 +41,8 @@ class ShapeError extends Error {}
 
 type Obj = Record<string, unknown>;
 const isObj = (value: unknown): value is Obj => typeof value === "object" && value !== null && !Array.isArray(value);
+/** Own properties only: `value in table` also finds inherited ones like `toString` or `__proto__`. */
+const hasOwn = (table: object, key: string): boolean => Object.prototype.hasOwnProperty.call(table, key);
 
 function describeValue(value: unknown): string {
   if (value === null) return "null";
@@ -68,9 +71,19 @@ function strAt(o: Obj, key: string, parent: string): string {
   return value;
 }
 
+/** The largest time a JavaScript Date can hold (ECMA-262): a bigger number is a finite number, but not a date. */
+const TIME_MAX = 8.64e15;
+
 function numAt(o: Obj, key: string, parent: string): number {
   const value = o[key];
   if (typeof value !== "number" || !Number.isFinite(value)) failure(join(parent, key), "a finite number", value);
+  return value;
+}
+
+/** A Unix ms time: a finite number inside the range a Date can represent (the documents format every time as a date). */
+function timeAt(o: Obj, key: string, parent: string): number {
+  const value = numAt(o, key, parent);
+  if (Math.abs(value) > TIME_MAX) failure(join(parent, key), "a time in Unix milliseconds a Date can hold (between -8.64e15 and 8.64e15)", value);
   return value;
 }
 
@@ -78,6 +91,12 @@ function numOrNullAt(o: Obj, key: string, parent: string): number | null {
   const value = o[key];
   if (value === null) return null;
   if (typeof value !== "number" || !Number.isFinite(value)) failure(join(parent, key), "a number or null", value);
+  return value;
+}
+
+function timeOrNullAt(o: Obj, key: string, parent: string): number | null {
+  const value = numOrNullAt(o, key, parent);
+  if (value !== null && Math.abs(value) > TIME_MAX) failure(join(parent, key), "a time in Unix milliseconds a Date can hold (between -8.64e15 and 8.64e15), or null", value);
   return value;
 }
 
@@ -110,11 +129,11 @@ function itemObj(item: unknown, path: string): Obj {
 
 function checkSide(o: Obj, at: string): void {
   strAt(o, "id", at);
-  strAt(o, "agent", at);
+  checkAgentAt(o, "agent", at);
   strAt(o, "title", at);
   strAt(o, "folder", at);
-  numOrNullAt(o, "start", at);
-  numOrNullAt(o, "end", at);
+  timeOrNullAt(o, "start", at);
+  timeOrNullAt(o, "end", at);
   numOrNullAt(o, "prompts", at);
   strListAt(o, "edited", at);
   strListAt(o, "byCommands", at);
@@ -155,8 +174,8 @@ function checkComparison(o: Obj): void {
     strListAt(overlaps, "filesByCommands", "overlaps");
     strListAt(overlaps, "commands", "overlaps");
     numOrNullAt(overlaps, "timeMs", "overlaps");
-    numOrNullAt(overlaps, "from", "overlaps");
-    numOrNullAt(overlaps, "to", "overlaps");
+    timeOrNullAt(overlaps, "from", "overlaps");
+    timeOrNullAt(overlaps, "to", "overlaps");
   }
 }
 
@@ -184,18 +203,20 @@ function checkFileRows(o: Obj, key: string, parent: string): void {
 function checkAgentAt(o: Obj, key: string, parent: string, opts: { allowGit?: boolean; allowAuto?: boolean } = {}): string {
   const value = strAt(o, key, parent);
   if (opts.allowAuto && value === "auto") return value;
-  if (value in AGENT && (opts.allowGit || value !== "git")) return value;
+  if (hasOwn(AGENT, value) && (opts.allowGit || value !== "git")) return value;
   failure(join(parent, key), opts.allowAuto ? 'a known agent, "git" or "auto"' : "a known agent", value);
 }
 
 function checkSessionDocument(o: Obj): void {
-  numAt(o, "generatedAt", "");
+  timeAt(o, "generatedAt", "");
   checkAgentAt(o, "source", "", { allowGit: true });
+  strAt(o, "folder", "");
+  strAt(o, "title", "");
   strAt(o, "agentName", "");
   const session = objAt(o, "session", "");
   strAt(session, "id", "session");
-  numOrNullAt(session, "start", "session");
-  numOrNullAt(session, "end", "session");
+  timeOrNullAt(session, "start", "session");
+  timeOrNullAt(session, "end", "session");
   numOrNullAt(session, "durationMs", "session");
   for (const key of ["toolCalls", "subagents", "commands", "failedCommands", "failedEdits"]) numAt(session, key, "session");
   checkFileRows(o, "edited", "");
@@ -239,7 +260,7 @@ function checkSessionDocument(o: Obj): void {
     const path = `review.items[${i}]`;
     const entry = itemObj(item, path);
     const status = strAt(entry, "status", path);
-    if (!(status in STATUS_WORDS)) failure(`${path}.status`, "look, ok, unknown or note", status);
+    if (!hasOwn(STATUS_WORDS, status)) failure(`${path}.status`, "look, ok, unknown or note", status);
     strAt(entry, "label", path);
     strAt(entry, "detail", path);
     strListAt(entry, "files", path);
@@ -248,7 +269,8 @@ function checkSessionDocument(o: Obj): void {
 }
 
 function checkOverviewDocument(o: Obj): void {
-  numAt(o, "generatedAt", "");
+  timeAt(o, "generatedAt", "");
+  strAt(o, "folder", "");
   checkAgentAt(o, "agent", "", { allowAuto: true });
   boolAt(o, "empty", "");
   const stats = objAt(o, "stats", "");
@@ -262,8 +284,8 @@ function checkOverviewDocument(o: Obj): void {
     numAt(row, "filesChanged", path);
     numAt(row, "commands", path);
     numAt(row, "activeDays", path);
-    numAt(row, "firstActivity", path);
-    numAt(row, "lastActivity", path);
+    timeAt(row, "firstActivity", path);
+    timeAt(row, "lastActivity", path);
     numAt(row, "averageSessionLengthMs", path);
     numAt(row, "totalSessionMs", path);
   });
@@ -273,8 +295,8 @@ function checkOverviewDocument(o: Obj): void {
   numAt(totals, "filesChanged", "stats.totals");
   numAt(totals, "commands", "stats.totals");
   numAt(totals, "activeDays", "stats.totals");
-  numOrNullAt(totals, "firstActivity", "stats.totals");
-  numOrNullAt(totals, "lastActivity", "stats.totals");
+  timeOrNullAt(totals, "firstActivity", "stats.totals");
+  timeOrNullAt(totals, "lastActivity", "stats.totals");
   numOrNullAt(totals, "averageSessionLengthMs", "stats.totals");
   numAt(totals, "totalSessionMs", "stats.totals");
   if (stats.busiestAgent !== null) checkAgentAt(stats, "busiestAgent", "stats");
@@ -285,8 +307,8 @@ function checkOverviewDocument(o: Obj): void {
     strAt(row, "id", path);
     checkAgentAt(row, "agent", path);
     strAt(row, "agentName", path);
-    numAt(row, "start", path);
-    numAt(row, "end", path);
+    timeAt(row, "start", path);
+    timeAt(row, "end", path);
     numAt(row, "durationMs", path);
     numAt(row, "toolCalls", path);
     numAt(row, "edited", path);
@@ -388,16 +410,45 @@ export function importKind(imported: ImportedDocument): "session-comparison" | "
   return imported.doc.kind === "session" ? "session-export" : "folder-overview";
 }
 
+/**
+ * The same export document with every string scrubbed again: the home folder written `~` and
+ * secret-looking tokens masked. `export` scrubs at build time; a document that was edited or
+ * written by hand and then imported still must not leak a path or a secret into the page it
+ * renders (the footer promises as much). Genuine exports are already scrubbed, and scrubbing is
+ * idempotent, so `import` renders exactly what `export --html` / `--md` writes.
+ */
+function scrubbedExportDoc(doc: ExportDoc, home: string): ExportDoc {
+  const walk = (value: unknown): unknown => {
+    if (typeof value === "string") return scrub(value, home);
+    if (Array.isArray(value)) return value.map(walk);
+    // `Object.fromEntries` defines own properties (also a `__proto__` key from the JSON) instead
+    // of assigning through the prototype setter.
+    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value as Obj).map(([key, inner]) => [key, walk(inner)]));
+    return value;
+  };
+  return walk(doc) as ExportDoc;
+}
+
 /** The imported document as Markdown: a comparison re-rendered by `compareMarkdown`, an export document by `exportMarkdownDoc`. */
 export function importMarkdown(imported: ImportedDocument, options: ImportRenderOptions = {}): string {
-  if (imported.kind === "comparison") return compareMarkdown(imported.doc as CompareResult | SessionsComparison, options as CompareDocOptions);
-  return exportMarkdownDoc(imported.doc, { version: options.version });
+  try {
+    if (imported.kind === "comparison") return compareMarkdown(imported.doc as CompareResult | SessionsComparison, options as CompareDocOptions);
+    return exportMarkdownDoc(scrubbedExportDoc(imported.doc, options.home ?? os.homedir()), { version: options.version });
+  } catch (error) {
+    // A field passed the shape check but a renderer cannot format it (defence in depth: the
+    // checks above cover each field the documents read). A plain sentence, never a TypeError.
+    throw new Error(`Cannot render the imported document as Markdown: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 /** The imported document as one self-contained HTML page: re-rendered by `compareHtml` / `exportHtmlDoc` from the same object. */
 export function importHtml(imported: ImportedDocument, options: ImportRenderOptions = {}): string {
-  if (imported.kind === "comparison") return compareHtml(imported.doc as CompareResult | SessionsComparison, options as CompareDocOptions);
-  return exportHtmlDoc(imported.doc, { version: options.version });
+  try {
+    if (imported.kind === "comparison") return compareHtml(imported.doc as CompareResult | SessionsComparison, options as CompareDocOptions);
+    return exportHtmlDoc(scrubbedExportDoc(imported.doc, options.home ?? os.homedir()), { version: options.version });
+  } catch (error) {
+    throw new Error(`Cannot render the imported document as HTML: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 // Type-only re-exports so callers (and tests) can name the export document shapes from here too.

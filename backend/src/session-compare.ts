@@ -541,7 +541,8 @@ interface CompareDocSide {
 }
 
 function docSide(tag: "A" | "B", side: CompareSide, home: string): CompareDocSide {
-  const label = AGENT_SHORT[side.agent] ?? side.agent;
+  // Own keys only: `agent: "toString"` in a hand-built object must not pick up a function.
+  const label = Object.prototype.hasOwnProperty.call(AGENT_SHORT, side.agent) ? AGENT_SHORT[side.agent] : side.agent;
   const id = shortId(side.id);
   return {
     label,
