@@ -422,7 +422,7 @@ describe("timeline as a file: Markdown and HTML", () => {
     expect(() => parseArgs(["timeline", "--html"], {})).toThrow("--html needs a file name, such as timeline.html.");
     expect(() => parseArgs(["timeline", "--md"], {})).toThrow("--md needs a file name, such as timeline.md.");
     expect(() => parseArgs(["digest", "some/dir", "--html"], {})).toThrow("--html needs a file name, such as digest.html.");
-    expect(() => parseArgs(["stats", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest, report, search, timeline and weekly.");
+    expect(() => parseArgs(["stats", "--html", "a.html"], {})).toThrow("--html and --md apply only to export, digest, report, search, timeline, weekly, compare-sessions and import.");
     expect(HELP).toContain("vibe-atlas timeline [dir]");
     expect(HELP).toContain("(--days N, --agent ..., --json, --html <file>,");
     expect(HELP).toContain("--md <file>). --html writes one self-contained HTML file");
