@@ -547,7 +547,7 @@ describe("a session file that disappears between scan and read", () => {
     expect(run.status).toBe(1);
     expect(run.stderr).toContain("Session file not found");
     expect(run.stderr).not.toMatch(/ENOENT|    at /);
-  });
+  }, 30_000);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -712,7 +712,7 @@ describe("import: truncated, hand-edited and older-version export JSON", () => {
     expect(run.status, run.stderr).toBe(0);
     expect(fs.statSync(target).mode & 0o777).toBe(0o600);
     expect(fs.readFileSync(target, "utf8").startsWith("<!doctype html>")).toBe(true);
-  });
+  }, 30_000);
 });
 
 describe("atomic writers: a failed document write never touches an existing target and leaves no temp file", () => {
@@ -775,7 +775,7 @@ describe("atomic writers: a failed document write never touches an existing targ
     expect(missingDoc.status).toBe(1);
     expect(missingDoc.stderr).toContain("Import file not found");
     expect(fs.existsSync(path.join(dir, "out.html"))).toBe(false);
-  });
+  }, 60_000);
 });
 
 /** A minimal valid session export document (the shape `export --json` writes). */

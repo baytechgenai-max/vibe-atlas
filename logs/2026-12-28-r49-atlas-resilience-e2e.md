@@ -23,6 +23,15 @@ Every fixture lives in a temporary HOME/XDG/APPDATA; no real agent folder was re
 - README/STATUS counts (51/51 web-demo, 80/80 a11y, 35/35 `web-demo.test.ts`, 2,445 pass /
   2 skip / 0 fail, pack-check 21/21) against a fresh run of each before changing anything.
 
+### Docs claims check
+
+Measured before changing anything on `main` `68ddcb4`: `web-demo-check.mjs --serve` **51/51**,
+`web-demo-a11y.mjs --serve` **80/80**, `web-demo.test.ts` 35 tests (19 pass / 16 skip until
+`bun run build` builds `backend/dist`, 35/35 after), `pack-check.mjs` **21/21**: README and STATUS
+matched. The README "Unit / e2e" claim (2,445 pass / 2 skip / 129 files) was the round-48 QA
+figure; `main` had already moved on to round 49 security while this branch ran, and the numbers
+here are refreshed for the merged tree below.
+
 ## What broke (found before any fix)
 
 Both items were reproduced on the pre-fix source; the new tests were then confirmed to fail on
@@ -64,7 +73,7 @@ confirmed the Round-48 stepper and comparison behaviour; the gap was coverage, n
   becomes `Session database could not be read (<file>): it is damaged or could not be opened. Run
   the command again, or pick another session.` (the existing permission-denied sentence is
   unchanged). `listSessions` / `searchSessions` already skipped unreadable rows.
-- **`backend/tests/recovery-resilience.test.ts` (new, 41 tests, 9,380 `expect()` calls)**:
+- **`backend/tests/recovery-resilience.test.ts` (new, 41 tests, 9,381 `expect()` calls)**:
   - JSONL transcripts for Claude Code, Codex, Cursor, Copilot CLI and Gemini CLI: cuts at every
     line boundary and mid-line, a partial last line after a crash mid-write, empty/whitespace,
     NUL bytes, binary junk, garbage and BOM + garbage — through the pure parsers and the file
@@ -132,7 +141,7 @@ confirmed the Round-48 stepper and comparison behaviour; the gap was coverage, n
 - `bun run typecheck`: backend clean, frontend clean.
 - `bun run build`: ok; Vite 343.84 kB / 98.46 kB gzip; `dist/index.js` 3.87 MB; `ui://`
   335.8 KB; web demo unchanged at 873.7 KB (894,631 B).
-- `backend/tests/recovery-resilience.test.ts`: **41/41** (9,380 `expect()` calls); failing-first
+- `backend/tests/recovery-resilience.test.ts`: **41/41** (9,381 `expect()` calls); failing-first
   check on the pre-fix source: the read-only writer test failed (`status 0`, target overwritten)
   and the vanished-session tests failed (`ENOENT: …`, `file is not a database`).
 - `backend/tests/web-demo.test.ts`: **36/36** (462 `expect()` calls).
@@ -145,6 +154,18 @@ confirmed the Round-48 stepper and comparison behaviour; the gap was coverage, n
   files (2,489 tests, 50,010 `expect()` calls, 326.50 s; the one skip is the Linux-only inotify
   watch test). An earlier run under heavy concurrent load had 33 timeouts (all load-induced, 5 s
   CLI spawns); this run had none.
+- `bun run test` on the merged tree (`main` `eb1757d` merged in; 131 files, 2,514 tests,
+  50,097 `expect()` calls, 886.99 s — the shared heavy queue paused the job while machine load
+  was over 120): **2,509 pass, 1 skip, 4 fail**. All four failures were bun's 5 s timeout under
+  machine load, none a wrong result: one pre-existing test in `qodercn-recap.test.ts` and three
+  CLI-spawning tests in the new `recovery-resilience.test.ts` that had no explicit timeout.
+  `recovery-resilience.test.ts` now sets 30 s (60 s for the multi-spawn test) on every test that
+  spawns the CLI. Re-run directly on the same tree: `recovery-resilience.test.ts` **41/41**
+  (9,381 `expect()` calls, 34.59 s) and `qodercn-recap.test.ts` **30/30** (185 `expect()`
+  calls). Typecheck clean and build ok on the merged tree (`dist/index.js` 3.88 MB, `ui://`
+  335.8 KB); `import-doc-check.mjs` **51/51** on the merged build. The web demo itself and its
+  scripts were untouched by the merge (`web-demo-check.mjs` 59/59 and `web-demo-a11y.mjs` 93/93
+  measured on the same demo build before it).
 
 ## Limits
 
