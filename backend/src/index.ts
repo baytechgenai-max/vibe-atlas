@@ -49,6 +49,7 @@ import os from "node:os";
 import readline from "node:readline/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { NextFunction, Request, Response } from "express";
 import { HELP, parseArgs, UsageError } from "./cli.ts";
 import { openHints, startCompanion, type Companion, type LiveModeName, type SessionsApi } from "./companion.ts";
 import { rankHotspots, summarize, summaryText } from "./insights.ts";
@@ -978,6 +979,11 @@ async function main(): Promise<void> {
     // The MCP server (and the SDK's schemas) load only when a server actually starts: `recap`,
     // `sessions` and `scan` print and exit without paying for them.
     const { createServer } = await import("./server.ts");
+    // The SDK's stdio transport adds one temporary `error` and one `drain` listener to stdout per
+    // response it is still writing (removed when the write settles). A burst of 11 or more
+    // concurrent tool calls on a slow pipe would trip Node's default 10-listener warning on
+    // stderr, which hosts show as a server error; the listeners are bounded by the calls in flight.
+    process.stdout.setMaxListeners(0);
     await createServer(deps).connect(new StdioServerTransport());
     // The host closing stdin ends the session. The companion's listener is unref'd, but an open
     // browser tab's connections are not: a polling tab kept the process alive (and its port
@@ -1010,12 +1016,27 @@ async function main(): Promise<void> {
   // then matches the exact origin (scheme and port too), sends CORS only for those, and checks the
   // token. Browser-based hosts must be named with --allow-origin; that also turns the token on.
   const access = resolveToken(args);
+  // The largest call the tool schemas accept: highlight_files with 100 files, each a 4,096-char
+  // path and a 2,000-char note (MAX_PATH, MAX_NOTE), even if every character is JSON-escaped.
+  // Express's own default (100 KB) refused calls well inside the documented caps.
+  const JSON_BODY_LIMIT = "4mb";
   const app = createMcpExpressApp({
     host: "127.0.0.1",
     allowedOrigins: args.allowOrigins.map((origin) => new URL(origin).hostname),
+    jsonLimit: JSON_BODY_LIMIT,
   });
   installHttpAccess(app, { allowOrigins: args.allowOrigins, token: access.token }, cors as never);
   app.all("/mcp", async (req, res) => {
+    // A stateless server has no session to push server-initiated messages to, so it offers no
+    // standalone SSE stream: a GET would hold the connection (and a server instance) open
+    // forever. The Streamable HTTP spec's answer for that is 405.
+    if (req.method === "GET") {
+      res
+        .status(405)
+        .set("Allow", "POST")
+        .json({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed: this server is stateless and opens no SSE stream; send POST." }, id: null });
+      return;
+    }
     const server = createServer(deps);
     const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on("close", () => {
@@ -1030,6 +1051,31 @@ async function main(): Promise<void> {
       if (!res.headersSent) {
         res.status(500).json({ jsonrpc: "2.0", error: { code: -32603, message: "Internal server error" }, id: null });
       }
+    }
+  });
+  // Anything else is a JSON-RPC error, not Express's HTML "Cannot GET" page.
+  app.use((_req: Request, res: Response) => {
+    res.status(404).json({ jsonrpc: "2.0", error: { code: -32000, message: "Not found: this server answers MCP at /mcp." }, id: null });
+  });
+  // Body-parser failures (malformed JSON, a body over the limit) and anything else that throws:
+  // a JSON-RPC error in JSON. Express's default error page is HTML with a stack trace naming
+  // local file paths, which must never reach a client.
+  app.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) {
+      next(error);
+      return;
+    }
+    const detail = error as { status?: unknown; statusCode?: unknown; type?: unknown; message?: unknown };
+    const status = typeof detail?.status === "number" ? detail.status : typeof detail?.statusCode === "number" ? detail.statusCode : 500;
+    if (status === 413 || detail?.type === "entity.too.large") {
+      res.status(413).json({ jsonrpc: "2.0", error: { code: -32600, message: `Invalid Request: the request body is too large (limit ${JSON_BODY_LIMIT}).` }, id: null });
+    } else if (status === 400 || detail?.type === "entity.parse.failed") {
+      res.status(400).json({ jsonrpc: "2.0", error: { code: -32700, message: "Parse error: the request body is not valid JSON." }, id: null });
+    } else if (status >= 400 && status < 500) {
+      res.status(status).json({ jsonrpc: "2.0", error: { code: -32600, message: `Invalid Request: ${typeof detail?.message === "string" ? detail.message : "bad request"}` }, id: null });
+    } else {
+      process.stderr.write(`vibe-atlas: request failed: ${error instanceof Error ? error.message : String(error)}\n`);
+      res.status(500).json({ jsonrpc: "2.0", error: { code: -32603, message: "Internal server error" }, id: null });
     }
   });
   let boundPort = args.port;

@@ -38,6 +38,9 @@ Vibe Atlas reads source code, so its boundaries matter.
   gets 401. As soon as any origin is allowed, a token is required: if none was given, a random one
   is generated and printed on the `token:` line at start-up. A token you chose is not printed.
 - MCP clients that are not browsers (they send no `Origin`) connect as before when no token is set.
+- **Errors from `/mcp` are JSON-RPC errors in JSON**, never an HTML error page or a stack trace: a
+  malformed or oversized body (over 4 MB) gets `-32700` / `-32600`, an unknown path 404, and `GET
+  /mcp` 405 (the stateless server opens no SSE stream and keeps no server-initiated messages).
 
 ## Reporting
 

@@ -2172,6 +2172,9 @@ Streamable HTTP: `node <clone>/backend/dist/index.js --http --port 3001` serves
 origin is refused unless you name that origin, for a browser-based host, with
 `--allow-origin http://127.0.0.1:4320` (repeatable). Allowing an origin turns on a bearer token,
 printed at start-up; send it as `Authorization: Bearer <token>`. `--token <secret>` sets your own.
+Request bodies up to 4 MB are accepted (enough for `highlight_files` at its documented caps);
+anything malformed or too large gets a JSON-RPC error in JSON, never an HTML page, and `GET /mcp`
+answers 405 because the stateless server opens no SSE stream.
 Details in [SECURITY.md](SECURITY.md#mcp-transport).
 
 The lines `setup` prints were run in real agent sessions on 2026-12-20: Claude Code 2.1.351 and
