@@ -18,6 +18,7 @@ import path from "node:path";
 import { localDay, timeRange } from "./activity-timeline.ts";
 import { attachCommandChanges, noGitCommandChanges } from "./command-changes.ts";
 import { scrub } from "./recap-export.ts";
+import { gitRunner } from "./recap-run.ts";
 import { executedText } from "./session-checks.ts";
 import { AGENT_SHORT, codexTitles, editsTitle, shortText, took, TITLE_MAX } from "./session-list.ts";
 import {
@@ -276,6 +277,19 @@ export async function loadCompareSide(session: SessionFile, options: LoadCompare
   return buildCompareSide(parsed, recap, ownTitle, folder);
 }
 
+/**
+ * Reads a session found by {@link pickSessionById} (or `machineSessions`): in the folder it ran in,
+ * with that folder's git for the files its commands changed when the folder is a repository.
+ * Shared by the `compare-sessions` CLI and the MCP `compare_sessions` tool.
+ */
+export async function loadCandidateSide(candidate: SessionCandidate): Promise<CompareSide> {
+  const real = await fs.realpath(candidate.root).catch(() => candidate.root);
+  const roots = [...new Set([candidate.root, real])];
+  const runGit = gitRunner(candidate.root);
+  const isRepo = (await runGit(["rev-parse", "--is-inside-work-tree"]).catch(() => "")).trim() === "true";
+  return loadCompareSide(candidate.session, { root: candidate.root, roots, ...(isRepo ? { git: runGit } : {}) });
+}
+
 function split(a: readonly string[], b: readonly string[]): { onlyA: string[]; onlyB: string[]; both: string[] } {
   const inA = new Set(a);
   const inB = new Set(b);
@@ -341,8 +355,24 @@ function when(side: CompareSide): string {
   return `${localDay(side.start)} ${range}${duration}`;
 }
 
+/**
+ * Makes the capper for one comparison: a list longer than `max` keeps its first `max` items and
+ * ends with how many were left out (the counts printed beside lists stay complete). `cut` is set
+ * once any list was cut, so the footer only appears when something was left out.
+ */
+function listCapper(max: number | undefined): { cap: (items: readonly string[]) => string[]; cut: boolean } {
+  const state = { cap: (items: readonly string[]) => [...items], cut: false };
+  if (max === undefined) return state;
+  state.cap = (items) => {
+    if (items.length <= max) return [...items];
+    state.cut = true;
+    return [...items.slice(0, max), `... and ${items.length - max} more`];
+  };
+  return state;
+}
+
 /** One session's aligned block: a label column and its values, list items under the value column. */
-function sideBlock(tag: "A" | "B", side: CompareSide): string[] {
+function sideBlock(tag: "A" | "B", side: CompareSide, cap: (items: readonly string[]) => string[]): string[] {
   const label = AGENT_SHORT[side.agent] ?? side.agent;
   const id = side.id.length > 8 ? side.id.slice(0, 8) : side.id;
   const rows: { label: string; value: string; items?: string[] }[] = [
@@ -359,7 +389,7 @@ function sideBlock(tag: "A" | "B", side: CompareSide): string[] {
   const out = [`${tag}  ${label} session ${id}`];
   for (const row of rows) {
     out.push(`   ${row.label.padEnd(width)}  ${row.value}`);
-    for (const item of row.items ?? []) out.push(`   ${" ".repeat(width)}  ${item}`);
+    for (const item of cap(row.items ?? [])) out.push(`   ${" ".repeat(width)}  ${item}`);
   }
   return out;
 }
@@ -389,16 +419,24 @@ function overlapTime(overlaps: SessionOverlaps): string {
   return `${took(overlaps.timeMs)} overlapping (both running ${localDay(overlaps.from)} ${timeRange({ start: overlaps.from, end: overlaps.to })})`;
 }
 
+/** How a comparison is written. */
+export interface CompareTextOptions {
+  /** Cut every list at this many items and say how many were left out (the counts stay complete). Default: print them all. */
+  maxItems?: number;
+}
+
 /** The comparison as text for a terminal: two aligned blocks (A, then B) and the difference list.
  * With `overlaps` (as `compare-sessions` passes), an Overlaps section lists what both sessions share. */
-export function compareText(compared: CompareResult, folderName?: string, overlaps?: SessionOverlaps): string {
+export function compareText(compared: CompareResult, folderName?: string, overlaps?: SessionOverlaps, options: CompareTextOptions = {}): string {
+  const capper = listCapper(options.maxItems);
+  const cap = capper.cap;
   const { a, b, diff } = compared;
   const out: string[] = [];
   out.push(`Comparing A and B${folderName ? ` in ${folderName}` : ""}.`);
   out.push("");
-  out.push(...sideBlock("A", a));
+  out.push(...sideBlock("A", a, cap));
   out.push("");
-  out.push(...sideBlock("B", b));
+  out.push(...sideBlock("B", b, cap));
   out.push("");
   out.push("Differences");
   if (diff.identical) {
@@ -407,7 +445,7 @@ export function compareText(compared: CompareResult, folderName?: string, overla
     const list = (label: string, items: string[]) => {
       if (items.length === 0) return;
       out.push(`  ${label} (${items.length}):`);
-      for (const item of items) out.push(`    ${item}`);
+      for (const item of cap(items)) out.push(`    ${item}`);
     };
     list("files edited only in A", diff.files.onlyA);
     list("files edited only in B", diff.files.onlyB);
@@ -425,7 +463,7 @@ export function compareText(compared: CompareResult, folderName?: string, overla
     out.push("Overlaps");
     const shared = (label: string, items: string[]) => {
       out.push(`  ${label}: ${items.length}`);
-      for (const item of items) out.push(`    ${item}`);
+      for (const item of cap(items)) out.push(`    ${item}`);
     };
     shared("files edited in both", overlaps.filesEdited);
     shared("files changed by commands in both", overlaps.filesByCommands);
@@ -438,10 +476,11 @@ export function compareText(compared: CompareResult, folderName?: string, overla
   out.push("Files edited = files the agent's edit tools changed in the folder; files changed by commands = files git saw change during the session that no edit tool touched.");
   out.push("Commands are secrets-masked and shortened to 90 characters; prompt text and tool outputs are never shown.");
   if (overlaps) out.push("Overlaps = what both sessions share: files edited in both, files changed by commands in both, masked commands both ran, and the time both were running.");
+  if (capper.cut) out.push(`Lists are cut at ${options.maxItems} items; the counts are complete. vibe-atlas compare-sessions <A> <B> prints every item.`);
   return out.join("\n");
 }
 
 /** `compare-sessions` as text: the comparison (`compareText`) plus the Overlaps section. */
-export function compareSessionsText(result: SessionsComparison, folderName?: string): string {
-  return compareText(result, folderName, result.overlaps);
+export function compareSessionsText(result: SessionsComparison, folderName?: string, options: CompareTextOptions = {}): string {
+  return compareText(result, folderName, result.overlaps, options);
 }

@@ -76,7 +76,7 @@ import { buildOverlaps, DEFAULT_OVERLAPS_DAYS, DEFAULT_MIN_AGENTS, overlapsText 
 import { buildCompareFolders, compareFoldersText, DEFAULT_COMPARE_FOLDERS_DAYS, expandFolderInput } from "./activity-compare-folders.ts";
 import { buildCompareAgents, compareAgentsText, DEFAULT_COMPARE_AGENTS_DAYS, resolveAgentName, resolveReportAgent } from "./activity-compare-agents.ts";
 import { buildAgentReport, agentReportText } from "./activity-agent-report.ts";
-import { buildSessionsComparison, compareSessionsText, compareSides, compareText, isSessionPath, loadCompareSide, pickSessionById, type CompareResult, type CompareSide, type SessionCandidate } from "./session-compare.ts";
+import { buildSessionsComparison, compareSessionsText, compareSides, compareText, isSessionPath, loadCandidateSide, loadCompareSide, pickSessionById, type CompareResult, type CompareSide, type SessionCandidate } from "./session-compare.ts";
 import { agentsText, buildAgentsReport } from "./agent-list.ts";
 import { DEFAULT_PROJECTS_DAYS, DEFAULT_PROJECTS_LIMIT, machineSessions, projectsForMachine, projectsText } from "./activity-projects.ts";
 import { buildDoctorReport, doctorText, showHome } from "./doctor.ts";
@@ -284,13 +284,7 @@ async function main(): Promise<void> {
       const result = buildSessionsComparison({ ...compared, a: shown(compared.a), b: shown(compared.b) });
       process.stdout.write(args.json ? `${JSON.stringify(result)}\n` : `${compareSessionsText(result, folderName)}\n`);
     };
-    const load = async (candidate: SessionCandidate): Promise<CompareSide> => {
-      const real = await fs.realpath(candidate.root).catch(() => candidate.root);
-      const roots = [...new Set([candidate.root, real])];
-      const runGit = gitRunner(candidate.root);
-      const isRepo = (await runGit(["rev-parse", "--is-inside-work-tree"]).catch(() => "")).trim() === "true";
-      return loadCompareSide(candidate.session, { root: candidate.root, roots, ...(isRepo ? { git: runGit } : {}) });
-    };
+    const load = loadCandidateSide;
     if (args.folder !== undefined) {
       // In one folder, as `compare`: numbers, ids, id prefixes and transcript paths; a subfolder
       // of where the agent ran uses the nearest folder above with sessions, as recap does.

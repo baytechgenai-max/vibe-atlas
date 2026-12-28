@@ -8,7 +8,7 @@ import { highlightReply, highlightReplyText, rankHotspots, summarize, summaryTex
 import { VERSION } from "./version.ts";
 import { mapRevision, splitMapRevision } from "./revision.ts";
 import { attachCommandChanges, noGitCommandChanges } from "./command-changes.ts";
-import { buildRecap, gitSession, parseSince, pickSession, recapText } from "./session-recap.ts";
+import { buildRecap, gitSession, isSessionIndex, parseSince, pickSession, recapText } from "./session-recap.ts";
 import { AGENT_LABELS, findSessions, loadSession } from "./sessions.ts";
 import { listSessions, sessionsText } from "./session-list.ts";
 import { buildTimeline, timelineText } from "./activity-timeline.ts";
@@ -21,7 +21,8 @@ import { buildOverlaps, DEFAULT_MIN_AGENTS, DEFAULT_OVERLAPS_DAYS, overlapsText 
 import { buildCompareFolders, compareFoldersText, DEFAULT_COMPARE_FOLDERS_DAYS, expandFolderInput } from "./activity-compare-folders.ts";
 import { buildCommands, commandsText, DEFAULT_COMMANDS_DAYS, DEFAULT_COMMANDS_LIMIT } from "./activity-commands.ts";
 import { buildCompareAgents, compareAgentsText, DEFAULT_COMPARE_AGENTS_DAYS, resolveAgentName } from "./activity-compare-agents.ts";
-import { DEFAULT_PROJECTS_DAYS, DEFAULT_PROJECTS_LIMIT, MAX_PROJECTS_LIMIT, MIN_PROJECTS_LIMIT, projectsForMachine, projectsText } from "./activity-projects.ts";
+import { DEFAULT_PROJECTS_DAYS, DEFAULT_PROJECTS_LIMIT, machineSessions, MAX_PROJECTS_LIMIT, MIN_PROJECTS_LIMIT, projectsForMachine, projectsText } from "./activity-projects.ts";
+import { buildSessionsComparison, compareSessionsText, compareSides, loadCandidateSide, pickSessionById, type CompareResult, type CompareSide } from "./session-compare.ts";
 import { scrub } from "./recap-export.ts";
 import { gitRunner } from "./recap-run.ts";
 import { reviewOf } from "./session-review.ts";
@@ -86,6 +87,19 @@ function failure(error: unknown): CallToolResult {
   return { isError: true, content: [{ type: "text", text: `Vibe Atlas: ${message}` }] };
 }
 
+/** How many items `compare_sessions` lists under each heading before it says how many it left out. */
+export const COMPARE_SESSIONS_MAX_ITEMS = 25;
+
+/** The CLI's advice in a lookup error, in this tool's words (the model has `path`, not `--folder`). */
+function toolWords(message: string): string {
+  return message
+    .replaceAll("Pass --folder <dir> to pick the folder", "Pass `path` (the folder) to pick the folder")
+    .replaceAll("or pass --folder <dir>", "or pass `path` (a folder)")
+    .replaceAll("pass --folder <dir> to look in one folder", "pass `path` (a folder) to look in one folder")
+    .replaceAll("Check an id from vibe-atlas sessions or search", "Check an id from session_recap with session: list or search_sessions")
+    .replaceAll("Run vibe-atlas sessions to list them.", "Run session_recap with session: list to list them.");
+}
+
 /** The reply to a poll whose `since` still holds: the revision, and nothing the caller has. */
 function notModified(fields: { root: string; rev: string } & Record<string, unknown>): CallToolResult {
   return { content: [{ type: "text", text: "not modified" }], structuredContent: { ...fields, notModified: true } };
@@ -96,7 +110,8 @@ function notModified(fields: { root: string; rev: string } & Record<string, unkn
  *
  * Model-facing tools: `show_atlas`, `highlight_files`, `get_hotspots`, `session_recap`,
  * `session_timeline`, `search_sessions`, `file_history`, `session_stats`, `session_digest`,
- * `agent_overlaps`, `compare_folders`, `activity_heatmap`, `projects`, `top_commands`, `compare_agents`.
+ * `agent_overlaps`, `compare_folders`, `activity_heatmap`, `projects`, `top_commands`, `compare_agents`,
+ * `compare_sessions`.
  * App-only tools (called by the UI, hidden from the model): `atlas_data`, `file_preview`; left out
  * with `noAppTools` (`--no-app-tools`).
  */
@@ -775,6 +790,74 @@ export function createServer(deps: ServerDeps): McpServer {
         return { content: [{ type: "text", text: projectsText(report) }] };
       } catch (error) {
         return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "compare_sessions",
+    {
+      title: "Compare two sessions",
+      description:
+        "Compare two agent sessions side by side, across the Claude Code, Codex, Open Interpreter, Cursor, Gemini CLI, OpenCode, MiMo Code, Copilot CLI, Cline, Roo Code, Kilo Code, Aider, Zed, Continue, VS Code Copilot Chat, Goose, Qwen Code, Kimi CLI, Crush, OpenHands, Codewhale, oh-my-pi, Forge, pi, Janus, Reasonix, FreeHand, Deep Code CLI, Mistral Vibe, Amazon Q CLI, Codebuff, jcode, Qoder CLI, Qoder CLI CN, Factory Droid CLI and Devin CLI: " +
+        "for each its agent, title, folder, time range, prompt count, files edited, files its shell commands changed (from git), commands run and risky commands (masked); then what differs (files, files changed by commands and commands only one has, the prompt count difference, and whether one continues the other: same agent and same folder); " +
+        "then the overlaps: files edited by both, files changed by commands by both, masked commands both ran, and how long both were running at once. " +
+        "Takes `a` and `b`: session ids or id prefixes of 4+ characters, looked up across every folder on this machine (so a Codex session in one project can be compared with a Claude Code session in another), " +
+        "or, with `path`, in that folder: also `latest` and the numbers `session_recap` lists. An unknown id is an error listing the newest sessions; a prefix that matches several sessions is an error listing them with their folders; the same id twice shows no differences. " +
+        `Text-only; every list is cut at ${COMPARE_SESSIONS_MAX_ITEMS} items with the full count shown. Paths, counts, masked command lines and the agents' own titles only, never prompt text, tool outputs or file contents; the home folder is written ~. Use it to see whether two agents did the same work, which one touched more, and where they collided.`,
+      inputSchema: z.object({
+        a: z
+          .string()
+          .max(64)
+          .regex(/^(latest|[1-9]\d{0,2}|[A-Za-z0-9][A-Za-z0-9-]{3,63})$/, "latest, a number from the list, a session id, or an id prefix of 4+ characters")
+          .describe("First session (A): a session id or an id prefix of 4+ characters. With `path`, also `latest` or a number from the folder's session list."),
+        b: z
+          .string()
+          .max(64)
+          .regex(/^(latest|[1-9]\d{0,2}|[A-Za-z0-9][A-Za-z0-9-]{3,63})$/, "latest, a number from the list, a session id, or an id prefix of 4+ characters")
+          .describe("Second session (B): a session id or an id prefix of 4+ characters. With `path`, also `latest` or a number from the folder's session list."),
+        path: z
+          .string()
+          .max(MAX_PATH)
+          .optional()
+          .describe("Look the sessions up in this folder only (relative to the workspace root or absolute). Default: every folder on this machine, by id only."),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ a, b, path }): Promise<CallToolResult> => {
+      try {
+        const home = os.homedir();
+        let compared: CompareResult;
+        let folderName: string | undefined;
+        if (path !== undefined) {
+          const root = await store.resolveDir(path);
+          const roots = sessionRoots(store.base, path, root);
+          const found = await findSessions(roots, "auto");
+          const hint = "session_recap with session: list";
+          const pickedA = await pickSession(found, a, root, hint, AGENT_LABELS.auto);
+          const pickedB = await pickSession(found, b, root, hint, AGENT_LABELS.auto);
+          const sideA = await loadCandidateSide({ session: pickedA, root });
+          const sideB = await loadCandidateSide({ session: pickedB, root });
+          compared = compareSides(sideA, sideB);
+          folderName = basename(root);
+        } else {
+          for (const ref of [a, b]) {
+            if (ref === "latest" || isSessionIndex(ref)) {
+              throw new Error(`"${ref}" needs a folder: give \`path\` to use latest or a number from session_recap with session: list, or name the session by its id.`);
+            }
+          }
+          const candidates = await machineSessions("auto");
+          const pickedA = pickSessionById(candidates, a, "A");
+          const pickedB = pickSessionById(candidates, b, "B");
+          const sideA = await loadCandidateSide(pickedA);
+          const sideB = await loadCandidateSide(pickedB);
+          compared = compareSides(sideA, sideB);
+        }
+        const shown = (side: CompareSide): CompareSide => ({ ...side, folder: side.folder ? scrub(side.folder, home) : side.folder });
+        const result = buildSessionsComparison({ ...compared, a: shown(compared.a), b: shown(compared.b) });
+        return { content: [{ type: "text", text: compareSessionsText(result, folderName, { maxItems: COMPARE_SESSIONS_MAX_ITEMS }) }] };
+      } catch (error) {
+        return failure(error instanceof Error ? new Error(toolWords(error.message)) : error);
       }
     },
   );
